@@ -1,0 +1,31 @@
+# Default: normalize line endings to LF in the repository
+* text=auto eol=lf
+
+# Explicit text files
+*.sh    text eol=lf
+*.py    text eol=lf
+*.md    text eol=lf
+*.yaml  text eol=lf
+*.yml   text eol=lf
+*.json  text eol=lf
+*.txt   text eol=lf
+*.toml  text eol=lf
+*.cfg   text eol=lf
+
+# Binary files
+*.pdf   binary
+*.epub  binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.pyc   binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+*.eot   binary
+
+# Linguist / GitHub language stats
+*.md     linguist-documentation
+*.sh     linguist-language=Shell

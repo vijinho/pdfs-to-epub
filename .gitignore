@@ -1,0 +1,4 @@
+output/
+samples/*.pdf
+pdfs-to-epub-gui-settings.yaml
+__pycache__/
