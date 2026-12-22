@@ -1,5 +1,7 @@
 # pdfs-to-epub
 
+**Status:** stable — v1.0.0
+
 Convert PDFs to Markdown + EPUB books, fully automated.
 
 `pdfs-to-epub.sh` is a Bash script that orchestrates a multi-stage conversion
