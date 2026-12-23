@@ -14,9 +14,15 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - **MINOR** — new features, backward compatible
 - **PATCH** — bug fixes, backward compatible
 
-## Unreleased
+## v1.1.0 — tagged v1.1.0 (stable branch) (2026-12-23)
 
+- GUI: pause/resume for the active job — the Convert button toggles between
+  "▶ Convert" (idle, queue non-empty), "Processing…" (running; click pauses),
+  and "▶ Resume" (paused; click resumes). Pause is between files only; cancel
+  still works during pause. The button reverts to "Convert" when the queue is
+  ready and the job is not running.
 - Docs: added a "Stalled / looping agents" rule to `AGENTS.md` — when an agent is blocked by a repeating condition, it must stop, describe what was tried, suggest a fix, and prompt the user (cancel/undo, attempt fix, or do nothing further) instead of looping.
+- Docs: added a rule to `AGENTS.md` requiring GUI changes to be reflected in `DESIGN.md` in the same change.
 
 - CLI: new `--settings <path>` option — specify the settings.yaml file to read
   defaults from (default: `<repo>/settings.yaml`).
