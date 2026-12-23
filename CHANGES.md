@@ -16,6 +16,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- Docs: added a "Stalled / looping agents" rule to `AGENTS.md` — when an agent is blocked by a repeating condition, it must stop, describe what was tried, suggest a fix, and prompt the user (cancel/undo, attempt fix, or do nothing further) instead of looping.
+
 - CLI: new `--settings <path>` option — specify the settings.yaml file to read
   defaults from (default: `<repo>/settings.yaml`).
 - Both CLI and GUI now use `settings.yaml` for default values (parallel, DPI,
