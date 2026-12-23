@@ -82,6 +82,9 @@ Drag & drop PDFs/folders onto the drop zone (or use Add PDFs… / Add Folder…)
 | `--dpi <n>` | `SURYA_OCR`/`SURYA_LAYOUT`/`SURYA_DETECTOR_DPI` | `96` |
 | `--detector-batch-size <n>` | `DETECTOR_BATCH_SIZE` | auto-detected (64 ≥16 GB VRAM, 48 ≥8 GB, 32 ≥4 GB; no GPU: 32 ≥16 GB RAM, 16 ≥8 GB, 8 otherwise) |
 | `--output <dir>` | Output directory for Markdown files | `output` subfolder within the source folder |
+| `--dry-run` | Print what would be done without doing it | — |
+| `--verbose` | Print extra debug output (env vars, per-PDF actions) | — |
+| `--version` | Print the version and exit | — |
 | `--help` | Show help (including debug info) | — |
 
 ```bash

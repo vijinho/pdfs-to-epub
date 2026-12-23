@@ -235,6 +235,9 @@ pdfs-to-epub.sh [options] <source_dir> [output_dir]
 | `--dpi <n>` | `SURYA_OCR_DPI`/`SURYA_LAYOUT_DPI`/`SURYA_DETECTOR_DPI` | 96 |
 | `--detector-batch-size <n>` | `DETECTOR_BATCH_SIZE` | auto-detected from VRAM |
 | `--output <dir>` | — | `<source_dir>/output` |
+| `--dry-run` | — | — (prints planned actions, no changes) |
+| `--verbose` | — | — (extra debug output) |
+| `--version` | — | — (prints version, exits) |
 
 **Usage:**
 - `./pdfs-to-epub.sh samples/ <output_dir>` — convert all PDFs in `samples/`

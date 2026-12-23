@@ -16,6 +16,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- CLI: new options `--dry-run` (print planned actions without converting),
+  `--verbose` (extra debug output), and `--version` (print version and exit).
 - CLI: default processing window changed from `default` (00:00–06:59) to `off`
   (no pause) — conversion begins immediately unless `--window` is explicitly
   specified. `default` and `economy7` remain available via `--window`.

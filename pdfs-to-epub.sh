@@ -16,6 +16,9 @@
 #   --detector-batch-size <n>  DETECTOR_BATCH_SIZE (default: 64)
 #   --output <dir>           Output directory for Markdown files.
 #                           Default: a subfolder "output" within the source folder.
+#   --dry-run                Print what would be done without doing it.
+#   --verbose                Print extra debug output (env vars, per-PDF actions).
+#   --version                Print the version and exit.
 #   --help                   Show this help
 #
 # By default (no output folder specified), Markdown files are generated in a
@@ -59,6 +62,20 @@ set -euo pipefail
 
 # Absolute path of the script's own directory (used to locate helper scripts)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# ─── Version ─────────────────────────────────────────────────────────────────
+# Print the version and exit immediately (before conda activation etc.)
+VERSION="v1.0.0"
+if command -v git &>/dev/null; then
+    _git_version=$(git -C "$SCRIPT_DIR" describe --tags --always 2>/dev/null) || true
+    [[ -n "${_git_version:-}" ]] && VERSION="$_git_version"
+fi
+for _arg in "$@"; do
+    if [[ "$_arg" == "--version" || "$_arg" == "-V" ]]; then
+        echo "pdfs-to-epub.sh $VERSION"
+        exit 0
+    fi
+done
 
 # ─── Step 1: Conda environment ───────────────────────────────────────────────
 # If we're not already inside the markerpdf conda env, try to activate it.
@@ -131,7 +148,10 @@ Arguments:
                            Default: auto-detected ($auto_batch on this machine)
   --output <dir>            Output directory for Markdown files.
                            Default: a subfolder "output" within the source folder.
-  --help                    Show this help (including debug info)
+  --dry-run                Print what would be done without doing it.
+  --verbose                Print extra debug output (env vars, per-PDF actions).
+  --version                Print the version and exit.
+  --help                   Show this help (including debug info)
 
 By default (no output folder specified), Markdown files are generated in a
 subfolder "output" within the source folder, and the EPUB is generated in the
@@ -418,6 +438,8 @@ PARALLEL=""
 DPI=96
 DETECTOR_BATCH_SIZE=""
 OUTPUT_ARG=""
+DRY_RUN=false
+VERBOSE=false
 
 # Parse options (both "--opt value" and "--opt=value" forms)
 while [[ $# -gt 0 ]]; do
@@ -462,6 +484,18 @@ while [[ $# -gt 0 ]]; do
             OUTPUT_ARG="${1#*=}"
             shift
             ;;
+        --dry-run)
+            DRY_RUN=true
+            shift
+            ;;
+        --verbose|-v)
+            VERBOSE=true
+            shift
+            ;;
+        --version|-V)
+            echo "pdfs-to-epub.sh $VERSION"
+            exit 0
+            ;;
         --help|-h)
             print_help
             exit 0
@@ -487,6 +521,16 @@ if [[ $# -eq 0 ]]; then
     print_help
     exit 0
 fi
+
+# Verbose helper — prints extra debug output when --verbose is given
+verbose() {
+    if [[ "$VERBOSE" == true ]]; then
+        echo "  [verbose] $*"
+    fi
+    return 0
+}
+
+verbose "options: window=$WINDOW parallel=${PARALLEL:-auto} dpi=$DPI detector_batch_size=${DETECTOR_BATCH_SIZE:-auto} output=${OUTPUT_ARG:-<default>} dry_run=$DRY_RUN verbose=$VERBOSE"
 
 # Step 2: Auto-detect hardware and fill in unset parameters
 detect_hardware
@@ -527,9 +571,11 @@ if [[ -z "$OUTPUT_DIR" ]]; then
     OUTPUT_DIR="$SOURCE_DIR/output"
 fi
 
-# Create the output folder and resolve it to an absolute path
-mkdir -p "$OUTPUT_DIR"
-OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd)"
+# Create the output folder and resolve it to an absolute path (skipped in dry-run)
+if [[ "$DRY_RUN" == false ]]; then
+    mkdir -p "$OUTPUT_DIR"
+    OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd)"
+fi
 
 # Whether an explicit output folder was given (controls EPUB location)
 EXPLICIT_OUTPUT=false
@@ -657,6 +703,9 @@ make_epub() {
 # Args:
 #   $1 — remaining number of PDFs still to process (used for progress display)
 wait_for_window() {
+    if [[ "$DRY_RUN" == true ]]; then
+        return
+    fi
     local now_hour
     now_hour=$(date +%H)
 
@@ -718,7 +767,6 @@ while IFS= read -r -d '' pdf; do
 
     # Create output directory for this book
     out_dir="$OUTPUT_DIR/$(dirname "$rel_path")"
-    mkdir -p "$out_dir"
 
     md_file="$out_dir/$base/$base.md"
 
@@ -732,6 +780,25 @@ while IFS= read -r -d '' pdf; do
 
     echo ""
     echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+    verbose "pdf: $pdf"
+    verbose "md:  $md_file"
+    verbose "epub: $epub_file"
+
+    if [[ "$DRY_RUN" == true ]]; then
+        if [[ -f "$md_file" ]]; then
+            ((skipped++)) || true
+            echo "  [DRY-RUN] would skip (already converted) and generate EPUB: $(basename "$epub_file")"
+        else
+            ((count++)) || true
+            echo "  [DRY-RUN] would run marker_single (Surya OCR) on: $rel_path"
+            echo "  [DRY-RUN] would inject PDF metadata into $(basename "$md_file")"
+            echo "  [DRY-RUN] would generate EPUB: $(basename "$epub_file")"
+        fi
+        continue
+    fi
+
+    mkdir -p "$out_dir"
 
     # Skip if the Markdown already exists — just generate the EPUB
     if [[ -f "$md_file" ]]; then
@@ -749,6 +816,7 @@ while IFS= read -r -d '' pdf; do
     mkdir -p "$mdc_dir"
 
     echo "  [CONVERT] $rel_path"
+    verbose "marker_single: SURYA_INFERENCE_PARALLEL=$PARALLEL DETECTOR_BATCH_SIZE=$DETECTOR_BATCH_SIZE SURYA_OCR_DPI=$DPI SURYA_LAYOUT_DPI=$DPI SURYA_DETECTOR_DPI=$DPI"
 
     # OCR: Use Surya with GPU acceleration via marker_single
     # marker_single is a command-line tool that wraps Surya's inference engine
@@ -789,16 +857,29 @@ done < <(find "$SOURCE_DIR" -iname '*.pdf' -print0 | sort -z)
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
-echo "Waiting for EPUB generation (up to 3 hours)…"
-wait || true
+if [[ "$DRY_RUN" == true ]]; then
+    echo "Dry run — no EPUB generation."
+else
+    echo "Waiting for EPUB generation (up to 3 hours)…"
+    wait || true
+fi
 
 # ─── Step 7: Print the summary ────────────────────────────────────────────────
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
-echo "✅ Conversion complete!"
-echo "   Total converted:   $total_converted"
-echo "   Skipped (done):    $skipped"
+if [[ "$DRY_RUN" == true ]]; then
+    echo "✅ Dry run complete — nothing was converted."
+else
+    echo "✅ Conversion complete!"
+fi
+if [[ "$DRY_RUN" == true ]]; then
+    echo "   Would convert:     $count"
+    echo "   Already converted: $skipped"
+else
+    echo "   Total converted:   $total_converted"
+    echo "   Skipped (done):    $skipped"
+fi
 echo "   This window:       $window_count"
 echo ""
 if [[ "$EXPLICIT_OUTPUT" == true ]]; then
