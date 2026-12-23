@@ -278,7 +278,7 @@ Run with: `python3 pdfs-to-epub-gui.py` (or via `launch-gui.sh`).
 
 ```
 App starts → MainWindow with:
-  - header (title, Settings button, Help button)
+  - header (title, theme toggle button, Settings button, Help button)
   - hardware info bar
   - droppable zone (drag & drop)
   - file list (a list widget with extended selection)
@@ -294,7 +294,7 @@ App starts → MainWindow with:
 
 ```
 load_settings() → apply settings to the UI
-build MainWindow with the dark theme
+build MainWindow with the configured theme (dark default)
 loop until the "Convert" button is pressed
   validate that PDFs were added
   resolve the output folder (or use the default from the first PDF's folder)
@@ -376,14 +376,15 @@ output folder); precedence is CLI option > environment variable > `settings.yaml
 - **Duplicate handling:** resolved paths are checked against existing entries.
 - **Delete key:** removes the selected file(s) from the list.
 
-**Dark theme:**
-A custom stylesheet is applied to the whole window:
-- The main window and text area use a dark background (`#2b2b2b`) with light text (`#e8e8e8`).
-- The progress bar uses a dark background with a green fill.
-- Selected list items use a dark green background with white text.
-- Checkboxes use light text.
+**Themes (dark / light):**
+A custom stylesheet is applied to the whole window; two themes are available: `dark` (default) and `light`.
+- Both themes are built from a single color dict (`THEMES` in `pdfs-to-epub-gui.py`); a `build_qss(theme)` function renders the app-level stylesheet.
+- Inline styles (info bar, drop zone, drop label, current-file label, log console) are registered as theme-aware widgets and re-applied on theme change.
+- A toggle button in the header (`☀ Light` in dark, `🌙 Dark` in light) flips the theme immediately and persists `theme` to `settings.yaml` on toggle.
+- Dark (default): main window/text area `#2b2b2b` with `#e8e8e8` text; progress bar dark bg with green fill; selected list items dark green with light text.
+- Light: `#f3f3f3` bg with `#1e1e1e` text; white inputs/list surface; selected items `#cde6cd`; muted text `#666`; log console `#fafafa`.
 
-This keeps colors consistent across all widgets in a dark GTK theme.
+This keeps colors consistent across all widgets in either theme.
 
 **Log handling:**
 

@@ -44,6 +44,72 @@ from pdfs_to_epub.settings import load_settings, save_settings
 
 CONDA_ENV = "markerpdf"
 
+# ─── Themes ───────────────────────────────────────────────────────────────────
+
+# Colors for the two themes (dark = current look, light = new). Both are
+# built from the same dict so the QSS and the inline styles stay in sync.
+THEMES = {
+    "dark": {
+        "bg": "#2b2b2b", "surface": "#3a3a3a", "surface_hover": "#4a4a4a",
+        "text": "#e8e8e8", "muted": "#aaa", "border": "#555",
+        "input_bg": "#1e1e1e", "progress_bg": "#1e1e1e",
+        "list_bg": "#1e1e1e", "list_selected": "#2e5e2e",
+        "groupbox_border": "#444", "groupbox_title": "#f0c060",
+        "statusbar_bg": "#1e1e1e", "statusbar_text": "#cccccc",
+        "log_bg": "#1e1e1e", "log_text": "#d4d4d4",
+        "dropzone_bg": "#232323", "dropzone_border": "#666",
+        "disabled_text": "#777", "disabled_bg": "#333",
+        "scrollbar_bg": "#1e1e1e", "scrollbar_handle": "#555",
+        "spinbox_arrow": "#e8e8e8",
+    },
+    "light": {
+        "bg": "#f3f3f3", "surface": "#e6e6e6", "surface_hover": "#d9d9d9",
+        "text": "#1e1e1e", "muted": "#666", "border": "#c4c4c4",
+        "input_bg": "#ffffff", "progress_bg": "#e4e4e4",
+        "list_bg": "#ffffff", "list_selected": "#cde6cd",
+        "groupbox_border": "#c8c8c8", "groupbox_title": "#8a6d1a",
+        "statusbar_bg": "#e9e9e9", "statusbar_text": "#444",
+        "log_bg": "#fafafa", "log_text": "#2a2a2a",
+        "dropzone_bg": "#ededed", "dropzone_border": "#b5b5b5",
+        "disabled_text": "#a5a5a5", "disabled_bg": "#e9e9e9",
+        "scrollbar_bg": "#e4e4e4", "scrollbar_handle": "#b5b5b5",
+        "spinbox_arrow": "#1e1e1e",
+    },
+}
+
+
+def theme_colors(theme: str) -> dict:
+    """Return the color dict for a theme (dark is the default)."""
+    return THEMES.get(theme, THEMES["dark"])
+
+
+def build_qss(theme: str) -> str:
+    """Build the app-level QSS string for a theme."""
+    c = theme_colors(theme)
+    return f"""
+        QMainWindow {{ background: {c['bg']}; color: {c['text']}; }}
+        QWidget {{ background: {c['bg']}; color: {c['text']}; }}
+        QGroupBox {{ font-weight: bold; margin-top: 8px; border: 1px solid {c['groupbox_border']}; border-radius: 6px; padding: 10px 8px 8px 8px; }}
+        QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 4px; color: {c['groupbox_title']}; }}
+        QPushButton {{ padding: 6px 14px; border-radius: 5px; border: 1px solid {c['border']}; background: {c['surface']}; color: {c['text']}; }}
+        QPushButton:hover {{ background: {c['surface_hover']}; }}
+        QPushButton:disabled {{ color: {c['disabled_text']}; background: {c['disabled_bg']}; }}
+        QProgressBar {{ border: 1px solid {c['border']}; border-radius: 4px; text-align: center; background: {c['progress_bg']}; color: {c['text']}; }}
+        QProgressBar::chunk {{ background: #2ea02e; border-radius: 3px; }}
+        QListWidget {{ border: 1px solid {c['border']}; border-radius: 5px; background: {c['list_bg']}; color: {c['text']}; }}
+        QListWidget::item {{ padding: 4px; }}
+        QListWidget::item:selected {{ background: {c['list_selected']}; color: {c['text']}; }}
+        QLineEdit, QComboBox, QSpinBox {{ padding: 4px; border: 1px solid {c['border']}; border-radius: 4px; background: {c['input_bg']}; color: {c['text']}; }}
+        QComboBox::drop-down {{ border: none; }}
+        QComboBox QAbstractItemView {{ background: {c['input_bg']}; color: {c['text']}; selection-background-color: {c['list_selected']}; }}
+        QCheckBox {{ color: {c['text']}; }}
+        QLabel {{ color: {c['text']}; }}
+        QStatusBar {{ background: {c['statusbar_bg']}; color: {c['statusbar_text']}; }}
+        QScrollBar:vertical {{ background: {c['scrollbar_bg']}; width: 10px; }}
+        QScrollBar::handle:vertical {{ background: {c['scrollbar_handle']}; border-radius: 5px; min-height: 20px; }}
+        QScrollBar::handle:horizontal {{ background: {c['scrollbar_handle']}; border-radius: 5px; min-width: 20px; }}
+    """
+
 # ─── Settings persistence (shared: pdfs_to_epub.settings) ───
 
 # ─── Hardware detection (shared: pdfs_to_epub.hardware) ───
@@ -97,6 +163,7 @@ class ConversionWorker(QThread):
             self.finished.emit(0, 0, 0)
             return
 
+        self._apply_theme()
         cpu_cores = detect_cpu_cores()
         progress = load_progress(self.output_dir)
         self.log.emit(f"Processing {total} PDF(s) with parallel workers: {self.settings['parallel']}")
@@ -328,14 +395,20 @@ class SettingsDialog(QDialog):
 
 
 class DroppableFrame(QFrame):
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, theme: str = "dark") -> None:
         # Drop zone: accepts dragged PDFs/folders and forwards them to the main window
         super().__init__(parent)
         self.setAcceptDrops(True)
         self.setFrameStyle(QFrame.StyledPanel | QFrame.Sunken)
         self.setMinimumHeight(90)
+        self.theme = theme
+        self._restyle()
+
+    def _restyle(self) -> None:
+        """Apply the current theme's colors."""
+        c = theme_colors(self.theme)
         self.setStyleSheet(
-            "QFrame { background: #232323; border: 2px dashed #666; border-radius: 8px; }")
+            f"QFrame {{ background: {c['dropzone_bg']}; border: 2px dashed {c['dropzone_border']}; border-radius: 8px; }}")
     def dragEnterEvent(self, event) -> None:
         """Accept the drop if the drag carries URLs (files/folders)."""
         if event.mimeData().hasUrls():
@@ -373,6 +446,8 @@ class MainWindow(QMainWindow):
         self.pdfs: list[Path] = []
         self.settings = load_settings()
         self.worker: ConversionWorker | None = None
+        self.theme = self.settings.get("theme", "dark")
+        self._theme_widgets: list[tuple] = []  # (widget, style_fn) for theme re-apply
 
         self._build_ui()
         self._refresh_convert_button()
@@ -396,6 +471,11 @@ class MainWindow(QMainWindow):
         header.addWidget(title)
         header.addStretch()
 
+        self.btn_theme = QPushButton("☀ Light" if self.theme == "dark" else "🌙 Dark")
+        self.btn_theme.setFixedWidth(88)
+        self.btn_theme.clicked.connect(self._toggle_theme)
+        header.addWidget(self.btn_theme)
+
         self.btn_settings = QPushButton("⚙ Settings")
         self.btn_settings.clicked.connect(self._open_settings)
         header.addWidget(self.btn_settings)
@@ -415,17 +495,20 @@ class MainWindow(QMainWindow):
         if gpu in ("unknown", ""):
             gpu = "no GPU"
         info = QLabel(f"CPU: {cores} cores  |  RAM: {ram} MB  |  GPU: {gpu} ({vram} MB VRAM)")
-        info.setStyleSheet("color: #aaa; font-size: 11px;")
+        self._register_theme_widget(info, lambda: f"color: {theme_colors(self.theme)['muted']}; font-size: 11px;")
+        self.info_label = info
         root.addWidget(info)
 
         # Drop zone
-        self.drop_zone = DroppableFrame()
+        self.drop_zone = DroppableFrame(parent=None, theme=self.theme)
+        self._register_theme_widget(self.drop_zone, lambda: None)  # restyled via _restyle()
         # Drag & drop area
         drop_layout = QVBoxLayout(self.drop_zone)
         drop_label = QLabel("Drag & drop PDFs or folders here")
         drop_label.setAlignment(Qt.AlignCenter)
         drop_label.setFont(QFont("Sans", 13, QFont.Bold))
-        drop_label.setStyleSheet("color: #aaa;")
+        self._register_theme_widget(drop_label, lambda: f"color: {theme_colors(self.theme)['muted']};")
+        self.drop_label = drop_label
         drop_layout.addWidget(drop_label)
         root.addWidget(self.drop_zone)
 
@@ -480,7 +563,7 @@ class MainWindow(QMainWindow):
         # Current file progress
         self.current_label = QLabel("No file selected")
         # Per-file progress
-        self.current_label.setStyleSheet("color: #e8e8e8;")
+        self._register_theme_widget(self.current_label, lambda: f"color: {theme_colors(self.theme)['text']};")
         root.addWidget(self.current_label)
         self.current_bar = QProgressBar()
         self.current_bar.setRange(0, 100)
@@ -495,7 +578,7 @@ class MainWindow(QMainWindow):
         self.log_view = QTextEdit()
         self.log_view.setReadOnly(True)
         self.log_view.setFont(QFont("Monospace", 9))
-        self.log_view.setStyleSheet("background: #1e1e1e; color: #d4d4d4;")
+        self._register_theme_widget(self.log_view, lambda: f"background: {theme_colors(self.theme)['log_bg']}; color: {theme_colors(self.theme)['log_text']};")
         log_layout.addWidget(self.log_view)
         self.log_group = log_group
         self.log_view_visible = False
@@ -568,6 +651,38 @@ class MainWindow(QMainWindow):
         self.current_label.setText("No file selected")
         self.status.showMessage("Idle")
         self._refresh_convert_button()
+
+    def _register_theme_widget(self, widget, style_fn) -> None:
+        """Track a widget whose inline stylesheet depends on the theme."""
+        style = style_fn()
+        if style:
+            widget.setStyleSheet(style)
+        self._theme_widgets.append((widget, style_fn))
+
+    def _apply_theme(self) -> None:
+        """Re-apply the app stylesheet and theme-aware inline styles."""
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(build_qss(self.theme))
+        for widget, style_fn in self._theme_widgets:
+            if widget is self.drop_zone:
+                widget.theme = self.theme
+                widget._restyle()
+                continue
+            style = style_fn()
+            if style:
+                widget.setStyleSheet(style)
+        self.drop_label.setStyleSheet(f"color: {theme_colors(self.theme)['muted']};")
+        self.drop_zone._restyle()
+
+    def _toggle_theme(self) -> None:
+        """Switch dark/light, persist, and re-apply immediately."""
+        self.theme = "light" if self.theme == "dark" else "dark"
+        self.settings["theme"] = self.theme
+        save_settings(self.settings)
+        self._apply_theme()
+        self.btn_theme.setText("☀ Light" if self.theme == "dark" else "🌙 Dark")
+        self._log(f"Theme: {self.theme}")
 
     def _refresh_convert_button(self) -> None:
         # Idle: Convert enabled only when the queue is non-empty
@@ -827,35 +942,14 @@ def _ensure_marker_in_path() -> None:
 
 
 def main() -> None:
-    # Create the QApplication and apply the dark stylesheet
+    # Create the QApplication and apply the configured theme
     app = QApplication(sys.argv)
     app.setApplicationName("PDFs to EPUB")
     app.setOrganizationName("markerpdf")
 
-    # Dark stylesheet (matches dark GTK theme)
-    app.setStyleSheet("""
-        QMainWindow { background: #2b2b2b; color: #e8e8e8; }
-        QWidget { background: #2b2b2b; color: #e8e8e8; }
-        QGroupBox { font-weight: bold; margin-top: 8px; border: 1px solid #444; border-radius: 6px; padding: 10px 8px 8px 8px; }
-        QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 4px; color: #f0c060; }
-        QPushButton { padding: 6px 14px; border-radius: 5px; border: 1px solid #555; background: #3a3a3a; color: #e8e8e8; }
-        QPushButton:hover { background: #4a4a4a; }
-        QPushButton:disabled { color: #777; background: #333; }
-        QProgressBar { border: 1px solid #555; border-radius: 4px; text-align: center; background: #1e1e1e; color: #e8e8e8; }
-        QProgressBar::chunk { background: #2ea02e; border-radius: 3px; }
-        QListWidget { border: 1px solid #555; border-radius: 5px; background: #1e1e1e; color: #e8e8e8; }
-        QListWidget::item { padding: 4px; }
-        QListWidget::item:selected { background: #2e5e2e; color: #ffffff; }
-        QLineEdit, QComboBox, QSpinBox { padding: 4px; border: 1px solid #555; border-radius: 4px; background: #1e1e1e; color: #e8e8e8; }
-        QComboBox::drop-down { border: none; }
-        QComboBox QAbstractItemView { background: #1e1e1e; color: #e8e8e8; selection-background-color: #2e5e2e; }
-        QCheckBox { color: #e8e8e8; }
-        QLabel { color: #e8e8e8; }
-        QStatusBar { background: #1e1e1e; color: #cccccc; }
-        QScrollBar:vertical { background: #1e1e1e; width: 10px; }
-        QScrollBar::handle:vertical { background: #555; border-radius: 5px; min-height: 20px; }
-        QScrollBar::handle:horizontal { background: #555; border-radius: 5px; min-width: 20px; }
-    """)
+    settings = load_settings()
+    theme = settings.get("theme", "dark")
+    app.setStyleSheet(build_qss(theme))
 
     _ensure_marker_in_path()
     win = MainWindow()

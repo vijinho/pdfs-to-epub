@@ -16,6 +16,12 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- GUI: light/dark theme toggle — a header button (`☀ Light` / `🌙 Dark`)
+  flips between two themes immediately and persists `theme` to `settings.yaml`
+  (default `dark`). Both themes are built from a single color dict; inline
+  styles (info bar, drop zone, drop label, current-file label, log console)
+  are re-applied on toggle.
+
 - CLI: new `--json` flag — emits a machine-readable JSON summary to stdout
   (`total`/`converted`/`skipped`/`failed`/`window_count` + per-PDF status +
   failures list) for scripting. Human-readable output is suppressed; warnings

@@ -43,6 +43,7 @@ DEFAULTS = {
     "save_logs": False,
     "log_file": "",
     "keep_markdown": True,
+    "theme": "dark",
 }
 
 
@@ -62,6 +63,7 @@ def default_settings() -> dict:
         "save_logs": False,
         "log_file": "",
         "keep_markdown": True,
+        "theme": "dark",
     }
 
 
@@ -103,6 +105,7 @@ def validate_settings(raw) -> dict:
         "save_logs": _bool(raw.get("save_logs"), defaults["save_logs"]),
         "log_file": _str(raw.get("log_file"), ""),
         "keep_markdown": _bool(raw.get("keep_markdown"), True),
+        "theme": raw.get("theme") if raw.get("theme") in ("dark", "light") else "dark",
     }
 
 
