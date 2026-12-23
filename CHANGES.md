@@ -16,6 +16,10 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- Both CLI and GUI now use `settings.yaml` for default values (parallel, DPI,
+  detector batch size, output folder). The file was renamed from
+  `pdfs-to-epub-gui-settings.yaml` to `settings.yaml`. CLI precedence:
+  CLI option > environment variable > `settings.yaml` > auto-detection.
 - CLI: orchestration moved from bash into `lib/pipeline.py` (shared with the GUI).
   `pdfs-to-epub.sh` is now a thin wrapper — conda activation, window-pausing, and
   background EPUB jobs only. Hardware detection delegated to `lib/hardware.py`

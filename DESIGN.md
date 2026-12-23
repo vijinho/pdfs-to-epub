@@ -47,7 +47,7 @@ PDFs are processed **serially** to keep GPU memory predictable.
 | Output layout | Markdown in `<source>/output/subdir/<base>/<base>.md`; EPUB next to source PDF | Markdown in `<output>/<base>/<base>/<base>.md`; EPUB in `<base>/` subfolder next to source PDF |
 | EPUB job | Background process | Synchronous inside the worker thread |
 | Window pause | Active (`wait_for_window`, sleeps until midnight) | Warning dialog when outside the window (no sleep) |
-| Settings persistence | Environment variables | YAML file (`pdfs-to-epub-gui-settings.yaml`) |
+| Settings persistence | `settings.yaml` (shared with the GUI) | YAML file (`settings.yaml`) |
 | PDF discovery | `find` on a directory | Drag & drop, or folder selection |
 | Error handling | `|| true` tolerant; failures logged | Signals emitted; failures logged |
 | Intermediate files | Kept by default | Deletable via "Keep?" dialog |
@@ -338,7 +338,9 @@ emit finished(converted, skipped, failed)
 | Save logs | checkbox | ❌ |
 | Log file | text field + Browse… button | `<source>/pdfs-to-epub.log` |
 
-Settings persist to `pdfs-to-epub-gui-settings.yaml` on save and on close. The GUI does **not** sleep like the CLI — it shows a warning dialog when the current hour is outside the configured window (Start/Stop Hour 00–23); the CLI sleeps until midnight via `wait_for_window`.
+Settings persist to `settings.yaml` on save and on close. The CLI reads the
+same `settings.yaml` for default values (parallel, DPI, detector batch size,
+output folder); precedence is CLI option > environment variable > `settings.yaml` > auto-detection. The GUI does **not** sleep like the CLI — it shows a warning dialog when the current hour is outside the configured window (Start/Stop Hour 00–23); the CLI sleeps until midnight via `wait_for_window`.
 
 **Drag & drop / file selection:**
 - **Drop zone:** accepts `.pdf` files and folders. Folders are recursively scanned.

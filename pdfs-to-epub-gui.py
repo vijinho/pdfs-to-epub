@@ -44,7 +44,7 @@ from PySide6.QtWidgets import (
 from lib.hardware import detect_cpu_cores
 from lib.metadata import extract_pdf_meta, inject_metadata
 
-SETTINGS_FILE = Path(__file__).resolve().parent / "pdfs-to-epub-gui-settings.yaml"
+SETTINGS_FILE = Path(__file__).resolve().parent / "settings.yaml"
 CONDA_ENV = "markerpdf"
 
 # ─── Settings persistence ───

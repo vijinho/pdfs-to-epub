@@ -134,6 +134,7 @@ HELP
 WINDOW="off"
 PARALLEL=""
 DPI=96
+DPI_EXPLICIT=false
 DETECTOR_BATCH_SIZE=""
 OUTPUT_ARG=""
 DRY_RUN=false
@@ -159,10 +160,12 @@ while [[ $# -gt 0 ]]; do
             ;;
         --dpi)
             DPI="${2:?--dpi requires a number}"
+            DPI_EXPLICIT=true
             shift 2
             ;;
         --dpi=*)
             DPI="${1#*=}"
+            DPI_EXPLICIT=true
             shift
             ;;
         --detector-batch-size)
@@ -240,18 +243,32 @@ HW_BATCH=$(python3 -c "import json,sys; print(json.loads(sys.argv[1])['detector_
 ENV_SURYA_PARALLEL="${SURYA_INFERENCE_PARALLEL:-}"
 ENV_DETECTOR_BATCH_SIZE="${DETECTOR_BATCH_SIZE:-}"
 
+# Shared settings.yaml defaults (gitignored) — CLI option > env var > settings.yaml > auto-detect
+SETTINGS_JSON="$(python3 -m lib.pipeline --settings 2>/dev/null)"
+SETTINGS_PARALLEL=$(python3 -c "import json,sys; v=json.loads(sys.argv[1])['parallel']; print(v if v else '')" "$SETTINGS_JSON")
+SETTINGS_DPI=$(python3 -c "import json,sys; v=json.loads(sys.argv[1])['dpi']; print(v if v else '')" "$SETTINGS_JSON")
+SETTINGS_BATCH=$(python3 -c "import json,sys; v=json.loads(sys.argv[1])['detector_batch_size']; print(v if v else '')" "$SETTINGS_JSON")
+SETTINGS_OUTPUT=$(python3 -c "import json,sys; print(json.loads(sys.argv[1])['output_dir'] or '')" "$SETTINGS_JSON")
+
 if [[ -z "$PARALLEL" && -n "$ENV_SURYA_PARALLEL" ]]; then
     PARALLEL="$ENV_SURYA_PARALLEL"
-fi
-if [[ -z "$PARALLEL" ]]; then
+elif [[ -z "$PARALLEL" && -n "$SETTINGS_PARALLEL" ]]; then
+    PARALLEL="$SETTINGS_PARALLEL"
+elif [[ -z "$PARALLEL" ]]; then
     PARALLEL="$HW_PARALLEL"
 fi
 
 if [[ -z "$DETECTOR_BATCH_SIZE" && -n "$ENV_DETECTOR_BATCH_SIZE" ]]; then
     DETECTOR_BATCH_SIZE="$ENV_DETECTOR_BATCH_SIZE"
-fi
-if [[ -z "$DETECTOR_BATCH_SIZE" ]]; then
+elif [[ -z "$DETECTOR_BATCH_SIZE" && -n "$SETTINGS_BATCH" ]]; then
+    DETECTOR_BATCH_SIZE="$SETTINGS_BATCH"
+elif [[ -z "$DETECTOR_BATCH_SIZE" ]]; then
     DETECTOR_BATCH_SIZE="$HW_BATCH"
+fi
+
+# DPI: CLI option > settings.yaml > 96
+if [[ -z "$DPI_EXPLICIT" && -n "$SETTINGS_DPI" ]]; then
+    DPI="$SETTINGS_DPI"
 fi
 
 # Thread counts — respect existing env vars, otherwise use all cores
@@ -296,7 +313,10 @@ fi
 # Resolve SOURCE_DIR to an absolute path
 SOURCE_DIR="$(cd "$SOURCE_DIR" && pwd)"
 
-# Default: Markdown files in a subfolder "output" within the source folder
+# Default: settings.yaml output_dir > subfolder "output" within the source folder
+if [[ -z "$OUTPUT_DIR" && -n "$SETTINGS_OUTPUT" ]]; then
+    OUTPUT_DIR="$SETTINGS_OUTPUT"
+fi
 if [[ -z "$OUTPUT_DIR" ]]; then
     OUTPUT_DIR="$SOURCE_DIR/output"
 fi
@@ -309,7 +329,7 @@ fi
 
 # Whether an explicit output folder was given (controls EPUB location)
 EXPLICIT_OUTPUT=false
-if [[ -n "${2:-}" || -n "$OUTPUT_ARG" ]]; then
+if [[ -n "${2:-}" || -n "$OUTPUT_ARG" || -n "$SETTINGS_OUTPUT" ]]; then
     EXPLICIT_OUTPUT=true
 fi
 

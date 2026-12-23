@@ -62,13 +62,17 @@ sudo apt-get install epubcheck
 ./launch-gui.sh
 ```
 
-Drag & drop PDFs/folders onto the drop zone (or use Add PDFs… / Add Folder…), press Convert, and watch progress bars and a log console (hidden by default — click "Show Log"). EPUBs are saved in a `<base>/` subfolder next to the source PDFs. Settings persist to `pdfs-to-epub-gui-settings.yaml`. The settings dialog lets you toggle "Run During Set Hours?" (unchecked by default; Start/Stop Hour rows hidden when unchecked), set parallel workers, detector batch size, DPI (dropdown: 50, 64, 96, 128, 150, 200, 300, 400, 500, 600, 1200), output folder, and optionally save logs (Log file row appears only when "Save logs:" is checked).
+Drag & drop PDFs/folders onto the drop zone (or use Add PDFs… / Add Folder…), press Convert, and watch progress bars and a log console (hidden by default — click "Show Log"). EPUBs are saved in a `<base>/` subfolder next to the source PDFs. Settings persist to `settings.yaml`. The settings dialog lets you toggle "Run During Set Hours?" (unchecked by default; Start/Stop Hour rows hidden when unchecked), set parallel workers, detector batch size, DPI (dropdown: 50, 64, 96, 128, 150, 200, 300, 400, 500, 600, 1200), output folder, and optionally save logs (Log file row appears only when "Save logs:" is checked).
 
 ### Bash CLI
 
 ```bash
 ./pdfs-to-epub.sh [options] <source_dir> [output_dir]
 ```
+
+Default values come from `settings.yaml` (gitignored) — the same file the GUI
+uses. Precedence: CLI option > environment variable > `settings.yaml` >
+auto-detection.
 
 | Argument | Description | Default |
 |----------|-------------|---------|

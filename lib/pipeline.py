@@ -475,6 +475,37 @@ def hardware_json() -> dict:
     }
 
 
+def settings_json() -> dict:
+    """Return the shared settings.yaml defaults as a dict.
+
+    Reads <repo>/settings.yaml (gitignored) and returns the keys the CLI
+    uses: parallel, dpi, detector_batch_size, output_dir. Missing or invalid
+    values are omitted.
+    """
+    import yaml
+
+    settings_file = Path(__file__).resolve().parent.parent / "settings.yaml"
+    raw = {}
+    try:
+        if settings_file.exists():
+            raw = yaml.safe_load(settings_file.read_text(encoding="utf-8")) or {}
+    except Exception:
+        raw = {}
+
+    def _int(v):
+        try:
+            return int(v)
+        except Exception:
+            return None
+
+    return {
+        "parallel": _int(raw.get("parallel")),
+        "dpi": _int(raw.get("dpi")),
+        "detector_batch_size": _int(raw.get("detector_batch_size")),
+        "output_dir": str(raw.get("output_dir") or "").strip(),
+    }
+
+
 def cli_main(argv: List[str] = None) -> int:
     """CLI entry point for the CLI orchestration.
 
@@ -489,6 +520,7 @@ def cli_main(argv: List[str] = None) -> int:
 
     parser = argparse.ArgumentParser(description="pdfs-to-epub CLI orchestration")
     parser.add_argument("--detect", action="store_true", help="Print hardware detection JSON and exit")
+    parser.add_argument("--settings", action="store_true", help="Print settings.yaml defaults JSON and exit")
     parser.add_argument("--list", action="store_true", help="Print PDF list JSON and exit")
     parser.add_argument("--pdf", type=Path, help="Single PDF to process")
     parser.add_argument("--source", type=Path, help="Source directory")
@@ -504,6 +536,10 @@ def cli_main(argv: List[str] = None) -> int:
 
     if args.detect:
         print(json.dumps(hardware_json()))
+        return 0
+
+    if args.settings:
+        print(json.dumps(settings_json()))
         return 0
 
     if args.list:

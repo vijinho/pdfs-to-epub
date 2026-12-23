@@ -1,6 +1,6 @@
 output/
 samples/*.pdf
-pdfs-to-epub-gui-settings.yaml
+settings.yaml
 __pycache__/
 BUGS.md
 REFACTORING.md
