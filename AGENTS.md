@@ -41,6 +41,15 @@ changes.
 - The `sleep` in `wait_for_window` is intentional — do not remove it.
 - `CONDA_DEFAULT_ENV` is read-only (detect the active env).
 
+## Stalled / looping agents (repeating condition)
+
+When an agent cannot complete the last prompt because of a repeating condition — the same error recurring, an infinite loop, a command failing the same way on every attempt — it must not silently retry or loop indefinitely. Instead:
+
+1. **Stop the failing action** — do not re-run the same command a third time without a new hypothesis.
+2. **Describe in multiple steps exactly what was being tried** — the exact command/action, the exact error or output, and how many times it was attempted.
+3. **Suggest how the issue might be fixed** — concrete, actionable options (e.g. "check X," "change Y," "the tool is broken, fall back to Z").
+4. **Present the solution and prompt the user** — ask the user to choose one of: **cancel/undo the last prompt**, **attempt the suggested fix**, or **do nothing further**. Do not proceed past this point without the user's answer.
+
 ## Bug handling (BUGS.md)
 
 - `BUGS.md` is local-only (gitignored). Bugs are tracked one entry per bug, unique number (B1, B2, ...), grouped by severity (Critical / High / Medium / Low) and by file.
