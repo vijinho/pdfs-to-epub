@@ -90,6 +90,8 @@ When an agent cannot complete the last prompt because of a repeating condition �
 
 See [`DESIGN.md`](DESIGN.md) for the unified design reference covering the implementation. It is written in plain English pseudo-code, not a programming language — read it as prose, not as code.
 
+**Rule:** any change to the GUI (`pdfs-to-epub-gui.py`) must be reflected in `DESIGN.md` in the same change — update the architecture, entry sequence, worker loop, button/state behavior, and error-handling table as needed. A GUI change that leaves `DESIGN.md` stale is not complete.
+
 ## Project overview
 
 `pdfs-to-epub` converts PDFs to Markdown + EPUB books: conda activation → hardware detection → OCR → metadata injection → EPUB generation → summary.

@@ -67,9 +67,19 @@ class ConversionWorker(QThread):
         self.output_dir = output_dir
         self.settings = settings
         self._cancel = threading.Event()
+        self._pause = threading.Event()
 
     def cancel(self) -> None:
         self._cancel.set()
+
+    def pause(self) -> None:
+        self._pause.set()
+
+    def resume(self) -> None:
+        self._pause.clear()
+
+    def is_paused(self) -> bool:
+        return self._pause.is_set()
 
     def run(self) -> None:
         """Run the conversion pipeline using the shared lib.pipeline module."""
@@ -92,6 +102,12 @@ class ConversionWorker(QThread):
 
         try:
             for idx, pdf in enumerate(pdfs, 1):
+                # Pause between files: wait until resumed or cancelled
+                while self._pause.is_set():
+                    if self._cancel.is_set():
+                        self.log.emit("Cancellation requested — stopping.")
+                        break
+                    self._pause.wait(0.1)
                 if self._cancel.is_set():
                     self.log.emit("Cancellation requested — stopping.")
                     break
@@ -339,6 +355,7 @@ class MainWindow(QMainWindow):
         self.worker: ConversionWorker | None = None
 
         self._build_ui()
+        self._refresh_convert_button()
         self._log("Ready. Drag & drop PDFs or folders onto the drop zone, or use the buttons.")
 
     # ── UI construction ──
@@ -411,7 +428,7 @@ class MainWindow(QMainWindow):
         self.btn_convert = QPushButton("▶ Convert")
         self.btn_convert.setFont(QFont("Sans", 12, QFont.Bold))
         self.btn_convert.setStyleSheet("background: #2ea02e; color: white; padding: 8px 22px; border-radius: 6px; border: 1px solid #2ea02e;")
-        self.btn_convert.clicked.connect(self._start_conversion)
+        self.btn_convert.clicked.connect(self._on_convert_clicked)
         btn_row.addWidget(self.btn_convert)
         self.btn_cancel = QPushButton("Cancel")
         self.btn_cancel.setEnabled(False)
@@ -493,6 +510,7 @@ class MainWindow(QMainWindow):
         self.pdfs.append(pdf)
         item = QListWidgetItem(str(pdf))
         self.file_list.addItem(item)
+        self._refresh_convert_button()
 
     def _add_files(self) -> None:
         """Pick one or more PDFs via the file dialog and add them."""
@@ -519,6 +537,7 @@ class MainWindow(QMainWindow):
         for item in selected:
             self.file_list.takeItem(self.file_list.row(item))
         self.status.showMessage(f"Removed {len(selected_paths)} file(s)")
+        self._refresh_convert_button()
 
     def _clear_list(self) -> None:
         """Clear the PDF list and reset progress/status."""
@@ -528,6 +547,14 @@ class MainWindow(QMainWindow):
         self.current_bar.setValue(0)
         self.current_label.setText("No file selected")
         self.status.showMessage("Idle")
+        self._refresh_convert_button()
+
+    def _refresh_convert_button(self) -> None:
+        # Idle: Convert enabled only when the queue is non-empty
+        if self.worker and self.worker.isRunning():
+            return
+        self.btn_convert.setText("▶ Convert")
+        self.btn_convert.setEnabled(bool(self.pdfs))
 
     # ── Settings ──
 
@@ -553,6 +580,22 @@ class MainWindow(QMainWindow):
             "Optional: epubcheck, pypdfium2.")
 
     # ── Conversion ──
+
+    def _on_convert_clicked(self) -> None:
+        # Toggle: idle -> start, running -> pause, paused -> resume
+        if self.worker and self.worker.isRunning():
+            if self.worker.is_paused():
+                self.worker.resume()
+                self.btn_convert.setText("Processing…")
+                self.status.showMessage("Converting…")
+                self._log("Resumed.")
+            else:
+                self.worker.pause()
+                self.btn_convert.setText("▶ Resume")
+                self.status.showMessage("Paused")
+                self._log("Paused — will resume between files.")
+            return
+        self._start_conversion()
 
     def _start_conversion(self) -> None:
         # Validate, enforce running-hours window, and launch the worker
@@ -590,8 +633,9 @@ class MainWindow(QMainWindow):
             out = self.pdfs[0].parent / "output"
         out.mkdir(parents=True, exist_ok=True)
 
-        # Disable Convert, enable Cancel, reset progress
-        self.btn_convert.setEnabled(False)
+        # Set button to Processing, enable Cancel, reset progress
+        self.btn_convert.setEnabled(True)
+        self.btn_convert.setText("Processing…")
         self.btn_cancel.setEnabled(True)
         self.overall_bar.setMaximum(len(self.pdfs))
         self.overall_bar.setValue(0)
@@ -654,7 +698,8 @@ class MainWindow(QMainWindow):
 
     def _on_finished(self, converted: int, skipped: int, failed: int) -> None:
         """Re-enable Convert, report the outcome, and ask about keeping Markdown."""
-        self.btn_convert.setEnabled(True)
+        self.btn_convert.setText("▶ Convert")
+        self.btn_convert.setEnabled(bool(self.pdfs))
         self.btn_cancel.setEnabled(False)
         cancelled = self.worker is not None and self.worker._cancel.is_set()
         if cancelled:

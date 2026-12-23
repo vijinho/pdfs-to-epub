@@ -52,6 +52,7 @@ PDFs are processed **serially** to keep GPU memory predictable.
 | Error handling | `|| true` tolerant; failures logged | Signals emitted; failures logged |
 | Intermediate files | Kept by default | Deletable via "Keep?" dialog |
 | File list | N/A | List widget with extended selection |
+| Pause/Resume | N/A | Convert button toggles pause/resume (between files) |
 
 ---
 
@@ -164,7 +165,7 @@ else:
 | Metadata injection failure | Logged as `[WARN]`, not fatal |
 | Cancelled during run | Worker emits `finished`, conversion stops |
 | No PDFs added | Warning dialog, no conversion started |
-| Conversion already running | Convert button disabled |
+| Conversion already running | Convert button toggles pause/resume (between files) |
 
 ### Output layout
 
@@ -277,7 +278,7 @@ App starts → MainWindow with:
   - hardware info bar
   - droppable zone (drag & drop)
   - file list (a list widget with extended selection)
-  - controls (Add PDFs, Add Folder, Remove, Clear, Convert, Cancel)
+  - controls (Add PDFs, Add Folder, Remove, Clear, Convert/Pause/Resume, Cancel)
   - progress bar
   - log console (a text area, hideable)
   → start ConversionWorker (a background thread)
@@ -294,7 +295,7 @@ loop until the "Convert" button is pressed
   validate that PDFs were added
   resolve the output folder (or use the default from the first PDF's folder)
   start ConversionWorker(pdf_list, settings)
-  wait for the worker to finish
+  wait for the worker to finish (user can pause/resume between files via the Convert button)
   summary dialog → the user chooses to keep or delete the intermediate Markdown files
 ```
 
@@ -302,6 +303,9 @@ loop until the "Convert" button is pressed
 
 ```
 for each PDF (indexed):
+  while paused:                       # pause is between files only
+    if cancelled: break
+    wait 0.1 s                        # re-check cancel/pause periodically
   if cancelled: break
   emit file_started(pdf.name, index+1)
   base = the PDF's filename without extension
@@ -322,6 +326,11 @@ for each PDF (indexed):
   emit overall_progress(index+1, total)
 emit finished(converted, skipped, failed)
 ```
+
+**Pause/Resume:**
+- The Convert button is a single toggle: idle → "▶ Convert" (enabled only when the queue is non-empty); running → "Processing…" (click pauses); paused → "▶ Resume" (click resumes); finished → back to "▶ Convert".
+- Pause is between files only: the current file runs to completion, then the worker waits (re-checking cancel every 0.1 s) until resumed. Cancel still works during pause.
+- The worker holds a `_pause` event; the UI sets/clears it via `pause()` / `resume()`.
 
 **Key difference from the CLI:** the worker runs synchronously — EPUB generation is not spawned as a background process, so the log stays ordered and the progress bar reflects completion accurately.
 
