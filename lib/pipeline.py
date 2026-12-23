@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Optional, List, Tuple
 
 # Local imports
-from .hardware import detect_vram_mb, detect_cpu_cores
+from .hardware import detect_vram_mb, detect_cpu_cores, auto_parallel, auto_batch_size
 from .marker import run_marker_single
 from .epub import make_epub
 from .metadata import extract_pdf_meta, inject_metadata
