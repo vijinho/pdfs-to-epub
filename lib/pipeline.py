@@ -17,7 +17,7 @@ import json
 import logging
 import shutil
 from pathlib import Path
-from typing import Optional, List, Tuple
+from typing import Optional, List
 
 # Local imports
 from .hardware import detect_vram_mb, detect_cpu_cores, auto_parallel, auto_batch_size
@@ -240,44 +240,6 @@ def run_full_pipeline(
         "md_file": str(md_file.relative_to(output_dir)),
         "epub_file": str(epub_file.name),
     }
-
-
-def run_pipeline_parallel(
-    pdf_files: list[Path],
-    output_dir: Path,
-    parallel: int,
-    dpi: int,
-    detector_batch_size: int,
-    cpu_cores: int,
-) -> Tuple[list, int]:
-    """Run the pipeline in parallel across multiple file lists.
-
-    Args:
-        pdf_files: List of PDF file paths.
-        output_dir: Directory for intermediate Markdown output.
-        parallel: Number of parallel threads.
-        dpi: OCR/resolution DPI.
-        detector_batch_size: Pages per detection batch.
-        cpu_cores: Number of CPU cores for CPU fallback.
-
-    Returns:
-        Tuple of (list of results, total_skipped).
-    """
-    skipped = 0
-    results = []
-
-    for pdf in pdf_files:
-        base = pdf.stem
-        md_file = output_dir / base / base / f"{base}.md"
-
-        if md_file.exists():
-            skipped += 1
-            continue
-
-        result = run_single_pdf(pdf, output_dir, parallel, dpi, detector_batch_size, cpu_cores)
-        results.append(result)
-
-    return results, skipped
 
 
 def main(argv: List[str] = None) -> int:

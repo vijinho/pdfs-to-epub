@@ -33,6 +33,8 @@ changes.
 
 ## Conventions
 
+- Parallel processing. `--parallel` is the inference-worker count inside marker_single (Surya), not cross-PDF parallelism. PDFs are processed serially by design: OCR is GPU-bound and Surya already parallelizes within a PDF, so running multiple PDFs concurrently would oversubscribe the GPU. Do not add a cross-PDF `--parallel` flag; if cross-PDF parallelism is ever needed, add a separate `--jobs` flag.
+
 - Comments document **why**, not **what**.
 - **Every working block of code committed must be commented.** Each function/block should carry a docstring or comment explaining what it does and why; a commit with uncommented logic is not complete.
 - Do not add dependencies beyond what's needed.

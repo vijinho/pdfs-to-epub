@@ -3,7 +3,7 @@
 def __getattr__(name):
     # Lazy imports so `python3 -m lib.pipeline` / `python3 -m lib.epub` do not
     # re-execute the module (which would trigger a RuntimeWarning)
-    if name in ("run_pipeline", "run_pipeline_parallel"):
+    if name == "run_pipeline":
         from . import pipeline
         return getattr(pipeline, name)
     if name == "make_epub":
@@ -29,7 +29,6 @@ from .settings import SETTINGS_FILE, default_settings, validate_settings, load_s
 
 __all__ = [
     "run_pipeline",
-    "run_pipeline_parallel",
     "detect_hardware",
     "detect_vram_mb",
     "detect_cpu_cores",
