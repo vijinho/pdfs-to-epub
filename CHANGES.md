@@ -16,8 +16,10 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
-_No changes yet. Add entries here as you work; at release time, rename this
-section to `## vX.Y.Z — tagged vX.Y.Z (stable branch) (YYYY-MM-DD)` and tag it._
+- Crash-resume: a `.progress.json` file in the output folder records each PDF's
+  status (`pending`/`done`/`failed`). On resume, PDFs marked `done` are skipped
+  entirely; PDFs marked `failed` or `pending` are retried; PDFs with no status
+  fall back to the Markdown-existence check. Applies to both GUI and CLI.
 
 ## v1.2.0 — tagged v1.2.0 (stable branch) (2026-12-23)
 

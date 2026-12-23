@@ -85,6 +85,7 @@ class ConversionWorker(QThread):
         """Run the conversion pipeline using the shared pdfs_to_epub.pipeline module."""
         from pdfs_to_epub.pipeline import run_single_pdf
         from pdfs_to_epub.hardware import detect_cpu_cores
+        from pdfs_to_epub.progress import load_progress, set_status
 
         pdfs = [p.resolve() for p in self.pdfs]
         # Counters for the final summary
@@ -97,6 +98,7 @@ class ConversionWorker(QThread):
             return
 
         cpu_cores = detect_cpu_cores()
+        progress = load_progress(self.output_dir)
         self.log.emit(f"Processing {total} PDF(s) with parallel workers: {self.settings['parallel']}")
         # Main conversion loop
 
@@ -112,9 +114,20 @@ class ConversionWorker(QThread):
                     self.log.emit("Cancellation requested — stopping.")
                     break
 
-                # Skip if the Markdown already exists (already converted)
+                # Resume: skip PDFs marked done; retry pending/failed;
+                # fall back to the Markdown-existence check for untracked PDFs
+                key = str(pdf)
+                status = progress.get(key)
+                if status == "done":
+                    skipped += 1
+                    self.log.emit(f"  [SKIP] {pdf.name} (already done)")
+                    self.overall_progress.emit(idx, total)
+                    continue
+
                 md_file = self.output_dir / pdf.stem / pdf.stem / f"{pdf.stem}.md"
                 if md_file.exists():
+                    # Markdown exists but no status — treat as done (current behavior)
+                    set_status(self.output_dir, key, "done")
                     skipped += 1
                     self.log.emit(f"  [SKIP] {pdf.name} (already converted)")
                     self.overall_progress.emit(idx, total)
@@ -132,6 +145,7 @@ class ConversionWorker(QThread):
 
                 if result is None:
                     failed += 1
+                    set_status(self.output_dir, key, "failed")
                     self.log.emit(f"  [FAIL]  {pdf.name}")
                     self.file_done.emit(str(pdf), False)
                     self.overall_progress.emit(idx, total)
@@ -151,6 +165,7 @@ class ConversionWorker(QThread):
 
                 epub_file = pdf.parent / pdf.stem / f"{pdf.stem}.epub"
                 self._make_epub(md_file, epub_file)
+                set_status(self.output_dir, key, "done")
 
                 self.overall_progress.emit(idx, total)
 

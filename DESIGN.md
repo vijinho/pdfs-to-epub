@@ -53,6 +53,7 @@ PDFs are processed **serially** to keep GPU memory predictable.
 | Intermediate files | Kept by default | Deletable via "Keep?" dialog |
 | File list | N/A | List widget with extended selection |
 | Pause/Resume | N/A | Convert button toggles pause/resume (between files) |
+| Crash-resume | `.progress.json` per output folder | `.progress.json` per output folder |
 
 ---
 
@@ -333,6 +334,13 @@ emit finished(converted, skipped, failed)
 - The Convert button is a single toggle: idle → "▶ Convert" (enabled only when the queue is non-empty); running → "Processing…" (click pauses); paused → "▶ Resume" (click resumes); finished → back to "▶ Convert".
 - Pause is between files only: the current file runs to completion, then the worker waits (re-checking cancel every 0.1 s) until resumed. Cancel still works during pause.
 - The worker holds a `_pause` event; the UI sets/clears it via `pause()` / `resume()`.
+
+**Crash-resume (`.progress.json`):**
+- A `.progress.json` file in the output folder records each PDF's status: `pending` / `done` / `failed`.
+- Key = absolute PDF path. The file is loaded at the start of a run and updated after each PDF.
+- Resume logic (GUI and CLI): PDFs marked `done` are skipped entirely; PDFs marked `failed` or `pending` are retried; PDFs with no status fall back to the Markdown-existence check (current behavior) — if the Markdown exists, the PDF is treated as done and marked `done`.
+- GUI: status is set to `done` after OCR + metadata + EPUB (synchronous). CLI: status is set to `done` after OCR + metadata (EPUB job launched in background) — EPUB failure is not tracked by the progress file.
+- The progress file is per output folder, not per run — a fresh run in the same output folder resumes from the same file.
 
 **Key difference from the CLI:** the worker runs synchronously — EPUB generation is not spawned as a background process, so the log stays ordered and the progress bar reflects completion accurately.
 

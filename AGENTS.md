@@ -121,6 +121,7 @@ pdfs_to_epub/             # Installable package (pip install .)
   hardware.py             # Hardware detection (GPU/CPU/RAM)
   extract_pdf_meta.py     # Standalone CLI helper: PDF metadata → YAML front matter
   settings.py             # Shared settings.yaml handling
+  progress.py             # Per-run crash-resume tracking (.progress.json)
   cli.py                  # Console script entry point (pdfs-to-epub)
 pyproject.toml            # Package metadata + console script
 samples/

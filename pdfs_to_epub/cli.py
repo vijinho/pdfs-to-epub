@@ -163,6 +163,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from .hardware import detect_cpu_cores, detect_ram_mb, detect_vram_mb
     from .pipeline import hardware_json, settings_json, find_pdfs, process_pdf
+    from .progress import load_progress, set_status
 
     # Hardware detection
     hw = hardware_json()
@@ -220,6 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     # Main processing loop
     pdfs = find_pdfs(source)
     total = len(pdfs)
+    progress = load_progress(output)
     already = sum(1 for p in pdfs if (output / p.relative_to(source).parent / p.stem / f"{p.stem}.md").exists())
 
     print("=== Phase 1: Converting PDFs to Markdown (OCR) ===")
@@ -236,6 +238,17 @@ def main(argv: list[str] | None = None) -> int:
 
     for pdf in pdfs:
         _wait_for_window(window_end_hour, args.dry_run, window_count, total, skipped)
+
+        # Resume: skip PDFs marked done; retry pending/failed;
+        # fall back to the Markdown-existence check for untracked PDFs
+        key = str(pdf)
+        status = progress.get(key)
+        if status == "done":
+            skipped += 1
+            print()
+            print("━" * 64)
+            print(f"  [SKIPPED] {pdf.relative_to(source)} (already done)")
+            continue
 
         result = process_pdf(
             pdf, source, output,
@@ -264,11 +277,13 @@ def main(argv: list[str] | None = None) -> int:
 
         if status == "skipped":
             skipped += 1
+            set_status(output, key, "done")
             print(f"  [SKIPPED] {rel_path}")
             epub_procs.append(_make_epub_bg(Path(md_file), Path(epub_file)))
             continue
 
         if status == "failed":
+            set_status(output, key, "failed")
             print(f"  [WARN]    {rel_path} — OCR failed")
             continue
 
@@ -276,6 +291,7 @@ def main(argv: list[str] | None = None) -> int:
         count += 1
         window_count += 1
         total_converted += 1
+        set_status(output, key, "done")
         print(f"  [CONVERT] {rel_path}")
         epub_procs.append(_make_epub_bg(Path(md_file), Path(epub_file)))
 

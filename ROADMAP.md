@@ -10,13 +10,9 @@ Each section is numbered, and each suggestion is numbered in order with a checkb
 - [ ] 2. Add CI. A GitHub Actions workflow running `bash -n pdfs-to-epub.sh`, `python3 -m py_compile` on all Python files, `pytest`, and a headless GUI smoke test on every push/PR.
 - [ ] 3. Linting/formatting. Add `ruff` (or `flake8` + `black`) for Python and `shellcheck` for the bash scripts, and enforce them in CI.
 
-## 2. Packaging & distribution
-
-- [ ] 5. Release automation. Tag releases from the `stable` branch automatically (e.g. via a GitHub Action on tag push) and generate release notes from `CHANGES.md`.
-
 ## 3. Features
 
-- [ ] 9. Resume / incremental runs. Skip-if-converted exists, but there is no per-PDF status file or progress checkpoint. A `.progress`/`.state` file per run would let a long batch resume after a crash.
+- [x] 9. Resume / incremental runs. Skip-if-converted exists, but there is no per-PDF status file or progress checkpoint. A `.progress`/`.state` file per run would let a long batch resume after a crash.
 - [ ] 11. GUI: per-file progress. The GUI shows overall progress; a per-file progress indicator (and a "failed files" list) would help long batches.
 - [ ] 12. GUI: drag & drop folders with subfolder preservation. The GUI flattens subfolders; an option to preserve them (like the CLI) would close the gap.
 
