@@ -70,7 +70,7 @@ changes.
 - Docstring at the top of every script.
 - Imports: stdlib → third-party → local.
 - `if __name__ == '__main__': main()`.
-- Type hints on function signatures.
+- Type hints on function signatures, and docstring examples. `lib/` functions are mostly typed but lack docstring examples; when adding or touching a `lib/` function, include a short usage example in the docstring (e.g. `>>> load_settings()`).
 - `try/except` around optional imports (e.g., `pypdfium2`).
 - Never print raw tracebacks to the user.
 - Use `pathlib` when possible.
