@@ -36,12 +36,11 @@ changes.
 - Comments document **why**, not **what**.
 - Do not add dependencies beyond what's needed.
 - The `sleep` in `wait_for_window` is intentional — do not remove it.
-- `CONDA_DEFAULT_ENV` is read-only; use it to detect the active environment.
+- `CONDA_DEFAULT_ENV` is read-only (detect the active env).
 
 ## Bug handling (BUGS.md)
 
-- This file is not to be commited to git repo!
-- Bugs are tracked in [`BUGS.md`](BUGS.md), one entry per bug with a unique   number (B1, B2, ...), grouped by severity (Critical / High / Medium / Low) and by file.
+- `BUGS.md` is local-only (gitignored). Bugs are tracked one entry per bug, unique number (B1, B2, ...), grouped by severity (Critical / High / Medium / Low) and by file.
 - When you find a bug: add it to BUGS.md with the file, symptom, and root cause. Do not fix silently — record it first.
 - When you fix a bug: tick the checkbox (`- [x]`) and update the entry with what was done. Leave unfixed bugs unchecked.
 - Non-fatal issues (e.g. epubcheck warnings) go under "Not bugs" or as an unchecked Medium entry — do not mark them fixed.
@@ -62,7 +61,7 @@ changes.
 - Capture exit codes explicitly (`|| pandoc_status=$?`) before `set -euo pipefail` clobbers it.
 - Use `10#` prefix for `date` arithmetic (`10#$H` avoids octal parsing of `08`).
 - Use `[[ ... ]]` for tests.
-- Use `find -print0 \| sort -z` for filenames with spaces.
+- Use `find -print0 | sort -z` for filenames with spaces.
 
 ## Python best practices
 
@@ -81,7 +80,7 @@ See [`DESIGN.md`](DESIGN.md) for the unified design reference covering the imple
 
 ## Project overview
 
-`pdfs-to-epub` converts PDFs to Markdown + EPUB books. It is a Bash script orchestrating: conda activation → hardware detection → OCR → metadata injection → EPUB generation → summary.
+`pdfs-to-epub` converts PDFs to Markdown + EPUB books: conda activation → hardware detection → OCR → metadata injection → EPUB generation → summary.
 
 ## Project structure
 
@@ -154,7 +153,6 @@ PY
 
 ## Dependency rules
 
-- The CLI (`pdfs-to-epub.sh`) depends on `lib/extract_pdf_meta.py` (via subprocess) and on `marker_single` / `pandoc` directly.
-- The GUI (`pdfs-to-epub-gui.py`) imports `lib.pipeline`, `lib.hardware`, `lib.metadata`, and `lib.epub`.
-- The GUI uses `pdfs-to-epub-gui-settings.yaml` (do not commit it).
+- CLI (`pdfs-to-epub.sh`): depends on `lib/extract_pdf_meta.py` (subprocess) + `marker_single` / `pandoc` directly.
+- GUI (`pdfs-to-epub-gui.py`): imports `lib.pipeline`, `lib.hardware`, `lib.metadata`, `lib.epub`; uses `pdfs-to-epub-gui-settings.yaml` (gitignored).
 

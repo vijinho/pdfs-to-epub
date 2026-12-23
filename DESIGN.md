@@ -6,35 +6,18 @@ The project consists of two implementations of the same pipeline:
 - **CLI** (`pdfs-to-epub.sh`) — a Bash orchestration script.
 - **GUI** (`pdfs-to-epub-gui.py` + `launch-gui.sh`) — a PySide6 desktop application.
 
-This document describes the shared pipeline and the CLI/GUI specific differences.
-It is written in plain English pseudo-code, not in a programming language, so it
-can be read by anyone without coding knowledge.
+This document is written in plain English pseudo-code (no programming language).
+Read the **Overview** first; the **Appendix** carries the full detail.
 
 ---
 
-## Versioning
-
-The project uses [Semantic Versioning](https://semver.org/): `vMAJOR.MINOR.PATCH`.
-Each stable release is tagged on the `stable` branch. Changes are tracked in
-`CHANGES.md`.
-
----
-
-## Shared pipeline design
+## Overview
 
 **Goal:** Convert PDFs into Markdown + EPUB3 books, fully automated.
 
-**External tools:**
-| Tool | Purpose |
-|------|---------|
-| `marker_single` (Surya) | PDF → Markdown (OCR) |
-| `pandoc` | Markdown → EPUB3 |
-| `pypdfium2` (via `lib/extract_pdf_meta.py`) | Extract PDF metadata |
-| `epubcheck` (optional) | Validate EPUB output |
-| `conda` (optional) | Environment activation |
-| `torch` (optional) | GPU acceleration |
+**External tools:** `marker_single` (Surya) → PDF → Markdown (OCR); `pandoc` → Markdown → EPUB3; `pypdfium2` → PDF metadata; `epubcheck` (optional) → EPUB validation; `conda` (optional) → env activation; `torch` (optional) → GPU acceleration.
 
-**Key constraint:** EPUB is the only deliverable shown to the user. Markdown files are intermediate.
+**Key constraint:** EPUB is the only deliverable shown to the user; Markdown is intermediate.
 
 **The pipeline, in plain words:**
 
@@ -55,16 +38,33 @@ Start
   → print a summary
 ```
 
-PDFs are processed **serially** (one at a time) to keep GPU memory predictable.
+PDFs are processed **serially** to keep GPU memory predictable.
+
+**CLI vs GUI at a glance:**
+
+| Aspect | CLI | GUI |
+|--------|-----|-----|
+| Output layout | Markdown in `<source>/output/subdir/<base>/<base>.md`; EPUB next to source PDF | Markdown in `<output>/<base>/<base>/<base>.md`; EPUB in `<base>/` subfolder next to source PDF |
+| EPUB job | Background process | Synchronous inside the worker thread |
+| Window pause | Active (`wait_for_window`, sleeps until midnight) | Warning dialog when outside the window (no sleep) |
+| Settings persistence | Environment variables | YAML file (`pdfs-to-epub-gui-settings.yaml`) |
+| PDF discovery | `find` on a directory | Drag & drop, or folder selection |
+| Error handling | `|| true` tolerant; failures logged | Signals emitted; failures logged |
+| Intermediate files | Kept by default | Deletable via "Keep?" dialog |
+| File list | N/A | List widget with extended selection |
 
 ---
 
-## Hardware auto-detection
+## Appendix — detailed design
 
-Detected via:
-- CPU cores: the number of cores reported by the system
-- RAM: the total memory from the system's memory information
-- GPU: the GPU's memory size, via the NVIDIA or AMD monitoring tools
+### Versioning
+
+The project uses [Semantic Versioning](https://semver.org/): `vMAJOR.MINOR.PATCH`.
+Each stable release is tagged on the `stable` branch. Changes are tracked in `CHANGES.md`.
+
+### Hardware auto-detection
+
+Detected via: CPU cores (system core count), RAM (system memory information), GPU memory (NVIDIA/AMD monitoring tools).
 
 **Auto-detected defaults** (only when not set by the CLI/env var):
 
@@ -84,24 +84,18 @@ Detected via:
 
 Explicit CLI options, settings, and existing environment variables take precedence.
 
----
-
-## Conda / marker_single detection
+### Conda / marker_single detection
 
 If `marker_single` is not found in the PATH:
 
-1. Search for the conda activation script in the usual conda install folders
-   (`~/miniconda3`, `~/anaconda3`, `~/miniforge3`, `~/mambaforge`, `~/.conda/etc/profile.d/`).
+1. Search for the conda activation script in the usual conda install folders (`~/miniconda3`, `~/anaconda3`, `~/miniforge3`, `~/mambaforge`, `~/.conda/etc/profile.d/`).
 2. Fallback: derive the path from `conda info --base`.
 3. Source the activation script, then activate the `markerpdf` environment.
 4. If activation fails or `marker_single` is still missing, warn and continue.
 
-The **CLI** activates the environment in the current shell. The **GUI** resolves
-`marker_single`'s absolute path via a PATH lookup or a scan of the conda env paths.
+The **CLI** activates the environment in the current shell. The **GUI** resolves `marker_single`'s absolute path via a PATH lookup or a scan of the conda env paths.
 
----
-
-## Requirements check
+### Requirements check
 
 Prints `yes`/`no` for each dependency (does not abort):
 
@@ -112,20 +106,16 @@ Prints `yes`/`no` for each dependency (does not abort):
 | `python3` | `conda` (env activation) |
 | — | `torch` (GPU acceleration) |
 
----
-
-## Source and output resolution
+### Source and output resolution
 
 | Source type | Behavior |
 |---|---|
 | Single PDF file | Uses its parent folder |
 | Directory | Recursive scan for `*.pdf` |
-| Explicit output folder | Markdown → `<output>/subdir/<base>/<base>.md`<br>EPUB → same folder as Markdown |
-| No output folder | Markdown → `<source>/output/<base>/<base>.md`<br>EPUB → same folder as source PDF |
+| Explicit output folder | Markdown → `<output>/subdir/<base>/<base>.md`; EPUB → same folder as Markdown |
+| No output folder | Markdown → `<source>/output/<base>/<base>.md`; EPUB → same folder as source PDF |
 
----
-
-## Per-PDF processing
+### Per-PDF processing
 
 For each PDF (sorted by path):
 
@@ -163,9 +153,7 @@ else:
 - Optional `epubcheck` validation reports warnings as `[EPUB ⚠]`.
 - Errors are logged but do not abort the entire pipeline.
 
----
-
-## Error handling
+### Error handling
 
 | Error | Behavior |
 |-------|----------|
@@ -178,9 +166,7 @@ else:
 | No PDFs added | Warning dialog, no conversion started |
 | Conversion already running | Convert button disabled |
 
----
-
-## Output layout
+### Output layout
 
 ```
 <source_dir>/
@@ -203,13 +189,11 @@ else:
 <source_dir>/book/book.epub      (subfolder next to source PDF)
 ```
 
----
+### CLI-specific design (`pdfs-to-epub.sh`)
 
-## CLI-specific design (`pdfs-to-epub.sh`)
+The CLI adds **window-based pausing** and **background EPUB jobs**.
 
-The CLI adds two extra concerns: **window-based pausing** and **background EPUB jobs**.
-
-### Window mapping
+**Window mapping:**
 
 | Window name | Processing window |
 |-------------|-------------------|
@@ -219,7 +203,7 @@ The CLI adds two extra concerns: **window-based pausing** and **background EPUB 
 
 If the current hour exceeds the window's end hour, the script sleeps until midnight, resets the window counter, and resumes.
 
-### Main processing loop
+**Main processing loop:**
 
 ```
 for each PDF:
@@ -236,9 +220,9 @@ for each PDF:
       make_epub(md_file, epub_file, background)
 ```
 
-**Background EPUB jobs** (bash): After the loop, the script waits for the background EPUB processes to finish (tolerating failures).
+**Background EPUB jobs** (bash): after the loop, the script waits for the background EPUB processes to finish (tolerating failures).
 
-### Command-line interface
+**Command-line interface:**
 
 ```
 pdfs-to-epub.sh [options] <source_dir> [output_dir]
@@ -253,7 +237,6 @@ pdfs-to-epub.sh [options] <source_dir> [output_dir]
 | `--output <dir>` | — | `<source_dir>/output` |
 
 **Usage:**
-
 - `./pdfs-to-epub.sh samples/ <output_dir>` — convert all PDFs in `samples/`
 - `./pdfs-to-epub.sh --help` — show help, defaults, and requirements check
 
@@ -263,13 +246,9 @@ pdfs-to-epub.sh [options] <source_dir> [output_dir]
 - Unknown options → exit code 2.
 - No arguments → print help, exit 0.
 
----
+### GUI-specific design (`pdfs-to-epub-gui.py`)
 
-## GUI-specific design (`pdfs-to-epub-gui.py`)
-
-The GUI implements the same pipeline with these additions.
-
-### Entry points
+**Entry points:**
 
 | Script | Role |
 |--------|------|
@@ -278,7 +257,7 @@ The GUI implements the same pipeline with these additions.
 
 Run with: `python3 pdfs-to-epub-gui.py` (or via `launch-gui.sh`).
 
-### Architecture
+**Architecture:**
 
 ```
 App starts → MainWindow with:
@@ -294,7 +273,7 @@ App starts → MainWindow with:
       → completes → summary dialog (keep/keep intermediate markdown?)
 ```
 
-### Entry sequence
+**Entry sequence:**
 
 ```
 load_settings() → apply settings to the UI
@@ -307,9 +286,7 @@ loop until the "Convert" button is pressed
   summary dialog → the user chooses to keep or delete the intermediate Markdown files
 ```
 
-### Conversion worker (per-PDF)
-
-Same pipeline as the CLI, but with differences:
+**Conversion worker (per-PDF):**
 
 ```
 for each PDF (indexed):
@@ -334,13 +311,10 @@ for each PDF (indexed):
 emit finished(converted, skipped, failed)
 ```
 
-**Key difference from the CLI:** The worker runs synchronously. EPUB generation is not
-spawned as a background process, so the GUI log stays ordered and the progress bar
-accurately reflects completion.
+**Key difference from the CLI:** the worker runs synchronously — EPUB generation is not spawned as a background process, so the log stays ordered and the progress bar reflects completion accurately.
 
-### Settings dialog
+**Settings dialog:**
 
-Fields:
 | Field | Type | Default |
 |-------|------|---------|
 | Run during set hours | checkbox | ❌ |
@@ -353,30 +327,25 @@ Fields:
 | Save logs | checkbox | ❌ |
 | Log file | text field + Browse… button | `<source>/pdfs-to-epub.log` |
 
-Settings are persisted to `pdfs-to-epub-gui-settings.yaml` on save and on close.
-The GUI does **not** sleep like the CLI — it instead shows a warning dialog when the
-current hour is outside the configured window (Start/Stop Hour 00–23). The CLI sleeps
-until midnight via `wait_for_window`.
+Settings persist to `pdfs-to-epub-gui-settings.yaml` on save and on close. The GUI does **not** sleep like the CLI — it shows a warning dialog when the current hour is outside the configured window (Start/Stop Hour 00–23); the CLI sleeps until midnight via `wait_for_window`.
 
-### Drag & drop / file selection
-
+**Drag & drop / file selection:**
 - **Drop zone:** accepts `.pdf` files and folders. Folders are recursively scanned.
 - **Add PDFs…:** multi-select file dialog.
 - **Add Folder…:** folder picker + recursive scan.
 - **Duplicate handling:** resolved paths are checked against existing entries.
 - **Delete key:** removes the selected file(s) from the list.
 
-### Dark theme
-
+**Dark theme:**
 A custom stylesheet is applied to the whole window:
 - The main window and text area use a dark background (`#2b2b2b`) with light text (`#e8e8e8`).
 - The progress bar uses a dark background with a green fill.
 - Selected list items use a dark green background with white text.
 - Checkboxes use light text.
 
-This ensures consistent colors across all widgets in a dark GTK theme.
+This keeps colors consistent across all widgets in a dark GTK theme.
 
-### Log handling
+**Log handling:**
 
 | Setting | Behavior |
 |---------|----------|
@@ -384,20 +353,4 @@ This ensures consistent colors across all widgets in a dark GTK theme.
 | Log file | `<source>/pdfs-to-epub-<YYYY-MM-DD-HHMMSS>.log` or user-specified (timestamp appended before the extension) |
 | Each log line | Appended to the file |
 
-The log console in the GUI updates live via signals from the worker, and the
-file is written asynchronously to avoid blocking the UI thread.
-
----
-
-## Summary of differences
-
-| Aspect | CLI (`pdfs-to-epub.sh`) | GUI (`pdfs-to-epub-gui.py`) |
-|--------|-------------------------|------------------------------|
-| **Output layout** | Markdown in `<source>/output/subdir/<base>/<base>.md`<br>EPUB next to source PDF | Markdown in `<output>/<base>/<base>/<base>.md`<br>EPUB in `<base>/` subfolder next to source PDF |
-| **EPUB job** | Background (`&`) process | Synchronous inside worker thread |
-| **Window pause** | Active (`wait_for_window`) | Warning dialog when outside window (no sleep) |
-| **Settings persistence** | Environment variables | YAML file (`pdfs-to-epub-gui-settings.yaml`) |
-| **PDF discovery** | `find` on a directory | Drag & drop, or folder selection |
-| **Error handling** | `|| true` tolerant; failures logged | Signals emitted; failures logged |
-| **Intermediate files** | Kept by default | Deletable via "Keep?" dialog |
-| **File list** | N/A | A list widget with extended selection |
+The log console updates live via signals from the worker; the file is written asynchronously to avoid blocking the UI thread.
