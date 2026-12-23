@@ -101,13 +101,15 @@ EPUB packaging, the batch orchestration, and the desktop interface on top of it.
    sudo apt-get install pandoc
    ```
 
-4. Optionally install `epubcheck` for EPUB validation.
+4. Optionally install `epubcheck` for EPUB validation:
+
+   ```bash
+   sudo apt-get install epubcheck
+   ```
 
 ## Usage
 
 ### Desktop GUI (recommended)
-
-![pdfs-to-epub GUI](docs/images/gui-screenshot.png)
 
 ```bash
 ./launch-gui.sh
@@ -208,7 +210,7 @@ auto-detection):
 
 ```
 pdfs-to-epub.sh      Main script (Bash)
-pdfs-to-epub-gui.py  Desktop GUI (PySide6) — re-implements DESIGN-CLI.md
+pdfs-to-epub-gui.py  Desktop GUI (PySide6) — re-implements DESIGN.md
 launch-gui.sh        Bash wrapper to launch the GUI
 lib/
   extract_pdf_meta.py  PDF metadata → YAML front matter helper (Python)
@@ -218,11 +220,13 @@ docs/
 samples/
   *.pdf  Sample documents (any PDF in this folder is processed) — gitignored
 output/              Default output folder (Markdown + images) — gitignored
-DESIGN-COMMON.md     Shared pipeline design (both implementations)
-DESIGN-CLI.md      Design reference for the bash CLI
-DESIGN-GUI.md        Design reference for the PySide6 GUI
+DESIGN.md            Unified design reference (CLI + GUI pipeline)
+DESIGN-CLI.md        CLI-specific design (bash CLI options and behavior)
+DESIGN-GUI.md        GUI-specific design (UI, settings, drag & drop, dark theme)
 README.md            User-facing documentation
 AGENTS.md            Guidance for coding agents
+CONTRIBUTING.md      Contribution guidelines
+LICENSE              MIT license
 .gitignore           Ignores output/ and samples/*.pdf
 ```
 
@@ -270,21 +274,22 @@ Use a lowercase prefix so the history is scannable:
 - `docs:` — documentation only
 - `chore:` — maintenance (e.g. gitignore, structure)
 
+Example: `fix: correct octal arithmetic in wait_for_window`
+
 ### De facto standards
 
-- One commit per logical step — do not batch unrelated changes.
-- Commits are atomic — each commit leaves the project in a working state.
-- Never commit secrets — no API keys, tokens, or credentials in the repo.
-- Never commit generated files — `output/`, `samples/*.pdf`, and any `*.log`
+- **One commit per logical step** — do not batch unrelated changes.
+- **Commits are atomic** — each commit leaves the project in a working state.
+- **Never commit secrets** — no API keys, tokens, or credentials in the repo.
+- **Never commit generated files** — `output/`, `samples/*.pdf`, and any `*.log`
   files are gitignored.
-- Keep `.gitignore` in sync — if a new generated file type appears, add it
-  before committing.
-- Use `git status` before every commit — verify what is staged.
-- Do not commit with a dirty working tree — commit before starting a change,
+- **Keep `.gitignore` in sync** — if a new generated file type appears, add it
+  to `.gitignore` before committing.
+- **Use `git status` before every commit** — verify what is staged.
+- **Do not commit with a dirty working tree** — commit before starting a change,
   and commit after a successful verification.
-- Do not rewrite history — no `git rebase`, `git reset --hard`, or
+- **Do not rewrite history** — no `git rebase`, `git reset --hard`, or
   `git commit --amend` on commits that may have been pushed.
-
 
 ## Limitations
 
@@ -298,19 +303,21 @@ known:
 - The processing-window pause (`sleep`) is enabled in the CLI, so a run started
   outside the window will wait until midnight before converting.
 
-Patches are welcome — open an issue or submit a pull request. See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow.
+Patches are welcome — open an issue or submit a pull request. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for the workflow.
 
 ## Versioning
 
 The project uses [Semantic Versioning](https://semver.org/) (`vMAJOR.MINOR.PATCH`)
-for stable releases:
+for stable releases. Changes between stable versions are tracked in
+[CHANGES.md](CHANGES.md).
 
-- **MAJOR** — breaking changes (incompatible CLI/GUI/pipeline behavior)
-- **MINOR** — new features, backward compatible
-- **PATCH** — bug fixes, backward compatible
+## Design reference
 
-Each stable version is a commit on the `stable` branch, tagged `vMAJOR.MINOR.PATCH`.
-See [CHANGES.md](CHANGES.md) for the changes between each stable version.
+See [DESIGN.md](DESIGN.md) for a unified design reference covering both
+implementations. For CLI-specific details, see
+[DESIGN-CLI.md](DESIGN-CLI.md). For GUI-specific details, see
+[DESIGN-GUI.md](DESIGN-GUI.md).
 
 ## Author
 

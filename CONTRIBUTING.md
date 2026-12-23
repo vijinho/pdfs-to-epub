@@ -27,7 +27,7 @@ describes the basic workflow for getting a change accepted.
 
 - Keep changes minimal and focused; do not reformat unrelated code.
 - No secrets, tokens, or personal paths in commits.
-- Update documentation (`README.md`, `CHANGES.md`, `DESIGN-*.md`) when behavior
+- Update documentation (`README.md`, `CHANGES.md`, `DESIGN.md`) when behavior
   changes.
 
 ## Code of conduct
