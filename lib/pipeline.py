@@ -482,30 +482,9 @@ def settings_json(settings_file: Path = None) -> dict:
     and returns the keys the CLI uses: parallel, dpi, detector_batch_size,
     output_dir. Missing or invalid values are omitted.
     """
-    import yaml
+    from .settings import cli_settings_json
 
-    if settings_file is None:
-        settings_file = Path(__file__).resolve().parent.parent / "settings.yaml"
-    settings_file = Path(settings_file)
-    raw = {}
-    try:
-        if settings_file.exists():
-            raw = yaml.safe_load(settings_file.read_text(encoding="utf-8")) or {}
-    except Exception:
-        raw = {}
-
-    def _int(v):
-        try:
-            return int(v)
-        except Exception:
-            return None
-
-    return {
-        "parallel": _int(raw.get("parallel")),
-        "dpi": _int(raw.get("dpi")),
-        "detector_batch_size": _int(raw.get("detector_batch_size")),
-        "output_dir": str(raw.get("output_dir") or "").strip(),
-    }
+    return cli_settings_json(settings_file)
 
 
 def cli_main(argv: List[str] = None) -> int:

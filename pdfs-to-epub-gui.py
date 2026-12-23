@@ -21,15 +21,12 @@ Usage:
 from __future__ import annotations
 
 import os
-import re
 import shutil
-import subprocess
 import sys
 import threading
 from datetime import datetime
 from pathlib import Path
 
-import yaml
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
@@ -41,196 +38,15 @@ from PySide6.QtWidgets import (
     QFormLayout,
 )
 
-from lib.hardware import detect_cpu_cores
+from lib.hardware import detect_cpu_cores, detect_vram_mb, detect_ram_mb, detect_gpu_vendor_and_name
 from lib.metadata import extract_pdf_meta, inject_metadata
+from lib.settings import load_settings, save_settings
 
-SETTINGS_FILE = Path(__file__).resolve().parent / "settings.yaml"
 CONDA_ENV = "markerpdf"
 
-# ─── Settings persistence ───
+# ─── Settings persistence (shared: lib.settings) ───
 
-def _default_settings_dict() -> dict:
-    # Build the default settings dict, auto-detecting hardware-based values
-    vram = detect_vram_mb()
-    cores = detect_cpu_cores()
-    ram = detect_ram_mb()
-    return {
-        "running_hours_enabled": False,
-        "start_hour": 0,
-        "stop_hour": 8,
-        "parallel": auto_parallel(vram, cores, ram),
-        "dpi": 96,
-        "detector_batch_size": auto_batch_size(vram, cores, ram),
-        "output_dir": "",
-        "save_logs": False,
-        "log_file": "",
-    }
-
-
-def _validate_settings(raw: dict) -> dict:
-    """Validate a loaded settings dict; fall back to defaults for invalid values."""
-    defaults = _default_settings_dict()
-    if not isinstance(raw, dict):
-        return defaults
-
-    def _int(v, lo, hi, default):
-        try:
-            n = int(v)
-            if lo <= n <= hi:
-                return n
-        except Exception:
-            pass
-        return default
-
-    def _bool(v, default):
-        if isinstance(v, bool):
-            return v
-        if isinstance(v, str):
-            return v.strip().lower() in ("true", "yes", "1", "on")
-        return default
-
-    def _str(v, default):
-        if isinstance(v, str):
-            return v.strip()
-        return default
-
-    return {
-        "running_hours_enabled": _bool(raw.get("running_hours_enabled"), defaults["running_hours_enabled"]),
-        "start_hour": _int(raw.get("start_hour"), 0, 23, defaults["start_hour"]),
-        "stop_hour": _int(raw.get("stop_hour"), 0, 23, defaults["stop_hour"]),
-        "parallel": _int(raw.get("parallel"), 1, 64, defaults["parallel"]),
-        "dpi": _int(raw.get("dpi"), 50, 1200, defaults["dpi"]),
-        "detector_batch_size": _int(raw.get("detector_batch_size"), 1, 256, defaults["detector_batch_size"]),
-        "output_dir": _str(raw.get("output_dir"), ""),
-        "save_logs": _bool(raw.get("save_logs"), defaults["save_logs"]),
-        "log_file": _str(raw.get("log_file"), ""),
-    }
-
-
-def load_settings() -> dict:
-    """Load settings from the YAML file. Errors/warnings are ignored; invalid
-    values are replaced with defaults."""
-    try:
-        # Read and validate the YAML settings file
-        if SETTINGS_FILE.exists():
-            with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
-                raw = yaml.safe_load(f)
-            return _validate_settings(raw)
-    except Exception:
-        pass
-    return _default_settings_dict()
-
-
-def save_settings(settings: dict) -> None:
-    """Save settings to the YAML file. Errors are ignored."""
-    try:
-        # Write settings as YAML (best-effort)
-        with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
-            yaml.safe_dump(settings, f, default_flow_style=False)
-    except Exception:
-        pass
-
-
-# ─── Hardware detection ───────────────────────────────────────────────────────
-
-# Process-lifetime cache so repeated calls don't re-probe the GPU/CPU
-_HW_CACHE: dict = {}
-
-
-def detect_vram_mb() -> int:
-    """Total VRAM in MB (0 if no GPU). Cached for the process lifetime."""
-    if "vram" in _HW_CACHE:
-        return _HW_CACHE["vram"]
-    # Fall through to detection
-    result = 0
-    try:
-        if shutil.which("nvidia-smi"):
-            out = subprocess.check_output(
-                ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
-                text=True, stderr=subprocess.DEVNULL)
-            result = int(out.strip().splitlines()[0].strip())
-        if shutil.which("rocm-smi"):
-            out = subprocess.check_output(
-                ["rocm-smi", "--showmeminfo", "VRAM"], text=True, stderr=subprocess.DEVNULL)
-            m = re.search(r"VRAM Total Memory \(B\):\s*(\d+)", out)
-            if m:
-                result = int(int(m.group(1)) / 1048576)
-        if shutil.which("amdsmi"):
-            out = subprocess.check_output(
-                ["amdsmi", "--showmeminfo"], text=True, stderr=subprocess.DEVNULL)
-            m = re.search(r"VRAM Total Memory \(B\):\s*(\d+)", out)
-            if m:
-                result = int(int(m.group(1)) / 1048576)
-    except Exception:
-        pass
-    _HW_CACHE["vram"] = result
-    return result
-
-
-def detect_cpu_cores() -> int:
-    if "cpu_cores" in _HW_CACHE:
-        return _HW_CACHE["cpu_cores"]
-    try:
-        result = os.cpu_count() or 1
-    except Exception:
-        result = 1
-    _HW_CACHE["cpu_cores"] = result
-    return result
-
-
-def detect_ram_mb() -> int:
-    if "ram" in _HW_CACHE:
-        return _HW_CACHE["ram"]
-    result = 0
-    try:
-        for line in Path("/proc/meminfo").read_text().splitlines():
-            if line.startswith("MemTotal"):
-                result = int(line.split()[1]) // 1024
-                break
-    except Exception:
-        pass
-    _HW_CACHE["ram"] = result
-    return result
-
-
-def auto_parallel(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
-    """Parallel inference workers. GPU VRAM is the primary driver; CPU cores cap
-    the result; RAM is a secondary consideration for CPU-only systems."""
-    # VRAM thresholds: >=16GB -> 8, >=8GB -> 4, >=4GB -> 2, else CPU-based
-    if vram_mb >= 16384:
-        n = 8
-    elif vram_mb >= 8192:
-        n = 4
-    elif vram_mb >= 4096:
-        n = 2
-    else:
-        # No GPU: base on CPU cores (cap at 4)
-        n = min(cpu_cores, 4)
-    # Cap by CPU cores
-    n = min(n, cpu_cores)
-    return max(1, n)
-
-
-def auto_batch_size(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
-    """Detector batch size. GPU VRAM is the primary driver; RAM is the
-    secondary consideration for CPU-only systems."""
-    # VRAM thresholds: >=16GB -> 64, >=8GB -> 48, >=4GB -> 32, else RAM-based
-    if vram_mb >= 16384:
-        n = 64
-    elif vram_mb >= 8192:
-        n = 48
-    elif vram_mb >= 4096:
-        n = 32
-    else:
-        # No GPU: base on RAM
-        if ram_mb >= 16384:
-            n = 32
-        elif ram_mb >= 8192:
-            n = 16
-        else:
-            n = 8
-    return n
-
+# ─── Hardware detection (shared: lib.hardware) ───
 
 # ─── Conda activation ─────────────────────────────────────────────────────────
 
@@ -550,14 +366,9 @@ class MainWindow(QMainWindow):
         # Show CPU/RAM/GPU summary
         ram = detect_ram_mb()
         vram = detect_vram_mb()
-        gpu = "no GPU"
-        if shutil.which("nvidia-smi"):
-            try:
-                gpu = subprocess.check_output(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], text=True).strip()
-            except Exception:
-                gpu = "NVIDIA GPU"
-        elif shutil.which("rocm-smi") or shutil.which("amdsmi"):
-            gpu = "AMD GPU"
+        gpu = detect_gpu_vendor_and_name()[1]
+        if gpu in ("unknown", ""):
+            gpu = "no GPU"
         info = QLabel(f"CPU: {cores} cores  |  RAM: {ram} MB  |  GPU: {gpu} ({vram} MB VRAM)")
         info.setStyleSheet("color: #aaa; font-size: 11px;")
         root.addWidget(info)

@@ -5,8 +5,10 @@ import shutil
 import subprocess
 from pathlib import Path
 import os
+from functools import lru_cache
 
 
+@lru_cache(maxsize=None)
 def detect_vram_mb() -> int:
     """Detect total VRAM in MB.
 
@@ -44,6 +46,7 @@ def detect_vram_mb() -> int:
     return 0
 
 
+@lru_cache(maxsize=None)
 def detect_cpu_cores() -> int:
     """Detect the number of CPU cores.
 
@@ -56,6 +59,7 @@ def detect_cpu_cores() -> int:
         return 1
 
 
+@lru_cache(maxsize=None)
 def detect_ram_mb() -> int:
     """Detect total system RAM in MB.
 
@@ -73,6 +77,7 @@ def detect_ram_mb() -> int:
     return 0
 
 
+@lru_cache(maxsize=None)
 def detect_cpu_model() -> str:
     """Detect CPU model name.
 
@@ -90,6 +95,7 @@ def detect_cpu_model() -> str:
     return "unknown"
 
 
+@lru_cache(maxsize=None)
 def detect_gpu_vendor() -> str:
     """Detect GPU vendor.
 
@@ -111,6 +117,7 @@ def detect_gpu_vendor() -> str:
     return "unknown"
 
 
+@lru_cache(maxsize=None)
 def detect_gpu_vendor_and_name() -> tuple[str, str]:
     """Detect GPU vendor and name.
 

@@ -1,0 +1,137 @@
+"""Shared settings.yaml handling for pdfs-to-epub.
+
+Both the CLI (pdfs-to-epub.sh via `python3 -m lib.pipeline --settings`) and the
+GUI (pdfs-to-epub-gui.py) read/write the same settings.yaml file. This module
+is the single source of truth for:
+  - the default settings dict (hardware auto-detection)
+  - validation/normalization of loaded values
+  - load/save of the YAML file
+  - the JSON view the CLI consumes
+"""
+
+from pathlib import Path
+
+import yaml
+
+from .hardware import detect_vram_mb, detect_cpu_cores, detect_ram_mb, auto_parallel, auto_batch_size
+
+SETTINGS_FILE = Path(__file__).resolve().parent.parent / "settings.yaml"
+
+DEFAULTS = {
+    "running_hours_enabled": False,
+    "start_hour": 0,
+    "stop_hour": 8,
+    "parallel": 1,
+    "dpi": 96,
+    "detector_batch_size": 1,
+    "output_dir": "",
+    "save_logs": False,
+    "log_file": "",
+}
+
+
+def default_settings() -> dict:
+    """Build the default settings dict, auto-detecting hardware-based values."""
+    vram = detect_vram_mb()
+    cores = detect_cpu_cores()
+    ram = detect_ram_mb()
+    return {
+        "running_hours_enabled": False,
+        "start_hour": 0,
+        "stop_hour": 8,
+        "parallel": auto_parallel(vram, cores, ram),
+        "dpi": 96,
+        "detector_batch_size": auto_batch_size(vram, cores, ram),
+        "output_dir": "",
+        "save_logs": False,
+        "log_file": "",
+    }
+
+
+def validate_settings(raw) -> dict:
+    """Validate a loaded settings dict; fall back to defaults for invalid values."""
+    defaults = default_settings()
+    if not isinstance(raw, dict):
+        return defaults
+
+    def _int(v, lo, hi, default):
+        try:
+            n = int(v)
+            if lo <= n <= hi:
+                return n
+        except Exception:
+            pass
+        return default
+
+    def _bool(v, default):
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, str):
+            return v.strip().lower() in ("true", "yes", "1", "on")
+        return default
+
+    def _str(v, default):
+        if isinstance(v, str):
+            return v.strip()
+        return default
+
+    return {
+        "running_hours_enabled": _bool(raw.get("running_hours_enabled"), defaults["running_hours_enabled"]),
+        "start_hour": _int(raw.get("start_hour"), 0, 23, defaults["start_hour"]),
+        "stop_hour": _int(raw.get("stop_hour"), 0, 23, defaults["stop_hour"]),
+        "parallel": _int(raw.get("parallel"), 1, 64, defaults["parallel"]),
+        "dpi": _int(raw.get("dpi"), 50, 1200, defaults["dpi"]),
+        "detector_batch_size": _int(raw.get("detector_batch_size"), 1, 256, defaults["detector_batch_size"]),
+        "output_dir": _str(raw.get("output_dir"), ""),
+        "save_logs": _bool(raw.get("save_logs"), defaults["save_logs"]),
+        "log_file": _str(raw.get("log_file"), ""),
+    }
+
+
+def load_settings(settings_file=None) -> dict:
+    """Load settings from the YAML file. Errors/warnings are ignored; invalid
+    values are replaced with defaults."""
+    try:
+        path = Path(settings_file) if settings_file else SETTINGS_FILE
+        if path.exists():
+            with open(path, "r", encoding="utf-8") as f:
+                raw = yaml.safe_load(f)
+            return validate_settings(raw)
+    except Exception:
+        pass
+    return default_settings()
+
+
+def save_settings(settings: dict, settings_file=None) -> None:
+    """Save settings to the YAML file. Errors are ignored."""
+    try:
+        path = Path(settings_file) if settings_file else SETTINGS_FILE
+        with open(path, "w", encoding="utf-8") as f:
+            yaml.safe_dump(settings, f, default_flow_style=False)
+    except Exception:
+        pass
+
+
+def cli_settings_json(settings_file=None) -> dict:
+    """Return the settings keys the CLI uses: parallel, dpi, detector_batch_size,
+    output_dir. Missing or invalid values are omitted."""
+    raw = {}
+    try:
+        path = Path(settings_file) if settings_file else SETTINGS_FILE
+        if path.exists():
+            raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except Exception:
+        raw = {}
+
+    def _int(v):
+        try:
+            return int(v)
+        except Exception:
+            return None
+
+    return {
+        "parallel": _int(raw.get("parallel")),
+        "dpi": _int(raw.get("dpi")),
+        "detector_batch_size": _int(raw.get("detector_batch_size")),
+        "output_dir": str(raw.get("output_dir") or "").strip(),
+    }
