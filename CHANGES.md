@@ -16,6 +16,12 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- CLI: new `--json` flag — emits a machine-readable JSON summary to stdout
+  (`total`/`converted`/`skipped`/`failed`/`window_count` + per-PDF status +
+  failures list) for scripting. Human-readable output is suppressed; warnings
+  go to stderr.
+- Shared JSON helpers in `pdfs_to_epub/json_utils.py` (`load_json` / `save_json` /
+  `emit_json`), used by `progress.py`, `pipeline.py`, and the CLI.
 - Crash-resume: a `.progress.json` file in the output folder records each PDF's
   status (`pending`/`done`/`failed`). On resume, PDFs marked `done` are skipped
   entirely; PDFs marked `failed` or `pending` are retried; PDFs with no status

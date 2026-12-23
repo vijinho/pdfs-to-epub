@@ -57,7 +57,7 @@ def _activate_conda() -> None:
         return
     if shutil.which("marker_single"):
         return
-    print(f"Not in conda env '{CONDA_ENV}' — attempting to activate…")
+    print(f"Not in conda env '{CONDA_ENV}' — attempting to activate…", file=sys.stderr)
     home = Path.home()
     conda_sh = None
     for candidate in [
@@ -93,7 +93,7 @@ def _activate_conda() -> None:
         if env_bin:
             bin_dir = str(Path(env_bin) / "bin")
             os.environ["PATH"] = bin_dir + os.pathsep + os.environ.get("PATH", "")
-            print(f"Activated conda env '{CONDA_ENV}'.")
+            print(f"Activated conda env '{CONDA_ENV}'.", file=sys.stderr)
     except Exception:
         print("WARNING: could not activate conda env — continuing anyway.", file=sys.stderr)
     if not shutil.which("marker_single"):
@@ -149,6 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="Print what would be done without doing it")
     parser.add_argument("--verbose", "-v", action="store_true", help="Print extra debug output")
     parser.add_argument("--version", "-V", action="store_true", help="Print the version and exit")
+    parser.add_argument("--json", action="store_true", help="Emit a machine-readable JSON summary to stdout")
     args = parser.parse_args(argv)
 
     if args.version:
@@ -161,9 +162,15 @@ def main(argv: list[str] | None = None) -> int:
 
     _activate_conda()
 
+    # When --json, suppress human-readable output (warnings still go to stderr)
+    def _print(*a, **kw):
+        if not args.json:
+            print(*a, **kw)
+
     from .hardware import detect_cpu_cores, detect_ram_mb, detect_vram_mb
     from .pipeline import hardware_json, settings_json, find_pdfs, process_pdf
     from .progress import load_progress, set_status
+    from .json_utils import emit_json
 
     # Hardware detection
     hw = hardware_json()
@@ -207,16 +214,16 @@ def main(argv: list[str] | None = None) -> int:
     explicit_output = bool(args.output_dir or args.output or settings.get("output_dir"))
     window_end_hour = WINDOWS[args.window]
 
-    print(f"Hardware:  {cores} CPU cores, {ram} MB RAM, {gpu} ({vram} MB VRAM)")
-    print(f"Threads:   OMP/MKL/OPENBLAS = {cores} (cores: {cores})")
-    print(f"Parallel:  {parallel}  |  Detector batch: {detector_batch_size}  |  DPI: {dpi}")
-    print()
-    print(f"Source:  {source}")
-    print(f"Output:  {output}")
+    _print(f"Hardware:  {cores} CPU cores, {ram} MB RAM, {gpu} ({vram} MB VRAM)")
+    _print(f"Threads:   OMP/MKL/OPENBLAS = {cores} (cores: {cores})")
+    _print(f"Parallel:  {parallel}  |  Detector batch: {detector_batch_size}  |  DPI: {dpi}")
+    _print()
+    _print(f"Source:  {source}")
+    _print(f"Output:  {output}")
     if not explicit_output:
-        print("EPUBs:   same folder as source PDF (default)")
-    print(f"Window:  {args.window} (00:00–{window_end_hour - 1:02d}:59)")
-    print()
+        _print("EPUBs:   same folder as source PDF (default)")
+    _print(f"Window:  {args.window} (00:00–{window_end_hour - 1:02d}:59)")
+    _print()
 
     # Main processing loop
     pdfs = find_pdfs(source)
@@ -224,17 +231,19 @@ def main(argv: list[str] | None = None) -> int:
     progress = load_progress(output)
     already = sum(1 for p in pdfs if (output / p.relative_to(source).parent / p.stem / f"{p.stem}.md").exists())
 
-    print("=== Phase 1: Converting PDFs to Markdown (OCR) ===")
-    print()
-    print(f"Found {total} PDF(s) in {source}")
-    print(f"Already converted: {already} / {total}")
-    print()
+    _print("=== Phase 1: Converting PDFs to Markdown (OCR) ===")
+    _print()
+    _print(f"Found {total} PDF(s) in {source}")
+    _print(f"Already converted: {already} / {total}")
+    _print()
 
     count = 0
     skipped = 0
     window_count = 0
     total_converted = 0
     epub_procs: list[subprocess.Popen] = []
+    per_pdf: list[dict] = []
+    failures: list[dict] = []
 
     for pdf in pdfs:
         _wait_for_window(window_end_hour, args.dry_run, window_count, total, skipped)
@@ -245,9 +254,10 @@ def main(argv: list[str] | None = None) -> int:
         status = progress.get(key)
         if status == "done":
             skipped += 1
-            print()
-            print("━" * 64)
-            print(f"  [SKIPPED] {pdf.relative_to(source)} (already done)")
+            per_pdf.append({"pdf": str(pdf.relative_to(source)), "status": "skipped"})
+            _print()
+            _print("━" * 64)
+            _print(f"  [SKIPPED] {pdf.relative_to(source)} (already done)")
             continue
 
         result = process_pdf(
@@ -261,30 +271,35 @@ def main(argv: list[str] | None = None) -> int:
         md_file = result["md_file"]
         epub_file = result["epub_file"]
 
-        print()
-        print("━" * 64)
+        _print()
+        _print("━" * 64)
 
         if status == "dry-run":
             if result["already_converted"]:
                 skipped += 1
-                print(f"  [DRY-RUN] would skip (already converted) and generate EPUB: {Path(epub_file).name}")
+                per_pdf.append({"pdf": rel_path, "status": "skipped"})
+                _print(f"  [DRY-RUN] would skip (already converted) and generate EPUB: {Path(epub_file).name}")
             else:
                 count += 1
-                print(f"  [DRY-RUN] would run marker_single (Surya OCR) on: {rel_path}")
-                print(f"  [DRY-RUN] would inject PDF metadata into {Path(md_file).name}")
-                print(f"  [DRY-RUN] would generate EPUB: {Path(epub_file).name}")
+                per_pdf.append({"pdf": rel_path, "status": "pending"})
+                _print(f"  [DRY-RUN] would run marker_single (Surya OCR) on: {rel_path}")
+                _print(f"  [DRY-RUN] would inject PDF metadata into {Path(md_file).name}")
+                _print(f"  [DRY-RUN] would generate EPUB: {Path(epub_file).name}")
             continue
 
         if status == "skipped":
             skipped += 1
             set_status(output, key, "done")
-            print(f"  [SKIPPED] {rel_path}")
+            per_pdf.append({"pdf": rel_path, "status": "skipped"})
+            _print(f"  [SKIPPED] {rel_path}")
             epub_procs.append(_make_epub_bg(Path(md_file), Path(epub_file)))
             continue
 
         if status == "failed":
             set_status(output, key, "failed")
-            print(f"  [WARN]    {rel_path} — OCR failed")
+            per_pdf.append({"pdf": rel_path, "status": "failed"})
+            failures.append({"pdf": rel_path, "error": result.get("error", "OCR failed")})
+            _print(f"  [WARN]    {rel_path} — OCR failed")
             continue
 
         # status == "converted"
@@ -292,49 +307,61 @@ def main(argv: list[str] | None = None) -> int:
         window_count += 1
         total_converted += 1
         set_status(output, key, "done")
-        print(f"  [CONVERT] {rel_path}")
+        per_pdf.append({"pdf": rel_path, "status": "converted"})
+        _print(f"  [CONVERT] {rel_path}")
         epub_procs.append(_make_epub_bg(Path(md_file), Path(epub_file)))
 
     # Wait for background EPUB jobs
-    print()
-    print("━" * 64)
-    print()
+    _print()
+    _print("━" * 64)
+    _print()
     if args.dry_run:
-        print("Dry run — no EPUB generation.")
+        _print("Dry run — no EPUB generation.")
     else:
-        print("Waiting for EPUB generation (up to 3 hours)…")
-        failures = 0
+        _print("Waiting for EPUB generation (up to 3 hours)…")
+        epub_failures = 0
         for proc in epub_procs:
             try:
                 proc.wait(timeout=3 * 3600)
                 if proc.returncode != 0:
-                    failures += 1
+                    epub_failures += 1
             except subprocess.TimeoutExpired:
-                failures += 1
+                epub_failures += 1
                 proc.kill()
-        if failures:
-            print(f"WARNING: {failures} EPUB job(s) failed.", file=sys.stderr)
+        if epub_failures:
+            print(f"WARNING: {epub_failures} EPUB job(s) failed.", file=sys.stderr)
 
     # Summary
-    print()
-    print("━" * 64)
-    print()
+    _print()
+    _print("━" * 64)
+    _print()
     if args.dry_run:
-        print("✅ Dry run complete — nothing was converted.")
-        print(f"   Would convert:     {count}")
-        print(f"   Already converted: {skipped}")
+        _print("✅ Dry run complete — nothing was converted.")
+        _print(f"   Would convert:     {count}")
+        _print(f"   Already converted: {skipped}")
     else:
-        print("✅ Conversion complete!")
-        print(f"   Total converted:   {total_converted}")
-        print(f"   Skipped (done):    {skipped}")
-    print(f"   This window:       {window_count}")
-    print()
+        _print("✅ Conversion complete!")
+        _print(f"   Total converted:   {total_converted}")
+        _print(f"   Skipped (done):    {skipped}")
+    _print(f"   This window:       {window_count}")
+    _print()
     if explicit_output:
-        print(f"   EPUBs saved to:    {output}")
+        _print(f"   EPUBs saved to:    {output}")
     else:
-        print("   EPUBs saved to:    same folder as source PDF (default)")
-    print(f"   Markdowns:         {source} → {output} (organized)")
-    print("━" * 64)
+        _print("   EPUBs saved to:    same folder as source PDF (default)")
+    _print(f"   Markdowns:         {source} → {output} (organized)")
+    _print("━" * 64)
+
+    if args.json:
+        emit_json({
+            "total": total,
+            "converted": total_converted,
+            "skipped": skipped,
+            "failed": len(failures),
+            "window_count": window_count,
+            "per_pdf": per_pdf,
+            "failures": failures,
+        })
 
     return 0
 

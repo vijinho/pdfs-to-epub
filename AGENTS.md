@@ -122,6 +122,7 @@ pdfs_to_epub/             # Installable package (pip install .)
   extract_pdf_meta.py     # Standalone CLI helper: PDF metadata → YAML front matter
   settings.py             # Shared settings.yaml handling
   progress.py             # Per-run crash-resume tracking (.progress.json)
+  json_utils.py           # Shared JSON helpers (load_json / save_json / emit_json)
   cli.py                  # Console script entry point (pdfs-to-epub)
 pyproject.toml            # Package metadata + console script
 samples/

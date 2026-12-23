@@ -54,6 +54,7 @@ PDFs are processed **serially** to keep GPU memory predictable.
 | File list | N/A | List widget with extended selection |
 | Pause/Resume | N/A | Convert button toggles pause/resume (between files) |
 | Crash-resume | `.progress.json` per output folder | `.progress.json` per output folder |
+| JSON output | `--json` flag → machine-readable summary | N/A |
 
 ---
 
@@ -334,6 +335,11 @@ emit finished(converted, skipped, failed)
 - The Convert button is a single toggle: idle → "▶ Convert" (enabled only when the queue is non-empty); running → "Processing…" (click pauses); paused → "▶ Resume" (click resumes); finished → back to "▶ Convert".
 - Pause is between files only: the current file runs to completion, then the worker waits (re-checking cancel every 0.1 s) until resumed. Cancel still works during pause.
 - The worker holds a `_pause` event; the UI sets/clears it via `pause()` / `resume()`.
+
+**JSON output (`--json`):**
+- The CLI's `--json` flag emits a single machine-readable summary to stdout: `{"total", "converted", "skipped", "failed", "window_count", "per_pdf": [{"pdf", "status"}], "failures": [{"pdf", "error"}]}`.
+- Human-readable output is suppressed when `--json` is set; warnings and conda activation messages go to stderr, keeping stdout clean for `jq`.
+- Shared JSON helpers live in `pdfs_to_epub/json_utils.py` (`load_json` / `save_json` / `emit_json`), used by `progress.py`, `pipeline.py`, and the CLI.
 
 **Crash-resume (`.progress.json`):**
 - A `.progress.json` file in the output folder records each PDF's status: `pending` / `done` / `failed`.

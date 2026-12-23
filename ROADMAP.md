@@ -12,13 +12,10 @@ Each section is numbered, and each suggestion is numbered in order with a checkb
 
 ## 3. Features
 
-- [x] 9. Resume / incremental runs. Skip-if-converted exists, but there is no per-PDF status file or progress checkpoint. A `.progress`/`.state` file per run would let a long batch resume after a crash.
 - [ ] 11. GUI: per-file progress. The GUI shows overall progress; a per-file progress indicator (and a "failed files" list) would help long batches.
 - [ ] 12. GUI: drag & drop folders with subfolder preservation. The GUI flattens subfolders; an option to preserve them (like the CLI) would close the gap.
 
 ## 4. Robustness
-
-- [ ] 16. Better error reporting. Failures are logged but not summarized in a machine-readable form; emit a JSON summary (`--json`) for scripting.
 
 ## 5. Documentation & UX
 

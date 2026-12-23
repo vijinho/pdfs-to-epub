@@ -13,11 +13,12 @@ Usage:
 
 import os
 import sys
-import json
 import logging
 import shutil
 from pathlib import Path
 from typing import Optional, List
+
+from .json_utils import emit_json
 
 # Local imports
 from .hardware import detect_vram_mb, detect_cpu_cores, auto_parallel, auto_batch_size
@@ -479,11 +480,11 @@ def cli_main(argv: List[str] = None) -> int:
     args = parser.parse_args(argv)
 
     if args.detect:
-        print(json.dumps(hardware_json()))
+        emit_json(hardware_json())
         return 0
 
     if args.settings:
-        print(json.dumps(settings_json(args.settings_file)))
+        emit_json(settings_json(args.settings_file))
         return 0
 
     if args.list:
@@ -494,11 +495,11 @@ def cli_main(argv: List[str] = None) -> int:
         output = args.output.resolve() if args.output else (source / "output")
         pdfs = find_pdfs(source)
         already = sum(1 for p in pdfs if md_path_for(output, source, p).exists())
-        print(json.dumps({
+        emit_json({
             "pdfs": [str(p) for p in pdfs],
             "total": len(pdfs),
             "already_converted": already,
-        }))
+        })
         return 0
 
     if args.pdf:
@@ -516,7 +517,7 @@ def cli_main(argv: List[str] = None) -> int:
             parallel, args.dpi, detector_batch_size, cpu_cores,
             args.explicit_output, args.dry_run, args.verbose,
         )
-        print(json.dumps(result))
+        emit_json(result)
         return 0
 
     parser.print_help()
