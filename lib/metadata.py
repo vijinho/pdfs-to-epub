@@ -39,16 +39,32 @@ def extract_pdf_meta(pdf_path: Path) -> dict:
     return metadata
 
 
+def _first_heading(md_file: Path) -> str:
+    """Return the text of the first Markdown heading in the file, or ""."""
+    try:
+        for line in md_file.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = re.match(r"^\s*#{1,6}\s+(.*)", line)
+            if m:
+                return m.group(1).strip()
+    except Exception:
+        pass
+    return ""
+
+
 def inject_metadata(md_file: Path, metadata: dict) -> None:
     """Write YAML front matter to the Markdown file.
+
+    Title fallback chain: PDF metadata title → first heading in the Markdown
+    → filename stem → "Untitled".
 
     Args:
         md_file: Path to the Markdown file to write front matter to.
         metadata: Dictionary of metadata to inject.
     """
-    # Build the front matter dict; fall back to "Untitled" if no title
+    # Build the front matter dict; fall back through heading → filename → "Untitled"
+    title = metadata.get("title") or _first_heading(md_file) or md_file.stem or "Untitled"
     front_matter = {
-        "title": metadata.get("title", "Untitled"),
+        "title": title,
         "author": metadata.get("author", ""),
         "subject": metadata.get("subject", ""),
         "creator": metadata.get("creator", ""),
