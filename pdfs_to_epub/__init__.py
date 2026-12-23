@@ -1,7 +1,7 @@
 """Shared library for pdfs-to-epub pipeline."""
 
 def __getattr__(name):
-    # Lazy imports so `python3 -m lib.pipeline` / `python3 -m lib.epub` do not
+    # Lazy imports so `python3 -m pdfs_to_epub.pipeline` / `python3 -m pdfs_to_epub.epub` do not
     # re-execute the module (which would trigger a RuntimeWarning)
     if name == "run_pipeline":
         from . import pipeline

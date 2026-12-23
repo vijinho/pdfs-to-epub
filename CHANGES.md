@@ -14,8 +14,15 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - **MINOR** — new features, backward compatible
 - **PATCH** — bug fixes, backward compatible
 
-## v1.1.0 — tagged v1.1.0 (stable branch) (2026-12-23)
+## v1.2.0 — tagged v1.2.0 (stable branch) (2026-12-23)
 
+- Package: `lib/` renamed to `pdfs_to_epub/` and made installable via `pyproject.toml`
+  (`pip install .`). The CLI is now a console script (`pdfs-to-epub`) backed by
+  `pdfs_to_epub/cli.py` — conda activation, window-pausing, and background EPUB
+  jobs moved from bash into Python. `pdfs-to-epub.sh` is a thin Bash shim.
+  Version is read from package metadata (git fallback for dev).
+- Settings: default settings file is now `~/.config/pdfs-to-epub/settings.yaml`
+  (repo checkout `settings.yaml` is used as a dev fallback).
 - GUI: pause/resume for the active job — the Convert button toggles between
   "▶ Convert" (idle, queue non-empty), "Processing…" (running; click pauses),
   and "▶ Resume" (paused; click resumes). Pause is between files only; cancel

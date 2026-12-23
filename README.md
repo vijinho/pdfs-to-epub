@@ -1,6 +1,6 @@
 # pdfs-to-epub
 
-**Status:** stable — v1.0.0
+**Status:** stable — v1.2.0
 
 Convert PDFs to Markdown + EPUB3 books, fully automated.
 
@@ -64,15 +64,22 @@ sudo apt-get install epubcheck
 
 Drag & drop PDFs/folders onto the drop zone (or use Add PDFs… / Add Folder…), press Convert, and watch progress bars and a log console (hidden by default — click "Show Log"). EPUBs are saved in a `<base>/` subfolder next to the source PDFs. Settings persist to `settings.yaml`. The settings dialog lets you toggle "Run During Set Hours?" (unchecked by default; Start/Stop Hour rows hidden when unchecked), set parallel workers, detector batch size, DPI (dropdown: 50, 64, 96, 128, 150, 200, 300, 400, 500, 600, 1200), output folder, and optionally save logs (Log file row appears only when "Save logs:" is checked).
 
-### Bash CLI
+### CLI
+
+```bash
+pdfs-to-epub [options] <source_dir> [output_dir]
+```
+
+Or from a repo checkout (no install required):
 
 ```bash
 ./pdfs-to-epub.sh [options] <source_dir> [output_dir]
 ```
 
-Default values come from `settings.yaml` (gitignored) — the same file the GUI
-uses. Precedence: CLI option > environment variable > `settings.yaml` >
-auto-detection.
+Default values come from `settings.yaml` — the same file the GUI uses.
+Precedence: CLI option > environment variable > `settings.yaml` >
+auto-detection. The default settings file is `~/.config/pdfs-to-epub/settings.yaml`
+(repo checkout `settings.yaml` is used as a dev fallback).
 
 | Argument | Description | Default |
 |----------|-------------|---------|
@@ -86,17 +93,17 @@ auto-detection.
 | `--dpi <n>` | `SURYA_OCR`/`SURYA_LAYOUT`/`SURYA_DETECTOR_DPI` | `96` |
 | `--detector-batch-size <n>` | `DETECTOR_BATCH_SIZE` | auto-detected (64 ≥16 GB VRAM, 48 ≥8 GB, 32 ≥4 GB; no GPU: 32 ≥16 GB RAM, 16 ≥8 GB, 8 otherwise) |
 | `--output <dir>` | Output directory for Markdown files | `output` subfolder within the source folder |
-| `--settings <path>` | Path to the settings.yaml file to read defaults from | `<repo>/settings.yaml` |
+| `--settings <path>` | Path to the settings.yaml file to read defaults from | `~/.config/pdfs-to-epub/settings.yaml` |
 | `--dry-run` | Print what would be done without doing it | — |
 | `--verbose` | Print extra debug output (env vars, per-PDF actions) | — |
 | `--version` | Print the version and exit | — |
 | `--help` | Show help (including debug info) | — |
 
 ```bash
-./pdfs-to-epub.sh /path/to/pdfs                          # all PDFs in a folder
-./pdfs-to-epub.sh /path/to/book.pdf                       # single PDF
-./pdfs-to-epub.sh --window economy7 /path/to/pdfs ./output
-./pdfs-to-epub.sh --parallel 4 --detector-batch-size 32 --dpi 120 /path/to/pdfs
+pdfs-to-epub /path/to/pdfs                               # all PDFs in a folder
+pdfs-to-epub /path/to/book.pdf                            # single PDF
+pdfs-to-epub --window economy7 /path/to/pdfs ./output
+pdfs-to-epub --parallel 4 --detector-batch-size 32 --dpi 120 /path/to/pdfs
 ```
 
 ## Output layout
@@ -130,10 +137,11 @@ Existing values win over auto-detection:
 ## Project structure
 
 ```
-pdfs-to-epub.sh      Thin CLI wrapper (Bash) — conda activation, window-pausing, background EPUB jobs; all orchestration in lib/pipeline.py
+pdfs-to-epub.sh      Thin Bash shim — conda activation + calls the console script
 pdfs-to-epub-gui.py  Desktop GUI (PySide6)
 launch-gui.sh        Bash wrapper to launch the GUI
-lib/                 Shared package: pipeline, marker, epub, metadata, hardware, extract_pdf_meta (CLI and GUI both use it)
+pdfs_to_epub/        Installable package: pipeline, marker, epub, metadata, hardware, settings, cli (CLI and GUI both use it)
+pyproject.toml       Package metadata + console script (`pdfs-to-epub`)
 docs/images/         GUI screenshot
 samples/             Sample PDFs (gitignored)
 output/              Default output folder (gitignored)

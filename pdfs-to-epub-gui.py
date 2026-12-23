@@ -38,15 +38,15 @@ from PySide6.QtWidgets import (
     QFormLayout,
 )
 
-from lib.hardware import detect_cpu_cores, detect_vram_mb, detect_ram_mb, detect_gpu_vendor_and_name
-from lib.metadata import extract_pdf_meta, inject_metadata
-from lib.settings import load_settings, save_settings
+from pdfs_to_epub.hardware import detect_cpu_cores, detect_vram_mb, detect_ram_mb, detect_gpu_vendor_and_name
+from pdfs_to_epub.metadata import extract_pdf_meta, inject_metadata
+from pdfs_to_epub.settings import load_settings, save_settings
 
 CONDA_ENV = "markerpdf"
 
-# ─── Settings persistence (shared: lib.settings) ───
+# ─── Settings persistence (shared: pdfs_to_epub.settings) ───
 
-# ─── Hardware detection (shared: lib.hardware) ───
+# ─── Hardware detection (shared: pdfs_to_epub.hardware) ───
 
 # ─── Conda activation ─────────────────────────────────────────────────────────
 
@@ -82,9 +82,9 @@ class ConversionWorker(QThread):
         return self._pause.is_set()
 
     def run(self) -> None:
-        """Run the conversion pipeline using the shared lib.pipeline module."""
-        from lib.pipeline import run_single_pdf
-        from lib.hardware import detect_cpu_cores
+        """Run the conversion pipeline using the shared pdfs_to_epub.pipeline module."""
+        from pdfs_to_epub.pipeline import run_single_pdf
+        from pdfs_to_epub.hardware import detect_cpu_cores
 
         pdfs = [p.resolve() for p in self.pdfs]
         # Counters for the final summary
@@ -170,7 +170,7 @@ class ConversionWorker(QThread):
             self.log.emit(f"  [WARN] metadata injection failed: {e}")
 
     def _make_epub(self, md_file: Path, epub_file: Path) -> None:
-        from lib.epub import make_epub
+        from pdfs_to_epub.epub import make_epub
         if epub_file.exists():
             self.log.emit(f"  [EPUB SKIP] {epub_file.name}")
             return

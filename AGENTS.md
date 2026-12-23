@@ -81,7 +81,7 @@ When an agent cannot complete the last prompt because of a repeating condition �
 - Docstring at the top of every script.
 - Imports: stdlib → third-party → local.
 - `if __name__ == '__main__': main()`.
-- Type hints on function signatures, and docstring examples. `lib/` functions are mostly typed but lack docstring examples; when adding or touching a `lib/` function, include a short usage example in the docstring (e.g. `>>> load_settings()`).
+- Type hints on function signatures, and docstring examples. `pdfs_to_epub/` functions are mostly typed but lack docstring examples; when adding or touching a `pdfs_to_epub/` function, include a short usage example in the docstring (e.g. `>>> load_settings()`).
 - `try/except` around optional imports (e.g., `pypdfium2`).
 - Never print raw tracebacks to the user.
 - Use `pathlib` when possible.
@@ -99,37 +99,41 @@ See [`DESIGN.md`](DESIGN.md) for the unified design reference covering the imple
 ## Project structure
 
 ```
-pdfs-to-epub.sh           # Main script (Bash)
-pdfs-to-epub-gui.py      # Desktop GUI (PySide6)
-launch-gui.sh            # Bash wrapper for GUI
-lib/
-  __init__.py            # Package exports
-  pipeline.py            # Main pipeline orchestration
-  marker.py              # OCR orchestration (marker_single wrapper)
-  epub.py                # EPUB generation (Pandoc wrapper)
-  metadata.py            # Metadata extraction + YAML front matter injection
-  hardware.py            # Hardware detection (GPU/CPU/RAM)
-  extract_pdf_meta.py    # Standalone CLI helper: PDF metadata → YAML front matter
+pdfs-to-epub.sh           # Thin Bash shim — conda activation + console script call
+pdfs-to-epub-gui.py       # Desktop GUI (PySide6)
+launch-gui.sh             # Bash wrapper for GUI
+pdfs_to_epub/             # Installable package (pip install .)
+  __init__.py             # Package exports
+  pipeline.py             # Main pipeline orchestration
+  marker.py               # OCR orchestration (marker_single wrapper)
+  epub.py                 # EPUB generation (Pandoc wrapper)
+  metadata.py             # Metadata extraction + YAML front matter injection
+  hardware.py             # Hardware detection (GPU/CPU/RAM)
+  extract_pdf_meta.py     # Standalone CLI helper: PDF metadata → YAML front matter
+  settings.py             # Shared settings.yaml handling
+  cli.py                  # Console script entry point (pdfs-to-epub)
+pyproject.toml            # Package metadata + console script
 samples/
-  *.pdf                  # Sample documents
-output/                  # Markdown + images
-settings.yaml  # Shared settings (CLI + GUI), gitignored
-DESIGN.md                # Shared design (plain-English pseudo-code)
-README.md                # User docs
-CONTRIBUTING.md          # Contribution guidelines
-LICENSE                  # MIT
-.gitignore               # Ignores output/, samples/, *.log
+  *.pdf                   # Sample documents
+output/                   # Markdown + images
+settings.yaml             # Shared settings (CLI + GUI), gitignored (dev fallback)
+DESIGN.md                 # Shared design (plain-English pseudo-code)
+README.md                 # User docs
+CONTRIBUTING.md           # Contribution guidelines
+LICENSE                   # MIT
+.gitignore                # Ignores output/, samples/, *.log
 ```
 
 ## Commands
 
 | Command | Description |
 |---------|-------------|
-| `./pdfs-to-epub.sh <source_dir> [output_dir]` | Run CLI |
-| `./pdfs-to-epub.sh --window economy7 <source_dir>` | Use economy7 window |
-| `./pdfs-to-epub.sh --help` | Show help |
+| `pdfs-to-epub <source_dir> [output_dir]` | Run CLI (console script) |
+| `./pdfs-to-epub.sh <source_dir> [output_dir]` | Run CLI (repo checkout) |
+| `pdfs-to-epub --window economy7 <source_dir>` | Use economy7 window |
+| `pdfs-to-epub --help` | Show help |
 | `bash -n pdfs-to-epub.sh` | Syntax check |
-| `./pdfs-to-epub.sh samples/ <output>` | Full verification |
+| `pdfs-to-epub samples/ <output>` | Full verification |
 | `./launch-gui.sh` | Run GUI |
 | `QT_QPA_PLATFORM=offscreen ./launch-gui.sh` | GUI smoke test |
 
@@ -167,7 +171,7 @@ PY
 
 ## Dependency rules
 
-- CLI (`pdfs-to-epub.sh`): a thin Bash wrapper — conda activation, window-pausing, and background EPUB jobs. All pipeline orchestration lives in `lib/pipeline.py` (shared with the GUI). Calls `python3 -m lib.pipeline --detect` / `--list` / `--pdf` and `python3 -m lib.epub` for background EPUB jobs.
-- GUI (`pdfs-to-epub-gui.py`): imports `lib.pipeline`, `lib.hardware`, `lib.metadata`, `lib.epub`; uses `settings.yaml` (gitignored).
-- CLI (`pdfs-to-epub.sh`): reads the same `settings.yaml` for default values (parallel, DPI, detector batch size, output folder); precedence is CLI option > env var > `settings.yaml` > auto-detection. `--settings <path>` selects the settings file (default: `<repo>/settings.yaml`).
+- CLI (`pdfs_to_epub/cli.py`, console script `pdfs-to-epub`): conda activation, window-pausing, and background EPUB jobs. All pipeline orchestration lives in `pdfs_to_epub/pipeline.py` (shared with the GUI). Calls `hardware_json()` / `settings_json()` / `find_pdfs()` / `process_pdf()` directly and `python3 -m pdfs_to_epub.epub` for background EPUB jobs. `pdfs-to-epub.sh` is a thin Bash shim.
+- GUI (`pdfs-to-epub-gui.py`): imports `pdfs_to_epub.pipeline`, `pdfs_to_epub.hardware`, `pdfs_to_epub.metadata`, `pdfs_to_epub.epub`; uses `settings.yaml` (gitignored).
+- CLI: reads the same `settings.yaml` for default values (parallel, DPI, detector batch size, output folder); precedence is CLI option > env var > `settings.yaml` > auto-detection. `--settings <path>` selects the settings file (default: `~/.config/pdfs-to-epub/settings.yaml`, repo checkout as dev fallback).
 

@@ -1,6 +1,6 @@
 """Shared settings.yaml handling for pdfs-to-epub.
 
-Both the CLI (pdfs-to-epub.sh via `python3 -m lib.pipeline --settings`) and the
+Both the CLI (pdfs-to-epub.sh via `python3 -m pdfs_to_epub.pipeline --settings`) and the
 GUI (pdfs-to-epub-gui.py) read/write the same settings.yaml file. This module
 is the single source of truth for:
   - the default settings dict (hardware auto-detection)
@@ -15,7 +15,22 @@ import yaml
 
 from .hardware import detect_vram_mb, detect_cpu_cores, detect_ram_mb, auto_parallel, auto_batch_size
 
-SETTINGS_FILE = Path(__file__).resolve().parent.parent / "settings.yaml"
+def _default_settings_file() -> Path:
+    """Return the default settings.yaml path.
+
+    Prefers the user config dir (~/.config/pdfs-to-epub/settings.yaml). Falls
+    back to the repo checkout's settings.yaml for development.
+    """
+    user_path = Path.home() / ".config" / "pdfs-to-epub" / "settings.yaml"
+    if user_path.exists():
+        return user_path
+    # Dev fallback: repo checkout (only when it looks like a checkout)
+    repo_path = Path(__file__).resolve().parent.parent / "settings.yaml"
+    if repo_path.exists() and (Path(__file__).resolve().parent.parent / "pyproject.toml").exists():
+        return repo_path
+    return user_path
+
+SETTINGS_FILE = _default_settings_file()
 
 DEFAULTS = {
     "running_hours_enabled": False,

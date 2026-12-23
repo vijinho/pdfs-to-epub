@@ -7,8 +7,8 @@ Pipeline:
   3. EPUB generation (Markdown → EPUB3 via Pandoc)
 
 Usage:
-    python3 -m lib.pipeline --source /path/to/pdfs --output /path/to/output
-    python3 -m lib.pipeline --pipeline ocr-only
+    python3 -m pdfs_to_epub.pipeline --source /path/to/pdfs --output /path/to/output
+    python3 -m pdfs_to_epub.pipeline --pipeline ocr-only
 """
 
 import os
@@ -246,8 +246,8 @@ def main(argv: List[str] = None) -> int:
     """Entry point for the command-line tool.
 
     Usage:
-        python3 -m lib.pipeline --source /path/to/pdfs --output /path/to/output
-        python3 -m lib.pipeline --pipeline ocr-only --source /path/to/pdfs --output /path/to/output
+        python3 -m pdfs_to_epub.pipeline --source /path/to/pdfs --output /path/to/output
+        python3 -m pdfs_to_epub.pipeline --pipeline ocr-only --source /path/to/pdfs --output /path/to/output
 
     Args:
         argv: Command-line arguments (defaults to sys.argv).

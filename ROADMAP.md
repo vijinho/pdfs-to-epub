@@ -12,7 +12,6 @@ Each section is numbered, and each suggestion is numbered in order with a checkb
 
 ## 2. Packaging & distribution
 
-- [ ] 4. Installable package. Add a `pyproject.toml` so `lib/` can be installed   (`pip install .`) and the CLI can be invoked as a console script   (`pdfs-to-epub`) instead of a bare bash script.
 - [ ] 5. Release automation. Tag releases from the `stable` branch automatically (e.g. via a GitHub Action on tag push) and generate release notes from `CHANGES.md`.
 
 ## 3. Features

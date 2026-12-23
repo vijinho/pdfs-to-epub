@@ -3,7 +3,7 @@
 **Author:** Vijay Mahrra — [https://github.com/vijinho](https://github.com/vijinho) — vijay@yoyo.org
 
 The project consists of two implementations of the same pipeline:
-- **CLI** (`pdfs-to-epub.sh`) — a thin Bash wrapper: conda activation, window-pausing, and background EPUB jobs. All pipeline orchestration lives in `lib/pipeline.py` (shared with the GUI).
+- **CLI** (`pdfs-to-epub` console script, `pdfs_to_epub/cli.py`) — a Python entry point: conda activation, window-pausing, and background EPUB jobs. All pipeline orchestration lives in `pdfs_to_epub/pipeline.py` (shared with the GUI). `pdfs-to-epub.sh` is a thin Bash shim that activates the conda env and calls the console script (or `python3 -m pdfs_to_epub.cli` as a fallback).
 - **GUI** (`pdfs-to-epub-gui.py` + `launch-gui.sh`) — a PySide6 desktop application.
 
 This document is written in plain English pseudo-code (no programming language).
@@ -143,7 +143,7 @@ else:
     log a warning
 ```
 
-**Metadata injection** (`lib/extract_pdf_meta.py`):
+**Metadata injection** (`pdfs_to_epub/extract_pdf_meta.py`):
 - Reads the PDF's metadata via the PDF library.
 - Constructs a YAML front matter: `title`, `author`, `subject`, `creator`, `date`, `lang: en`.
 - Prepends the YAML to the Markdown file if it is not already present.
@@ -190,17 +190,19 @@ else:
 <source_dir>/book/book.epub      (subfolder next to source PDF)
 ```
 
-### CLI-specific design (`pdfs-to-epub.sh`)
+### CLI-specific design (`pdfs_to_epub/cli.py`)
 
-The CLI is a thin Bash wrapper around `lib/pipeline.py`. Bash keeps only:
-- **conda activation** (source `conda.sh`, activate `markerpdf`)
-- **window-based pausing** (`wait_for_window`, sleeps until midnight)
-- **background EPUB jobs** (`make_epub_bg`, `python3 -m lib.epub ... &`)
+The CLI is a Python console script (`pdfs-to-epub`). It keeps only:
+- **conda activation** (source `conda.sh`, activate `markerpdf`, prepend the env's `bin` to PATH)
+- **window-pausing** (`_wait_for_window`, sleeps until midnight)
+- **background EPUB jobs** (`_make_epub_bg`, `python3 -m pdfs_to_epub.epub ... &`)
 
 Everything else — PDF discovery, skip logic, OCR, metadata injection, EPUB path
-computation, hardware auto-detection, and the summary — lives in `lib/pipeline.py`
-(shared with the GUI). The bash script calls `python3 -m lib.pipeline --detect`,
-`--list`, and `--pdf` to do the work.
+computation, hardware auto-detection, and the summary — lives in `pdfs_to_epub/pipeline.py`
+(shared with the GUI). The CLI calls `hardware_json()`, `settings_json()`, `find_pdfs()`,
+and `process_pdf()` directly (no subprocess JSON round-trips). `pdfs-to-epub.sh` is a
+thin Bash shim that activates the conda env and calls the console script (or
+`python3 -m pdfs_to_epub.cli` as a fallback).
 
 **Window mapping:**
 
@@ -229,12 +231,12 @@ for each PDF:
       make_epub(md_file, epub_file, background)
 ```
 
-**Background EPUB jobs** (bash): the script launches `python3 -m lib.epub <md> --output <epub> &` per PDF and waits for them after the loop (tolerating failures).
+**Background EPUB jobs** (Python): the CLI launches `python3 -m pdfs_to_epub.epub <md> --output <epub> &` per PDF and waits for them after the loop (tolerating failures).
 
 **Command-line interface:**
 
 ```
-pdfs-to-epub.sh [options] <source_dir> [output_dir]
+pdfs-to-epub [options] <source_dir> [output_dir]
 ```
 
 | Option | Environment variable | Default |
@@ -244,14 +246,14 @@ pdfs-to-epub.sh [options] <source_dir> [output_dir]
 | `--dpi <n>` | `SURYA_OCR_DPI`/`SURYA_LAYOUT_DPI`/`SURYA_DETECTOR_DPI` | 96 |
 | `--detector-batch-size <n>` | `DETECTOR_BATCH_SIZE` | auto-detected from VRAM |
 | `--output <dir>` | — | `<source_dir>/output` |
-| `--settings <path>` | — | `<repo>/settings.yaml` |
+| `--settings <path>` | — | `~/.config/pdfs-to-epub/settings.yaml` |
 | `--dry-run` | — | — (prints planned actions, no changes) |
 | `--verbose` | — | — (extra debug output) |
 | `--version` | — | — (prints version, exits) |
 
 **Usage:**
-- `./pdfs-to-epub.sh samples/ <output_dir>` — convert all PDFs in `samples/`
-- `./pdfs-to-epub.sh --help` — show help, defaults, and requirements check
+- `pdfs-to-epub samples/ <output_dir>` — convert all PDFs in `samples/`
+- `pdfs-to-epub --help` — show help, defaults, and requirements check
 
 **Option parsing rules:**
 - Both `--opt value` and `--opt=value` are accepted.
@@ -350,7 +352,7 @@ emit finished(converted, skipped, failed)
 
 Settings persist to `settings.yaml` on save and on close. The CLI reads the
 same `settings.yaml` for default values (parallel, DPI, detector batch size,
-output folder); precedence is CLI option > environment variable > `settings.yaml` > auto-detection. The GUI does **not** sleep like the CLI — it shows a warning dialog when the current hour is outside the configured window (Start/Stop Hour 00–23); the CLI sleeps until midnight via `wait_for_window`.
+output folder); precedence is CLI option > environment variable > `settings.yaml` > auto-detection. The default settings file is `~/.config/pdfs-to-epub/settings.yaml` (repo checkout `settings.yaml` is used as a dev fallback). The GUI does **not** sleep like the CLI — it shows a warning dialog when the current hour is outside the configured window (Start/Stop Hour 00–23); the CLI sleeps until midnight via `wait_for_window`.
 
 **Drag & drop / file selection:**
 - **Drop zone:** accepts `.pdf` files and folders. Folders are recursively scanned.

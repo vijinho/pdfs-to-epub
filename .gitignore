@@ -6,3 +6,6 @@ BUGS.md
 REFACTORING.md
 samples/output/
 samples/*.epub
+build/
+*.egg-info/
+dist/
