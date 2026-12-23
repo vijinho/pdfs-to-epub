@@ -22,6 +22,10 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   go to stderr.
 - Shared JSON helpers in `pdfs_to_epub/json_utils.py` (`load_json` / `save_json` /
   `emit_json`), used by `progress.py`, `pipeline.py`, and the CLI.
+- GUI: the "Keep markdown files?" yes/no end-of-run popup is replaced by a
+  "Keep intermediary markdown files" checkbox on the settings panel (default
+  keep). The CLI honors the same `keep_markdown` setting — intermediary
+  Markdown created this run is deleted when the checkbox is off.
 - Crash-resume: a `.progress.json` file in the output folder records each PDF's
   status (`pending`/`done`/`failed`). On resume, PDFs marked `done` are skipped
   entirely; PDFs marked `failed` or `pending` are retried; PDFs with no status

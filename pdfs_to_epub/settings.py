@@ -42,6 +42,7 @@ DEFAULTS = {
     "output_dir": "",
     "save_logs": False,
     "log_file": "",
+    "keep_markdown": True,
 }
 
 
@@ -60,6 +61,7 @@ def default_settings() -> dict:
         "output_dir": "",
         "save_logs": False,
         "log_file": "",
+        "keep_markdown": True,
     }
 
 
@@ -100,6 +102,7 @@ def validate_settings(raw) -> dict:
         "output_dir": _str(raw.get("output_dir"), ""),
         "save_logs": _bool(raw.get("save_logs"), defaults["save_logs"]),
         "log_file": _str(raw.get("log_file"), ""),
+        "keep_markdown": _bool(raw.get("keep_markdown"), True),
     }
 
 
@@ -149,4 +152,5 @@ def cli_settings_json(settings_file=None) -> dict:
         "dpi": _int(raw.get("dpi")),
         "detector_batch_size": _int(raw.get("detector_batch_size")),
         "output_dir": str(raw.get("output_dir") or "").strip(),
+        "keep_markdown": raw.get("keep_markdown", True) if isinstance(raw.get("keep_markdown"), bool) else (str(raw.get("keep_markdown", "true")).strip().lower() not in ("false", "no", "0", "off")),
     }

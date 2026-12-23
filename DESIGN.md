@@ -50,7 +50,7 @@ PDFs are processed **serially** to keep GPU memory predictable.
 | Settings persistence | `settings.yaml` (shared with the GUI) | YAML file (`settings.yaml`) |
 | PDF discovery | `find` on a directory | Drag & drop, or folder selection |
 | Error handling | `|| true` tolerant; failures logged | Signals emitted; failures logged |
-| Intermediate files | Kept by default | Deletable via "Keep?" dialog |
+| Intermediate files | Kept by default (`keep_markdown: true`); deletable via the settings checkbox | Same — settings checkbox (`keep_markdown`), default keep |
 | File list | N/A | List widget with extended selection |
 | Pause/Resume | N/A | Convert button toggles pause/resume (between files) |
 | Crash-resume | `.progress.json` per output folder | `.progress.json` per output folder |
@@ -287,7 +287,7 @@ App starts → MainWindow with:
   - log console (a text area, hideable)
   → start ConversionWorker (a background thread)
       → emits signals to the UI (log, progress, status)
-      → completes → summary dialog (keep/keep intermediate markdown?)
+      → completes → summary line in the log; intermediate Markdown deleted unless keep_markdown is set
 ```
 
 **Entry sequence:**
@@ -300,7 +300,7 @@ loop until the "Convert" button is pressed
   resolve the output folder (or use the default from the first PDF's folder)
   start ConversionWorker(pdf_list, settings)
   wait for the worker to finish (user can pause/resume between files via the Convert button)
-  summary dialog → the user chooses to keep or delete the intermediate Markdown files
+  summary → intermediate Markdown deleted (unless `keep_markdown` is true in settings, default true)
 ```
 
 **Conversion worker (per-PDF):**
@@ -363,6 +363,7 @@ emit finished(converted, skipped, failed)
 | Output folder | text field + Browse… button | empty |
 | Save logs | checkbox | ❌ |
 | Log file | text field + Browse… button | `<source>/pdfs-to-epub.log` |
+| Keep intermediary markdown | checkbox | ✅ |
 
 Settings persist to `settings.yaml` on save and on close. The CLI reads the
 same `settings.yaml` for default values (parallel, DPI, detector batch size,

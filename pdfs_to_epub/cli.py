@@ -189,6 +189,7 @@ def main(argv: list[str] | None = None) -> int:
     parallel = args.parallel or (int(env_parallel) if env_parallel else None) or settings.get("parallel") or hw_parallel
     detector_batch_size = args.detector_batch_size or (int(env_batch) if env_batch else None) or settings.get("detector_batch_size") or hw_batch
     dpi = args.dpi if args.dpi is not None else (settings.get("dpi") or 96)
+    keep_markdown = settings.get("keep_markdown", True)
 
     # Thread counts — respect existing env vars, otherwise use all cores
     for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
@@ -244,6 +245,7 @@ def main(argv: list[str] | None = None) -> int:
     epub_procs: list[subprocess.Popen] = []
     per_pdf: list[dict] = []
     failures: list[dict] = []
+    generated_markdowns: list[Path] = []
 
     for pdf in pdfs:
         _wait_for_window(window_end_hour, args.dry_run, window_count, total, skipped)
@@ -310,6 +312,7 @@ def main(argv: list[str] | None = None) -> int:
         per_pdf.append({"pdf": rel_path, "status": "converted"})
         _print(f"  [CONVERT] {rel_path}")
         epub_procs.append(_make_epub_bg(Path(md_file), Path(epub_file)))
+        generated_markdowns.append(Path(md_file))
 
     # Wait for background EPUB jobs
     _print()
@@ -330,6 +333,23 @@ def main(argv: list[str] | None = None) -> int:
                 proc.kill()
         if epub_failures:
             print(f"WARNING: {epub_failures} EPUB job(s) failed.", file=sys.stderr)
+
+    # Delete intermediary Markdown for files created this run, unless kept
+    if not keep_markdown and not args.dry_run and generated_markdowns:
+        folders = {md.parent for md in generated_markdowns}
+        deleted = 0
+        for folder in folders:
+            if folder.is_dir():
+                shutil.rmtree(folder, ignore_errors=True)
+                deleted += 1
+            outer = folder.parent
+            if outer.is_dir():
+                try:
+                    if not any(outer.iterdir()):
+                        outer.rmdir()
+                except OSError:
+                    pass
+        _print(f"Deleted {deleted} intermediary markdown folder(s).")
 
     # Summary
     _print()

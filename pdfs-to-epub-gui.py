@@ -259,6 +259,10 @@ class SettingsDialog(QDialog):
         self.save_logs.setChecked(settings.get("save_logs", False))
         form.addRow("Save logs:", self.save_logs)
 
+        self.keep_markdown = QCheckBox("Keep intermediary markdown files")
+        self.keep_markdown.setChecked(settings.get("keep_markdown", True))
+        form.addRow("", self.keep_markdown)
+
         self.log_file_edit = QLineEdit(settings.get("log_file", ""))
         self.log_file_edit.setPlaceholderText("(default: <source>/pdfs-to-epub.log)")
         self.btn_log_browse = QPushButton("Browse…")
@@ -318,6 +322,7 @@ class SettingsDialog(QDialog):
             "output_dir": self.output_edit.text().strip(),
             "save_logs": self.save_logs.isChecked(),
             "log_file": self.log_file_edit.text().strip(),
+            "keep_markdown": self.keep_markdown.isChecked(),
         }
 
 
@@ -725,35 +730,14 @@ class MainWindow(QMainWindow):
         self.current_label.setText("Done")
         self.status.showMessage(f"Done — {converted} converted, {skipped} skipped, {failed} failed")
         self._log(f"Finished: {converted} converted, {skipped} skipped, {failed} failed")
-        self._ask_keep_markdown(converted, skipped, failed)
+        self._apply_keep_markdown()
 
-    def _ask_keep_markdown(self, converted: int, skipped: int, failed: int) -> None:
-        """Ask the user whether to keep the intermediary Markdown files."""
-        dlg = QDialog(self)
-        dlg.setWindowTitle("Conversion complete")
-        dlg.setMinimumWidth(440)
-        layout = QVBoxLayout(dlg)
-        layout.addWidget(QLabel(
-            f"Converted: {converted}\nSkipped (already done): {skipped}\nFailed: {failed}"))
-        layout.addWidget(QLabel("Keep intermediary markdown files?"))
-        btns = QHBoxLayout()
-        btn_yes = QPushButton("YES")
-        btn_no = QPushButton("NO")
-        btn_yes.setStyleSheet("background: #2ea02e; color: white; padding: 8px 22px; border-radius: 6px;")
-        btns.addWidget(btn_yes)
-        btns.addWidget(btn_no)
-        layout.addLayout(btns)
-        btn_yes.clicked.connect(lambda: self._finish_keep_markdown(dlg, True))
-        btn_no.clicked.connect(lambda: self._finish_keep_markdown(dlg, False))
-        dlg.exec()
-
-    def _finish_keep_markdown(self, dlg: QDialog, keep: bool) -> None:
-        """Close the dialog and delete (or keep) the intermediary Markdown."""
-        dlg.accept()
-        if keep:
+    def _apply_keep_markdown(self) -> None:
+        """Delete (or keep) the intermediary Markdown files per settings."""
+        if self.settings.get("keep_markdown", True):
             self._log("Keeping intermediary markdown files.")
-        else:
-            self._delete_intermediary_markdown()
+            return
+        self._delete_intermediary_markdown()
 
     def _delete_intermediary_markdown(self) -> None:
         # Dedupe: two PDFs with the same stem share the same intermediary folder.
