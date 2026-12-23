@@ -81,7 +81,7 @@ def make_epub(
         logger.error(f"EPUB file not generated: {epub_file}")
         return False, messages
 
-    # Optionally validate with epubcheck (warnings are tolerated)
+    # Optionally validate with epubcheck (warnings are tolerated).
     # NOTE: epubcheck may report RSC-012 fragment-identifier warnings (toc.ncx / nav.xhtml).
     # These are non-fatal and can be ignored — they do not affect EPUB readability.
     if result.returncode == 0 and shutil.which("epubcheck"):
@@ -92,13 +92,17 @@ def make_epub(
                 text=True,
                 timeout=60,
             )
+            # Surface epubcheck errors in the messages so the GUI/CLI can show them.
+            # epubcheck writes ERROR/WARNING lines to stderr (stdout only has the summary).
+            for line in (result.stdout + result.stderr).splitlines():
+                upper = line.upper()
+                if upper.startswith("ERROR") or upper.startswith("FATAL"):
+                    logger.warning(f"epubcheck error: {line}")
+                    messages.append(f"  [EPUB ⚠] epubcheck error: {line}")
+                elif upper.startswith("WARNING"):
+                    logger.debug(f"epubcheck warning: {line}")
             if result.returncode != 0:
-                # Check if it's just warnings (warnings are ok)
-                for line in result.stdout.splitlines():
-                    if "error:" in line.lower():
-                        logger.warning(f"epubcheck error: {line}")
-                    elif "warning:" in line.lower() or "warning" in line.lower():
-                        logger.debug(f"epubcheck warning: {line}")
+                logger.warning(f"epubcheck reported errors for {epub_file.name}")
         except Exception as e:
             logger.debug(f"epubcheck failed: {e}")
 
