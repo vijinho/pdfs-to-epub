@@ -34,6 +34,7 @@ changes.
 ## Conventions
 
 - Comments document **why**, not **what**.
+- **Every working block of code committed must be commented.** Each function/block should carry a docstring or comment explaining what it does and why; a commit with uncommented logic is not complete.
 - Do not add dependencies beyond what's needed.
 - The `sleep` in `wait_for_window` is intentional — do not remove it.
 - `CONDA_DEFAULT_ENV` is read-only (detect the active env).

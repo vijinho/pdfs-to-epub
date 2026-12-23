@@ -250,21 +250,25 @@ class SettingsDialog(QDialog):
         layout.addWidget(btns)
 
     def _toggle_running_hours(self, enabled: bool) -> None:
+        """Show/hide the start/stop hour combos with the running-hours toggle."""
         self.start_hour_combo.setVisible(enabled)
         self.stop_hour_combo.setVisible(enabled)
 
     def _set_log_row_visible(self, enabled: bool) -> None:
+        """Show/hide the log-file row with the save-logs toggle."""
         self.log_file_edit.setVisible(enabled)
         self.btn_log_browse.setVisible(enabled)
         if self.log_row_label is not None:
             self.log_row_label.setVisible(enabled)
 
     def _browse_output(self) -> None:
+        """Pick an output folder via the file dialog and store it."""
         folder = QFileDialog.getExistingDirectory(self, "Select output folder", self.output_edit.text().strip() or "")
         if folder:
             self.output_edit.setText(folder)
 
     def _browse_log_file(self) -> None:
+        """Pick a log file via the save dialog and store it."""
         file, _ = QFileDialog.getSaveFileName(
             self, "Select log file", self.log_file_edit.text().strip() or "pdfs-to-epub.log",
             "Log files (*.log *.txt);;All files (*)")
@@ -272,6 +276,7 @@ class SettingsDialog(QDialog):
             self.log_file_edit.setText(file)
 
     def values(self) -> dict:
+        """Return the current form values as a settings dict."""
         return {
             "running_hours_enabled": self.running_hours_check.isChecked(),
             "start_hour": int(self.start_hour_combo.currentText()),
@@ -296,9 +301,11 @@ class DroppableFrame(QFrame):
         self.setStyleSheet(
             "QFrame { background: #232323; border: 2px dashed #666; border-radius: 8px; }")
     def dragEnterEvent(self, event) -> None:
+        """Accept the drop if the drag carries URLs (files/folders)."""
         if event.mimeData().hasUrls():
             event.acceptProposedAction()
     def dropEvent(self, event) -> None:
+        """Forward dropped paths to the main window's add handler."""
         paths = [Path(u.toLocalFile()) for u in event.mimeData().urls()]
         win = self.window()
         if win and hasattr(win, "_add_paths"):
@@ -311,6 +318,7 @@ class _FileListWidget(QListWidget):
     delete_requested = Signal()
 
     def keyPressEvent(self, event) -> None:
+        """Emit delete_requested on Delete/Backspace; otherwise pass through."""
         if event.key() in (Qt.Key_Delete, Qt.Key_Backspace):
             self.delete_requested.emit()
             return
@@ -487,11 +495,13 @@ class MainWindow(QMainWindow):
         self.file_list.addItem(item)
 
     def _add_files(self) -> None:
+        """Pick one or more PDFs via the file dialog and add them."""
         files, _ = QFileDialog.getOpenFileNames(self, "Select PDFs", "", "PDF files (*.pdf)")
         for f in files:
             self._add_pdf(Path(f))
 
     def _add_folder(self) -> None:
+        """Pick a folder and add every PDF inside it (recursive)."""
         folder = QFileDialog.getExistingDirectory(self, "Select folder containing PDFs")
         if folder:
             for pdf in sorted(Path(folder).rglob("*")):
@@ -511,6 +521,7 @@ class MainWindow(QMainWindow):
         self.status.showMessage(f"Removed {len(selected_paths)} file(s)")
 
     def _clear_list(self) -> None:
+        """Clear the PDF list and reset progress/status."""
         self.pdfs.clear()
         self.file_list.clear()
         self.overall_bar.setValue(0)
@@ -529,6 +540,7 @@ class MainWindow(QMainWindow):
             self._log(f"Settings updated: running_hours={self.settings['running_hours_enabled']} ({self.settings['start_hour']:02d}–{self.settings['stop_hour']:02d}), dpi={self.settings['dpi']}, parallel={self.settings['parallel']}, batch={self.settings['detector_batch_size']}")
 
     def _show_help(self) -> None:
+        """Show the help dialog."""
         QMessageBox.information(
             self, "Help",
             "PDFs → EPUB Converter\n\n"
@@ -601,6 +613,7 @@ class MainWindow(QMainWindow):
         self.worker.start()
 
     def _compute_log_file_path(self) -> str | None:
+        """Compute the timestamped log file path (or None if logging disabled)."""
         if not self.settings.get("save_logs"):
             return None
         ts = datetime.now().strftime("%Y-%m-%d-%H%M%S")
@@ -617,24 +630,30 @@ class MainWindow(QMainWindow):
         return str(p)
 
     def _cancel_conversion(self) -> None:
+        """Ask the worker to stop and log the request."""
         if self.worker:
             self.worker.cancel()
             self._log("Cancellation requested…")
 
     def _on_file_started(self, path: str, idx: int) -> None:
+        """Update the per-file progress label/bar when a file starts."""
         self.current_label.setText(f"[{idx}] {path}")
         self.current_bar.setValue(0)
 
     def _on_file_done(self, path: str, ok: bool) -> None:
+        """Set the per-file bar to 100% on success, 0% on failure."""
         self.current_bar.setValue(100 if ok else 0)
 
     def _on_markdown_created(self, md_path: str) -> None:
+        """Record a generated Markdown file for later cleanup."""
         self._generated_markdowns.append(Path(md_path))
 
     def _on_progress(self, done: int, total: int) -> None:
+        """Update the overall progress bar."""
         self.overall_bar.setValue(done)
 
     def _on_finished(self, converted: int, skipped: int, failed: int) -> None:
+        """Re-enable Convert, report the outcome, and ask about keeping Markdown."""
         self.btn_convert.setEnabled(True)
         self.btn_cancel.setEnabled(False)
         cancelled = self.worker is not None and self.worker._cancel.is_set()
@@ -649,6 +668,7 @@ class MainWindow(QMainWindow):
         self._ask_keep_markdown(converted, skipped, failed)
 
     def _ask_keep_markdown(self, converted: int, skipped: int, failed: int) -> None:
+        """Ask the user whether to keep the intermediary Markdown files."""
         dlg = QDialog(self)
         dlg.setWindowTitle("Conversion complete")
         dlg.setMinimumWidth(440)
@@ -668,6 +688,7 @@ class MainWindow(QMainWindow):
         dlg.exec()
 
     def _finish_keep_markdown(self, dlg: QDialog, keep: bool) -> None:
+        """Close the dialog and delete (or keep) the intermediary Markdown."""
         dlg.accept()
         if keep:
             self._log("Keeping intermediary markdown files.")
@@ -711,6 +732,7 @@ class MainWindow(QMainWindow):
     # ── Logging ──
 
     def closeEvent(self, event) -> None:
+        """Save settings, cancel the worker, then close."""
         # Save settings, cancel the worker, then close
         save_settings(self.settings)
         if self.worker and self.worker.isRunning():
