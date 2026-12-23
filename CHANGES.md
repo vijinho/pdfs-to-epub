@@ -14,6 +14,11 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - **MINOR** — new features, backward compatible
 - **PATCH** — bug fixes, backward compatible
 
+## Unreleased
+
+_No changes yet. Add entries here as you work; at release time, rename this
+section to `## vX.Y.Z — tagged vX.Y.Z (stable branch) (YYYY-MM-DD)` and tag it._
+
 ## v1.2.0 — tagged v1.2.0 (stable branch) (2026-12-23)
 
 - Package: `lib/` renamed to `pdfs_to_epub/` and made installable via `pyproject.toml`
