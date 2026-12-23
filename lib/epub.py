@@ -3,6 +3,7 @@
 import subprocess
 import logging
 import shutil
+import time
 from pathlib import Path
 
 
@@ -53,28 +54,44 @@ def make_epub(
 
     logger.info(f"Pandoc: {' '.join(cmd)}")
 
-    try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=1800,  # 30 min timeout per EPUB
-        )
-        messages.extend((result.stdout + result.stderr).strip().split("\n"))
+    # Retry transient failures (e.g. disk full, temporary resource exhaustion)
+    # with backoff. Deterministic failures (timeout, pandoc missing) are not retried.
+    max_attempts = 3
+    backoff_seconds = 5
+    result = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=1800,  # 30 min timeout per EPUB
+            )
+            messages.extend((result.stdout + result.stderr).strip().split("\n"))
 
-        if result.returncode != 0:
-            logger.error(f"pandoc exited with code {result.returncode} for {md_file.name}")
+            if result.returncode == 0:
+                break
+
+            logger.error(f"pandoc exited with code {result.returncode} for {md_file.name} (attempt {attempt}/{max_attempts})")
+            if attempt < max_attempts:
+                logger.info(f"Retrying pandoc in {backoff_seconds}s…")
+                time.sleep(backoff_seconds)
+                backoff_seconds *= 2
+            continue
+        except subprocess.TimeoutExpired:
+            logger.error(f"pandoc timed out (1800s) for {md_file.name}")
             return False, messages
-    except subprocess.TimeoutExpired:
-        logger.error(f"pandoc timed out (1800s) for {md_file.name}")
-        return False, messages
-    except FileNotFoundError:
-        logger.error("pandoc not found in PATH")
-        messages.append("  [EPUB ✗] pandoc not found in PATH")
-        return False, messages
-    except Exception as e:
-        logger.error(f"pandoc error for {md_file.name}: {e}")
-        messages.append(f"  [EPUB ✗] pandoc error: {e}")
+        except FileNotFoundError:
+            logger.error("pandoc not found in PATH")
+            messages.append("  [EPUB ✗] pandoc not found in PATH")
+            return False, messages
+        except Exception as e:
+            logger.error(f"pandoc error for {md_file.name}: {e}")
+            messages.append(f"  [EPUB ✗] pandoc error: {e}")
+            return False, messages
+
+    if result is None or result.returncode != 0:
+        logger.error(f"pandoc failed after {max_attempts} attempts for {md_file.name}")
         return False, messages
 
     if not epub_file.exists():
