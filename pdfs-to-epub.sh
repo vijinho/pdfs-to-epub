@@ -385,11 +385,19 @@ wait_for_window() {
 }
 
 # ─── Helper: Background EPUB job (via lib/epub.py) ─────────────────────────────
+# Track PIDs of background EPUB jobs so we can wait on them and report failures
+EPUB_PIDS=()
+
 make_epub_bg() {
     local md_file="$1"
     local epub_file="$2"
     python3 -m lib.epub "$md_file" --output "$epub_file" &
+    EPUB_PIDS+=($!)
 }
+
+# Trap Ctrl-C / SIGTERM: kill background EPUB jobs and exit cleanly
+# (otherwise they are orphaned or killed mid-write with no cleanup)
+trap 'echo ""; echo "Interrupted — killing background EPUB jobs…"; kill "${EPUB_PIDS[@]}" 2>/dev/null; exit 130' INT TERM
 
 # ─── Step 5: Main processing loop (orchestration in lib/pipeline.py) ───────────
 LIST_JSON="$(python3 -m lib.pipeline --list --source "$SOURCE_DIR" --output "$OUTPUT_DIR" 2>/dev/null)"
@@ -474,7 +482,15 @@ if [[ "$DRY_RUN" == true ]]; then
     echo "Dry run — no EPUB generation."
 else
     echo "Waiting for EPUB generation (up to 3 hours)…"
-    wait || true
+    epub_failures=0
+    for pid in "${EPUB_PIDS[@]}"; do
+        if ! wait "$pid"; then
+            epub_failures=$((epub_failures + 1))
+        fi
+    done
+    if [[ "$epub_failures" -gt 0 ]]; then
+        echo "WARNING: $epub_failures EPUB job(s) failed." >&2
+    fi
 fi
 
 # ─── Step 7: Print the summary ────────────────────────────────────────────────
