@@ -16,6 +16,8 @@
 #   --detector-batch-size <n>  DETECTOR_BATCH_SIZE (default: auto-detected)
 #   --output <dir>           Output directory for Markdown files.
 #                           Default: a subfolder "output" within the source folder.
+#   --settings <path>        Path to the settings.yaml file to read defaults from.
+#                           Default: <repo>/settings.yaml
 #   --dry-run                Print what would be done without doing it.
 #   --verbose                Print extra debug output (env vars, per-PDF actions).
 #   --version                Print the version and exit.
@@ -115,6 +117,8 @@ Options:
                             Default: auto-detected
   --output <dir>            Output directory for Markdown files.
                             Default: a subfolder "output" within the source folder.
+  --settings <path>         Path to the settings.yaml file to read defaults from.
+                            Default: <repo>/settings.yaml
   --dry-run                Print what would be done without doing it.
   --verbose                Print extra debug output (env vars, per-PDF actions).
   --version                Print the version and exit.
@@ -137,6 +141,7 @@ DPI=96
 DPI_EXPLICIT=false
 DETECTOR_BATCH_SIZE=""
 OUTPUT_ARG=""
+SETTINGS_FILE=""
 DRY_RUN=false
 VERBOSE=false
 
@@ -182,6 +187,14 @@ while [[ $# -gt 0 ]]; do
             ;;
         --output=*)
             OUTPUT_ARG="${1#*=}"
+            shift
+            ;;
+        --settings)
+            SETTINGS_FILE="${2:?--settings requires a path}"
+            shift 2
+            ;;
+        --settings=*)
+            SETTINGS_FILE="${1#*=}"
             shift
             ;;
         --dry-run)
@@ -244,7 +257,11 @@ ENV_SURYA_PARALLEL="${SURYA_INFERENCE_PARALLEL:-}"
 ENV_DETECTOR_BATCH_SIZE="${DETECTOR_BATCH_SIZE:-}"
 
 # Shared settings.yaml defaults (gitignored) — CLI option > env var > settings.yaml > auto-detect
-SETTINGS_JSON="$(python3 -m lib.pipeline --settings 2>/dev/null)"
+if [[ -n "$SETTINGS_FILE" ]]; then
+    SETTINGS_JSON="$(python3 -m lib.pipeline --settings --settings-file "$SETTINGS_FILE" 2>/dev/null)"
+else
+    SETTINGS_JSON="$(python3 -m lib.pipeline --settings 2>/dev/null)"
+fi
 SETTINGS_PARALLEL=$(python3 -c "import json,sys; v=json.loads(sys.argv[1])['parallel']; print(v if v else '')" "$SETTINGS_JSON")
 SETTINGS_DPI=$(python3 -c "import json,sys; v=json.loads(sys.argv[1])['dpi']; print(v if v else '')" "$SETTINGS_JSON")
 SETTINGS_BATCH=$(python3 -c "import json,sys; v=json.loads(sys.argv[1])['detector_batch_size']; print(v if v else '')" "$SETTINGS_JSON")
@@ -267,7 +284,7 @@ elif [[ -z "$DETECTOR_BATCH_SIZE" ]]; then
 fi
 
 # DPI: CLI option > settings.yaml > 96
-if [[ -z "$DPI_EXPLICIT" && -n "$SETTINGS_DPI" ]]; then
+if [[ "$DPI_EXPLICIT" == false && -n "$SETTINGS_DPI" ]]; then
     DPI="$SETTINGS_DPI"
 fi
 

@@ -16,6 +16,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- CLI: new `--settings <path>` option — specify the settings.yaml file to read
+  defaults from (default: `<repo>/settings.yaml`).
 - Both CLI and GUI now use `settings.yaml` for default values (parallel, DPI,
   detector batch size, output folder). The file was renamed from
   `pdfs-to-epub-gui-settings.yaml` to `settings.yaml`. CLI precedence:

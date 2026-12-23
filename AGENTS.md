@@ -155,5 +155,5 @@ PY
 
 - CLI (`pdfs-to-epub.sh`): a thin Bash wrapper — conda activation, window-pausing, and background EPUB jobs. All pipeline orchestration lives in `lib/pipeline.py` (shared with the GUI). Calls `python3 -m lib.pipeline --detect` / `--list` / `--pdf` and `python3 -m lib.epub` for background EPUB jobs.
 - GUI (`pdfs-to-epub-gui.py`): imports `lib.pipeline`, `lib.hardware`, `lib.metadata`, `lib.epub`; uses `settings.yaml` (gitignored).
-- CLI (`pdfs-to-epub.sh`): reads the same `settings.yaml` for default values (parallel, DPI, detector batch size, output folder); precedence is CLI option > env var > `settings.yaml` > auto-detection.
+- CLI (`pdfs-to-epub.sh`): reads the same `settings.yaml` for default values (parallel, DPI, detector batch size, output folder); precedence is CLI option > env var > `settings.yaml` > auto-detection. `--settings <path>` selects the settings file (default: `<repo>/settings.yaml`).
 
