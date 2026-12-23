@@ -14,6 +14,12 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - **MINOR** — new features, backward compatible
 - **PATCH** — bug fixes, backward compatible
 
+## Unreleased
+
+- CLI: default processing window changed from `default` (00:00–06:59) to `off`
+  (no pause) — conversion begins immediately unless `--window` is explicitly
+  specified. `default` and `economy7` remain available via `--window`.
+
 ## v1.0.0 — tagged v1.0.0 (stable branch) (2026-12-22)
 
 **Initial release to GitHub:**
