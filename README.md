@@ -77,7 +77,7 @@ Drag & drop PDFs/folders onto the drop zone (or use Add PDFs… / Add Folder…)
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--window <name>` | `default` (00:00–06:59), `economy7` (00:00–07:59), or `off` (no pause) | `default` |
+| `--window <name>` | `off` (no pause), `default` (00:00–06:59), `economy7` (00:00–07:59) | `off` |
 | `--parallel <n>` | `SURYA_INFERENCE_PARALLEL` | auto-detected (8 ≥16 GB VRAM, 4 ≥8 GB, 2 ≥4 GB, `min(cpu_cores,4)` no GPU) |
 | `--dpi <n>` | `SURYA_OCR`/`SURYA_LAYOUT`/`SURYA_DETECTOR_DPI` | `96` |
 | `--detector-batch-size <n>` | `DETECTOR_BATCH_SIZE` | auto-detected (64 ≥16 GB VRAM, 48 ≥8 GB, 32 ≥4 GB; no GPU: 32 ≥16 GB RAM, 16 ≥8 GB, 8 otherwise) |

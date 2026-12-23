@@ -230,7 +230,7 @@ pdfs-to-epub.sh [options] <source_dir> [output_dir]
 
 | Option | Environment variable | Default |
 |--------|---------------------|---------|
-| `--window <name>` | `WINDOW_END_HOUR` | `7` (default), `8` (`economy7`), `24` (`off`) |
+| `--window <name>` | `WINDOW_END_HOUR` | `24` (`off`, default), `7` (`default`), `8` (`economy7`) |
 | `--parallel <n>` | `SURYA_INFERENCE_PARALLEL` | auto-detected from VRAM |
 | `--dpi <n>` | `SURYA_OCR_DPI`/`SURYA_LAYOUT_DPI`/`SURYA_DETECTOR_DPI` | 96 |
 | `--detector-batch-size <n>` | `DETECTOR_BATCH_SIZE` | auto-detected from VRAM |

@@ -7,9 +7,10 @@
 #   ./pdfs-to-epub.sh [options] <source_dir> [output_dir]
 #
 # Options:
-#   --window <name>          Processing window: "default" (00:00–06:59, default)
-#                           or "economy7" (00:00–07:59, midnight–8am). Deactivated
-#                           windows pause conversion outside the window.
+#   --window <name>          Processing window: "off" (no pause, default),
+#                           "default" (00:00–06:59), or "economy7" (00:00–07:59,
+#                           midnight–8am). Deactivated windows pause conversion
+#                           outside the window.
 #   --parallel <n>           SURYA_INFERENCE_PARALLEL (default: 4)
 #   --dpi <n>                SURYA_OCR/LAYOUT/DETECTOR DPI (default: 96)
 #   --detector-batch-size <n>  DETECTOR_BATCH_SIZE (default: 64)
@@ -39,8 +40,9 @@
 # to keep GPU memory usage predictable. It uses "marker_single" for
 # OCR, which can optionally use GPU acceleration via Surya.
 #
-# A configurable "processing window" (00:00–06:59) lets you pause
-# conversion during the night so your PC doesn't run all day long.
+# A configurable "processing window" lets you pause conversion during
+# the night so your PC doesn't run all day long. By default the window is
+# off (no pause) — conversion begins immediately.
 #
 # Prerequisites:
 #   - marker_single installed (with Surya OCR/GPU support)
@@ -118,10 +120,9 @@ Arguments:
   [output_dir]              Folder for Markdown files.
                             Default: a subfolder "output" within the source folder.
 
-Options:
-  --window <name>           Processing window: "default" (00:00-06:59),
-                           "economy7" (00:00-07:59, midnight-8am), or "off".
-                           Default: default
+  --window <name>           Processing window: "off" (no pause),
+                           "default" (00:00-06:59), or "economy7" (00:00-07:59,
+                           midnight-8am). Default: off
   --parallel <n>            SURYA_INFERENCE_PARALLEL — parallel inference workers.
                            Default: auto-detected ($auto_par on this machine)
   --dpi <n>                 SURYA_OCR/LAYOUT/DETECTOR DPI.
@@ -412,7 +413,7 @@ ENV_SURYA_PARALLEL="${SURYA_INFERENCE_PARALLEL:-}"
 ENV_DETECTOR_BATCH_SIZE="${DETECTOR_BATCH_SIZE:-}"
 
 # Defaults (empty = auto-detect; DPI has a fixed default)
-WINDOW="default"
+WINDOW="off"
 PARALLEL=""
 DPI=96
 DETECTOR_BATCH_SIZE=""
