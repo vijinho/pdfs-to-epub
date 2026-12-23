@@ -29,7 +29,7 @@ def detect_vram_mb() -> int:
             )
             m = re.search(r"VRAM Total Memory \(B\):\s*(\d+)", out)
             if m:
-                return int(m.group(1) / 1048576)
+                return int(int(m.group(1)) / 1048576)
 
         # AMD (amdsmi): same parsing via amdsmi
         elif shutil.which("amdsmi"):
@@ -38,7 +38,7 @@ def detect_vram_mb() -> int:
             )
             m = re.search(r"VRAM Total Memory \(B\):\s*(\d+)", out)
             if m:
-                return int(m.group(1) / 1048576)
+                return int(int(m.group(1)) / 1048576)
     except Exception:
         pass
     return 0
@@ -82,8 +82,9 @@ def detect_cpu_model() -> str:
     try:
         with open("/proc/cpuinfo", "r", encoding="utf-8") as f:
             for line in f:
-                if line.startswith("model name:"):
-                    return line.split(":", 1)[1].strip()
+                m = re.match(r"model name\s*:\s*(.*)", line)
+                if m:
+                    return m.group(1).strip()
     except Exception:
         pass
     return "unknown"
@@ -95,10 +96,12 @@ def detect_gpu_vendor() -> str:
     Returns:
         GPU vendor string, or "unknown".
     """
-    vendor_names = ["nvidia", "amd", "intel"]
-    for vendor in vendor_names:
-        if shutil.which(f"{vendor}-smi") or shutil.which(f"rocminfo") or shutil.which("amdsmi"):
-            return vendor
+    if shutil.which("nvidia-smi") or shutil.which("nvcc"):
+        return "nvidia"
+    if shutil.which("rocm-smi") or shutil.which("rocminfo") or shutil.which("amdsmi"):
+        return "amd"
+    if shutil.which("intel-smi") or shutil.which("xpu-smi"):
+        return "intel"
 
     try:
         with open("/proc/driver/nvidia/gpu", "r") as f:
@@ -128,12 +131,15 @@ def detect_gpu_vendor_and_name() -> tuple[str, str]:
                     ["rocm-smi", "--showproductname"],
                     text=True, stderr=subprocess.DEVNULL
                 )
+                m = re.search(r"Card Series:\s*(.+)", out)
+                if m:
+                    return ("amd", m.group(1).strip())
                 lines = out.strip().split("\n")
                 if lines:
                     return ("amd", lines[0].strip())
             elif shutil.which("amdsmi"):
                 out = subprocess.check_output(
-                    ["amdsmi", "--showmodelname"],
+                    ["amdsmi", "--showproductname"],
                     text=True, stderr=subprocess.DEVNULL
                 )
                 lines = out.strip().split("\n")

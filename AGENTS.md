@@ -153,6 +153,6 @@ PY
 
 ## Dependency rules
 
-- CLI (`pdfs-to-epub.sh`): depends on `lib/extract_pdf_meta.py` (subprocess) + `marker_single` / `pandoc` directly.
+- CLI (`pdfs-to-epub.sh`): a thin Bash wrapper — conda activation, window-pausing, and background EPUB jobs. All pipeline orchestration lives in `lib/pipeline.py` (shared with the GUI). Calls `python3 -m lib.pipeline --detect` / `--list` / `--pdf` and `python3 -m lib.epub` for background EPUB jobs.
 - GUI (`pdfs-to-epub-gui.py`): imports `lib.pipeline`, `lib.hardware`, `lib.metadata`, `lib.epub`; uses `pdfs-to-epub-gui-settings.yaml` (gitignored).
 

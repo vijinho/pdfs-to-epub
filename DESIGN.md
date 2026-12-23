@@ -3,7 +3,7 @@
 **Author:** Vijay Mahrra — [https://github.com/vijinho](https://github.com/vijinho) — vijay@yoyo.org
 
 The project consists of two implementations of the same pipeline:
-- **CLI** (`pdfs-to-epub.sh`) — a Bash orchestration script.
+- **CLI** (`pdfs-to-epub.sh`) — a thin Bash wrapper: conda activation, window-pausing, and background EPUB jobs. All pipeline orchestration lives in `lib/pipeline.py` (shared with the GUI).
 - **GUI** (`pdfs-to-epub-gui.py` + `launch-gui.sh`) — a PySide6 desktop application.
 
 This document is written in plain English pseudo-code (no programming language).
@@ -191,7 +191,15 @@ else:
 
 ### CLI-specific design (`pdfs-to-epub.sh`)
 
-The CLI adds **window-based pausing** and **background EPUB jobs**.
+The CLI is a thin Bash wrapper around `lib/pipeline.py`. Bash keeps only:
+- **conda activation** (source `conda.sh`, activate `markerpdf`)
+- **window-based pausing** (`wait_for_window`, sleeps until midnight)
+- **background EPUB jobs** (`make_epub_bg`, `python3 -m lib.epub ... &`)
+
+Everything else — PDF discovery, skip logic, OCR, metadata injection, EPUB path
+computation, hardware auto-detection, and the summary — lives in `lib/pipeline.py`
+(shared with the GUI). The bash script calls `python3 -m lib.pipeline --detect`,
+`--list`, and `--pdf` to do the work.
 
 **Window mapping:**
 
@@ -220,7 +228,7 @@ for each PDF:
       make_epub(md_file, epub_file, background)
 ```
 
-**Background EPUB jobs** (bash): after the loop, the script waits for the background EPUB processes to finish (tolerating failures).
+**Background EPUB jobs** (bash): the script launches `python3 -m lib.epub <md> --output <epub> &` per PDF and waits for them after the loop (tolerating failures).
 
 **Command-line interface:**
 

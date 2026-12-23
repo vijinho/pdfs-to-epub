@@ -363,5 +363,185 @@ def main(argv: List[str] = None) -> int:
     return 0 if results["failed"] == 0 else 1
 
 
+# ─── CLI orchestration helpers ─────────────────────────────────────────────────
+# These functions are shared by the CLI (bash) and the GUI. The CLI keeps only
+# window-pausing and background EPUB jobs in bash; everything else lives here.
+
+
+def find_pdfs(source_dir: Path) -> list[Path]:
+    """Return all PDFs under source_dir (recursive, case-insensitive, sorted)."""
+    source_dir = Path(source_dir)
+    return sorted(p for p in source_dir.rglob("*") if p.is_file() and p.suffix.lower() == ".pdf")
+
+
+def md_path_for(output_dir: Path, source_dir: Path, pdf: Path) -> Path:
+    """Return the Markdown path for a PDF: <output>/<rel_parent>/<stem>/<stem>.md."""
+    rel = pdf.relative_to(source_dir)
+    return Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.md"
+
+
+def epub_path_for(pdf: Path, source_dir: Path, output_dir: Path, explicit_output: bool) -> Path:
+    """Return the EPUB path for a PDF.
+
+    Explicit output folder → EPUB next to the Markdown (in the output folder).
+    Default → EPUB next to the source PDF.
+    """
+    if explicit_output:
+        rel = pdf.relative_to(source_dir)
+        return Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.epub"
+    return pdf.parent / f"{pdf.stem}.epub"
+
+
+def process_pdf(
+    pdf: Path,
+    source_dir: Path,
+    output_dir: Path,
+    parallel: int,
+    dpi: int,
+    detector_batch_size: int,
+    cpu_cores: int,
+    explicit_output: bool,
+    dry_run: bool = False,
+    verbose: bool = False,
+) -> dict:
+    """Run the per-PDF orchestration: skip check, OCR, metadata injection.
+
+    Returns a dict with:
+        status: "dry-run" | "skipped" | "converted" | "failed"
+        rel_path, stem, md_file, epub_file, already_converted
+    """
+    pdf = Path(pdf)
+    source_dir = Path(source_dir)
+    output_dir = Path(output_dir)
+    rel_path = pdf.relative_to(source_dir)
+    stem = pdf.stem
+    out_dir = output_dir / rel_path.parent
+    md_file = out_dir / stem / f"{stem}.md"
+    epub_file = epub_path_for(pdf, source_dir, output_dir, explicit_output)
+    already_converted = md_file.exists()
+
+    result = {
+        "status": None,
+        "rel_path": str(rel_path),
+        "stem": stem,
+        "md_file": str(md_file),
+        "epub_file": str(epub_file),
+        "already_converted": already_converted,
+    }
+
+    if dry_run:
+        result["status"] = "dry-run"
+        return result
+
+    if already_converted:
+        result["status"] = "skipped"
+        return result
+
+    # OCR via marker_single
+    ocr_result = run_marker_single(
+        pdf, out_dir, parallel, dpi, detector_batch_size, cpu_cores, keep_alive=True
+    )
+    if ocr_result is None:
+        result["status"] = "failed"
+        result["error"] = "OCR failed"
+        return result
+
+    # Metadata injection (best-effort)
+    try:
+        metadata = extract_pdf_meta(pdf)
+        inject_metadata(md_file, metadata)
+    except Exception as e:
+        logger.warning("metadata injection failed for %s: %s", stem, e)
+        result["metadata_error"] = str(e)
+
+    result["status"] = "converted"
+    return result
+
+
+def hardware_json() -> dict:
+    """Return hardware detection + auto-detected defaults as a dict."""
+    from .hardware import detect_hardware, auto_parallel, auto_batch_size
+
+    hw = detect_hardware()
+    return {
+        "cores": hw["cores"],
+        "model": hw["model"],
+        "ram_mb": hw["ram_mb"],
+        "vram_mb": hw["vram_mb"],
+        "gpu_name": hw["gpu_name"],
+        "gpu_vendor": hw["gpu_vendor"],
+        "parallel": auto_parallel(hw["vram_mb"], hw["cores"], hw["ram_mb"]),
+        "detector_batch_size": auto_batch_size(hw["vram_mb"], hw["cores"], hw["ram_mb"]),
+    }
+
+
+def cli_main(argv: List[str] = None) -> int:
+    """CLI entry point for the CLI orchestration.
+
+    Modes:
+        --detect                          Print hardware JSON and exit
+        --list --source DIR [--output DIR] Print PDF list JSON and exit
+        --pdf PDF --source DIR --output DIR [--parallel N] [--dpi N]
+            [--detector-batch-size N] [--cpu-cores N] [--explicit-output]
+            [--dry-run] [--verbose]       Print per-PDF JSON and exit
+    """
+    import argparse
+
+    parser = argparse.ArgumentParser(description="pdfs-to-epub CLI orchestration")
+    parser.add_argument("--detect", action="store_true", help="Print hardware detection JSON and exit")
+    parser.add_argument("--list", action="store_true", help="Print PDF list JSON and exit")
+    parser.add_argument("--pdf", type=Path, help="Single PDF to process")
+    parser.add_argument("--source", type=Path, help="Source directory")
+    parser.add_argument("--output", type=Path, help="Output directory")
+    parser.add_argument("--parallel", type=int, default=0, help="Inference workers (0 = auto)")
+    parser.add_argument("--dpi", type=int, default=96, help="OCR DPI")
+    parser.add_argument("--detector-batch-size", type=int, default=0, help="Detector batch size (0 = auto)")
+    parser.add_argument("--cpu-cores", type=int, default=0, help="CPU cores (0 = auto)")
+    parser.add_argument("--explicit-output", action="store_true", help="Output folder was explicitly given")
+    parser.add_argument("--dry-run", action="store_true", help="Print planned actions without doing them")
+    parser.add_argument("--verbose", action="store_true", help="Print extra debug output")
+    args = parser.parse_args(argv)
+
+    if args.detect:
+        print(json.dumps(hardware_json()))
+        return 0
+
+    if args.list:
+        if not args.source:
+            print("Error: --source required for --list", file=sys.stderr)
+            return 2
+        source = args.source.resolve()
+        output = args.output.resolve() if args.output else (source / "output")
+        pdfs = find_pdfs(source)
+        already = sum(1 for p in pdfs if md_path_for(output, source, p).exists())
+        print(json.dumps({
+            "pdfs": [str(p) for p in pdfs],
+            "total": len(pdfs),
+            "already_converted": already,
+        }))
+        return 0
+
+    if args.pdf:
+        if not args.source or not args.output:
+            print("Error: --pdf requires --source and --output", file=sys.stderr)
+            return 2
+        source = args.source.resolve()
+        output = args.output.resolve()
+        pdf = args.pdf.resolve()
+        cpu_cores = args.cpu_cores or detect_cpu_cores()
+        parallel = args.parallel or auto_parallel(detect_vram_mb(), cpu_cores)
+        detector_batch_size = args.detector_batch_size or auto_batch_size(detect_vram_mb(), cpu_cores)
+        result = process_pdf(
+            pdf, source, output,
+            parallel, args.dpi, detector_batch_size, cpu_cores,
+            args.explicit_output, args.dry_run, args.verbose,
+        )
+        print(json.dumps(result))
+        return 0
+
+    parser.print_help()
+    return 2
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli_main())

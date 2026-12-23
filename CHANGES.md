@@ -16,6 +16,10 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- CLI: orchestration moved from bash into `lib/pipeline.py` (shared with the GUI).
+  `pdfs-to-epub.sh` is now a thin wrapper — conda activation, window-pausing, and
+  background EPUB jobs only. Hardware detection delegated to `lib/hardware.py`
+  (with fixes: VRAM parsing, CPU model, GPU vendor detection).
 - CLI: new options `--dry-run` (print planned actions without converting),
   `--verbose` (extra debug output), and `--version` (print version and exit).
 - CLI: default processing window changed from `default` (00:00–06:59) to `off`

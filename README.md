@@ -125,10 +125,10 @@ Existing values win over auto-detection:
 ## Project structure
 
 ```
-pdfs-to-epub.sh      Main CLI (Bash)
+pdfs-to-epub.sh      Thin CLI wrapper (Bash) — conda activation, window-pausing, background EPUB jobs; all orchestration in lib/pipeline.py
 pdfs-to-epub-gui.py  Desktop GUI (PySide6)
 launch-gui.sh        Bash wrapper to launch the GUI
-lib/                 Shared package: pipeline, marker, epub, metadata, hardware, extract_pdf_meta
+lib/                 Shared package: pipeline, marker, epub, metadata, hardware, extract_pdf_meta (CLI and GUI both use it)
 docs/images/         GUI screenshot
 samples/             Sample PDFs (gitignored)
 output/              Default output folder (gitignored)
