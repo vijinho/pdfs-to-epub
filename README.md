@@ -117,7 +117,7 @@ EPUB packaging, the batch orchestration, and the desktop interface on top of it.
 
 The GUI lets you drag & drop PDFs or folders onto the drop zone (or use the
 Add PDFs… / Add Folder… buttons), press Convert, and watch progress bars and a
-log console (hidden by default — click "Show Log" to reveal it). EPUBs are saved next to the source PDFs. Settings are persisted to
+log console (hidden by default — click "Show Log" to reveal it). EPUBs are saved in a `<base>/` subfolder next to the source PDFs. Settings are persisted to
 `pdfs-to-epub-gui-settings.yaml`. The settings dialog (wider than the original)
 lets you toggle "Run During Set Hours?" (unchecked by default — Start/Stop Hour
 rows are hidden when unchecked), set parallel workers, detector batch size, and
@@ -167,11 +167,14 @@ checked).
 
 ## Output layout
 
-- **Markdown files** go into `<output_dir>/<book>/<book>.md` (with images and
-  metadata JSON alongside).
-- **EPUB files** go next to the Markdown when an explicit output folder is
-  given, or in the same folder as the source PDF by default.
-- PDFs already converted (with a matching `.md`) are skipped.
+- **Markdown files** go into `<output_dir>/<book>/<book>/<book>.md` (with images and
+  metadata JSON alongside). The CLI preserves subfolder structure; the GUI
+  flattens subfolders.
+- **EPUB files** (CLI) go next to the Markdown when an explicit output folder is
+  given, or in the same folder as the source PDF by default. The GUI saves the
+  EPUB in a `<base>/` subfolder next to the source PDF.
+- PDFs already converted (with a matching `.md`) are skipped. The CLI still
+  rebuilds the EPUB on skip; the GUI skips entirely.
 
 ## Environment variables
 
@@ -220,9 +223,7 @@ docs/
 samples/
   *.pdf  Sample documents (any PDF in this folder is processed) — gitignored
 output/              Default output folder (Markdown + images) — gitignored
-DESIGN.md            Unified design reference (CLI + GUI pipeline)
-DESIGN-CLI.md        CLI-specific design (bash CLI options and behavior)
-DESIGN-GUI.md        GUI-specific design (UI, settings, drag & drop, dark theme)
+DESIGN.md            Unified design reference (CLI + GUI pipeline) — plain-English pseudo-code, no programming language
 README.md            User-facing documentation
 AGENTS.md            Guidance for coding agents
 CONTRIBUTING.md      Contribution guidelines
@@ -315,9 +316,8 @@ for stable releases. Changes between stable versions are tracked in
 ## Design reference
 
 See [DESIGN.md](DESIGN.md) for a unified design reference covering both
-implementations. For CLI-specific details, see
-[DESIGN-CLI.md](DESIGN-CLI.md). For GUI-specific details, see
-[DESIGN-GUI.md](DESIGN-GUI.md).
+implementations. It is written in plain English pseudo-code (no programming
+language), so it can be read without coding knowledge.
 
 ## Author
 

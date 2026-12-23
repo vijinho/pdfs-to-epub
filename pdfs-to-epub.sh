@@ -566,6 +566,9 @@ inject_metadata() {
     local pdf="$1"
     local md="$2"
 
+    # Strip XML-invalid control characters so Pandoc/epubcheck don't fail
+    python3 -c 'import re,sys; p=sys.argv[1]; d=open(p,"rb").read(); d=re.sub(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]", b"", d); open(p,"wb").write(d)' "$md"
+
     # Skip if frontmatter already exists
     if head -1 "$md" | grep -q '^---'; then
         return
@@ -629,6 +632,8 @@ make_epub() {
     local status="✓"
 
     # Report pandoc failure, or epubcheck warnings if the EPUB is invalid
+    # NOTE: epubcheck may report RSC-012 fragment-identifier warnings (toc.ncx / nav.xhtml).
+    # These are non-fatal and can be ignored — they do not affect EPUB readability.
     if [[ $pandoc_status -ne 0 ]]; then
         status="✗"
     elif command -v epubcheck &>/dev/null; then

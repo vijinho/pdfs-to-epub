@@ -3,11 +3,12 @@
 **Author:** Vijay Mahrra — [https://github.com/vijinho](https://github.com/vijinho) — vijay@yoyo.org
 
 The project consists of two implementations of the same pipeline:
-- **CLI** (`pdfs-to-epub.sh`) — Bash orchestration script.
-- **GUI** (`pdfs-to-epub-gui.py` + `launch-gui.sh`) — PySide6 desktop application.
+- **CLI** (`pdfs-to-epub.sh`) — a Bash orchestration script.
+- **GUI** (`pdfs-to-epub-gui.py` + `launch-gui.sh`) — a PySide6 desktop application.
 
-The shared pipeline logic is defined in `DESIGN-COMMON.md`. This document describes the CLI
-and GUI specific differences.
+This document describes the shared pipeline and the CLI/GUI specific differences.
+It is written in plain English pseudo-code, not in a programming language, so it
+can be read by anyone without coding knowledge.
 
 ---
 
@@ -35,40 +36,44 @@ Each stable release is tagged on the `stable` branch. Changes are tracked in
 
 **Key constraint:** EPUB is the only deliverable shown to the user. Markdown files are intermediate.
 
+**The pipeline, in plain words:**
+
 ```
-parse args / launch
-  → activate conda env (if needed)
-  → detect hardware (CPU/RAM/GPU) and fill defaults
-  → check requirements (print yes/no per dependency)
-  → resolve source dir and output dir
-  → for each PDF (sorted by path):
-         skip if Markdown already exists (but still build EPUB)
-         else:
-           run marker_single        # OCR → Markdown
-           inject metadata          # YAML front matter
-           build EPUB
-  → summary
+Start
+  → read the command-line arguments (or launch the GUI)
+  → activate the conda environment (if marker_single is not already available)
+  → detect the hardware (CPU / RAM / GPU) and fill in sensible defaults
+  → check the requirements (print yes/no for each dependency)
+  → resolve the source folder and the output folder
+  → for each PDF, in sorted order:
+        if the Markdown file already exists:
+          skip the OCR (but the CLI still rebuilds the EPUB)
+        else:
+          run marker_single          (OCR → Markdown)
+          inject the PDF metadata    (YAML front matter)
+          build the EPUB
+  → print a summary
 ```
 
-PDFs are processed **serially** to keep GPU memory predictable.
+PDFs are processed **serially** (one at a time) to keep GPU memory predictable.
 
 ---
 
 ## Hardware auto-detection
 
 Detected via:
-- CPU cores: `nproc` / `os.cpu_count()`
-- RAM: `/proc/meminfo MemTotal`
-- GPU: `nvidia-smi` (NVIDIA), `rocm-smi` / `amdsmi` (AMD)
+- CPU cores: the number of cores reported by the system
+- RAM: the total memory from the system's memory information
+- GPU: the GPU's memory size, via the NVIDIA or AMD monitoring tools
 
-**Auto-detected defaults** (only when not set by CLI/env var):
+**Auto-detected defaults** (only when not set by the CLI/env var):
 
 | Parameter | Threshold | Value |
 |-----------|-----------|-------|
 | `SURYA_INFERENCE_PARALLEL` | ≥ 16 GB VRAM | 8 |
 | | ≥ 8 GB VRAM | 4 |
 | | ≥ 4 GB VRAM | 2 |
-| | no GPU | `min(cpu_cores, 4)` |
+| | no GPU | the smaller of (CPU cores, 4) |
 | `DETECTOR_BATCH_SIZE` | ≥ 16 GB VRAM | 64 |
 | | ≥ 8 GB VRAM | 48 |
 | | ≥ 4 GB VRAM | 32 |
@@ -83,16 +88,16 @@ Explicit CLI options, settings, and existing environment variables take preceden
 
 ## Conda / marker_single detection
 
-If `marker_single` is not found in PATH:
+If `marker_single` is not found in the PATH:
 
-1. Search for `conda.sh` in `~/miniconda3`, `~/anaconda3`, `~/miniforge3`,
-   `~/mambaforge`, `~/.conda/etc/profile.d/`.
-2. Fallback: derive path from `conda info --base`.
-3. `source conda.sh` then `conda activate markerpdf`.
+1. Search for the conda activation script in the usual conda install folders
+   (`~/miniconda3`, `~/anaconda3`, `~/miniforge3`, `~/mambaforge`, `~/.conda/etc/profile.d/`).
+2. Fallback: derive the path from `conda info --base`.
+3. Source the activation script, then activate the `markerpdf` environment.
 4. If activation fails or `marker_single` is still missing, warn and continue.
 
-The **CLI** activates the env in the current shell. The **GUI** resolves
-`marker_single`'s absolute path via `shutil.which` or a scan of conda env paths.
+The **CLI** activates the environment in the current shell. The **GUI** resolves
+`marker_single`'s absolute path via a PATH lookup or a scan of the conda env paths.
 
 ---
 
@@ -115,8 +120,8 @@ Prints `yes`/`no` for each dependency (does not abort):
 |---|---|
 | Single PDF file | Uses its parent folder |
 | Directory | Recursive scan for `*.pdf` |
-| Explicit output folder | Markdown → `<output>/subdir/<base>.md`<br>EPUB → same folder as Markdown |
-| No output folder | Markdown → `<source>/output/<base>.md`<br>EPUB → same folder as source PDF |
+| Explicit output folder | Markdown → `<output>/subdir/<base>/<base>.md`<br>EPUB → same folder as Markdown |
+| No output folder | Markdown → `<source>/output/<base>/<base>.md`<br>EPUB → same folder as source PDF |
 
 ---
 
@@ -125,33 +130,36 @@ Prints `yes`/`no` for each dependency (does not abort):
 For each PDF (sorted by path):
 
 ```
-compute base = filename without extension
-compute rel_path = PDF path relative to source_dir
-compute output_dir = <output_dir>/<dirname of rel_path>
+compute base = the filename without its extension
+compute rel_path = the PDF's path relative to the source folder
+compute output_dir = <output_dir>/<subfolder of rel_path>
 compute md_file = output_dir / base / base.md
-compute epub_file = <dir of PDF> / base.epub
-  (or: output_dir / base / base.epub if explicit output given)
+compute epub_file = <folder of the PDF> / base.epub
+  (or: output_dir / base / base.epub if an explicit output folder is given)
+  # CLI: md_file = output_dir / base / base.md (one base subfolder)
+  # GUI: md_file = output_dir / base / base / base.md (nested twice)
 
 if md_file exists:
   skip = skip + 1
+  # CLI: still build the EPUB (in the background); GUI: skip entirely (no EPUB rebuild)
 else:
-  run marker_single(pdf, --output_dir=output_dir)
+  run marker_single (PDF, output_dir)
   if md_file exists:
     converted = converted + 1
-    inject_metadata(pdf, md_file)
+    inject_metadata(PDF, md_file)
     build_epub(md_file, epub_file)
   else:
-    log [WARN]
+    log a warning
 ```
 
 **Metadata injection** (`lib/extract_pdf_meta.py`):
-- Reads PDF metadata via `pypdfium2.PdfDocument.get_metadata_dict()`.
+- Reads the PDF's metadata via the PDF library.
 - Constructs a YAML front matter: `title`, `author`, `subject`, `creator`, `date`, `lang: en`.
-- Prepends the YAML to the Markdown file if not already present.
-- Fallback to filename-based title if metadata is missing.
+- Prepends the YAML to the Markdown file if it is not already present.
+- Falls back to a filename-based title if the metadata is missing.
 
 **EPUB generation** (pandoc):
-- Options: `--from=gfm --to=epub3 --toc --toc-depth=2 --split-level=1`
+- Options: read Markdown as GitHub-flavored Markdown, write EPUB3, with a table of contents (depth 2) and one chapter per top-level heading.
 - Optional `epubcheck` validation reports warnings as `[EPUB ⚠]`.
 - Errors are logged but do not abort the entire pipeline.
 
@@ -161,7 +169,7 @@ else:
 
 | Error | Behavior |
 |-------|----------|
-| `marker_single` failure | Tolerated (`|| true`), logged as `[WARN]`, counted as failed |
+| `marker_single` failure | Tolerated (logged), counted as failed |
 | `marker_single` timeout (1h) | Logged, counted as failed |
 | `pandoc` failure | Logged as `[EPUB ✗]`, not fatal |
 | `epubcheck` warnings | Logged as `[EPUB ⚠]`, not fatal |
@@ -189,6 +197,10 @@ else:
 <!-- default (no explicit output) -->
 <source_dir>/book.epub          (next to source PDF)
 <source_dir>/output/book/book.md (intermediate, never shown to user)
+
+<!-- GUI (flattened, no subfolder preservation) -->
+<output_dir>/book/book/book.md  (intermediate)
+<source_dir>/book/book.epub      (subfolder next to source PDF)
 ```
 
 ---
@@ -205,27 +217,26 @@ The CLI adds two extra concerns: **window-based pausing** and **background EPUB 
 | `economy7` | 00:00 – 07:59 |
 | `off` / `none` | no pause (00:00–23:59) |
 
-If the current hour exceeds `WINDOW_END_HOUR`, the script sleeps until midnight, resets `window_count`, and resumes.
+If the current hour exceeds the window's end hour, the script sleeps until midnight, resets the window counter, and resumes.
 
 ### Main processing loop
 
 ```
 for each PDF:
-  wait_for_window(remaining)              # sleep until midnight if outside window
+  wait_for_window(remaining)              # sleep until midnight if outside the window
   if md_file exists:
     skipped += 1
     make_epub(md_file, epub_file, background)  # runs outside this process
     continue
   else:
-    marker_single --output_dir=output_dir
+    run marker_single (output_dir)
     if md_file exists:
       converted += 1
-      inject_metadata(pdf, md_file)
+      inject_metadata(PDF, md_file)
       make_epub(md_file, epub_file, background)
 ```
 
-**Background EPUB jobs** (bash): After the loop, `wait` is called with `|| true`
-to ensure background EPUB processes finish.
+**Background EPUB jobs** (bash): After the loop, the script waits for the background EPUB processes to finish (tolerating failures).
 
 ### Command-line interface
 
@@ -262,7 +273,7 @@ The GUI implements the same pipeline with these additions.
 
 | Script | Role |
 |--------|------|
-| `launch-gui.sh` | Activates `markerpdf` conda env, launches GUI |
+| `launch-gui.sh` | Activates the `markerpdf` conda env, launches the GUI |
 | `pdfs-to-epub-gui.py` | Standalone PySide6 application |
 
 Run with: `python3 pdfs-to-epub-gui.py` (or via `launch-gui.sh`).
@@ -274,26 +285,26 @@ App starts → MainWindow with:
   - header (title, Settings button, Help button)
   - hardware info bar
   - droppable zone (drag & drop)
-  - file list (QListWidget with ExtendedSelection)
+  - file list (a list widget with extended selection)
   - controls (Add PDFs, Add Folder, Remove, Clear, Convert, Cancel)
   - progress bar
-  - log console (QTextEdit, hideable)
-  → start ConversionWorker (QThread)
-      → emits signals to UI (log, progress, status)
+  - log console (a text area, hideable)
+  → start ConversionWorker (a background thread)
+      → emits signals to the UI (log, progress, status)
       → completes → summary dialog (keep/keep intermediate markdown?)
 ```
 
 ### Entry sequence
 
 ```
-load_convergence_settings() → apply settings to UI
-build MainWindow with dark theme
-loop until "Convert" button pressed
-  validate PDFs added
-  resolve output_dir (or use default from first PDF folder)
+load_settings() → apply settings to the UI
+build MainWindow with the dark theme
+loop until the "Convert" button is pressed
+  validate that PDFs were added
+  resolve the output folder (or use the default from the first PDF's folder)
   start ConversionWorker(pdf_list, settings)
-  await worker.finished
-  summary dialog → user chooses to keep or delete intermediate markdown files
+  wait for the worker to finish
+  summary dialog → the user chooses to keep or delete the intermediate Markdown files
 ```
 
 ### Conversion worker (per-PDF)
@@ -301,29 +312,29 @@ loop until "Convert" button pressed
 Same pipeline as the CLI, but with differences:
 
 ```
-for idx, pdf in enumerate(pdf_files):
+for each PDF (indexed):
   if cancelled: break
-  emit file_started(pdf.name, idx+1)
-  base = pdf.stem
-  out_dir = output_dir / base                # GUI FLATTENS subfolders
-  md_file = out_dir / f"{base}.md"
-  epub_file = pdf.parent / f"{base}.epub"    # EPUB next to source PDF
+  emit file_started(pdf.name, index+1)
+  base = the PDF's filename without extension
+  out_dir = output_dir / base                # the GUI FLATTENS subfolders
+  md_file = out_dir / base / "<base>.md"     # nested twice: <output>/<base>/<base>/<base>.md
+  epub_file = the PDF's folder / base / "<base>.epub"  # EPUB in a <base> subfolder next to the source PDF
 
-  if md_file.exists():
-    skipped += 1
+  if md_file exists:
+    skipped += 1   # the GUI skips entirely — no EPUB rebuild (the CLI rebuilds)
   else:
-    marker_single(pdf, output_dir, env)
-    if md_file.exists():
+    run marker_single(pdf, output_dir, env)
+    if md_file exists:
       converted += 1
       inject_metadata(pdf, md_file)
-      make_epub(md_file, epub_file)  # SYNCHRONOUS in worker thread
+      make_epub(md_file, epub_file)  # SYNCHRONOUS in the worker thread
     else:
       failed += 1
-  emit overall_progress(idx+1, total)
+  emit overall_progress(index+1, total)
 emit finished(converted, skipped, failed)
 ```
 
-**Key difference from CLI:** The worker runs synchronously. EPUB generation is not
+**Key difference from the CLI:** The worker runs synchronously. EPUB generation is not
 spawned as a background process, so the GUI log stays ordered and the progress bar
 accurately reflects completion.
 
@@ -332,38 +343,36 @@ accurately reflects completion.
 Fields:
 | Field | Type | Default |
 |-------|------|---------|
-| Run during set hours | QCheckBox | ❌ |
-| Start hour | QComboBox (00–23) | 00 |
-| Stop hour | QComboBox (00–23) | 08 |
-| Parallel workers | QSpinBox (1–64) | auto |
-| Detector batch size | QSpinBox (1–256) | auto |
-| DPI | QComboBox (50–1200, step 64) | 96 |
-| Output folder | QLineEdit + Browse… | empty |
-| Save logs | QCheckBox | ❌ |
-| Log file | QLineEdit + Browse… | `<source>/pdfs-to-epub.log` |
+| Run during set hours | checkbox | ❌ |
+| Start hour | dropdown (00–23) | 00 |
+| Stop hour | dropdown (00–23) | 08 |
+| Parallel workers | number spinner (1–64) | auto |
+| Detector batch size | number spinner (1–256) | auto |
+| DPI | dropdown (50, 64, 96, 128, 150, 200, 300, 400, 500, 600, 1200) | 96 |
+| Output folder | text field + Browse… button | empty |
+| Save logs | checkbox | ❌ |
+| Log file | text field + Browse… button | `<source>/pdfs-to-epub.log` |
 
 Settings are persisted to `pdfs-to-epub-gui-settings.yaml` on save and on close.
-The GUI does **not** implement the hour-based pause — that is only in the CLI.
+The GUI does **not** sleep like the CLI — it instead shows a warning dialog when the
+current hour is outside the configured window (Start/Stop Hour 00–23). The CLI sleeps
+until midnight via `wait_for_window`.
 
 ### Drag & drop / file selection
 
 - **Drop zone:** accepts `.pdf` files and folders. Folders are recursively scanned.
-- **Add PDFs…:** `QFileDialog.getOpenFileNames()` (multi-select).
-- **Add Folder…:** `QFileDialog.getExistingDirectory()` + recursive `rglob`.
+- **Add PDFs…:** multi-select file dialog.
+- **Add Folder…:** folder picker + recursive scan.
 - **Duplicate handling:** resolved paths are checked against existing entries.
-- **DELETE key:** removes selected file(s) from the list.
+- **Delete key:** removes the selected file(s) from the list.
 
 ### Dark theme
 
-A custom stylesheet is applied:
-
-```css
-QMainWindow { background: #2b2b2b; color: #e8e8e8; }
-QProgressBar { background: #1e1e1e; border: 1px solid #555; }
-QProgressBar::chunk { background: #2ea02e; }
-QListWidget::item:selected { background: #2e5e2e; color: #fff; }
-QCheckBox { color: #e8e8e8; }
-```
+A custom stylesheet is applied to the whole window:
+- The main window and text area use a dark background (`#2b2b2b`) with light text (`#e8e8e8`).
+- The progress bar uses a dark background with a green fill.
+- Selected list items use a dark green background with white text.
+- Checkboxes use light text.
 
 This ensures consistent colors across all widgets in a dark GTK theme.
 
@@ -372,8 +381,8 @@ This ensures consistent colors across all widgets in a dark GTK theme.
 | Setting | Behavior |
 |---------|----------|
 | "Save logs to a file" | Checked |
-| Log file | `<source>/pdfs-to-epub-<HHMM>.log` or user-specified |
-| Each log line | Appended to file |
+| Log file | `<source>/pdfs-to-epub-<YYYY-MM-DD-HHMMSS>.log` or user-specified (timestamp appended before the extension) |
+| Each log line | Appended to the file |
 
 The log console in the GUI updates live via signals from the worker, and the
 file is written asynchronously to avoid blocking the UI thread.
@@ -384,11 +393,11 @@ file is written asynchronously to avoid blocking the UI thread.
 
 | Aspect | CLI (`pdfs-to-epub.sh`) | GUI (`pdfs-to-epub-gui.py`) |
 |--------|-------------------------|------------------------------|
-| **Output layout** | Markdown in `<source>/output/subdir/<base>.md`<br>EPUB next to source PDF | Markdown in `<output>/base/<base>.md`<br>EPUB next to source PDF |
+| **Output layout** | Markdown in `<source>/output/subdir/<base>/<base>.md`<br>EPUB next to source PDF | Markdown in `<output>/<base>/<base>/<base>.md`<br>EPUB in `<base>/` subfolder next to source PDF |
 | **EPUB job** | Background (`&`) process | Synchronous inside worker thread |
-| **Window pause** | Active (`wait_for_window`) | Not implemented |
+| **Window pause** | Active (`wait_for_window`) | Warning dialog when outside window (no sleep) |
 | **Settings persistence** | Environment variables | YAML file (`pdfs-to-epub-gui-settings.yaml`) |
 | **PDF discovery** | `find` on a directory | Drag & drop, or folder selection |
 | **Error handling** | `|| true` tolerant; failures logged | Signals emitted; failures logged |
 | **Intermediate files** | Kept by default | Deletable via "Keep?" dialog |
-| **File list** | N/A | `QListWidget` with extended selection |
+| **File list** | N/A | A list widget with extended selection |

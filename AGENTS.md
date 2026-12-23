@@ -5,84 +5,6 @@ changes.
 
 **Author:** Vijay Mahrra — [https://github.com/vijinho](https://github.com/vijinho) — vijay@yoyo.org
 
-## Design reference
-
-See [`DESIGN.md`](DESIGN.md) for the unified design reference covering both
-implementations. For CLI-specific details (option parsing, window mapping),
-see [`DESIGN-CLI.md`](DESIGN-CLI.md). For GUI-specific details (UI layout,
-settings dialog, drag & drop, dark theme), see [`DESIGN-GUI.md`](DESIGN-GUI.md).
-
-## Project overview
-
-`pdfs-to-epub` converts PDFs to Markdown + EPUB books. It is a Bash script orchestrating: conda activation → hardware detection → OCR → metadata injection → EPUB generation → summary.
-
-## Commands
-
-| Command | Description |
-|---------|-------------|
-| `./pdfs-to-epub.sh <source_dir> [output_dir]` | Run CLI |
-| `./pdfs-to-epub.sh --window economy7 <source_dir>` | Use economy7 window |
-| `./pdfs-to-epub.sh --help` | Show help |
-| `bash -n pdfs-to-epub.sh` | Syntax check |
-| `./pdfs-to-epub.sh samples/ <output>` | Full verification |
-| `./launch-gui.sh` | Run GUI |
-| `QT_QPA_PLATFORM=offscreen ./launch-gui.sh` | GUI smoke test |
-
-## Naming conventions
-
-- **Shell scripts / Python functions:** `snake_case` — `inject_metadata`, `make_epub`, `extract_pdf_meta`.
-- **Shell locals:** `lower_case` — `md_file`, `pdf`, `out_dir`.
-- **Python locals:** `snake_case` — `pdf`, `md_file`, `epub_file`.
-- **Constants / env vars:** `UPPER_SNAKE_CASE` — `SURYA_INFERENCE_PARALLEL`.
-
-## Bash best practices
-
-- `set -euo pipefail` at the top.
-- Quote all variables: `"$var"`.
-- Use `$(...)` for command substitution.
-- Use `local` for function-local variables.
-- Capture exit codes explicitly (`|| pandoc_status=$?`) before `set -euo pipefail` clobbers it.
-- Use `10#` prefix for `date` arithmetic (`10#$H` avoids octal parsing of `08`).
-- Use `[[ ... ]]` for tests.
-- Use `find -print0 \| sort -z` for filenames with spaces.
-
-## Python best practices
-
-- Shebang: `#!/usr/bin/env python3`.
-- Docstring at the top of every script.
-- Imports: stdlib → third-party → local.
-- `if __name__ == '__main__': main()`.
-- Type hints on function signatures.
-- `try/except` around optional imports (e.g., `pypdfium2`).
-- Never print raw tracebacks to the user.
-- Use `pathlib` when possible.
-
-## Project structure
-
-```
-pdfs-to-epub.sh           # Main script (Bash)
-pdfs-to-epub-gui.py      # Desktop GUI (PySide6)
-launch-gui.sh            # Bash wrapper for GUI
-lib/
-  extract_pdf_meta.py    # Metadata helper
-samples/
-  *.pdf                  # Sample documents
-output/                  # Markdown + images
-pdfs-to-epub-gui-settings.yaml  # Persisted GUI settings
-DESIGN-COMMON.md         # Shared design
-DESIGN-CLI.md            # CLI design
-DESIGN-GUI.md            # GUI design
-README.md                # User docs
-CONTRIBUTING.md          # Contribution guidelines
-LICENSE                  # MIT
-.gitignore               # Ignores output/, samples/, *.log
-```
-
-## Dependency rules
-
-- The main scripts depend **only** on `lib/extract_pdf_meta.py`.
-- The GUI uses `pdfs-to-epub-gui-settings.yaml` (do not commit it).
-
 ## Git workflow
 
 1. **Before every change:** `git add -A && git commit -m "checkpoint: before <change>"`
@@ -115,3 +37,124 @@ LICENSE                  # MIT
 - Do not add dependencies beyond what's needed.
 - The `sleep` in `wait_for_window` is intentional — do not remove it.
 - `CONDA_DEFAULT_ENV` is read-only; use it to detect the active environment.
+
+## Bug handling (BUGS.md)
+
+- This file is not to be commited to git repo!
+- Bugs are tracked in [`BUGS.md`](BUGS.md), one entry per bug with a unique   number (B1, B2, ...), grouped by severity (Critical / High / Medium / Low) and by file.
+- When you find a bug: add it to BUGS.md with the file, symptom, and root cause. Do not fix silently — record it first.
+- When you fix a bug: tick the checkbox (`- [x]`) and update the entry with what was done. Leave unfixed bugs unchecked.
+- Non-fatal issues (e.g. epubcheck warnings) go under "Not bugs" or as an unchecked Medium entry — do not mark them fixed.
+
+## Naming conventions
+
+- **Shell scripts / Python functions:** `snake_case` — `inject_metadata`, `make_epub`, `extract_pdf_meta`.
+- **Shell locals:** `lower_case` — `md_file`, `pdf`, `out_dir`.
+- **Python locals:** `snake_case` — `pdf`, `md_file`, `epub_file`.
+- **Constants / env vars:** `UPPER_SNAKE_CASE` — `SURYA_INFERENCE_PARALLEL`.
+
+## Bash best practices
+
+- `set -euo pipefail` at the top.
+- Quote all variables: `"$var"`.
+- Use `$(...)` for command substitution.
+- Use `local` for function-local variables.
+- Capture exit codes explicitly (`|| pandoc_status=$?`) before `set -euo pipefail` clobbers it.
+- Use `10#` prefix for `date` arithmetic (`10#$H` avoids octal parsing of `08`).
+- Use `[[ ... ]]` for tests.
+- Use `find -print0 \| sort -z` for filenames with spaces.
+
+## Python best practices
+
+- Shebang: `#!/usr/bin/env python3`.
+- Docstring at the top of every script.
+- Imports: stdlib → third-party → local.
+- `if __name__ == '__main__': main()`.
+- Type hints on function signatures.
+- `try/except` around optional imports (e.g., `pypdfium2`).
+- Never print raw tracebacks to the user.
+- Use `pathlib` when possible.
+
+## Design reference
+
+See [`DESIGN.md`](DESIGN.md) for the unified design reference covering the implementation. It is written in plain English pseudo-code, not a programming language — read it as prose, not as code.
+
+## Project overview
+
+`pdfs-to-epub` converts PDFs to Markdown + EPUB books. It is a Bash script orchestrating: conda activation → hardware detection → OCR → metadata injection → EPUB generation → summary.
+
+## Project structure
+
+```
+pdfs-to-epub.sh           # Main script (Bash)
+pdfs-to-epub-gui.py      # Desktop GUI (PySide6)
+launch-gui.sh            # Bash wrapper for GUI
+lib/
+  __init__.py            # Package exports
+  pipeline.py            # Main pipeline orchestration
+  marker.py              # OCR orchestration (marker_single wrapper)
+  epub.py                # EPUB generation (Pandoc wrapper)
+  metadata.py            # Metadata extraction + YAML front matter injection
+  hardware.py            # Hardware detection (GPU/CPU/RAM)
+  extract_pdf_meta.py    # Standalone CLI helper: PDF metadata → YAML front matter
+samples/
+  *.pdf                  # Sample documents
+output/                  # Markdown + images
+pdfs-to-epub-gui-settings.yaml  # Persisted GUI settings
+DESIGN.md                # Shared design (plain-English pseudo-code)
+README.md                # User docs
+CONTRIBUTING.md          # Contribution guidelines
+LICENSE                  # MIT
+.gitignore               # Ignores output/, samples/, *.log
+```
+
+## Commands
+
+| Command | Description |
+|---------|-------------|
+| `./pdfs-to-epub.sh <source_dir> [output_dir]` | Run CLI |
+| `./pdfs-to-epub.sh --window economy7 <source_dir>` | Use economy7 window |
+| `./pdfs-to-epub.sh --help` | Show help |
+| `bash -n pdfs-to-epub.sh` | Syntax check |
+| `./pdfs-to-epub.sh samples/ <output>` | Full verification |
+| `./launch-gui.sh` | Run GUI |
+| `QT_QPA_PLATFORM=offscreen ./launch-gui.sh` | GUI smoke test |
+
+## Testing the GUI headless
+
+The GUI is a PySide6 desktop app; it cannot be visually verified in a
+headless environment. Test it this way instead:
+
+```bash
+QT_QPA_PLATFORM=offscreen python3 - <<'PY'
+import importlib.util
+spec = importlib.util.spec_from_file_location("gui", "pdfs-to-epub-gui.py")
+g = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(g)
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+w = g.MainWindow()
+w.show()
+print("GUI_INSTANTIATED_OK")
+print("settings:", g.load_settings())
+print("cpu:", g.detect_cpu_cores(), "ram_mb:", g.detect_ram_mb(), "vram:", g.detect_vram_mb())
+PY
+```
+
+- `QT_QPA_PLATFORM=offscreen` is required — without it, Qt aborts with no
+  display.
+- `pdfs-to-epub-gui.py` has a hyphen, so import it via `importlib.util`,
+  not `import pdfs-to-epub-gui`.
+- Also run `python3 -m py_compile pdfs-to-epub-gui.py` first — a syntax
+  error (e.g. a stray `break`) kills the GUI at startup.
+- Settings round-trip: `g.load_settings()` -> `g.save_settings(s)` ->
+  `g.load_settings()` must return identical values.
+- Do not claim the GUI "looks right" from a headless test — only that it
+  constructs and its logic works.
+
+## Dependency rules
+
+- The CLI (`pdfs-to-epub.sh`) depends on `lib/extract_pdf_meta.py` (via subprocess) and on `marker_single` / `pandoc` directly.
+- The GUI (`pdfs-to-epub-gui.py`) imports `lib.pipeline`, `lib.hardware`, `lib.metadata`, and `lib.epub`.
+- The GUI uses `pdfs-to-epub-gui-settings.yaml` (do not commit it).
+

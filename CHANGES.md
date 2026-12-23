@@ -22,6 +22,6 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - `pdfs-to-epub-gui.py` — PySide6 desktop GUI (drag & drop, settings dialog, EPUB pipeline)
 - `launch-gui.sh` — launches the GUI with the `markerpdf` conda env
 - `lib/extract_pdf_meta.py` — PDF metadata → YAML front matter helper
-- `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `DESIGN-CLI.md`, `DESIGN-COMMON.md`, `DESIGN-GUI.md` — docs
+- `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `DESIGN.md` — docs
 - `LICENSE` — MIT license
 - `.gitignore`, `.gitattributes` — repo hygiene

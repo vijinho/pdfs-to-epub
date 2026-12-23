@@ -1,0 +1,81 @@
+"""PDF metadata extraction using pypdfium2."""
+
+import json
+import logging
+import re
+from datetime import date
+from pathlib import Path
+
+import yaml
+from pypdfium2 import PdfDocument
+
+logger = logging.getLogger(__name__)
+
+
+def extract_pdf_meta(pdf_path: Path) -> dict:
+    """Extract metadata from a PDF file.
+
+    Args:
+        pdf_path: Path to the PDF file.
+
+    Returns:
+        Dictionary of extracted metadata.
+    """
+    metadata = {}
+    try:
+        # Open the PDF and read its metadata dictionary
+        doc = PdfDocument(pdf_path)
+        meta = doc.get_metadata_dict() or {}
+        doc.close()
+
+        # Keep only the keys we care about, lowercased
+        for key in ("Title", "Author", "Subject", "Creator", "Subject", "Producer"):
+            if key in meta and meta[key]:
+                metadata[key.lower()] = meta[key]
+    except Exception as e:
+        # Metadata extraction is best-effort; log and continue with empty dict
+        logger.warning("Could not extract metadata from %s: %s", pdf_path, e)
+
+    return metadata
+
+
+def inject_metadata(md_file: Path, metadata: dict) -> None:
+    """Write YAML front matter to the Markdown file.
+
+    Args:
+        md_file: Path to the Markdown file to write front matter to.
+        metadata: Dictionary of metadata to inject.
+    """
+    # Build the front matter dict; fall back to "Untitled" if no title
+    front_matter = {
+        "title": metadata.get("title", "Untitled"),
+        "author": metadata.get("author", ""),
+        "subject": metadata.get("subject", ""),
+        "creator": metadata.get("creator", ""),
+        "lang": "en",
+        "date": date.today().isoformat(),
+    }
+    header = "---\n" + yaml.safe_dump(front_matter, allow_unicode=True) + "---\n\n"
+
+    # Sidecar files next to the Markdown (kept for compatibility)
+    (md_file.parent / "meta.json").write_text(json.dumps(metadata), encoding="utf-8")
+    (md_file.parent / "figures.json").write_text("[]", encoding="utf-8")
+
+    existing = md_file.read_text(encoding="utf-8", errors="replace") if md_file.exists() else ""
+    # Strip XML-invalid control characters so Pandoc/epubcheck don't fail
+    cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", existing)
+    if cleaned != existing:
+        md_file.write_text(cleaned, encoding="utf-8")
+    if existing.lstrip().startswith("---"):
+        # Already has front matter; leave content untouched
+        return
+    md_file.write_text(header + cleaned, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    import sys
+
+    # CLI entry point: print the extracted metadata as JSON
+    pdf = sys.argv[1] if len(sys.argv) > 1 else "sample.pdf"
+    result = extract_pdf_meta(Path(pdf))
+    print(json.dumps(result))

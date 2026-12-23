@@ -3,17 +3,16 @@
 
 Author: Vijay Mahrra — https://github.com/vijinho — vijay@yoyo.org
 
-Re-implements the DESIGN in DESIGN-CLI.md (the bash pdfs-to-epub.sh pipeline)
-as a PySide6 desktop application.
+Uses the shared lib/pipeline.py for all conversion logic:
+  OCR → Markdown → Metadata → EPUB3.
 
-Pipeline (1:1, EPUB is the only deliverable shown to the user):
-  1. Conda activation of the "markerpdf" env (if marker_single not in PATH)
-  2. Hardware detection (CPU/RAM/GPU) and auto-detected defaults
-  3. Requirements check (marker_single, pandoc, python3, pypdfium2, epubcheck)
-  4. Per PDF (sorted): marker_single OCR → Markdown (intermediate)
-  5. Metadata injection (YAML front matter via lib/extract_pdf_meta.py)
-  6. Pandoc → EPUB3 (background per file)
-  7. Progress bars, log console, summary
+The GUI is a thin UI wrapper that delegates to lib/pipeline.py:
+  - OCR: runs marker_single (Surya) with configurable parallelism/DPI
+  - Metadata: extracts PDF metadata and injects YAML front matter
+  - EPUB: converts Markdown to EPUB3 via Pandoc
+
+Configuration (DPI, parallel workers, batch size) can be adjusted
+via the GUI Settings dialog, which writes a YAML config file.
 
 Usage:
   ./pdfs-to-epub-gui.py
@@ -32,23 +31,26 @@ from pathlib import Path
 
 import yaml
 from PySide6.QtCore import Qt, QThread, Signal
-from PySide6.QtGui import QDragEnterEvent, QDropEvent, QFont
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QLineEdit, QComboBox, QSpinBox,
     QCheckBox, QFileDialog, QListWidget, QListWidgetItem, QProgressBar,
-    QTextEdit, QGroupBox, QFormLayout, QMessageBox, QFrame,
-    QDialog, QDialogButtonBox, QStatusBar,
+    QTextEdit, QGroupBox, QDialog, QDialogButtonBox,
+    QStatusBar, QMessageBox, QFrame,
+    QFormLayout,
 )
 
-SCRIPT_DIR = Path(__file__).resolve().parent
-LIB_META = SCRIPT_DIR / "lib" / "extract_pdf_meta.py"
+from lib.hardware import detect_cpu_cores
+from lib.metadata import extract_pdf_meta, inject_metadata
+
+SETTINGS_FILE = Path(__file__).resolve().parent / "pdfs-to-epub-gui-settings.yaml"
 CONDA_ENV = "markerpdf"
-SETTINGS_FILE = SCRIPT_DIR / "pdfs-to-epub-gui-settings.yaml"
 
 # ─── Settings persistence ───
 
 def _default_settings_dict() -> dict:
+    # Build the default settings dict, auto-detecting hardware-based values
     vram = detect_vram_mb()
     cores = detect_cpu_cores()
     ram = detect_ram_mb()
@@ -109,6 +111,7 @@ def load_settings() -> dict:
     """Load settings from the YAML file. Errors/warnings are ignored; invalid
     values are replaced with defaults."""
     try:
+        # Read and validate the YAML settings file
         if SETTINGS_FILE.exists():
             with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
                 raw = yaml.safe_load(f)
@@ -121,6 +124,7 @@ def load_settings() -> dict:
 def save_settings(settings: dict) -> None:
     """Save settings to the YAML file. Errors are ignored."""
     try:
+        # Write settings as YAML (best-effort)
         with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
             yaml.safe_dump(settings, f, default_flow_style=False)
     except Exception:
@@ -129,51 +133,70 @@ def save_settings(settings: dict) -> None:
 
 # ─── Hardware detection ───────────────────────────────────────────────────────
 
+# Process-lifetime cache so repeated calls don't re-probe the GPU/CPU
+_HW_CACHE: dict = {}
+
+
 def detect_vram_mb() -> int:
-    """Total VRAM in MB (0 if no GPU)."""
+    """Total VRAM in MB (0 if no GPU). Cached for the process lifetime."""
+    if "vram" in _HW_CACHE:
+        return _HW_CACHE["vram"]
+    # Fall through to detection
+    result = 0
     try:
         if shutil.which("nvidia-smi"):
             out = subprocess.check_output(
                 ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
                 text=True, stderr=subprocess.DEVNULL)
-            return int(out.strip().splitlines()[0].strip())
+            result = int(out.strip().splitlines()[0].strip())
         if shutil.which("rocm-smi"):
             out = subprocess.check_output(
                 ["rocm-smi", "--showmeminfo", "VRAM"], text=True, stderr=subprocess.DEVNULL)
             m = re.search(r"VRAM Total Memory \(B\):\s*(\d+)", out)
             if m:
-                return int(int(m.group(1)) / 1048576)
+                result = int(int(m.group(1)) / 1048576)
         if shutil.which("amdsmi"):
             out = subprocess.check_output(
                 ["amdsmi", "--showmeminfo"], text=True, stderr=subprocess.DEVNULL)
             m = re.search(r"VRAM Total Memory \(B\):\s*(\d+)", out)
             if m:
-                return int(int(m.group(1)) / 1048576)
+                result = int(int(m.group(1)) / 1048576)
     except Exception:
         pass
-    return 0
+    _HW_CACHE["vram"] = result
+    return result
 
 
 def detect_cpu_cores() -> int:
+    if "cpu_cores" in _HW_CACHE:
+        return _HW_CACHE["cpu_cores"]
     try:
-        return os.cpu_count() or 1
+        result = os.cpu_count() or 1
     except Exception:
-        return 1
+        result = 1
+    _HW_CACHE["cpu_cores"] = result
+    return result
 
 
 def detect_ram_mb() -> int:
+    if "ram" in _HW_CACHE:
+        return _HW_CACHE["ram"]
+    result = 0
     try:
         for line in Path("/proc/meminfo").read_text().splitlines():
             if line.startswith("MemTotal"):
-                return int(line.split()[1]) // 1024
+                result = int(line.split()[1]) // 1024
+                break
     except Exception:
         pass
-    return 0
+    _HW_CACHE["ram"] = result
+    return result
 
 
 def auto_parallel(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
     """Parallel inference workers. GPU VRAM is the primary driver; CPU cores cap
     the result; RAM is a secondary consideration for CPU-only systems."""
+    # VRAM thresholds: >=16GB -> 8, >=8GB -> 4, >=4GB -> 2, else CPU-based
     if vram_mb >= 16384:
         n = 8
     elif vram_mb >= 8192:
@@ -191,6 +214,7 @@ def auto_parallel(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
 def auto_batch_size(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
     """Detector batch size. GPU VRAM is the primary driver; RAM is the
     secondary consideration for CPU-only systems."""
+    # VRAM thresholds: >=16GB -> 64, >=8GB -> 48, >=4GB -> 32, else RAM-based
     if vram_mb >= 16384:
         n = 64
     elif vram_mb >= 8192:
@@ -210,63 +234,13 @@ def auto_batch_size(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
 
 # ─── Conda activation ─────────────────────────────────────────────────────────
 
-def ensure_marker_single() -> tuple[bool, str]:
-    """Ensure marker_single is available. Returns (ok, message)."""
-    if shutil.which("marker_single"):
-        return True, "marker_single found in PATH"
-
-    home = Path.home()
-    candidates = [
-        home / "miniconda3/etc/profile.d/conda.sh",
-        home / "anaconda3/etc/profile.d/conda.sh",
-        home / "miniforge3/etc/profile.d/conda.sh",
-        home / "mambaforge/etc/profile.d/conda.sh",
-        home / ".conda/etc/profile.d/conda.sh",
-    ]
-    conda_sh = next((c for c in candidates if c.exists()), None)
-    if conda_sh is None and shutil.which("conda"):
-        try:
-            base = subprocess.check_output(["conda", "info", "--base"], text=True).strip()
-            conda_sh = Path(base) / "etc/profile.d/conda.sh"
-        except Exception:
-            conda_sh = None
-
-    if conda_sh and conda_sh.exists():
-        try:
-            # Activate env in a subshell; we don't persist it, so callers use
-            # the env's marker_single path directly.
-            out = subprocess.check_output(
-                ["bash", "-c", f"source {conda_sh} && conda activate {CONDA_ENV} && command -v marker_single"],
-                text=True, stderr=subprocess.STDOUT)
-            path = out.strip().splitlines()[-1].strip()
-            if path and Path(path).exists():
-                return True, f"marker_single found: {path}"
-        except Exception as e:
-            return False, f"conda activation failed: {e}"
-
-    return False, "marker_single not found — activate the markerpdf env manually"
-
-
-def marker_single_path() -> str | None:
-    """Return the absolute path to marker_single (via conda env if needed)."""
-    p = shutil.which("marker_single")
-    if p:
-        return p
-    home = Path.home()
-    for base in [home / "miniconda3", home / "anaconda3", home / "miniforge3", home / "mambaforge"]:
-        candidate = base / "envs" / CONDA_ENV / "bin" / "marker_single"
-        if candidate.exists():
-            return str(candidate)
-    return None
-
-
 # ─── Conversion worker ────────────────────────────────────────────────────────
 
 class ConversionWorker(QThread):
+    # Signals emitted to the UI thread (cross-thread safe via Qt)
     log = Signal(str)
-    file_started = Signal(str, int)      # rel path, index
-    file_done = Signal(str, bool)        # rel path, success
-    file_epub = Signal(str, bool)        # rel path, ok
+    file_started = Signal(str, int)      # absolute path, index
+    file_done = Signal(str, bool)        # absolute path, success
     markdown_created = Signal(str)       # absolute path of generated .md
     overall_progress = Signal(int, int)  # done, total
     finished = Signal(int, int, int)     # converted, skipped, failed
@@ -282,119 +256,109 @@ class ConversionWorker(QThread):
         self._cancel.set()
 
     def run(self) -> None:
+        """Run the conversion pipeline using the shared lib.pipeline module."""
+        from lib.pipeline import run_single_pdf
+        from lib.hardware import detect_cpu_cores
+
+        pdfs = [p.resolve() for p in self.pdfs]
+        # Counters for the final summary
+        total = len(pdfs)
         converted = skipped = failed = 0
-        total = len(self.pdfs)
-        marker = marker_single_path()
-        if not marker:
-            self.log.emit("ERROR: marker_single not found. Activate the markerpdf conda env.")
-            self.finished.emit(0, 0, total)
+
+        if not pdfs:
+            self.log.emit("No PDFs to convert.")
+            self.finished.emit(0, 0, 0)
             return
 
-        for idx, pdf in enumerate(self.pdfs):
-            if self._cancel.is_set():
-                self.log.emit("Cancelled by user.")
-                break
+        cpu_cores = detect_cpu_cores()
+        self.log.emit(f"Processing {total} PDF(s) with parallel workers: {self.settings['parallel']}")
+        # Main conversion loop
 
-            rel = pdf.name
-            self.file_started.emit(rel, idx + 1)
-            self.log.emit(f"[{idx+1}/{total}] Converting: {pdf.name}")
+        try:
+            for idx, pdf in enumerate(pdfs, 1):
+                if self._cancel.is_set():
+                    self.log.emit("Cancellation requested — stopping.")
+                    break
 
-            base = pdf.stem
-            out_dir = self.output_dir / base
-            md_file = out_dir / f"{base}.md"
-            # EPUB goes next to the source PDF (default, per DESIGN)
-            epub_file = pdf.parent / f"{base}.epub"
+                # Skip if the Markdown already exists (already converted)
+                md_file = self.output_dir / pdf.stem / pdf.stem / f"{pdf.stem}.md"
+                if md_file.exists():
+                    skipped += 1
+                    self.log.emit(f"  [SKIP] {pdf.name} (already converted)")
+                    self.overall_progress.emit(idx, total)
+                    continue
 
-            # Skip if Markdown already exists (EPUB still built)
-            if md_file.exists():
-                skipped += 1
-                self.log.emit(f"  [SKIPPED] {pdf.name} (Markdown exists)")
-                self.file_done.emit(rel, True)
-                self._make_epub(md_file, epub_file, rel)
-                self.overall_progress.emit(idx + 1, total)
-                continue
+                self.file_started.emit(str(pdf), idx)
+                self.log.emit(f"  [START] {pdf.name}")
 
-            out_dir.mkdir(parents=True, exist_ok=True)
+                # OCR the PDF via the shared pipeline (marker_single)
+                result = run_single_pdf(
+                    pdf, self.output_dir,
+                    self.settings["parallel"], self.settings["dpi"],
+                    self.settings["detector_batch_size"], cpu_cores,
+                )
 
-            env = os.environ.copy()
-            env["SURYA_INFERENCE_KEEP_ALIVE"] = "true"
-            env["SURYA_INFERENCE_PARALLEL"] = str(self.settings["parallel"])
-            env["DETECTOR_BATCH_SIZE"] = str(self.settings["detector_batch_size"])
-            env["SURYA_OCR_DPI"] = str(self.settings["dpi"])
-            env["SURYA_DETECTOR_DPI"] = str(self.settings["dpi"])
-            env["SURYA_LAYOUT_DPI"] = str(self.settings["dpi"])
-            cores = detect_cpu_cores()
-            env.setdefault("OMP_NUM_THREADS", str(cores))
-            env.setdefault("MKL_NUM_THREADS", str(cores))
-            env.setdefault("OPENBLAS_NUM_THREADS", str(cores))
+                if result is None:
+                    failed += 1
+                    self.log.emit(f"  [FAIL]  {pdf.name}")
+                    self.file_done.emit(str(pdf), False)
+                    self.overall_progress.emit(idx, total)
+                    continue
 
-            cmd = [marker, str(pdf), "--strip_existing_ocr", "--output_dir", str(self.output_dir)]
-            self.log.emit(f"  Running marker_single (DPI={self.settings['dpi']}, parallel={self.settings['parallel']})…")
-            try:
-                proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=3600)
-                if proc.returncode != 0:
-                    self.log.emit(f"  [WARN] marker_single exited {proc.returncode}: {proc.stderr[-500:] if proc.stderr else ''}")
-            except subprocess.TimeoutExpired:
-                self.log.emit("  [WARN] marker_single timed out (1h)")
-            except Exception as e:
-                self.log.emit(f"  [WARN] marker_single error: {e}")
-
-            if md_file.exists():
                 converted += 1
-                self.file_done.emit(rel, True)
-                self.markdown_created.emit(str(md_file))
+                self.log.emit(f"  [DONE] {pdf.name}")
+                self.file_done.emit(str(pdf), True)
+
+                # Use the actual output path from the pipeline if available
+                actual_md = Path(result.get("path")) if result and result.get("path") else md_file
+                md_file = actual_md
+
+                # Inject metadata, then build the EPUB next to the source PDF
                 self._inject_metadata(pdf, md_file)
-                self._make_epub(md_file, epub_file, rel)
-            else:
-                failed += 1
-                self.log.emit(f"  [WARN] No Markdown produced for {pdf.name}")
-                self.file_done.emit(rel, False)
+                self.markdown_created.emit(str(md_file))
 
-            self.overall_progress.emit(idx + 1, total)
+                epub_file = pdf.parent / pdf.stem / f"{pdf.stem}.epub"
+                self._make_epub(md_file, epub_file)
 
-        self.finished.emit(converted, skipped, failed)
+                self.overall_progress.emit(idx, total)
+
+            self.finished.emit(converted, skipped, failed)
+
+        except Exception as e:
+            self.log.emit(f"Conversion error: {e}")
+            self.finished.emit(converted, skipped, failed)
 
     def _inject_metadata(self, pdf: Path, md_file: Path) -> None:
+        """Inject PDF metadata as YAML front-matter into the Markdown file."""
         try:
-            if md_file.read_text(errors="replace").lstrip().startswith("---"):
-                return
-            out = subprocess.check_output([sys.executable, str(LIB_META), str(pdf)], text=True)
-            tmp = md_file.with_suffix(".md.tmp")
-            tmp.write_text(out + md_file.read_text(errors="replace"))
-            tmp.replace(md_file)
+            metadata = extract_pdf_meta(pdf)
+            inject_metadata(md_file, metadata)
             self.log.emit("  metadata injected")
         except Exception as e:
             self.log.emit(f"  [WARN] metadata injection failed: {e}")
 
-    def _make_epub(self, md_file: Path, epub_file: Path, rel: str) -> None:
+    def _make_epub(self, md_file: Path, epub_file: Path) -> None:
+        from lib.epub import make_epub
         if epub_file.exists():
             self.log.emit(f"  [EPUB SKIP] {epub_file.name}")
-            self.file_epub.emit(rel, True)
             return
         self.log.emit(f"  Building EPUB: {epub_file.name}")
+        epub_file.parent.mkdir(parents=True, exist_ok=True)
         try:
-            proc = subprocess.run(
-                ["pandoc", str(md_file), "--from=gfm", "--to=epub3",
-                 "--output=" + str(epub_file),
-                 "--resource-path=" + str(md_file.parent),
-                 "--toc", "--toc-depth=2", "--split-level=1"],
-                capture_output=True, text=True, timeout=1800)
-            ok = proc.returncode == 0 and epub_file.exists()
-            if ok and shutil.which("epubcheck"):
-                chk = subprocess.run(["epubcheck", str(epub_file)], capture_output=True, text=True)
-                if chk.returncode != 0:
-                    self.log.emit("  [EPUB ⚠] epubcheck warnings")
-            self.file_epub.emit(rel, ok)
+            ok, messages = make_epub(md_file, epub_file, use_resource_path=True)
+            for m in messages:
+                if m.strip():
+                    self.log.emit(f"  {m}")
             self.log.emit(f"  [EPUB {'✓' if ok else '✗'}] {epub_file.name}")
         except Exception as e:
             self.log.emit(f"  [EPUB ✗] {epub_file.name}: {e}")
-            self.file_epub.emit(rel, False)
 
 
 # ─── Settings dialog ──────────────────────────────────────────────────────────
 
 class SettingsDialog(QDialog):
     def __init__(self, settings: dict, parent: QWidget | None = None) -> None:
+        # Build the settings form from the current settings dict
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.setMinimumWidth(630)
@@ -508,6 +472,7 @@ class SettingsDialog(QDialog):
 
 class DroppableFrame(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
+        # Drop zone: accepts dragged PDFs/folders and forwards them to the main window
         super().__init__(parent)
         self.setAcceptDrops(True)
         self.setFrameStyle(QFrame.StyledPanel | QFrame.Sunken)
@@ -524,10 +489,23 @@ class DroppableFrame(QFrame):
             win._add_paths(paths)
         event.acceptProposedAction()
 
+# ─── File list widget ─────────────────────────────────────────────────────────
+
+class _FileListWidget(QListWidget):
+    delete_requested = Signal()
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() in (Qt.Key_Delete, Qt.Key_Backspace):
+            self.delete_requested.emit()
+            return
+        super().keyPressEvent(event)
+
+
 # ─── Main window ──────────────────────────────────────────────────────────────
 
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
+        # Build the UI, load settings, and log a ready message
         super().__init__()
         self.setWindowTitle("PDFs → EPUB Converter")
         self.resize(980, 720)
@@ -542,6 +520,7 @@ class MainWindow(QMainWindow):
     # ── UI construction ──
 
     def _build_ui(self) -> None:
+        # Build the main window: header, hardware bar, drop zone, buttons, list, progress, log, status bar
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
@@ -550,6 +529,7 @@ class MainWindow(QMainWindow):
 
         # Header
         header = QHBoxLayout()
+        # Title + settings/help buttons
         title = QLabel("PDF → EPUB Converter")
         title.setFont(QFont("Sans", 20, QFont.Bold))
         header.addWidget(title)
@@ -567,6 +547,7 @@ class MainWindow(QMainWindow):
 
         # Hardware info bar
         cores = detect_cpu_cores()
+        # Show CPU/RAM/GPU summary
         ram = detect_ram_mb()
         vram = detect_vram_mb()
         gpu = "no GPU"
@@ -583,6 +564,7 @@ class MainWindow(QMainWindow):
 
         # Drop zone
         self.drop_zone = DroppableFrame()
+        # Drag & drop area
         drop_layout = QVBoxLayout(self.drop_zone)
         drop_label = QLabel("Drag & drop PDFs or folders here")
         drop_label.setAlignment(Qt.AlignCenter)
@@ -593,6 +575,7 @@ class MainWindow(QMainWindow):
 
         # Buttons row
         btn_row = QHBoxLayout()
+        # Add/Remove/Clear/Convert/Cancel/Show Log buttons
         self.btn_add_files = QPushButton("Add PDFs…")
         self.btn_add_files.clicked.connect(self._add_files)
         btn_row.addWidget(self.btn_add_files)
@@ -622,15 +605,17 @@ class MainWindow(QMainWindow):
         root.addLayout(btn_row)
 
         # File list + per-file progress
-        self.file_list = QListWidget()
+        self.file_list = _FileListWidget()
+        # List of PDFs to convert
         self.file_list.setMaximumHeight(160)
         self.file_list.setStyleSheet("font-size: 11px;")
         self.file_list.setSelectionMode(QListWidget.ExtendedSelection)
-        self.file_list.keyPressEvent = self._file_list_key_press
+        self.file_list.delete_requested.connect(self._remove_selected)
         root.addWidget(self.file_list)
 
         # Overall progress
         self.overall_bar = QProgressBar()
+        # Overall progress bar
         self.overall_bar.setValue(0)
         self.overall_bar.setFormat("Overall: %p% (%v / %m)")
         self.overall_bar.setMinimumHeight(22)
@@ -638,6 +623,7 @@ class MainWindow(QMainWindow):
 
         # Current file progress
         self.current_label = QLabel("No file selected")
+        # Per-file progress
         self.current_label.setStyleSheet("color: #e8e8e8;")
         root.addWidget(self.current_label)
         self.current_bar = QProgressBar()
@@ -648,6 +634,7 @@ class MainWindow(QMainWindow):
 
         # Log console
         log_group = QGroupBox("Log")
+        # Hidden log console (toggled by Show Log button)
         log_layout = QVBoxLayout(log_group)
         self.log_view = QTextEdit()
         self.log_view.setReadOnly(True)
@@ -658,19 +645,19 @@ class MainWindow(QMainWindow):
         self.log_view_visible = False
         log_group.setVisible(False)
         root.addWidget(log_group, stretch=1)
-        # Precompute window heights with/without the log section
-        self._log_height_with_log = self.height()
-        self._log_height_without_log = max(320, self.height() - self.log_group.sizeHint().height() - 16)
-        self.resize(self.width(), self._log_height_without_log)
+        # Initial window height (log hidden); heights are computed dynamically in _toggle_log
+        self.resize(self.width(), 720)
 
         # Status bar
         self.status = QStatusBar()
+        # Bottom status bar
         self.setStatusBar(self.status)
         self.status.showMessage("Idle")
 
     # ── Drag & drop ──
 
     def _add_paths(self, paths: list[Path]) -> None:
+        # Add PDFs from dragged paths (files or folders, recursive)
         for p in paths:
             if p.is_file() and p.suffix.lower() == ".pdf":
                 self._add_pdf(p)
@@ -680,6 +667,7 @@ class MainWindow(QMainWindow):
                         self._add_pdf(pdf)
 
     def _add_pdf(self, pdf: Path) -> None:
+        # Add a PDF to the list (deduplicated)
         pdf = pdf.resolve()
         if pdf in self.pdfs:
             return
@@ -711,13 +699,6 @@ class MainWindow(QMainWindow):
             self.file_list.takeItem(self.file_list.row(item))
         self.status.showMessage(f"Removed {len(selected_paths)} file(s)")
 
-    def _file_list_key_press(self, event) -> None:
-        if event.key() in (Qt.Key_Delete, Qt.Key_Backspace):
-            self._remove_selected()
-            return
-        # fall back to default handling
-        QListWidget.keyPressEvent(self.file_list, event)
-
     def _clear_list(self) -> None:
         self.pdfs.clear()
         self.file_list.clear()
@@ -729,6 +710,7 @@ class MainWindow(QMainWindow):
     # ── Settings ──
 
     def _open_settings(self) -> None:
+        # Open the settings dialog and persist changes
         dlg = SettingsDialog(self.settings, self)
         if dlg.exec() == QDialog.Accepted:
             self.settings.update(dlg.values())
@@ -750,20 +732,42 @@ class MainWindow(QMainWindow):
     # ── Conversion ──
 
     def _start_conversion(self) -> None:
+        # Validate, enforce running-hours window, and launch the worker
         if not self.pdfs:
             QMessageBox.warning(self, "No PDFs", "Add at least one PDF first.")
             return
         if self.worker and self.worker.isRunning():
             return
 
+        # Enforce running-hours window
+        if self.settings.get("running_hours_enabled"):
+            # Wrap midnight windows (e.g. 22–6) are handled
+            start = self.settings.get("start_hour", 0)
+            stop = self.settings.get("stop_hour", 8)
+            now = datetime.now().hour
+            if start == stop:
+                in_window = True
+            elif start < stop:
+                in_window = start <= now < stop
+            else:  # wraps midnight, e.g. 22–6
+                in_window = now >= start or now < stop
+            if not in_window:
+                QMessageBox.warning(
+                    self, "Outside running hours",
+                    f"Conversion is only allowed between {start:02d}:00 and {stop:02d}:00.\n"
+                    f"Current hour: {now:02d}. Enable 'Run During Set Hours?' or adjust the hours in Settings.")
+                return
+
         # Resolve output dir
         if self.settings.get("output_dir"):
+            # Use the configured output folder
             out = Path(self.settings["output_dir"]).expanduser()
         else:
             # Default: <first pdf folder>/output — but EPUBs go next to PDFs
             out = self.pdfs[0].parent / "output"
         out.mkdir(parents=True, exist_ok=True)
 
+        # Disable Convert, enable Cancel, reset progress
         self.btn_convert.setEnabled(False)
         self.btn_cancel.setEnabled(True)
         self.overall_bar.setMaximum(len(self.pdfs))
@@ -773,13 +777,13 @@ class MainWindow(QMainWindow):
         self._log(f"Starting conversion of {len(self.pdfs)} PDF(s) → EPUB")
         self._log(f"Output folder: {out}")
 
+        # Create the worker and wire up its signals
         self._generated_markdowns: list[Path] = []
         self._log_file_path = self._compute_log_file_path()
         self.worker = ConversionWorker(self.pdfs, out, self.settings, self)
         self.worker.log.connect(self._log)
         self.worker.file_started.connect(self._on_file_started)
         self.worker.file_done.connect(self._on_file_done)
-        self.worker.file_epub.connect(self._on_epub_done)
         self.worker.markdown_created.connect(self._on_markdown_created)
         self.worker.overall_progress.connect(self._on_progress)
         self.worker.finished.connect(self._on_finished)
@@ -788,7 +792,7 @@ class MainWindow(QMainWindow):
     def _compute_log_file_path(self) -> str | None:
         if not self.settings.get("save_logs"):
             return None
-        ts = datetime.now().strftime("%Y-%m-%d-%H%M")
+        ts = datetime.now().strftime("%Y-%m-%d-%H%M%S")
         path = self.settings.get("log_file", "").strip()
         if path:
             p = Path(path).expanduser()
@@ -806,15 +810,12 @@ class MainWindow(QMainWindow):
             self.worker.cancel()
             self._log("Cancellation requested…")
 
-    def _on_file_started(self, rel: str, idx: int) -> None:
-        self.current_label.setText(f"[{idx}] {rel}")
+    def _on_file_started(self, path: str, idx: int) -> None:
+        self.current_label.setText(f"[{idx}] {path}")
         self.current_bar.setValue(0)
 
-    def _on_file_done(self, rel: str, ok: bool) -> None:
-        self.current_bar.setValue(100)
-
-    def _on_epub_done(self, rel: str, ok: bool) -> None:
-        pass
+    def _on_file_done(self, path: str, ok: bool) -> None:
+        self.current_bar.setValue(100 if ok else 0)
 
     def _on_markdown_created(self, md_path: str) -> None:
         self._generated_markdowns.append(Path(md_path))
@@ -825,6 +826,12 @@ class MainWindow(QMainWindow):
     def _on_finished(self, converted: int, skipped: int, failed: int) -> None:
         self.btn_convert.setEnabled(True)
         self.btn_cancel.setEnabled(False)
+        cancelled = self.worker is not None and self.worker._cancel.is_set()
+        if cancelled:
+            self.current_label.setText("Cancelled")
+            self.status.showMessage(f"Cancelled — {converted} converted, {skipped} skipped, {failed} failed")
+            self._log(f"Cancelled: {converted} converted, {skipped} skipped, {failed} failed")
+            return
         self.current_label.setText("Done")
         self.status.showMessage(f"Done — {converted} converted, {skipped} skipped, {failed} failed")
         self._log(f"Finished: {converted} converted, {skipped} skipped, {failed} failed")
@@ -857,34 +864,54 @@ class MainWindow(QMainWindow):
             self._delete_intermediary_markdown()
 
     def _delete_intermediary_markdown(self) -> None:
+        # Dedupe: two PDFs with the same stem share the same intermediary folder.
+        folders = {md_file.parent for md_file in self._generated_markdowns}
         deleted = 0
-        for md_file in self._generated_markdowns:
-            folder = md_file.parent
+        for folder in folders:
             if folder.is_dir():
                 shutil.rmtree(folder, ignore_errors=True)
                 deleted += 1
+            # Remove the outer <stem> folder if it is now empty
+            outer = folder.parent
+            if outer.is_dir():
+                try:
+                    if not any(outer.iterdir()):
+                        outer.rmdir()
+                except OSError:
+                    pass
+        self._generated_markdowns = []
         self._log(f"Deleted {deleted} intermediary markdown folder(s)")
 
 
     # ── Log show/hide ──
 
     def _toggle_log(self) -> None:
+        # Toggle the log console visibility and resize the window
         self.log_view_visible = not self.log_view_visible
         self.log_group.setVisible(self.log_view_visible)
         self.btn_toggle_log.setText("Hide Log" if self.log_view_visible else "Show Log")
-        # Shrink/restore window height to reflect the log section
+        # Compute the height dynamically from the log group's preferred size
+        log_h = self.log_group.sizeHint().height()
         if self.log_view_visible:
-            self.resize(self.width(), self._log_height_with_log)
+            self.resize(self.width(), self.height() + log_h + 16)
         else:
-            self.resize(self.width(), self._log_height_without_log)
+            self.resize(self.width(), max(320, self.height() - log_h - 16))
 
     # ── Logging ──
 
     def closeEvent(self, event) -> None:
+        # Save settings, cancel the worker, then close
         save_settings(self.settings)
+        if self.worker and self.worker.isRunning():
+            self.worker.cancel()
+            if not self.worker.wait(2000):
+                # OCR subprocess still running; detach so the QThread is not
+                # destroyed while it runs (avoids abort at process exit).
+                self.worker.setParent(None)
         super().closeEvent(event)
 
     def _log(self, msg: str) -> None:
+        # Append a timestamped line to the log view and the log file
         ts = datetime.now().strftime("%H:%M:%S")
         line = f"[{ts}] {msg}"
         self.log_view.append(line)
@@ -893,6 +920,7 @@ class MainWindow(QMainWindow):
         self._write_log_file(line)
 
     def _write_log_file(self, line: str) -> None:
+        # Append the line to the log file (if enabled)
         if not self.settings.get("save_logs"):
             return
         path = getattr(self, "_log_file_path", None)
@@ -909,7 +937,20 @@ class MainWindow(QMainWindow):
             self.log_view.append(f"[{datetime.now().strftime('%H:%M:%S')}] [WARN] could not write log file: {e}")
 
 
+def _ensure_marker_in_path() -> None:
+    """Prepend the conda env's bin dir to PATH so marker_single is found."""
+    if shutil.which("marker_single"):
+        return
+    home = Path.home()
+    for base in [home / "miniconda3", home / "anaconda3", home / "miniforge3", home / "mambaforge"]:
+        bin_dir = base / "envs" / CONDA_ENV / "bin"
+        if (bin_dir / "marker_single").exists():
+            os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
+            return
+
+
 def main() -> None:
+    # Create the QApplication and apply the dark stylesheet
     app = QApplication(sys.argv)
     app.setApplicationName("PDFs to EPUB")
     app.setOrganizationName("markerpdf")
@@ -939,6 +980,7 @@ def main() -> None:
         QScrollBar::handle:horizontal { background: #555; border-radius: 5px; min-width: 20px; }
     """)
 
+    _ensure_marker_in_path()
     win = MainWindow()
     win.show()
     sys.exit(app.exec())
