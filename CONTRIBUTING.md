@@ -17,7 +17,8 @@ describes the basic workflow for getting a change accepted.
 2. Make your change in small, atomic commits (one logical step per commit).
 3. Use the commit message conventions in `AGENTS.md` (`checkpoint:`, `stable:`,
    `fix:`, `feat:`, `docs:`, `chore:`).
-4. Verify before submitting: `bash -n pdfs-to-epub.sh`,
+4. Verify before submitting: `ruff check .`, `pytest tests/`,
+   `bash -n pdfs-to-epub.sh`,
    `python3 -m py_compile pdfs-to-epub-gui.py pdfs_to_epub/extract_pdf_meta.py`, and a
    successful conversion run (`[EPUB ✓]`).
 5. Open a pull request against `main`. Keep the working tree clean — no
