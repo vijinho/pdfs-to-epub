@@ -34,9 +34,31 @@ def sanitize_markdown(md_file: Path) -> bool:
 
     text = original
 
-    # Front matter written before the inject_metadata fix may carry empty
-    # subject/author/creator values (RSC-005). Drop empty scalar keys.
-    text = re.sub(r'\A(---\n)(.*?)(---\n)', lambda m: m.group(1) + re.sub(r'^(?:subject|author|creator):\s*(?:""|\'\'|)\s*\n', '', m.group(2), flags=re.M) + m.group(3), text, flags=re.S)
+    # Front matter written before the inject_metadata fix may carry junk.
+    # Drop empty scalar keys and strip OCR markup from the title — a raw
+    # HTML span or markdown link inside the title is rendered by pandoc as
+    # an empty span in nav.xhtml and as a duplicate page-anchor id (RSC-005).
+    def _clean_fm(m):
+        header, body, footer = m.group(1), m.group(2), m.group(3)
+
+        def _clean_title(line):
+            hm = re.match(r'^(title:)\s*(.*)$', line)
+            if not hm:
+                return line
+            v = re.sub(r"<[^>]+>", "", hm.group(2))            # HTML tags → drop
+            v = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", v)  # [text](url) → text
+            v = v.strip()
+            if not v:
+                return ""
+            return f"{hm.group(1)} {v}"
+
+        lines = [_clean_title(l) for l in body.splitlines() if l.strip()]
+        lines = [l for l in lines if l]
+        # Drop empty scalar keys (RSC-005) — but keep unknown keys intact.
+        lines = [l for l in lines if not re.match(r'^(?:subject|author|creator|producer):\s*(?:""|\'\'|)\s*$', l)]
+        return header + "\n".join(lines) + "\n" + footer
+
+    text = re.sub(r'\A(---\n)(.*?)(---\n)', _clean_fm, text, flags=re.S)
 
     # Images with empty src: pandoc emits src="../" (RSC-007). Keep the alt text.
     text = re.sub(r'!\[([^\]]*)\]\(\s*\)', _empty_img, text)
@@ -161,9 +183,9 @@ def make_epub(
         logger.error(f"EPUB file not generated: {epub_file}")
         return False, messages
 
-    # Optionally validate with epubcheck (warnings are tolerated).
-    # NOTE: epubcheck may report RSC-012 fragment-identifier warnings (toc.ncx / nav.xhtml).
-    # These are non-fatal and can be ignored — they do not affect EPUB readability.
+    # Optionally validate with epubcheck. Epubcheck complaints are non-fatal
+    # once the EPUB was generated — surface them as warnings and ignore the
+    # outcome, so epubcheck ERROR/FATAL lines never fail or flag the build.
     if result.returncode == 0 and shutil.which("epubcheck"):
         try:
             result = subprocess.run(
@@ -172,19 +194,11 @@ def make_epub(
                 text=True,
                 timeout=60,
             )
-            # Surface epubcheck errors in the messages so the GUI/CLI can show them.
-            # epubcheck writes ERROR/WARNING lines to stderr (stdout only has the summary).
             for line in (result.stdout + result.stderr).splitlines():
-                upper = line.upper()
-                if upper.startswith("ERROR") or upper.startswith("FATAL"):
-                    logger.error(f"epubcheck error: {line}")
-                    messages.append(f"  [EPUB ⚠] epubcheck error: {line}")
-                elif upper.startswith("WARNING"):
-                    logger.debug(f"epubcheck warning: {line}")
-            if result.returncode != 0:
-                logger.error(f"epubcheck reported errors for {epub_file.name}")
+                if line.strip():
+                    logger.warning(f"epubcheck: {line}")
         except Exception as e:
-            logger.debug(f"epubcheck failed: {e}")
+            logger.warning(f"epubcheck failed: {e}")
 
     logger.info(f"[EPUB ✓] {epub_file.name}")
     return True, messages

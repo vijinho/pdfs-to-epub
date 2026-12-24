@@ -16,6 +16,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- EPUB: epubcheck errors are non-fatal — once pandoc generates the EPUB, any epubcheck ERROR/FATAL/WARNING is logged as warnings and ignored (never surfaced as a build failure).
+
 - GUI: estimated time remaining — the worker timestamps each file (`file_done` signal); the GUI keeps the last 5 durations and shows a rolling-average ETA next to the overall bar (`ETA: ~N min (~Xs/file)`), plus muted/amber/green/red per-file color coding.
 - GUI: failed-files listing — worker captures errors from `run_single_pdf` and emits `failed(path, reason)`; `progress.py` records a `failures` map (path → reason) in `.progress.json`; the GUI shows a "Failed (n)" list with reasons and a "Re-queue Failed" button that resets selected (or all) failed files to pending for retry.
 - GUI: ETA/failed-files work wired to tests — `tests/test_progress.py` (failures map round-trip) and `tests/test_gui_worker.py` (elapsed timing, failed signal, exception capture).

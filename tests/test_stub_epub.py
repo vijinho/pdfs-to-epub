@@ -61,3 +61,21 @@ def test_sanitize_keeps_content(tmp_path):
 
 def test_sanitize_missing_file_returns_false(tmp_path):
     assert sanitize_markdown(tmp_path / "nope.md") is False
+
+
+def test_sanitize_cleans_markup_in_front_matter_title(tmp_path):
+    md = tmp_path / "a.md"
+    md.write_text("---\ntitle: <span id=\"page-0-0\"></span>[About This Manual](#page-0-0)\ndate: '2026-01-01'\n---\n\nBody\n")
+    assert sanitize_markdown(md) is True
+    text = md.read_text()
+    assert "title: About This Manual" in text
+    assert "span" not in text
+
+
+def test_sanitize_drops_empty_subject_keeps_other_keys(tmp_path):
+    md = tmp_path / "a.md"
+    md.write_text("---\ntitle: T\nsubject: ''\npublisher: Acme\n---\n\nBody\n")
+    sanitize_markdown(md)
+    text = md.read_text()
+    assert "subject:" not in text
+    assert "publisher: Acme" in text  # unknown keys preserved

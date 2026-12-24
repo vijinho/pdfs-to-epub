@@ -39,6 +39,19 @@ def extract_pdf_meta(pdf_path: Path) -> dict:
     return metadata
 
 
+def _clean_text(value: str) -> str:
+    """Strip raw OCR markup from a metadata string.
+
+    PDFs with OCR'd titles carry HTML spans and markdown links — both are
+    invalid inside YAML front matter (Pandoc embeds the title into nav.xhtml
+    and the document <h1>, where unquoted HTML/links either vanish or produce
+    epubcheck errors). Keep only the plain text.
+    """
+    s = re.sub(r"<[^>]+>", "", str(value))          # HTML tags → drop
+    s = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", s)  # [text](url) → text
+    return s.strip()
+
+
 def _first_heading(md_file: Path) -> str:
     """Return the text of the first Markdown heading in the file, or ""."""
     try:
@@ -63,6 +76,7 @@ def inject_metadata(md_file: Path, metadata: dict) -> None:
     """
     # Build the front matter dict; fall back through heading → filename → "Untitled"
     title = metadata.get("title") or _first_heading(md_file) or md_file.stem or "Untitled"
+    title = _clean_text(title)
     front_matter = {
         "title": title,
         "lang": "en",
@@ -73,7 +87,9 @@ def inject_metadata(md_file: Path, metadata: dict) -> None:
     for key in ("author", "subject", "creator"):
         value = metadata.get(key)
         if value and str(value).strip():
-            front_matter[key] = value
+            value = _clean_text(value)
+            if value:
+                front_matter[key] = value
     header = "---\n" + yaml.safe_dump(front_matter, allow_unicode=True) + "---\n\n"
 
     # Sidecar files next to the Markdown (kept for compatibility)

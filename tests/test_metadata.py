@@ -66,3 +66,22 @@ def test_inject_metadata_writes_sidecars(tmp_path):
     inject_metadata(md, {"title": "T"})
     assert (md.parent / "meta.json").exists()
     assert (md.parent / "figures.json").exists()
+
+
+def test_inject_metadata_cleans_markup_in_title(tmp_path):
+    md = tmp_path / "b.md"
+    md.write_text("body\n")
+    inject_metadata(md, {"title": "<span id=\"page-0-0\"></span>[About This Manual](#page-0-0)"})
+    text = md.read_text()
+    assert "title: About This Manual" in text
+    assert "span" not in text
+    assert "[About" not in text
+
+
+def test_inject_metadata_cleans_markup_in_values(tmp_path):
+    md = tmp_path / "b.md"
+    md.write_text("body\n")
+    inject_metadata(md, {"title": "T", "author": "<b>Acme</b>", "subject": "[x](url) y"})
+    text = md.read_text()
+    assert "author: Acme" in text
+    assert "subject: x y" in text
