@@ -14,7 +14,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - **MINOR** — new features, backward compatible
 - **PATCH** — bug fixes, backward compatible
 
-## Unreleased
+## v1.5.0 — tagged v1.5.0 (stable branch) (2026-12-24)
 
 - `--setup` flag: `pdfs-to-epub --setup` prints a per-tool environment report (python, conda env/marker_single, pandoc, epubcheck, pypdfium2, torch/GPU) with exit codes 0 (all required present) / 1 (required missing) / 2 (optional missing); `--json` emits the same report machine-readably.
 - `pdfs_to_epub/conda.py`: shared conda discovery + activation helper (find_conda_sh / find_env_bin / activate_conda_env) — replaces the copy-pasted lookup in cli.py, marker.py, GUI. Activation uses `shlex.quote` for the source/activate command.
