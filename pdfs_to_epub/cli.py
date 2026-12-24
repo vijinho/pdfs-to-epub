@@ -23,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .epub_jobs import EpubJobTracker, make_epub_job
-from .window_hours import in_window, seconds_until_open
+from .window_hours import in_window, seconds_until_open, settings_bounds
 
 logger = logging.getLogger(__name__)
 
@@ -146,10 +146,10 @@ def _window_bounds(args_window: str, settings: dict) -> tuple[str, int, int | No
     """
     if args_window != "off":
         return args_window, WINDOWS[args_window], None
-    if settings.get("running_hours_enabled"):
-        start = settings.get("start_hour")
-        stop = settings.get("stop_hour")
-        return "settings", int(stop) if stop is not None else 8, int(start) if start is not None else 0
+    sb = settings_bounds(settings)
+    if sb is not None:
+        start, stop = sb
+        return "settings", stop, start
     return args_window, WINDOWS[args_window], None
 
 
@@ -323,8 +323,9 @@ def main(argv: list[str] | None = None) -> int:
         if not args.json:
             print(*a, **kw)
 
+    from .cleanup import delete_intermediate_markdown
     from .json_utils import emit_json
-    from .pipeline import find_pdfs, process_pdf
+    from .pipeline import find_pdfs, md_path_for, process_pdf
     from .progress import load_progress, set_status
     from .settings import resolve_context
 
@@ -417,7 +418,7 @@ def main(argv: list[str] | None = None) -> int:
     pdfs = find_pdfs(source)
     total = len(pdfs)
     progress = load_progress(output)
-    already = sum(1 for p in pdfs if (output / p.relative_to(source).parent / p.stem / f"{p.stem}.md").exists())
+    already = sum(1 for p in pdfs if md_path_for(output, source, p).exists())
 
     _print("=== Phase 1: Converting PDFs to Markdown (OCR) ===")
     _print()
@@ -523,19 +524,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Delete intermediary Markdown for files created this run, unless kept
     if not keep_markdown and not args.dry_run and generated_markdowns:
-        folders = {md.parent for md in generated_markdowns}
-        deleted = 0
-        for folder in folders:
-            if folder.is_dir():
-                shutil.rmtree(folder, ignore_errors=True)
-                deleted += 1
-            outer = folder.parent
-            if outer.is_dir():
-                try:
-                    if not any(outer.iterdir()):
-                        outer.rmdir()
-                except OSError:
-                    pass
+        deleted = delete_intermediate_markdown(generated_markdowns)
         _print(f"Deleted {deleted} intermediary markdown folder(s).")
 
     # Summary

@@ -44,7 +44,7 @@ def lock_path(tmp_path):
     return p
 
 
-def _live(tmp_path):
+def _live():
     """A live snapshot dict matching the fake lock below."""
     return verify.probe_environment()
 
@@ -82,7 +82,7 @@ def test_diff_match(lock_path, fake_probes):
 
 def test_diff_required_drift_python(lock_path, fake_probes):
     lock = _lock_data()
-    live = _live(lock_path.parent)
+    live = _live()
     live["python"]["version"] = "3.9.0"
     out = verify_environment(lock, live)
     assert out["status"] == "drift"
@@ -91,7 +91,7 @@ def test_diff_required_drift_python(lock_path, fake_probes):
 
 def test_diff_required_drift_pandoc_missing(lock_path, fake_probes):
     lock = _lock_data()
-    live = _live(lock_path.parent)
+    live = _live()
     live["pandoc"] = {"version": None, "path": None}
     out = verify_environment(lock, live)
     assert out["status"] == "drift"
@@ -99,7 +99,7 @@ def test_diff_required_drift_pandoc_missing(lock_path, fake_probes):
 
 def test_diff_optional_only_partial(lock_path, fake_probes):
     lock = _lock_data()
-    live = _live(lock_path.parent)
+    live = _live()
     live["torch"]["version"] = "2.4.0"
     live["torch"]["cuda_available"] = False
     out = verify_environment(lock, live)
@@ -109,7 +109,7 @@ def test_diff_optional_only_partial(lock_path, fake_probes):
 
 def test_diff_gpu_mismatch_partial(lock_path, fake_probes):
     lock = _lock_data()
-    live = _live(lock_path.parent)
+    live = _live()
     live["gpu"]["name"] = "GTX 1650"
     out = verify_environment(lock, live)
     assert out["status"] == "partial"
@@ -118,7 +118,7 @@ def test_diff_gpu_mismatch_partial(lock_path, fake_probes):
 
 def test_diff_conda_mismatch_partial(lock_path, fake_probes):
     lock = _lock_data()
-    live = _live(lock_path.parent)
+    live = _live()
     live["conda_env"] = "other-env"
     out = verify_environment(lock, live)
     assert out["status"] == "partial"
@@ -165,7 +165,6 @@ def test_restore_refuses_mid_run(tmp_path, monkeypatch, fake_probes):
     write_lock(lock, _lock_data())
     rc = main(["--snapshot", "--lock", str(lock)])
     assert rc == 0
-    pytest.raises(Exception)  # no-op; real check below
     rc = main(["--verify-restore", "--lock", str(lock)])
     assert rc == 1
 

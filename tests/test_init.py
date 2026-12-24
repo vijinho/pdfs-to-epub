@@ -1,5 +1,7 @@
 """Real tests for the package __init__ lazy-import surface."""
 
+import pytest
+
 import pdfs_to_epub
 
 
@@ -14,7 +16,6 @@ def test_make_epub_lazy_import():
 
 
 def test_unknown_attribute_raises():
-    import pytest
     with pytest.raises(AttributeError):
         pdfs_to_epub.does_not_exist  # noqa: B018
 

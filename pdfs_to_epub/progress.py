@@ -80,14 +80,8 @@ class ProgressStore:
 
     def __init__(self, output_dir: Path):
         self.output_dir = Path(output_dir)
-        data = load_json(self.output_dir / PROGRESS_FILE, default=None)
-        self.pdfs: dict = {}
-        self.failures: dict = {}
-        if isinstance(data, dict):
-            if isinstance(data.get("pdfs"), dict):
-                self.pdfs = {k: v for k, v in data["pdfs"].items() if v in VALID_STATUSES}
-            if isinstance(data.get("failures"), dict):
-                self.failures = {k: str(v) for k, v in data["failures"].items() if isinstance(v, str)}
+        self.pdfs = load_progress(self.output_dir)
+        self.failures = load_failures(self.output_dir)
 
     def status(self, key: str) -> str | None:
         return self.pdfs.get(key)

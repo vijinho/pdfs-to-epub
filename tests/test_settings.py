@@ -77,12 +77,10 @@ def test_cli_settings_json_defaults_when_file_missing(tmp_path):
 
 
 def test_preserve_folders_defaults_false():
-    from pdfs_to_epub.settings import default_settings
     assert default_settings()["preserve_folders"] is False
 
 
 def test_preserve_folders_validated():
-    from pdfs_to_epub.settings import validate_settings
     assert validate_settings({"preserve_folders": "yes"})["preserve_folders"] is True
     assert validate_settings({"preserve_folders": "bogus"})["preserve_folders"] is False
     assert validate_settings({"preserve_folders": True})["preserve_folders"] is True

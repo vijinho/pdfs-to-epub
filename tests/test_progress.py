@@ -4,6 +4,7 @@
 from pdfs_to_epub.progress import (
     PROGRESS_FILE,
     VALID_STATUSES,
+    load_failures,
     load_progress,
     save_progress,
     set_status,
@@ -50,33 +51,28 @@ def test_all_valid_statuses_accepted(tmp_path):
 
 
 def test_failed_status_records_reason(tmp_path):
-    from pdfs_to_epub.progress import load_failures
     set_status(tmp_path, "/abs/a.pdf", "failed", "OCR boom")
     assert load_failures(tmp_path) == {"/abs/a.pdf": "OCR boom"}
 
 
 def test_done_status_clears_reason(tmp_path):
-    from pdfs_to_epub.progress import load_failures
     set_status(tmp_path, "/abs/a.pdf", "failed", "boom")
     set_status(tmp_path, "/abs/a.pdf", "done")
     assert load_failures(tmp_path) == {}
 
 
 def test_save_progress_preserves_failures(tmp_path):
-    from pdfs_to_epub.progress import load_failures
     set_status(tmp_path, "/abs/a.pdf", "failed", "boom")
     save_progress(tmp_path, {"/abs/a.pdf": "done"})  # must not wipe reasons
     assert load_failures(tmp_path) == {"/abs/a.pdf": "boom"}
 
 
 def test_load_failures_missing_and_malformed_return_empty(tmp_path):
-    from pdfs_to_epub.progress import load_failures
     assert load_failures(tmp_path) == {}
     (tmp_path / PROGRESS_FILE).write_text('{"pdfs": {}, "failures": [not, a, dict]}')
     assert load_failures(tmp_path) == {}
 
 
 def test_set_status_failed_without_reason_records_nothing(tmp_path):
-    from pdfs_to_epub.progress import load_failures
     set_status(tmp_path, "/abs/a.pdf", "failed")
     assert load_failures(tmp_path) == {}

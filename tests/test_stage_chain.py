@@ -33,7 +33,7 @@ def _fake_backend(monkeypatch, record):
 
 
 def _fake_metadata(monkeypatch, record):
-    monkeypatch.setattr(pipeline, "extract_pdf_meta", lambda p: {"title": "T"} if record.append("meta") else {})
+    monkeypatch.setattr(pipeline, "extract_pdf_meta", lambda p: (record.append("meta"), {"title": "T"})[1])
     monkeypatch.setattr(pipeline, "inject_metadata", lambda md, meta: record.append("inject"))
 
 

@@ -17,6 +17,24 @@ def settings_file(tmp_path):
     return f
 
 
+
+
+@pytest.fixture
+def ctx_env(tmp_path, monkeypatch):
+    """Shared hardware_json monkeypatch + source dir + pre-dict."""
+    import pdfs_to_epub.pipeline as pipeline
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: {
+        "cores": 4, "model": "cpu", "ram_mb": 16384, "vram_mb": 8192,
+        "gpu_name": "gpu", "gpu_vendor": "NVIDIA",
+        "parallel": 2, "detector_batch_size": 32,
+    })
+    src = tmp_path / "src"
+    src.mkdir()
+    pre = {"output_dir": "", "ocr_backend": "marker", "parallel": 1, "dpi": 96,
+           "detector_batch_size": 1, "keep_markdown": True, "strict_epub": False}
+    return src, pre
+
+
 # ── parse_settings ────────────────────────────────────────────────────────────
 
 def test_parse_settings_file_values(settings_file):
@@ -58,17 +76,8 @@ def test_parse_settings_missing_file_uses_defaults(tmp_path):
 
 # ── resolve_context ────────────────────────────────────────────────────────────
 
-def test_resolve_context_shape_and_defaults(tmp_path, monkeypatch):
-    import pdfs_to_epub.pipeline as pipeline
-    monkeypatch.setattr(pipeline, "hardware_json", lambda: {
-        "cores": 4, "model": "test cpu", "ram_mb": 16384, "vram_mb": 8192,
-        "gpu_name": "test gpu", "gpu_vendor": "NVIDIA",
-        "parallel": 2, "detector_batch_size": 32,
-    })
-    src = tmp_path / "src"
-    src.mkdir()
-    pre = {"output_dir": "", "ocr_backend": "marker", "parallel": 1, "dpi": 96,
-           "detector_batch_size": 1, "keep_markdown": True, "strict_epub": False}
+def test_resolve_context_shape_and_defaults(ctx_env):
+    src, pre = ctx_env
     ctx = resolve_context(src, None, settings=pre)
     assert ctx["output_dir"] == src / "output"
     assert ctx["explicit_output"] is False
@@ -77,67 +86,33 @@ def test_resolve_context_shape_and_defaults(tmp_path, monkeypatch):
     assert ctx["cores"] == 4
     assert ctx["ram_mb"] == 16384
     assert ctx["vram_mb"] == 8192
-    assert ctx["gpu_name"] == "test gpu"
+    assert ctx["gpu_name"] == "gpu"
     assert ctx["parallel"] == 1
     assert ctx["dpi"] == 96
 
 
-def test_resolve_context_explicit_output(tmp_path, monkeypatch):
-    import pdfs_to_epub.pipeline as pipeline
-    monkeypatch.setattr(pipeline, "hardware_json", lambda: {
-        "cores": 4, "model": "cpu", "ram_mb": 1024, "vram_mb": 1024,
-        "gpu_name": "gpu", "gpu_vendor": "NVIDIA",
-        "parallel": 1, "detector_batch_size": 1,
-    })
-    src = tmp_path / "src"
-    src.mkdir()
+def test_resolve_context_explicit_output(tmp_path, ctx_env):
+    src, pre = ctx_env
     out = tmp_path / "out"
-    pre = {"output_dir": "", "ocr_backend": "marker", "parallel": 1, "dpi": 96,
-           "detector_batch_size": 1, "keep_markdown": True, "strict_epub": False}
     ctx = resolve_context(src, out, settings=pre)
     assert ctx["output_dir"] == out
     assert ctx["explicit_output"] is True
 
 
-def test_resolve_context_refuses_system_path(tmp_path, monkeypatch):
-    import pdfs_to_epub.pipeline as pipeline
-    monkeypatch.setattr(pipeline, "hardware_json", lambda: {
-        "cores": 4, "model": "cpu", "ram_mb": 1024, "vram_mb": 1024,
-        "gpu_name": "gpu", "gpu_vendor": "NVIDIA",
-        "parallel": 1, "detector_batch_size": 1,
-    })
-    src = tmp_path / "src"
-    src.mkdir()
-    pre = {"output_dir": "", "ocr_backend": "marker", "parallel": 1, "dpi": 96,
-           "detector_batch_size": 1, "keep_markdown": True, "strict_epub": False}
+def test_resolve_context_refuses_system_path(ctx_env):
+    src, pre = ctx_env
     with pytest.raises(ValueError):
         resolve_context(src, "/etc/evil", explicit_output=True, settings=pre)
 
 
-def test_resolve_context_unknown_backend_raises(tmp_path, monkeypatch):
-    import pdfs_to_epub.pipeline as pipeline
-    monkeypatch.setattr(pipeline, "hardware_json", lambda: {
-        "cores": 4, "model": "cpu", "ram_mb": 1024, "vram_mb": 1024,
-        "gpu_name": "gpu", "gpu_vendor": "NVIDIA",
-        "parallel": 1, "detector_batch_size": 1,
-    })
-    src = tmp_path / "src"
-    src.mkdir()
-    pre = {"output_dir": "", "ocr_backend": "marker", "parallel": 1, "dpi": 96,
-           "detector_batch_size": 1, "keep_markdown": True, "strict_epub": False}
+def test_resolve_context_unknown_backend_raises(ctx_env):
+    src, pre = ctx_env
     with pytest.raises(ValueError, match="backend"):
         resolve_context(src, None, overrides={"ocr_backend": "bogus"}, settings=pre)
 
 
-def test_resolve_context_settings_preloaded(tmp_path, monkeypatch):
-    import pdfs_to_epub.pipeline as pipeline
-    monkeypatch.setattr(pipeline, "hardware_json", lambda: {
-        "cores": 4, "model": "cpu", "ram_mb": 16384, "vram_mb": 8192,
-        "gpu_name": "gpu", "gpu_vendor": "NVIDIA",
-        "parallel": 2, "detector_batch_size": 32,
-    })
-    src = tmp_path / "src"
-    src.mkdir()
+def test_resolve_context_settings_preloaded(ctx_env):
+    src, _ = ctx_env
     pre = {"parallel": 3, "dpi": 120, "detector_batch_size": 5, "output_dir": "",
            "keep_markdown": True, "strict_epub": False, "ocr_backend": "marker"}
     ctx = resolve_context(src, None, settings=pre)

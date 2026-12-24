@@ -1,12 +1,6 @@
-"""Tests for pdfs_to_epub.epub — sanitize_markdown and make_epub."""
-
-import pytest
+"""Real tests for pdfs_to_epub.epub.sanitize_markdown (pure file transform)."""
 
 from pdfs_to_epub.epub import sanitize_markdown
-
-
-def test_make_epub():
-    pytest.skip("make_epub shells out to pandoc — needs pandoc + a Markdown fixture")
 
 
 def test_sanitize_strips_empty_src_image(tmp_path):

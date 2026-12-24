@@ -20,7 +20,6 @@ Usage:
 
 from __future__ import annotations
 
-import shutil
 import sys
 import threading
 import time
@@ -55,6 +54,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from pdfs_to_epub.cleanup import delete_intermediate_markdown
 from pdfs_to_epub.epub_jobs import EpubJobTracker, make_epub_job
 from pdfs_to_epub.eta import eta_seconds, format_eta, rolling_avg
 from pdfs_to_epub.hardware import (
@@ -1176,21 +1176,7 @@ class MainWindow(QMainWindow):
         self._delete_intermediary_markdown()
 
     def _delete_intermediary_markdown(self) -> None:
-        # Dedupe: two PDFs with the same stem share the same intermediary folder.
-        folders = {md_file.parent for md_file in self._generated_markdowns}
-        deleted = 0
-        for folder in folders:
-            if folder.is_dir():
-                shutil.rmtree(folder, ignore_errors=True)
-                deleted += 1
-            # Remove the outer <stem> folder if it is now empty
-            outer = folder.parent
-            if outer.is_dir():
-                try:
-                    if not any(outer.iterdir()):
-                        outer.rmdir()
-                except OSError:
-                    pass
+        deleted = delete_intermediate_markdown(self._generated_markdowns)
         self._generated_markdowns = []
         self._log(f"Deleted {deleted} intermediary markdown folder(s)")
 

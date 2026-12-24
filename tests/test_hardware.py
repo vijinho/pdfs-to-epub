@@ -1,8 +1,10 @@
 """Real tests for pdfs_to_epub.hardware auto-detect threshold logic.
 
-detect_vram_mb / detect_cpu_cores / detect_ram_mb etc. are machine-dependent
-(subprocess / platform probes) and are covered by stubs in test_hardware_detect.py.
+detect_vram_mb / detect_cpu_model / detect_gpu_vendor etc. are machine-dependent
+(subprocess / platform probes) and are covered by stubs in test_stubs.py.
 """
+
+import pytest
 
 from pdfs_to_epub.hardware import auto_batch_size, auto_parallel
 
@@ -43,3 +45,43 @@ def test_auto_batch_size_no_gpu_uses_ram_proxy():
 def test_auto_parallel_never_zero():
     # smallest possible GPU budget still yields >= 1
     assert auto_parallel(1, 1) >= 1
+
+
+@pytest.fixture
+def cgroup_env(tmp_path, monkeypatch):
+    import pdfs_to_epub.hardware as hw
+    monkeypatch.setenv("PDFS_TO_EPUB_CGROUP_ROOT", str(tmp_path))
+    sub = tmp_path / "scope"
+    sub.mkdir()
+    monkeypatch.setattr(hw, "_cgroup_self_path", lambda: "/scope")
+    yield sub
+    hw.detect_cpu_cores.cache_clear()
+    hw.detect_ram_mb.cache_clear()
+
+
+def test_detect_cpu_cores_cgroup_v2(cgroup_env):
+    import pdfs_to_epub.hardware as hw
+    (cgroup_env / "cpu.max").write_text("200000 100000\n")
+    (cgroup_env / "memory.max").write_text("1073741824\n")
+    hw.detect_cpu_cores.cache_clear()
+    hw.detect_ram_mb.cache_clear()
+    assert hw.detect_cpu_cores() == 2
+    assert hw.detect_ram_mb() == 1024
+
+
+def test_cgroup_max_falls_back_to_host(tmp_path, monkeypatch):
+    import pdfs_to_epub.hardware as hw
+    monkeypatch.setenv("PDFS_TO_EPUB_CGROUP_ROOT", str(tmp_path))
+    monkeypatch.setattr(hw, "_cgroup_self_path", lambda: "/nope")
+    hw.detect_cpu_cores.cache_clear()
+    try:
+        assert hw.detect_cpu_cores() >= 1
+    finally:
+        hw.detect_cpu_cores.cache_clear()
+
+
+def test_detect_ram_mb_cgroup_v2_max(cgroup_env):
+    import pdfs_to_epub.hardware as hw
+    (cgroup_env / "memory.max").write_text("max\n")
+    hw.detect_ram_mb.cache_clear()
+    assert hw.detect_ram_mb() >= 0  # falls back to /proc/meminfo

@@ -55,6 +55,7 @@ DEFAULTS = {
     "keep_markdown": True,
     "strict_epub": False,
     "preserve_folders": False,
+    "ocr_backend": "marker",
     "theme": "dark",
     "font_sans": "",
     "font_mono": "",
@@ -67,22 +68,9 @@ def default_settings() -> dict:
     cores = detect_cpu_cores()
     ram = detect_ram_mb()
     return {
-        "running_hours_enabled": False,
-        "start_hour": 0,
-        "stop_hour": 8,
+        **DEFAULTS,
         "parallel": auto_parallel(vram, cores, ram),
-        "dpi": 96,
         "detector_batch_size": auto_batch_size(vram, cores, ram),
-        "output_dir": "",
-        "save_logs": False,
-        "log_file": "",
-        "keep_markdown": True,
-        "strict_epub": False,
-        "preserve_folders": False,
-        "ocr_backend": "marker",
-        "theme": "dark",
-        "font_sans": "",
-        "font_mono": "",
     }
 
 

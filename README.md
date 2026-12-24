@@ -182,7 +182,7 @@ pdfs-to-epub-gui.py  Desktop GUI (PySide6)
 launch-gui.sh        Bash wrapper to launch the GUI
 pdfs_to_epub/        Installable package (CLI and GUI both use it): pipeline (orchestration), cli (CLI main), marker/epub (OCR/EPUB backends), ocr (backend abstraction),
                      window_hours + epub_jobs (shared window math + background job spawn/tracker), settings, metadata, hardware, platform (OS dispatch), progress,
-                     conda, verify, eta, json_utils, extract_pdf_meta (standalone helper)
+                     conda, verify, eta, json_utils, cleanup (intermediary-Markdown deletion), extract_pdf_meta (standalone helper)
 pyproject.toml       Package metadata + console script (`pdfs-to-epub`)
 assets/fonts/        Bundled OFL 1.1 fonts (Sora + Intel One Mono, Regular + Bold) with OFL.txt — loaded via QFontDatabase at startup
 docs/                User guide, design reference, roadmap, GUI images

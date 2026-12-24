@@ -231,12 +231,21 @@ def test_launcher_files_exist():
 
 # ─── call-site integration ─────────────────────────────────────────────────
 
-def test_verify_restore_hint_key_mapping(monkeypatch):
-    """macOS platform key maps to darwin; windows → win32; linux stays linux."""
-    from pdfs_to_epub.verify import PLATFORM_RESTORE
-    for detect_key, _restored_key in [("macos", "darwin"), ("windows", "win32"), ("linux", "linux")]:
-        restore_key = {"macos": "darwin", "windows": "win32"}.get(detect_key, detect_key)
-        assert restore_key in PLATFORM_RESTORE
+def test_restore_commands_dispatches_per_platform():
+    """macos→darwin, windows→win32, linux→linux: pandoc hint matches the key."""
+    from pdfs_to_epub.verify import restore_commands
+    lock = {"pandoc": {"version": "3.1.11"}, "epubcheck": {}, "marker_pdf": {}, "pypdfium2": {}, "torch": {}}
+    for platform, expected in [("macos", "brew install pandoc"), ("windows", "winget install pandoc"),
+                               ("linux", "apt-get install pandoc")]:
+        lines = restore_commands(lock, platform=platform)
+        assert any(expected in line for line in lines), (platform, lines)
+
+
+def test_restore_commands_default_platform_is_host():
+    from pdfs_to_epub.verify import restore_commands
+    lock = {"pandoc": {"version": "3.1.11"}, "epubcheck": {}, "marker_pdf": {}, "pypdfium2": {}, "torch": {}}
+    lines = restore_commands(lock)
+    assert any("apt-get install pandoc" in line for line in lines)
 
 
 def test_host_report_platform_matches_sys_platform():
