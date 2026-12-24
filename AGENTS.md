@@ -9,10 +9,11 @@ changes.
 
 1. **Before every change:** `git add <files you changed> && git commit -m "checkpoint: before <change>"` — never `git add -A`, which sweeps in untracked sample artifacts.
 2. **After successful verification:** commit on `main` with an appropriate prefix (`feat:`, `fix:`, `docs:`, `chore:`).
-3. **Update `CHANGES.md`** — add entries to the `## Unreleased` section as you work.
-4. **Choose the version** (see below) and bump `pyproject.toml`'s `version` in the same commit — `pyproject.toml` is the single source of truth; `CHANGES.md` and the git tag are derived from it.
-5. **At release time:** rename the `## Unreleased` section in `CHANGES.md` to `## vX.Y.Z — tagged vX.Y.Z (stable branch) (YYYY-MM-DD)`, commit, then checkout `stable`, merge `main`, tag `vX.Y.Z`, and checkout `main`.
-6. **Rollback** if broken: `git checkout stable`.
+3. **Docs check before committing** — verify `DESIGN.md`, `README.md`, `docs/USER-GUIDE.md`, `CONTRIBUTING.md`, and `ROADMAP.md` match the change (behavior, commands, options, paths, defaults). Update any stale doc in the same commit; a commit that leaves docs stale is not complete.
+4. **Update `CHANGES.md`** — add entries to the `## Unreleased` section as you work.
+5. **Choose the version** (see below) and bump `pyproject.toml`'s `version` in the same commit — `pyproject.toml` is the single source of truth; `CHANGES.md` and the git tag are derived from it.
+6. **At release time:** rename the `## Unreleased` section in `CHANGES.md` to `## vX.Y.Z — tagged vX.Y.Z (stable branch) (YYYY-MM-DD)`, commit, then checkout `stable`, merge `main`, tag `vX.Y.Z`, and checkout `main`.
+7. **Rollback** if broken: `git checkout stable`.
 
 ### Choosing the version
 
