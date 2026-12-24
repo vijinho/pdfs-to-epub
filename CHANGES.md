@@ -14,6 +14,10 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - **MINOR** — new features, backward compatible
 - **PATCH** — bug fixes, backward compatible
 
+## Unreleased
+
+- Dependency pinning/audit (E3): `requirements-lock.txt` (exact pip pins + sha256 hashes, generated via pip-compile from `requirements.in`) for the runtime + dev closure; CI audits it with `pip-audit` (pinned 2.10.1) before installing; CI now installs from the lockfile (`pip install -r requirements-lock.txt` + `pip install -e . --no-deps`); `pip-audit>=2.0` added to the `dev` extra.
+
 ## v1.5.0 — tagged v1.5.0 (stable branch) (2026-12-24)
 
 - `--setup` flag: `pdfs-to-epub --setup` prints a per-tool environment report (python, conda env/marker_single, pandoc, epubcheck, pypdfium2, torch/GPU) with exit codes 0 (all required present) / 1 (required missing) / 2 (optional missing); `--json` emits the same report machine-readably.

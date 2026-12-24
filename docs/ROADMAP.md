@@ -39,7 +39,7 @@ Each section has an alphabetical abbreviation, and each suggestion within that s
 
 ## E. Security
 
-- [ ] 3. (4/10) Dependency pinning / audit. Dependencies are `>=` minimums (PyYAML, PySide6, pypdfium2, pytest) with no lockfile or pip-audit in CI — a malicious or compromised upstream release would flow straight into the build. Add a lockfile or hashes + `pip-audit` in CI.
+- [x] 3. (4/10) Dependency pinning / audit. Done: `requirements.in` -> `requirements-lock.txt` (pip-compile, exact pins + sha256 hashes); CI audits with `pip-audit` and installs from the lockfile; `pip-audit` added to `dev` extra. Dependencies are `>=` minimums (PyYAML, PySide6, pypdfium2, pytest) with no lockfile or pip-audit in CI — a malicious or compromised upstream release would flow straight into the build. Add a lockfile or hashes + `pip-audit` in CI.
 - [ ] 4. (4/10) Output path validation. `settings.yaml`/`--output`/`--output-dir` accept arbitrary paths; `find_pdfs` also follows symlinked dirs. Validate output paths resolve inside the intended tree (and refuse/log path-escapes) — always, not behind a strict-mode flag. (Decided: always log+refuse.)
 
 ## F. Out of scope (by design)

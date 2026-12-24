@@ -10,8 +10,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Audit locked dependencies
+        run: |
+          pip install pip-audit==2.10.1
+          pip-audit -r requirements-lock.txt
+      - name: Install locked deps
+        run: pip install -r requirements-lock.txt
       - name: Install package
-        run: pip install -e .[dev] pytest-cov
+        run: pip install -e . --no-deps
       - name: Ruff
         run: ruff check .
       - name: Shellcheck
