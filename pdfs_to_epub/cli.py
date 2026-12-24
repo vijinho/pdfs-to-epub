@@ -201,6 +201,7 @@ def _interruptible_sleep(wait_secs: int) -> None:
     """Sleep in short intervals, honoring SIGINT/SIGTERM so Ctrl-C exits promptly."""
     global _stop_requested
     def _handler(sig, frame):
+        global _stop_requested
         _stop_requested = True
     old_int = signal.signal(signal.SIGINT, _handler)
     old_term = signal.signal(signal.SIGTERM, _handler)

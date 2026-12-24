@@ -59,3 +59,24 @@ def test_setup_json_exit_codes(tmp_path):
     # marker_single is expected missing in the test env → required missing → 1
     required_missing = any(t["required"] and t["status"] != "ok" for t in report["tools"])
     assert proc.returncode == (1 if required_missing else (2 if any(not t["required"] and t["status"] != "ok" for t in report["tools"]) else 0))
+
+
+def test_interruptible_sleep_exits_on_sigterm():
+    """Regression: handler must set the module global, not a local."""
+    import signal
+    import threading
+    import time
+
+    import pdfs_to_epub.cli as cli
+
+    def fire():
+        time.sleep(0.15)
+        signal.raise_signal(signal.SIGTERM)
+
+    threading.Thread(target=fire, daemon=True).start()
+    cli._stop_requested = False
+    t0 = time.time()
+    cli._interruptible_sleep(30)
+    assert cli._stop_requested is True
+    assert time.time() - t0 < 5
+    cli._stop_requested = False
