@@ -23,6 +23,13 @@ Every item in `docs/ROADMAP.md` carries a difficulty tag `(x/10)` after the numb
 
 When a commit addresses a roadmap item, tick its box (`- [x]`) in the **same commit**, noting partial scope in the box line (e.g. "CLI report only; --fix pending"). Don't tick a partially-done item without flagging the gap.
 
+## Ticking ROADMAP checkboxes
+
+When a commit addresses a `docs/ROADMAP.md` item, tick its box (`- [x]`) in the **same
+commit**, noting any partial scope in the checkbox line (e.g. "CLI report only; --fix
+pending"). Do not leave an implemented item unchecked, and do not tick an item only
+partially done without flagging the gap in the box line.
+
 ## Conventions
 
 - **Parallel processing.** `--parallel` is the inference-worker count inside marker_single (Surya), not cross-PDF parallelism — PDFs are processed serially by design (OCR is GPU-bound). Never add a cross-PDF `--parallel`; if needed, add a separate `--jobs` flag.
