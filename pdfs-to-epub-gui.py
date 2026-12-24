@@ -951,13 +951,16 @@ class MainWindow(QMainWindow):
                     f"Current hour: {now:02d}. Enable 'Run During Set Hours?' or adjust the hours in Settings.")
                 return
 
-        # Resolve output dir
-        if self.settings.get("output_dir"):
-            # Use the configured output folder
-            out = Path(self.settings["output_dir"]).expanduser()
-        else:
-            # Default: <first pdf folder>/output — but EPUBs go next to PDFs
-            out = self.pdfs[0].parent / "output"
+        # Resolve output dir (validated: system paths refused, symlinks resolved)
+        from pdfs_to_epub.pipeline import resolve_output_dir
+        explicit_output = bool(self.settings.get("output_dir"))
+        raw_output = self.settings.get("output_dir") or None
+        source = self.pdfs[0].parent.resolve()
+        try:
+            out = resolve_output_dir(raw_output, source, explicit=explicit_output)
+        except ValueError as e:
+            QMessageBox.warning(self, "Invalid output", str(e))
+            return
         out.mkdir(parents=True, exist_ok=True)
 
         # Set button to Processing, enable Cancel, reset progress

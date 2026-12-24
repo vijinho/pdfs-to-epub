@@ -16,6 +16,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- Output path validation (E4): `resolve_output_dir` (shared, in pipeline.py) expands `~`, resolves symlinks incl. for not-yet-existing sub-paths, and refuses system/root dirs (`/`, `/etc`, `/usr`, `/opt`, `/var`, `/boot`, `/sys`, `/proc`, ...) — for the default `<source>/output` and explicit paths alike; `find_pdfs` skips symlinked directories (logged, not followed); Markdown/EPUB paths are containment-checked against the output dir; CLI (`main`, `--list`, `--pdf`, legacy `pipeline.main`) and GUI output resolution route through the same validator with clean refusal errors.
+
 - Dependency pinning/audit (E3): `requirements-lock.txt` (exact pip pins + sha256 hashes, generated via pip-compile from `requirements.in`) for the runtime + dev closure; CI audits it with `pip-audit` (pinned 2.10.1) before installing; CI now installs from the lockfile (`pip install -r requirements-lock.txt` + `pip install -e . --no-deps`); `pip-audit>=2.0` added to the `dev` extra.
 
 ## v1.5.0 — tagged v1.5.0 (stable branch) (2026-12-24)

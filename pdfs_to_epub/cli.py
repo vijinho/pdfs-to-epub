@@ -289,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from .json_utils import emit_json
     from .ocr import get_backend, resolve_backend_name
-    from .pipeline import find_pdfs, hardware_json, process_pdf, settings_json
+    from .pipeline import find_pdfs, hardware_json, process_pdf, resolve_output_dir, settings_json
     from .progress import load_progress, set_status
 
     # Hardware detection
@@ -337,14 +337,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: Source directory '{source}' does not exist.", file=sys.stderr)
         return 1
 
-    output = args.output_dir or args.output or settings.get("output_dir") or (source / "output")
-    if args.dry_run:
-        output = Path(output)
-    else:
-        output = Path(output).resolve()
-        output.mkdir(parents=True, exist_ok=True)
-
     explicit_output = bool(args.output_dir or args.output or settings.get("output_dir"))
+    raw_output = args.output_dir or args.output or settings.get("output_dir")
+    try:
+        output = resolve_output_dir(raw_output, source, explicit=explicit_output)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    if not args.dry_run:
+        output.mkdir(parents=True, exist_ok=True)
     window_name, window_end_hour, settings_start = _window_bounds(args.window, settings)
 
     _print(f"Hardware:  {cores} CPU cores, {ram} MB RAM, {gpu} ({vram} MB VRAM)")

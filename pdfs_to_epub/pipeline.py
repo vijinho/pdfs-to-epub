@@ -12,6 +12,7 @@ Usage:
 """
 
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -286,13 +287,20 @@ def main(argv: list[str] | None = None) -> int:
                         help="full = OCR + metadata + EPUB; ocr-only = OCR only")
     args = parser.parse_args(argv)
 
-    # Ensure output directory exists
-    args.output.mkdir(parents=True, exist_ok=True)
-
     # Validate source directory
     if not args.source.exists():
         print(f"Error: Source directory '{args.source}' does not exist.", file=sys.stderr)
         return 1
+
+    # Resolve and validate output directory
+    try:
+        args.output = resolve_output_dir(str(args.output), args.source, explicit=True)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+
+    # Ensure output directory exists
+    args.output.mkdir(parents=True, exist_ok=True)
 
     # Run the pipeline
     results = run_pipeline(
@@ -320,16 +328,103 @@ def main(argv: list[str] | None = None) -> int:
 # window-pausing and background EPUB jobs in bash; everything else lives here.
 
 
-def find_pdfs(source_dir: Path) -> list[Path]:
-    """Return all PDFs under source_dir (recursive, case-insensitive, sorted)."""
+# Output-path validation (E4)
+#
+# Absolute system directories under which an output directory is refused.
+# The root "/" is handled specially (every absolute path is relative to it).
+SYSTEM_DIRS: tuple[Path, ...] = (
+    Path("/etc"), Path("/usr"), Path("/opt"), Path("/var"), Path("/boot"),
+    Path("/sys"), Path("/proc"), Path("/bin"), Path("/sbin"),
+    Path("/lib"), Path("/lib64"),
+)
+
+
+def _resolve_real(path: Path) -> Path:
+    """Resolve path following symlinks on the deepest existing ancestor.
+
+    Unlike Path.resolve() this does not require the full path to exist.
+    """
+    path = Path(os.path.normpath(path.expanduser()))
+    parts: list[str] = []
+    ancestor = path
+    while not ancestor.exists() and ancestor != ancestor.parent:
+        parts.append(ancestor.name)
+        ancestor = ancestor.parent
+    real = ancestor.resolve()
+    for part in reversed(parts):
+        real = real / part
+    return real
+
+
+def resolve_output_dir(raw, source_dir: Path, *, explicit: bool = False) -> Path:
+    """Resolve the output directory, refusing system/root-owned paths.
+
+    raw is the configured/given output path (None/empty → default
+    <resolved source>/output). The returned path is always absolute and
+    resolved. Raises ValueError on refusal (log the message, exit).
+    """
     source_dir = Path(source_dir)
-    return sorted(p for p in source_dir.rglob("*") if p.is_file() and p.suffix.lower() == ".pdf")
+    if raw is None or str(raw).strip() == "":
+        resolved_source = source_dir.resolve()
+        out = resolved_source / "output"
+        if not out.is_relative_to(resolved_source):
+            raise ValueError(
+                f"default output path {out} escapes source directory {resolved_source}"
+            )
+        if _is_system(out) or _is_system(resolved_source):
+            raise ValueError(f"refusing output directory inside system path: {out}")
+        logger.info("default output: %s", out)
+        return out
+
+    out = _resolve_real(Path(raw))
+    if _is_system(out):
+        raise ValueError(f"refusing output directory inside system path: {out}")
+    logger.info("output directory: %s", out)
+    return out
+
+
+def _is_system(path: Path) -> bool:
+    if path == Path("/"):
+        return True
+    return any(path == d or path.is_relative_to(d) for d in SYSTEM_DIRS)
+
+
+def _check_inside(path: Path, root: Path, label: str) -> Path:
+    """Refuse a computed path that escapes root. Returns path (absolute)."""
+    path = Path(path)
+    root = Path(root).resolve()
+    if not path.resolve().is_relative_to(root):
+        raise ValueError(f"{label} {path} escapes output directory {root}")
+    return path
+
+
+def find_pdfs(source_dir: Path) -> list[Path]:
+    """Return all PDFs under source_dir (recursive, case-insensitive, sorted).
+
+    Symlinked directories are skipped (logged) — recursive discovery must not
+    follow links into trees outside the source.
+    """
+    source_dir = Path(source_dir)
+    pdfs: list[Path] = []
+    for root, dirs, files in os.walk(source_dir):
+        root_path = Path(root)
+        for d in list(dirs):
+            p = root_path / d
+            if p.is_symlink():
+                logger.info("skipping symlinked directory: %s", p)
+                dirs.remove(d)
+        for filename in files:
+            p = root_path / filename
+            if p.is_file() and p.suffix.lower() == ".pdf":
+                pdfs.append(p)
+    return sorted(pdfs)
 
 
 def md_path_for(output_dir: Path, source_dir: Path, pdf: Path) -> Path:
     """Return the Markdown path for a PDF: <output>/<rel_parent>/<stem>/<stem>.md."""
     rel = pdf.relative_to(source_dir)
-    return Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.md"
+    path = Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.md"
+    return _check_inside(path, output_dir, "markdown path")
 
 
 def epub_path_for(pdf: Path, source_dir: Path, output_dir: Path, explicit_output: bool) -> Path:
@@ -340,7 +435,8 @@ def epub_path_for(pdf: Path, source_dir: Path, output_dir: Path, explicit_output
     """
     if explicit_output:
         rel = pdf.relative_to(source_dir)
-        return Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.epub"
+        path = Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.epub"
+        return _check_inside(path, output_dir, "epub path")
     return pdf.parent / f"{pdf.stem}.epub"
 
 
@@ -365,7 +461,7 @@ def process_pdf(
     """
     pdf = Path(pdf)
     source_dir = Path(source_dir)
-    output_dir = Path(output_dir)
+    output_dir = resolve_output_dir(str(output_dir), source_dir, explicit=explicit_output)
     rel_path = pdf.relative_to(source_dir)
     stem = pdf.stem
     out_dir = output_dir / rel_path.parent
@@ -488,7 +584,11 @@ def cli_main(argv: list[str] | None = None) -> int:
             print("Error: --source required for --list", file=sys.stderr)
             return 2
         source = args.source.resolve()
-        output = args.output.resolve() if args.output else (source / "output")
+        try:
+            output = resolve_output_dir(args.output, source, explicit=bool(args.output))
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 2
         pdfs = find_pdfs(source)
         already = sum(1 for p in pdfs if md_path_for(output, source, p).exists())
         emit_json({
@@ -503,16 +603,24 @@ def cli_main(argv: list[str] | None = None) -> int:
             print("Error: --pdf requires --source and --output", file=sys.stderr)
             return 2
         source = args.source.resolve()
-        output = args.output.resolve()
+        try:
+            output = resolve_output_dir(args.output, source, explicit=bool(args.explicit_output))
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 2
         pdf = args.pdf.resolve()
         cpu_cores = args.cpu_cores or detect_cpu_cores()
         parallel = args.parallel or auto_parallel(detect_vram_mb(), cpu_cores)
         detector_batch_size = args.detector_batch_size or auto_batch_size(detect_vram_mb(), cpu_cores)
-        result = process_pdf(
-            pdf, source, output,
-            parallel, args.dpi, detector_batch_size, cpu_cores,
-            args.explicit_output, args.dry_run, args.verbose,
-        )
+        try:
+            result = process_pdf(
+                pdf, source, output,
+                parallel, args.dpi, detector_batch_size, cpu_cores,
+                args.explicit_output, args.dry_run, args.verbose,
+            )
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 2
         emit_json(result)
         return 1 if result.get("status") == "failed" else 0
 
