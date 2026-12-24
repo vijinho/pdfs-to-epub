@@ -18,7 +18,7 @@ Each section has an alphabetical abbreviation, and each suggestion within that s
   - Tests: hermetic JSON-RPC harness — no GPU, no pandoc, monkeypatch the pipeline; verify tool parity with CLI `--json` output.
   - Non-goals: no MCP-driven GUI, no streaming OCR progress (CLI/GUI retain the live ETA UX), no multi-PDF parallel orchestration inside MCP.
 
-- [ ] 3. (5/10) `pdfs-to-epub setup` (alias: `doctor`): check + explain + (opt-in) fix the environment.
+- [x] 3. (5/10) `pdfs-to-epub setup` (CLI report only; `--fix` and GUI `--gui` button still pending) (alias: `doctor`): check + explain + (opt-in) fix the environment.
   - Verify: python version, conda env `markerpdf` (marker_single), pandoc, epubcheck (optional), pypdfium2 (optional), torch/GPU (optional), per-platform detection (Linux/macOS/Windows/FreeBSD, see D1).
   - Output: a report table (tool | status | version | hint) — human-readable to stdout, `--json` for scripting (reuse the existing `--json` JSON emitter, same shapes as `--detect`/`--settings`).
   - Exit codes: 0 all required present; 1 any required missing; 2 optional missing (warning only). Machine-readable summary for CI.
@@ -35,7 +35,7 @@ Each section has an alphabetical abbreviation, and each suggestion within that s
 
 ## C. Robustness
 
-- [ ] 1. (3/10) Surface background-EPUB failures in the CLI's `--json` output (`failures` list currently only covers OCR failures; EPUB exit codes are counted in stderr but never reported).
+- [x] 1. (3/10) Surface background-EPUB failures in the CLI's `--json` output (`failures` list currently only covers OCR failures; EPUB exit codes are counted in stderr but never reported).
 - [ ] 2. (4/10) Run epubcheck in CI on a golden sample EPUB so RSC-005/RSC-007 regressions (empty dc:subject, broken image refs) are caught automatically.
 
 ## D. Technical debt
@@ -50,25 +50,25 @@ Each section has an alphabetical abbreviation, and each suggestion within that s
   - Unit-test dispatch + per-backend tool discovery with monkeypatched subprocesses; verify Linux output unchanged.
   - Update README/DESIGN/AGENTS.md with a "Platform support" note; mark non-Linux backends experimental.
 
-- [ ] 2. (3/10) Consolidate duplicated conda-activation / env-discovery logic. The same conda.sh lookup + activate sequence is copy-pasted in `cli.py`, `marker.py`, `pdfs-to-epub-gui.py`, and both `.sh` launchers (4+ copies). One helper (in `platform.py`, see D1) should own it.
+- [x] 2. (3/10) Consolidate duplicated conda-activation (cli/marker/GUI consolidated via `pdfs_to_epub/conda.py`; `.sh` launchers still duplicate) / env-discovery logic. The same conda.sh lookup + activate sequence is copy-pasted in `cli.py`, `marker.py`, `pdfs-to-epub-gui.py`, and both `.sh` launchers (4+ copies). One helper (in `platform.py`, see D1) should own it.
 - [ ] 3. (7/10) Split the GUI monolith. `pdfs-to-epub-gui.py` is ~1257 lines and re-implements orchestration the CLI shares: window-hours enforcement (lines ~936–948, duplicating `cli.py`'s WINDOWS logic), conda activation, background jobs. Extract a shared `gui_worker`/orchestration layer and keep the tkinter shell thin.
-- [ ] 4. (4/10) Narrow/log silent `except Exception` swallows. ~39 sites across `hardware.py`, `marker.py`, `cli.py`, `epub.py` (e.g. `hardware.py` VRAM/cgroup probes) silently return 0/None — add debug logging or re-raise where the failure is meaningful.
-- [ ] 5. (4/10) Make the window-pause interruptible. `cli.py` sleeps up to 24h (`time.sleep(wait_secs)`) — a single uninterruptible sleep blocks shutdown; use a short-sleep loop with signal handling (SIGINT/SIGTERM) so the user can Ctrl-C out.
-- [ ] 6. (3/10) Coverage tooling. CI runs pytest but does not enforce or report coverage; add `pytest-cov` with a floor (e.g. 60–70%) so pure-logic modules (`settings`, `eta`, `progress`, `json_utils`) regress loudly.
-- [ ] 7. (2/10) Stale build artifacts. `build/`, `pdfs_to_epub.egg-info/`, `__pycache__/` are gitignored but present in the tree; make sure clean-tree verification (`git status`) is part of release checklist, or remove tracked copies.
+- [x] 4. (4/10) Narrow/log silent `except Exception` swallows. ~39 sites across `hardware.py`, `marker.py`, `cli.py`, `epub.py` (e.g. `hardware.py` VRAM/cgroup probes) silently return 0/None — add debug logging or re-raise where the failure is meaningful.
+- [x] 5. (4/10) Make the window-pause interruptible. `cli.py` sleeps up to 24h (`time.sleep(wait_secs)`) — a single uninterruptible sleep blocks shutdown; use a short-sleep loop with signal handling (SIGINT/SIGTERM) so the user can Ctrl-C out.
+- [x] 6. (3/10) Coverage tooling (floor 50% — raise toward 60–70 as coverage grows). CI runs pytest but does not enforce or report coverage; add `pytest-cov` with a floor (e.g. 60–70%) so pure-logic modules (`settings`, `eta`, `progress`, `json_utils`) regress loudly.
+- [x] 7. (2/10) Stale build artifacts. `build/`, `pdfs_to_epub.egg-info/`, `__pycache__/` are gitignored but present in the tree; make sure clean-tree verification (`git status`) is part of release checklist, or remove tracked copies.
 
 - [ ] 8. (6/10) Pipeline stages as composable chain (Strategy/Template Method). `run_full_pipeline`/`run_single_pdf` inline the OCR → metadata → EPUB sequence with `pipeline == "ocr-only"` branching scattered through the caller; turn the stage list into a small stage chain (`stages = [OcrStage, MetadataStage, EpubStage]`) so "ocr-only"/"full" compose instead of if/else chains, mirroring the existing OCR-backend Strategy pattern.
-- [ ] 9. (4/10) Progress store as an object (Repository). `progress.py` is free functions that re-load `.progress.json`, mutate, and re-save — `set_status` → `save_progress` → `load_failures` → `save_failures` does three read-modify-write cycles per status flip and risks inconsistency (status dict vs failures map). A tiny `ProgressStore` class mutating one in-memory dict and persisting once closes the bug class and reads cleaner for CLI/GUI.
+- [x] 9. (4/10) Progress store as an object (Repository). `progress.py` is free functions that re-load `.progress.json`, mutate, and re-save — `set_status` → `save_progress` → `load_failures` → `save_failures` does three read-modify-write cycles per status flip and risks inconsistency (status dict vs failures map). A tiny `ProgressStore` class mutating one in-memory dict and persisting once closes the bug class and reads cleaner for CLI/GUI.
 - [ ] 10. (5/10) Typed settings value object (Factory). Settings are plain dicts with `settings.get(...)` threaded through `cli.py`, `pipeline.py`, `settings_json`, and the GUI. Validate once into a frozen `Settings` dataclass (defaults → file → CLI flag) and expose typed accessors; kills repeated `int(...)`/`float(...)` coercion at every call site.
 - [ ] 11. (5/10) Unified option-resolution facade (Facade). The backend-resolution chain (CLI flag > settings.yaml > default "marker"), hardware defaults, and output-path resolution are re-implemented independently in `cli.py`, `pipeline.py` (`process_pdf`/`hardware_json`/`settings_json`), and the GUI. One `resolve_options(source_dir, output_dir, cli_args, settings_file)` facade returns a single options/context object the CLI, GUI, and pipeline all consume.
 
 ## E. Security
 
-- [ ] 1. (3/10) Shell-string interpolation in conda activation. `cli.py` builds `bash -c f"source {conda_sh} && conda activate {CONDA_ENV} && echo $CONDA_PREFIX"` — a path with spaces/shell metacharacters breaks the command or injects into the shell. Fix: `shlex.quote` the path, or drop the shell entirely (`conda info --base` → `bin/` prepend).
-- [ ] 2. (7/10) Untrusted content → pandoc. OCR'd Markdown is untrusted input: `sanitize_markdown` is regex-based and best-effort, and OCR output legitimately carries raw HTML (page-anchor spans) that pandoc passes into the EPUB verbatim. A crafted PDF can inject arbitrary HTML into the resulting book. Mitigations: pandoc with HTML filtering/`--strict` strict mode, a real sanitizer (bleach) for the front-matter/title, or a documented "do not trust untrusted PDFs" stance.
+- [x] 1. (3/10) Shell-string interpolation in conda activation. `cli.py` builds `bash -c f"source {conda_sh} && conda activate {CONDA_ENV} && echo $CONDA_PREFIX"` — a path with spaces/shell metacharacters breaks the command or injects into the shell. Fix: `shlex.quote` the path, or drop the shell entirely (`conda info --base` → `bin/` prepend).
+- [x] 2. (7/10) Untrusted content → pandoc (documented untrusted-input stance; pandoc `--strict`/bleach still open). OCR'd Markdown is untrusted input: `sanitize_markdown` is regex-based and best-effort, and OCR output legitimately carries raw HTML (page-anchor spans) that pandoc passes into the EPUB verbatim. A crafted PDF can inject arbitrary HTML into the resulting book. Mitigations: pandoc with HTML filtering/`--strict` strict mode, a real sanitizer (bleach) for the front-matter/title, or a documented "do not trust untrusted PDFs" stance.
 - [ ] 3. (4/10) Dependency pinning / audit. Dependencies are `>=` minimums (PyYAML, PySide6, pypdfium2, pytest) with no lockfile or pip-audit in CI — a malicious or compromised upstream release would flow straight into the build. Add a lockfile or hashes + `pip-audit` in CI.
 - [ ] 4. (4/10) Output path validation. `settings.yaml`/`--output`/`--output-dir` accept arbitrary paths; `find_pdfs` also follows symlinked dirs. Validate output paths resolve inside the intended tree (or at least log and refuse path-escape) when a strict mode is requested.
-- [ ] 5. (3/10) Silent background EPUB failures. `cli.py`/GUI/`epub.py` launch EPUB jobs with `stdout=DEVNULL, stderr=DEVNULL` — a failed `pandoc` (or `epubcheck` ERROR) is invisible except via exit codes. Surface exit codes and messages in `--json` output (see C1) rather than swallowing them.
+- [x] 5. (3/10) Silent background EPUB failures. `cli.py`/GUI/`epub.py` launch EPUB jobs with `stdout=DEVNULL, stderr=DEVNULL` — a failed `pandoc` (or `epubcheck` ERROR) is invisible except via exit codes. Surface exit codes and messages in `--json` output (see C1) rather than swallowing them.
 
 ## F. Out of scope (by design)
 
