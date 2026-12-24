@@ -205,6 +205,42 @@ class ConversionWorker(QThread):
         self._pause = threading.Event()
         self._epub_procs: list = []
 
+    def _source_dir(self):
+        """Common ancestor of all dragged PDFs — the source root for the preserved layout."""
+        dirs = [Path(p).resolve().parent for p in self.pdfs]
+        if not dirs:
+            return Path.cwd()
+        root = dirs[0]
+        for d in dirs[1:]:
+            while not d.is_relative_to(root):
+                root = root.parent
+        return root
+
+    def _preserve_folders(self) -> bool:
+        return bool(self.settings.get("preserve_folders"))
+
+    def _rel_parent(self, pdf):
+        """Source-relative parent of the PDF, or None if not under the source root."""
+        try:
+            return Path(pdf).resolve().relative_to(self._source_dir()).parent
+        except ValueError:
+            return None
+
+    def _md_path_for(self, pdf):
+        """Markdown path for a PDF — preserved layout when preserve_folders, flat otherwise."""
+        from pdfs_to_epub.pipeline import md_path_for
+        rel = self._rel_parent(pdf)
+        if rel is not None and self._preserve_folders():
+            return md_path_for(self.output_dir, self._source_dir(), Path(pdf).resolve())
+        return self.output_dir / pdf.stem / pdf.stem / f"{pdf.stem}.md"
+
+    def _ocr_out_dir(self, pdf):
+        """Directory passed to the OCR stage: preserved subfolder or flat root."""
+        rel = self._rel_parent(pdf)
+        if rel is not None and self._preserve_folders():
+            return self.output_dir / rel
+        return self.output_dir
+
     def cancel(self) -> None:
         self._cancel.set()
 
@@ -263,7 +299,7 @@ class ConversionWorker(QThread):
                     self.overall_progress.emit(idx, total)
                     continue
 
-                md_file = self.output_dir / pdf.stem / pdf.stem / f"{pdf.stem}.md"
+                md_file = self._md_path_for(pdf)
                 if md_file.exists():
                     # Markdown exists but no status — treat as done (current behavior)
                     set_status(self.output_dir, key, "done")
@@ -280,7 +316,7 @@ class ConversionWorker(QThread):
                 reason = None
                 try:
                     result = run_single_pdf(
-                        pdf, self.output_dir,
+                        pdf, self._ocr_out_dir(pdf),
                         self.settings["parallel"], self.settings["dpi"],
                         self.settings["detector_batch_size"], cpu_cores,
                         progress_cb=lambda frac, p=pdf: self.file_progress.emit(str(p), frac),
@@ -331,6 +367,8 @@ class ConversionWorker(QThread):
         default → next to the source PDF."""
         from pdfs_to_epub.pipeline import epub_path_for
         explicit = bool(self.settings.get("output_dir"))
+        if self._preserve_folders() and self._rel_parent(pdf) is not None:
+            return epub_path_for(Path(pdf).resolve(), self._source_dir(), self.output_dir, explicit)
         return epub_path_for(pdf, pdf.parent, self.output_dir, explicit)
 
     def _inject_metadata(self, pdf: Path, md_file: Path) -> None:
@@ -442,6 +480,10 @@ class SettingsDialog(QDialog):
         self.keep_markdown.setChecked(settings.get("keep_markdown", True))
         form.addRow("", self.keep_markdown)
 
+        self.preserve_folders = QCheckBox("Preserve subfolder structure (like the CLI)")
+        self.preserve_folders.setChecked(settings.get("preserve_folders", False))
+        form.addRow("", self.preserve_folders)
+
         # Fonts (variable-width + fixed-width)
         families = sorted(available_families())
         self.font_sans = QComboBox()
@@ -531,6 +573,7 @@ class SettingsDialog(QDialog):
             "save_logs": self.save_logs.isChecked(),
             "log_file": self.log_file_edit.text().strip(),
             "keep_markdown": self.keep_markdown.isChecked(),
+            "preserve_folders": self.preserve_folders.isChecked(),
             "ocr_backend": self.ocr_backend.currentText(),
             "font_sans": self.font_sans.currentText(),
             "font_mono": self.font_mono.currentText(),
