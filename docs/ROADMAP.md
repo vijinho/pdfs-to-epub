@@ -18,7 +18,7 @@ Each section has an alphabetical abbreviation, and each suggestion within that s
 
 ## C. Robustness
 
-- [ ] 2. (4/10) Run epubcheck in CI on a golden sample EPUB so RSC-005/RSC-007 regressions (empty dc:subject, broken image refs) are caught automatically.
+- [x] 2. (4/10) Run epubcheck in CI on a golden sample EPUB. Done: checked-in golden markdown `tests/fixtures/golden.md` (+ a committed tiny PNG asset); CI installs pandoc + pinned EPUBCheck v5.4.0 (pinned URL + sha256 checksum, `sha256sum -c` before use), builds the EPUB from the fixture, and runs `epubcheck` — ERROR/FATAL fails the build. `make_epub` runs epubcheck leniently (warnings only); the CI step is the gate. so RSC-005/RSC-007 regressions (empty dc:subject, broken image refs) are caught automatically.
 
 ## D. Technical debt
 
