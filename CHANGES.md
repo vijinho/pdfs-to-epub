@@ -14,7 +14,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - **MINOR** — new features, backward compatible
 - **PATCH** — bug fixes, backward compatible
 
-## Unreleased
+## v1.4.0 — tagged v1.4.0 (stable branch) (2026-12-24)
 
 - Docs: AGENTS.md streamlined further — merged branch/prefix tables, compacted structure/commands/GUI-headless/deps sections, fixed typo.
 

@@ -1,6 +1,6 @@
 # pdfs-to-epub
 
-**Status:** v1.3.0 (tagged on `stable`)
+**Status:** v1.4.0 (tagged on `stable`)
 
 Convert PDFs to Markdown + EPUB3 books, fully automated.
 
