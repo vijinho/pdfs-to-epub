@@ -8,10 +8,10 @@ changes.
 ## Git workflow
 
 1. **Before every change:** `git add <files you changed> && git commit -m "checkpoint: before <change>"` — never `git add -A` (sweeps in untracked artifacts).
-2. **After successful verification:** commit on `main` (`fix:`, `feat:`, `docs:`, `chore:` — see prefixes below; reserve `checkpoint:` for pre-change checkpoints and `stable:` for verified releases).
+2. **After successful verification:** commit on `main` (`fix:`, `feat:`, `docs:`, `chore:` — see prefixes below; reserve `checkpoint:` for pre-change checkpoints and `stable:` for verified releases tagged on `main`).
 3. **Docs check before committing** — verify every `docs/*.md` and top-level doc (`README.md`, `CONTRIBUTING.md`) matches the change (see `Design reference` → docs rule); update stale docs in the same commit.
 4. **Update `CHANGES.md`** — add entries to `## Unreleased` as you work.
-5. Branches: `main` (working) · `stable` (known-good snapshot, updated only after full verification) · `feature` (optional). Release process — version bump, pre-release checklist, stable-branch/tag/rollback — lives in [CONTRIBUTING.md](CONTRIBUTING.md) → "Releases".
+5. Branches: `main` (working + released — tags are created here) · `feature` (optional). Release process — version bump, pre-release checklist, tag/rollback — lives in [CONTRIBUTING.md](CONTRIBUTING.md) → "Releases".
 
 ## Platform support
 

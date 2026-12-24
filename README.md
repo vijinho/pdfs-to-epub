@@ -1,6 +1,6 @@
 # pdfs-to-epub
 
-**Status:** v1.5.0 (tagged on `stable`)
+**Status:** v1.6.0 (tagged on `main`)
 
 Convert PDFs to Markdown + EPUB3 books, fully automated.
 
@@ -197,9 +197,9 @@ LICENSE              MIT
 
 ## Git workflow
 
-Branches: `main` (working) + `stable` (known-good). Before every change: checkpoint commit;
+Branches: `main` (working + released). Before every change: checkpoint commit;
 never `git add -A`. After verification: commit on `main`, bump `pyproject.toml`'s version,
-update `CHANGES.md`. Release: rename Unreleased → version section, merge to `stable`, tag.
+update `CHANGES.md`. Release: rename Unreleased → version section, tag on `main`.
 Prefixes: `checkpoint:`, `stable:`, `fix:`, `feat:`, `docs:`, `chore:`. See [AGENTS.md](AGENTS.md).
 
 ## Limitations
@@ -213,7 +213,7 @@ Patches welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Versioning
 
-Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between stable versions are tracked in [CHANGES.md](CHANGES.md).
+Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between releases are tracked in [CHANGES.md](CHANGES.md).
 
 ## Design reference
 

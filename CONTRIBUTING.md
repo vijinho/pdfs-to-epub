@@ -24,7 +24,7 @@ Open an issue before starting large changes so the approach can be agreed. Inclu
 
 ## Releases
 
-Branch strategy: `main` (working) · `stable` (known-good snapshot; updated only after full verification) · `feature` (optional isolated PR branch).
+Branch strategy: `main` (working + released) · `feature` (optional isolated PR branch).
 
 Choosing the version:
 
@@ -40,9 +40,9 @@ If unsure, treat it as MINOR (new feature) rather than PATCH.
 
 1. Verify clean `git status` (no stale tracked artifacts) and full test suite (`pytest tests/`).
 2. Bump `pyproject.toml`'s `version` in the same commit as the release changes.
-3. Rename `## Unreleased` in `CHANGES.md` to `## vX.Y.Z — tagged vX.Y.Z (stable branch) (YYYY-MM-DD)`; commit.
-4. Checkout `stable`, merge `main`, tag `vX.Y.Z`, checkout `main`.
-5. Rollback if broken: `git checkout stable`.
+3. Rename `## Unreleased` in `CHANGES.md` to `## vX.Y.Z — tagged vX.Y.Z (main) (YYYY-MM-DD)`; commit.
+4. Tag on `main`: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+5. Rollback if broken: `git checkout vX.Y.Z` (or reset `main` to the previous tag).
 
 ## Code of conduct
 

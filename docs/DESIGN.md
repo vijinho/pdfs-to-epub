@@ -62,7 +62,7 @@ PDFs are processed **serially** to keep GPU memory predictable.
 ### Versioning
 
 The project uses [Semantic Versioning](https://semver.org/): `vMAJOR.MINOR.PATCH`.
-Each stable release is tagged on the `stable` branch. Changes are tracked in `CHANGES.md`.
+Each release is tagged on `main`. Changes are tracked in `CHANGES.md`.
 
 ### Linting & CI
 

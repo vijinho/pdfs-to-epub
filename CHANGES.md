@@ -1,12 +1,11 @@
-# CHANGES.md — Changes between stable versions
+# CHANGES.md — Changes between releases
 
 **Author:** Vijay Mahrra — [https://github.com/vijinho](https://github.com/vijinho) — vijay@yoyo.org
 
-This file lists the changes between each stable version of the project.
-Each stable version is a commit on the `stable` branch (the "known-good"
-snapshot) and is tagged with a semantic version (`vMAJOR.MINOR.PATCH`).
-When the `stable` branch is updated, a new section is added here and a new
-tag is created.
+This file lists the changes between each release of the project.
+Each release is a commit on `main` and is tagged with a semantic version
+(`vMAJOR.MINOR.PATCH`). When `main` is tagged, a new section is added
+here and a tag is created.
 
 Versioning follows [Semantic Versioning](https://semver.org/):
 
