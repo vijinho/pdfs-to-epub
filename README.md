@@ -4,7 +4,7 @@
 
 Convert PDFs to Markdown + EPUB3 books, fully automated.
 
-`pdfs-to-epub.sh` (Bash) and `pdfs-to-epub-gui.py` (PySide6 desktop app) implement the same pipeline: OCR via `marker_single` (Surya) → metadata injection (via PyPDFium2) → EPUB3 generation via Pandoc. Built for batch-converting folders of PDFs into readable, metadata-carrying EPUB3 books that are also usable as LLM-ingestible Markdown.
+`pdfs-to-epub.sh` (Bash) and `pdfs-to-epub-gui.py` (PySide6 GUI) implement the same pipeline: OCR via `marker_single` (Surya) → metadata injection (PyPDFium2) → EPUB3 via Pandoc. Built for batch-converting folders of PDFs into metadata-carrying EPUB3 books that are also usable as LLM-ingestible Markdown.
 
 ## Why it's different from marker
 
@@ -36,7 +36,7 @@ Convert PDFs to Markdown + EPUB3 books, fully automated.
 |------|----------|---------|
 | `marker_single` | yes | OCR (via `marker-pdf`) |
 | `pandoc` | yes | EPUB generation |
-| `python3` | yes | Metadata injection |
+| `python3` | yes | Interpreter |
 | `pypdfium2` | optional | PDF metadata extraction |
 | `epubcheck` | optional | EPUB validation |
 | `conda` | optional | Conda env activation |
@@ -65,9 +65,11 @@ sudo apt-get install epubcheck
 ./launch-gui.sh
 ```
 
-Drag & drop PDFs/folders onto the drop zone (or use Add PDFs… / Add Folder…), press Convert, and watch progress bars and a log console (hidden by default — click "Show Log"). EPUBs are saved in a `<base>/` subfolder next to the source PDFs. Settings persist to `settings.yaml`. The settings dialog lets you toggle "Run During Set Hours?" (unchecked by default; Start/Stop Hour rows hidden when unchecked), set parallel workers, detector batch size, DPI (dropdown: 50, 64, 96, 128, 150, 200, 300, 400, 500, 600, 1200), output folder, save logs (Log file row appears only when "Save logs:" is checked), keep intermediary markdown (default checked), pick the UI font (sans) and mono font (with live preview), and pick dark/light theme via the header toggle button (`☀ Light` / `🌙 Dark`).
+Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…), press Convert, and watch progress bars and a log console (hidden by default — click "Show Log"). EPUBs are saved in a `<base>/` subfolder next to the source PDFs.
 
-The GUI re-reads its `.progress.json` per output folder on each run: PDFs marked `done` are skipped, `failed`/`pending` are retried, untracked PDFs fall back to the Markdown-existence check. Markdown created this run is deleted if "Keep intermediary markdown files" is unchecked (only files created this run — already-converted files are never touched).
+Settings persist to `settings.yaml` (dialog): "Run During Set Hours?" (unchecked by default; Start/Stop Hour rows hidden when unchecked), parallel workers, detector batch size, DPI, output folder, save logs (Log file row appears only when "Save logs:" is checked), keep intermediary markdown (default checked), sans/mono font with live preview, and dark/light theme via the header toggle (`☀ Light` / `🌙 Dark`).
+
+Per output folder, the GUI re-reads `.progress.json` each run: `done` PDFs are skipped, `failed`/`pending` are retried, untracked PDFs fall back to the Markdown-existence check. Markdown created this run is deleted if "Keep intermediary markdown files" is unchecked (already-converted files are never touched).
 
 ### CLI
 
@@ -115,8 +117,8 @@ pdfs-to-epub --parallel 4 --detector-batch-size 32 --dpi 120 /path/to/pdfs
 
 ## Output layout
 
-- **Markdown** → `<output_dir>/<book>/<book>/<book>.md` (images + metadata JSON alongside). CLI preserves subfolder structure; GUI flattens.
-- **EPUB** (CLI) → next to the Markdown with an explicit output folder, else next to the source PDF. GUI → `<base>/` subfolder next to the source PDF.
+- **Markdown** → `<output>/<subfolders>/<base>/<base>.md` (images alongside; CLI preserves source subfolders, GUI flattens).
+- **EPUB** → CLI: next to the Markdown (explicit output) or next to the source PDF (default). GUI: `<base>/` subfolder next to the source PDF.
 - **`.progress.json`** → `<output_dir>/.progress.json` — per-PDF status (`pending`/`done`/`failed`), keyed by absolute PDF path. Shared by CLI and GUI; resume skips `done`, retries `failed`/`pending`.
 - PDFs already converted (matching `.md`) are skipped. CLI still rebuilds the EPUB on skip; GUI skips entirely.
 - Intermediary Markdown created this run is deleted when `keep_markdown` is false — CLI and GUI.
@@ -165,7 +167,7 @@ Existing values win over auto-detection:
 3. Requirements check (yes/no per dependency)
 4. Crash-resume check — `.progress.json` skips `done` PDFs, retries `failed`/`pending`
 5. OCR — `marker_single` per PDF, serial, sorted order
-6. Metadata injection — `extract_pdf_meta.py` prepends YAML front matter
+6. Metadata injection — `metadata.py` (standalone helper `extract_pdf_meta.py`) prepends YAML front matter
 7. EPUB generation — Pandoc → EPUB3 (background in CLI), optional `epubcheck` validation
 8. Intermediary cleanup — delete the Markdown created this run if `keep_markdown` is false
 
@@ -199,7 +201,7 @@ Branches: `main` (working) and `stable` (known-good snapshot, updated only after
 
 - GUI flattens subfolders (`<output_dir>/<base>/`); CLI preserves them.
 - Both use whole-hour windows only (CLI: 00:00–06:59 / 00:00–07:59; GUI: Start/Stop Hour 00–23).
-- CLI sleeps outside the window (waits until midnight); GUI only warns.
+- CLI sleeps outside the window until it next opens; GUI only warns (no sleep).
 
 Patches welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 

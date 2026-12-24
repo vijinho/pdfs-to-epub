@@ -44,7 +44,7 @@ PDFs are processed **serially** to keep GPU memory predictable.
 
 | Aspect | CLI | GUI |
 |--------|-----|-----|
-| Output layout | Markdown in `<source>/output/subdir/<base>/<base>.md`; EPUB next to source PDF | Markdown in `<output>/<base>/<base>/<base>.md`; EPUB in `<base>/` subfolder next to source PDF |
+| Output layout | Markdown in `<output>/<subdir>/<base>/<base>.md` (or `<source>/output/...` by default); EPUB next to Markdown (explicit output) or next to source PDF (default) | Markdown in `<output>/<base>/<base>/<base>.md` (flattened); EPUB in `<base>/` subfolder next to source PDF |
 | EPUB job | Background process | Synchronous inside the worker thread |
 | Window pause | Active (`wait_for_window`, sleeps until the window next opens) | Warning dialog when outside the window (no sleep) |
 | Settings persistence | `settings.yaml` (shared with the GUI) | YAML file (`settings.yaml`) |
@@ -96,7 +96,7 @@ If `marker_single` is not found in the PATH:
 3. Source the activation script, then activate the `markerpdf` environment.
 4. If activation fails or `marker_single` is still missing, warn and continue.
 
-The **CLI** activates the environment in the current shell. The **GUI** resolves `marker_single`'s absolute path via a PATH lookup or a scan of the conda env paths.
+The **CLI** activates in a subprocess and prepends the env's `bin` to PATH (conda activation cannot persist across processes). The **GUI** resolves `marker_single`'s absolute path via a PATH lookup or a scan of the conda env paths.
 
 ### Requirements check
 
@@ -145,7 +145,7 @@ else:
     log a warning
 ```
 
-**Metadata injection** (`pdfs_to_epub/extract_pdf_meta.py`):
+**Metadata injection** (`pdfs_to_epub/metadata.py`):
 - Reads the PDF's metadata via the PDF library.
 - Constructs a YAML front matter: `title`, `author`, `subject`, `creator`, `date`, `lang: en`.
 - Prepends the YAML to the Markdown file if it is not already present.
