@@ -22,6 +22,28 @@ Open an issue before starting large changes so the approach can be agreed. Inclu
 - No secrets, tokens, or personal paths in commits.
 - Update `README.md`, `CHANGES.md`, `docs/DESIGN.md` when behavior changes.
 
+## Releases
+
+Branch strategy: `main` (working) · `stable` (known-good snapshot; updated only after full verification) · `feature` (optional isolated PR branch).
+
+Choosing the version:
+
+- **MAJOR** — breaking changes (incompatible CLI/GUI/pipeline behavior)
+- **MINOR** — new features, backward compatible
+- **PATCH** — bug fixes, backward compatible
+
+If unsure, treat it as MINOR (new feature) rather than PATCH.
+
+`pyproject.toml` is the single source of truth for the version; `CHANGES.md` and the git tag are derived from it.
+
+**Pre-release checklist (D7):**
+
+1. Verify clean `git status` (no stale tracked artifacts) and full test suite (`pytest tests/`).
+2. Bump `pyproject.toml`'s `version` in the same commit as the release changes.
+3. Rename `## Unreleased` in `CHANGES.md` to `## vX.Y.Z — tagged vX.Y.Z (stable branch) (YYYY-MM-DD)`; commit.
+4. Checkout `stable`, merge `main`, tag `vX.Y.Z`, checkout `main`.
+5. Rollback if broken: `git checkout stable`.
+
 ## Code of conduct
 
 Be respectful and constructive; resolve disagreements in the issue/PR thread, not in person.
