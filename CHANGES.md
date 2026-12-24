@@ -16,6 +16,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- Hardware detection now honors cgroup limits — CPU cores and RAM are read from cgroup v2 (`cpu.max` / `memory.max`) or v1 (`cpu.cfs_quota_us` / `cpu.cfs_period_us`, `memory.limit_in_bytes`) when present, falling back to host `os.cpu_count()` / `/proc/meminfo`. The cgroup root is overridable via `PDFS_TO_EPUB_CGROUP_ROOT` for testing.
+
 - GUI: background EPUB jobs — the worker spawns `python3 -m pdfs_to_epub.epub` per PDF (like the CLI) and waits for them after the loop, logging each `[EPUB ✓]` / `[EPUB ✗]`. Strict EPUB failures are surfaced the same way.
 - GUI: per-file progress — `run_marker_single` streams marker_single's output; each page token parses to a 0..1 fraction emitted as a `file_progress` signal, driving the per-file bar.
 - CLI: `--strict-epub` flag (and `strict_epub` setting) — epubcheck ERROR/FATAL lines fail the EPUB job instead of being logged as warnings.

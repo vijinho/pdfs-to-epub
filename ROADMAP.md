@@ -45,7 +45,7 @@ Each section has an alphabetical abbreviation, and each suggestion within that s
 - [x] 2. GUI EPUB output path is duplicated inline (`pdf.parent / stem / stem.epub`) while `pipeline.py:epub_path_for` already encodes the rule (explicit output → output folder; else next to source). Reuse the helper; today the GUI always writes EPUBs next to the source PDF even when an output folder is configured, diverging from the CLI.
 - [x] 3. pipeline.py: `run_pipeline`/`main()` use hand-rolled argv parsing and duplicate `process_pdf`/`md_path_for` logic (plus a `global pipeline`). Consolidate on argparse like `cli.py` (or retire the `python -m pdfs_to_epub.pipeline --source/--output` entry).
 - [x] 4. inject_metadata writes two sidecar files every run — `meta.json` (fine) and `figures.json` (always `"[]"`, never read). Drop the dead figures.json (or fill it with actual page/figure metadata).
-- [ ] 5. Hardware detection ignores cgroup CPU/memory limits — `os.cpu_count()` and `/proc/meminfo` report the host, not the container quota. Read cgroup limits (cpu.max / memory.max) when present.
+- [x] 5. Hardware detection ignores cgroup CPU/memory limits — `os.cpu_count()` and `/proc/meminfo` report the host, not the container quota. Read cgroup limits (cpu.max / memory.max) when present.
 
 ## F. Out of scope (by design)
 

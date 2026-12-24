@@ -46,6 +46,97 @@ def detect_vram_mb() -> int:
     return 0
 
 
+
+def _cgroup_root() -> Path:
+    return Path(os.environ.get("PDFS_TO_EPUB_CGROUP_ROOT", "/sys/fs/cgroup"))
+
+
+def _cgroup_self_path() -> str:
+    """Path of this process's cgroup from /proc/self/cgroup (v2)."""
+    try:
+        with open("/proc/self/cgroup", "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith("0::"):
+                    return line[3:]
+    except Exception:
+        pass
+    return "/"
+
+
+def _cgroup_v2_cpu_cores(root: Path, rel: str) -> int | None:
+    try:
+        with open(root / rel.lstrip("/") / "cpu.max", "r", encoding="utf-8") as f:
+            parts = f.read().split()
+        if not parts or parts[0] == "max":
+            return None
+        quota, period = int(parts[0]), int(parts[1]) if len(parts) > 1 else 100000
+        if period <= 0:
+            return None
+        return max(1, -(-quota // period))  # ceil
+    except Exception:
+        return None
+
+
+def _cgroup_v2_memory_mb(root: Path, rel: str) -> int | None:
+    try:
+        with open(root / rel.lstrip("/") / "memory.max", "r", encoding="utf-8") as f:
+            val = f.read().strip()
+        if not val or val == "max":
+            return None
+        return int(val) // (1024 * 1024)
+    except Exception:
+        return None
+
+
+def _cgroup_v1_limits(root: Path) -> tuple[int | None, int | None]:
+    """Read cgroup v1 cpu.cfs_quota_us and memory.limit_in_bytes."""
+    cpu = mem = None
+    try:
+        with open("/proc/self/cgroup", "r", encoding="utf-8") as f:
+            entries = [l.strip() for l in f if l.strip()]
+        for e in entries:
+            fields = e.split(":")
+            if len(fields) != 3 or fields[0] == "0":
+                continue
+            _, controller, rel = fields
+            rel = rel.lstrip("/")
+            if controller == "cpu":
+                try:
+                    with open(root / "cpu" / rel / "cpu.cfs_quota_us") as f:
+                        quota = int(f.read().strip())
+                    with open(root / "cpu" / rel / "cpu.cfs_period_us") as f:
+                        period = int(f.read().strip())
+                    if quota > 0 and period > 0:
+                        cpu = max(1, -(-quota // period))
+                except Exception:
+                    pass
+            elif controller == "memory":
+                try:
+                    with open(root / "memory" / rel / "memory.limit_in_bytes") as f:
+                        val = int(f.read().strip())
+                    # v1 limit with no limit is huge (>= host RAM threshold)
+                    if val < 1 << 62:
+                        mem = val // (1024 * 1024)
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return cpu, mem
+
+
+def _cgroup_limits() -> tuple[int | None, int | None]:
+    root = _cgroup_root()
+    rel = _cgroup_self_path()
+    cpu = _cgroup_v2_cpu_cores(root, rel)
+    mem = _cgroup_v2_memory_mb(root, rel)
+    if cpu is None or mem is None:
+        v1_cpu, v1_mem = _cgroup_v1_limits(root)
+        cpu = cpu if cpu is not None else v1_cpu
+        mem = mem if mem is not None else v1_mem
+    return cpu, mem
+
+
 @lru_cache(maxsize=None)
 def detect_cpu_cores() -> int:
     """Detect the number of CPU cores.
@@ -54,6 +145,9 @@ def detect_cpu_cores() -> int:
         Number of CPU cores.
     """
     try:
+        cpu, _ = _cgroup_limits()
+        if cpu:
+            return cpu
         return os.cpu_count() or 1
     except Exception:
         return 1
@@ -67,6 +161,9 @@ def detect_ram_mb() -> int:
         Total RAM in megabytes, or 0 if detection fails.
     """
     try:
+        _, mem = _cgroup_limits()
+        if mem:
+            return mem
         with open("/proc/meminfo", "r", encoding="utf-8") as f:
             for line in f:
                 if line.startswith("MemTotal:"):

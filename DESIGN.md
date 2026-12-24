@@ -67,7 +67,7 @@ Each stable release is tagged on the `stable` branch. Changes are tracked in `CH
 
 ### Hardware auto-detection
 
-Detected via: CPU cores (system core count), RAM (system memory information), GPU memory (NVIDIA/AMD monitoring tools).
+Detected via: CPU cores and RAM (cgroup v2 `cpu.max` / `memory.max` or v1 `cpu.cfs_quota_us` / `memory.limit_in_bytes` when the process is inside a constrained cgroup, falling back to host core count and `/proc/meminfo`), GPU memory (NVIDIA/AMD monitoring tools).
 
 **Auto-detected defaults** (only when not set by the CLI/env var):
 
