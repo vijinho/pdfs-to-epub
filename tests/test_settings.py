@@ -74,3 +74,13 @@ def test_cli_settings_json_defaults_when_file_missing(tmp_path):
     j = cli_settings_json(tmp_path / "missing.yaml")
     assert j["parallel"] is None
     assert j["keep_markdown"] is True
+
+
+def test_preserve_folders_defaults_false():
+    assert default_settings()["preserve_folders"] is False
+
+
+def test_preserve_folders_validated():
+    assert validate_settings({"preserve_folders": "yes"})["preserve_folders"] is True
+    assert validate_settings({"preserve_folders": "bogus"})["preserve_folders"] is False
+    assert validate_settings({"preserve_folders": True})["preserve_folders"] is True

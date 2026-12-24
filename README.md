@@ -38,6 +38,14 @@ Convert PDFs to Markdown + EPUB3 books, fully automated.
 
 (all tools: see `pdfs-to-epub --help`)
 
+## Platform support
+
+- **Linux** — fully tested. `pdfs_to_epub/platform.py` delegates to the Linux probes (`/proc`, `nvidia-smi`/`rocm-smi`/`amdsmi`, conda). This is the reference platform.
+- **macOS** — experimental. `sysctl`/`system_profiler`/`nvidia-smi` probes and a `launch-gui.command` launcher; untested.
+- **Windows** — experimental, stubbed. The GUI launcher (`launch-gui.bat`) prints an experimental banner; platform shims raise `UnsupportedPlatformError` rather than mis-detect.
+- **FreeBSD** — experimental, stubbed (detected via `os.uname()`).
+- Dispatch lives in `pdfs_to_epub/platform.py`; call sites never touch `sys.platform` directly.
+
 ## Installation
 
 ```bash
@@ -172,7 +180,9 @@ The GUI additionally loads the bundled OFL fonts (Sora + Intel One Mono) at star
 pdfs-to-epub.sh      Thin Bash shim — conda activation + calls the console script
 pdfs-to-epub-gui.py  Desktop GUI (PySide6)
 launch-gui.sh        Bash wrapper to launch the GUI
-pdfs_to_epub/        Installable package: pipeline, marker, epub, metadata, hardware, settings, progress, json_utils, cli (CLI and GUI both use it)
+pdfs_to_epub/        Installable package (CLI and GUI both use it): pipeline (orchestration), cli (CLI main), marker/epub (OCR/EPUB backends), ocr (backend abstraction),
+                     window_hours + epub_jobs (shared window math + background job spawn/tracker), settings, metadata, hardware, platform (OS dispatch), progress,
+                     conda, verify, eta, json_utils, cleanup (intermediary-Markdown deletion), extract_pdf_meta (standalone helper)
 pyproject.toml       Package metadata + console script (`pdfs-to-epub`)
 assets/fonts/        Bundled OFL 1.1 fonts (Sora + Intel One Mono, Regular + Bold) with OFL.txt — loaded via QFontDatabase at startup
 docs/                User guide, design reference, roadmap, GUI images

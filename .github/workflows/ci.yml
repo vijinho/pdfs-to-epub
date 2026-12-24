@@ -10,11 +10,26 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Audit locked dependencies
+        run: |
+          pip install pip-audit==2.10.1
+          pip-audit -r requirements-lock.txt
+      - name: Install locked deps
+        run: pip install -r requirements-lock.txt
       - name: Install package
-        run: pip install -e .[dev] pytest-cov
+        run: pip install -e . --no-deps
       - name: Ruff
         run: ruff check .
       - name: Shellcheck
         run: shellcheck *.sh
       - name: Tests
         run: pytest tests/ -q --cov=pdfs_to_epub --cov-report=term-missing --cov-fail-under=50
+      - name: Golden EPUB + epubcheck
+        run: |
+          sudo apt-get update && sudo apt-get install -y pandoc
+          curl -sSL -o /tmp/epubcheck-5.4.0.zip \
+            https://github.com/w3c/epubcheck/releases/download/v5.4.0/epubcheck-5.4.0.zip
+          echo "33350c61038e71dfb3d45a76aed04bf5481e6d5500cb780f6e98db8bbd15a28c  /tmp/epubcheck-5.4.0.zip" | sha256sum -c -
+          unzip -q -d /tmp /tmp/epubcheck-5.4.0.zip
+          python -m pdfs_to_epub.epub tests/fixtures/golden.md --output /tmp/golden.epub
+          java -jar /tmp/epubcheck-5.4.0/epubcheck.jar /tmp/golden.epub

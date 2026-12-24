@@ -12,7 +12,9 @@ Usage:
 """
 
 import logging
+import os
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from .epub import make_epub
@@ -130,6 +132,115 @@ def run_pipeline(
     }
 
 
+# ── Pipeline stage chain (D8) ──────────────────────────────────────────
+# A pipeline is a composable list of stages; "ocr-only" composes [OcrStage]
+# (the GUI's path) and "full" composes [OcrStage, MetadataStage, EpubStage].
+# The pipeline flag selects the chain instead of branching inline.
+
+@dataclass
+class StageContext:
+    """Mutable carry object threaded through the stage chain."""
+
+    pdf_path: Path
+    output_dir: Path
+    parallel: int
+    dpi: int
+    detector_batch_size: int
+    cpu_cores: int
+    backend: object = None
+    progress_cb: object = None
+    md_file: Path | None = None
+    epub_file: Path | None = None
+    ocr_result: Path | None = None
+    metadata: dict | None = None
+
+
+class _OcrFailed(Exception):
+    """Internal control flow: the OCR backend returned None."""
+
+
+class OcrStage:
+    """OCR → Markdown (backend dispatch, unchanged)."""
+
+    def __call__(self, ctx: StageContext) -> None:
+        base = ctx.pdf_path.stem
+        mdc_dir = ctx.output_dir / base
+        mdc_dir.mkdir(parents=True, exist_ok=True)
+
+        logger.info(
+            "OCR: %s (DPI=%d, workers=%d, CPU cores=%d)",
+            ctx.pdf_path.name, ctx.dpi, ctx.parallel, ctx.cpu_cores,
+        )
+        result = _backend(ctx.backend).run(
+            ctx.pdf_path,
+            mdc_dir,
+            parallel=ctx.parallel,
+            dpi=ctx.dpi,
+            detector_batch_size=ctx.detector_batch_size,
+            cpu_cores=ctx.cpu_cores,
+            keep_alive=True,
+            progress_cb=ctx.progress_cb,
+        )
+        if result is None:
+            logger.error("OCR failed for %s", ctx.pdf_path.name)
+            raise _OcrFailed(ctx.pdf_path.name)
+
+        logger.info("OCR complete: %s", base + ".md")
+        ctx.ocr_result = result
+
+
+class MetadataStage:
+    """Step 2 — YAML front-matter injection from PDF metadata."""
+
+    def __call__(self, ctx: StageContext) -> None:
+        logger.info("Step 2: Extracting metadata...")
+        metadata = extract_pdf_meta(ctx.pdf_path)
+        inject_metadata(ctx.md_file, metadata)
+        logger.info("Metadata injected: title=%s", metadata.get("title", "N/A"))
+        ctx.metadata = metadata
+
+
+class EpubStage:
+    """Step 3 — EPUB generation (failures logged, conversion continues)."""
+
+    def __call__(self, ctx: StageContext) -> None:
+        logger.info("Step 3: Generating EPUB...")
+        try:
+            make_epub(ctx.md_file, ctx.epub_file, use_resource_path=True)
+            logger.info("EPUB generated: %s", ctx.epub_file.name)
+        except Exception as e:
+            logger.warning("EPUB generation failed for %s: %s", ctx.pdf_path.stem, e)
+            # Continue anyway
+
+
+#: Stage lists by pipeline mode (mirrors the backend Strategy pattern).
+OCR_ONLY_CHAIN = (OcrStage,)
+FULL_CHAIN = (OcrStage, MetadataStage, EpubStage)
+
+
+def _make_ctx(pdf_path, output_dir, parallel, dpi, detector_batch_size, cpu_cores,
+              backend=None, progress_cb=None) -> StageContext:
+    base = pdf_path.stem
+    return StageContext(
+        pdf_path=pdf_path,
+        output_dir=output_dir,
+        parallel=parallel,
+        dpi=dpi,
+        detector_batch_size=detector_batch_size,
+        cpu_cores=cpu_cores,
+        backend=backend,
+        progress_cb=progress_cb,
+        md_file=output_dir / base / base / f"{base}.md",
+        epub_file=pdf_path.parent / base / f"{base}.epub",
+    )
+
+
+def _run_stages(ctx: StageContext, chain) -> StageContext:
+    for stage_cls in chain:
+        stage_cls()(ctx)
+    return ctx
+
+
 def run_single_pdf(
     pdf_path: Path,
     output_dir: Path,
@@ -140,7 +251,7 @@ def run_single_pdf(
     progress_cb=None,
     backend=None,
 ) -> dict | None:
-    """Run OCR on a single PDF file.
+    """Run OCR on a single PDF via the OCR-only chain.
 
     Args:
         pdf_path: Path to the input PDF.
@@ -154,29 +265,13 @@ def run_single_pdf(
     Returns:
         Dictionary with result or None if failed.
     """
-    base = pdf_path.stem
-    mdc_dir = output_dir / base
-    mdc_dir.mkdir(parents=True, exist_ok=True)
-
-    logger.info("OCR: %s (DPI=%d, workers=%d, CPU cores=%d)", pdf_path.name, dpi, parallel, cpu_cores)
-
-    result = _backend(backend).run(
-        pdf_path,
-        mdc_dir,
-        parallel=parallel,
-        dpi=dpi,
-        detector_batch_size=detector_batch_size,
-        cpu_cores=cpu_cores,
-        keep_alive=True,
-        progress_cb=progress_cb,
-    )
-
-    if result is None:
-        logger.error("OCR failed for %s", pdf_path.name)
+    ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, detector_batch_size,
+                    cpu_cores, backend=backend, progress_cb=progress_cb)
+    try:
+        _run_stages(ctx, OCR_ONLY_CHAIN)
+    except _OcrFailed:
         return None
-
-    logger.info("OCR complete: %s", base + ".md")
-    return {"success": True, "path": result}
+    return {"success": True, "path": ctx.ocr_result}
 
 
 def run_full_pipeline(
@@ -189,12 +284,7 @@ def run_full_pipeline(
     pipeline: str = "full",
     backend=None,
 ) -> dict:
-    """Run the full pipeline for a single PDF.
-
-    Steps:
-      1. OCR → Markdown
-      2. Metadata injection (YAML front matter)
-      3. EPUB generation
+    """Run the full pipeline for a single PDF: OCR → metadata → EPUB.
 
     Args:
         pdf_path: Path to the input PDF.
@@ -207,50 +297,20 @@ def run_full_pipeline(
     Returns:
         Dictionary with conversion details.
     """
-    base = pdf_path.stem
-    md_file = output_dir / base / base / f"{base}.md"
-    epub_file = pdf_path.parent / base / f"{base}.epub"
-    epub_file.parent.mkdir(parents=True, exist_ok=True)
+    ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, detector_batch_size,
+                    cpu_cores, backend=backend)
+    ctx.epub_file.parent.mkdir(parents=True, exist_ok=True)
 
-    # Step 1: OCR
-    logger.info("Step 1: OCR with marker_single (DPI=%d, batch=%d)", dpi, detector_batch_size)
-
-    result = _backend(backend).run(
-        pdf_path,
-        output_dir / base,
-        parallel=parallel,
-        dpi=dpi,
-        detector_batch_size=detector_batch_size,
-        cpu_cores=cpu_cores,
-        keep_alive=True,
-    )
-
-    if result is None:
-        logger.error("OCR failed for %s", pdf_path.name)
+    chain = FULL_CHAIN if pipeline == "full" else (OcrStage, MetadataStage)
+    try:
+        _run_stages(ctx, chain)
+    except _OcrFailed:
         return {"success": False, "error": "OCR failed"}
-
-    logger.info("OCR complete: %s", base + ".md")
-
-    # Step 2: Metadata injection
-    logger.info("Step 2: Extracting metadata...")
-    metadata = extract_pdf_meta(pdf_path)
-    inject_metadata(md_file, metadata)
-    logger.info("Metadata injected: title=%s", metadata.get("title", "N/A"))
-
-    # Step 3: EPUB generation
-    if pipeline == "full":
-        logger.info("Step 3: Generating EPUB...")
-        try:
-            make_epub(md_file, epub_file, use_resource_path=True)
-            logger.info("EPUB generated: %s", epub_file.name)
-        except Exception as e:
-            logger.warning("EPUB generation failed for %s: %s", base, e)
-            # Continue anyway
 
     return {
         "success": True,
-        "md_file": str(md_file.relative_to(output_dir)),
-        "epub_file": str(epub_file.name),
+        "md_file": str(ctx.md_file.relative_to(output_dir)),
+        "epub_file": ctx.epub_file.name,
     }
 
 
@@ -286,13 +346,20 @@ def main(argv: list[str] | None = None) -> int:
                         help="full = OCR + metadata + EPUB; ocr-only = OCR only")
     args = parser.parse_args(argv)
 
-    # Ensure output directory exists
-    args.output.mkdir(parents=True, exist_ok=True)
-
     # Validate source directory
     if not args.source.exists():
         print(f"Error: Source directory '{args.source}' does not exist.", file=sys.stderr)
         return 1
+
+    # Resolve and validate output directory
+    try:
+        args.output = resolve_output_dir(str(args.output), args.source, explicit=True)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+
+    # Ensure output directory exists
+    args.output.mkdir(parents=True, exist_ok=True)
 
     # Run the pipeline
     results = run_pipeline(
@@ -320,16 +387,103 @@ def main(argv: list[str] | None = None) -> int:
 # window-pausing and background EPUB jobs in bash; everything else lives here.
 
 
-def find_pdfs(source_dir: Path) -> list[Path]:
-    """Return all PDFs under source_dir (recursive, case-insensitive, sorted)."""
+# Output-path validation (E4)
+#
+# Absolute system directories under which an output directory is refused.
+# The root "/" is handled specially (every absolute path is relative to it).
+SYSTEM_DIRS: tuple[Path, ...] = (
+    Path("/etc"), Path("/usr"), Path("/opt"), Path("/var"), Path("/boot"),
+    Path("/sys"), Path("/proc"), Path("/bin"), Path("/sbin"),
+    Path("/lib"), Path("/lib64"),
+)
+
+
+def _resolve_real(path: Path) -> Path:
+    """Resolve path following symlinks on the deepest existing ancestor.
+
+    Unlike Path.resolve() this does not require the full path to exist.
+    """
+    path = Path(os.path.normpath(path.expanduser()))
+    parts: list[str] = []
+    ancestor = path
+    while not ancestor.exists() and ancestor != ancestor.parent:
+        parts.append(ancestor.name)
+        ancestor = ancestor.parent
+    real = ancestor.resolve()
+    for part in reversed(parts):
+        real = real / part
+    return real
+
+
+def resolve_output_dir(raw, source_dir: Path, *, explicit: bool = False) -> Path:
+    """Resolve the output directory, refusing system/root-owned paths.
+
+    raw is the configured/given output path (None/empty → default
+    <resolved source>/output). The returned path is always absolute and
+    resolved. Raises ValueError on refusal (log the message, exit).
+    """
     source_dir = Path(source_dir)
-    return sorted(p for p in source_dir.rglob("*") if p.is_file() and p.suffix.lower() == ".pdf")
+    if raw is None or str(raw).strip() == "":
+        resolved_source = source_dir.resolve()
+        out = resolved_source / "output"
+        if not out.is_relative_to(resolved_source):
+            raise ValueError(
+                f"default output path {out} escapes source directory {resolved_source}"
+            )
+        if _is_system(out) or _is_system(resolved_source):
+            raise ValueError(f"refusing output directory inside system path: {out}")
+        logger.info("default output: %s", out)
+        return out
+
+    out = _resolve_real(Path(raw))
+    if _is_system(out):
+        raise ValueError(f"refusing output directory inside system path: {out}")
+    logger.info("output directory: %s", out)
+    return out
+
+
+def _is_system(path: Path) -> bool:
+    if path == Path("/"):
+        return True
+    return any(path == d or path.is_relative_to(d) for d in SYSTEM_DIRS)
+
+
+def _check_inside(path: Path, root: Path, label: str) -> Path:
+    """Refuse a computed path that escapes root. Returns path (absolute)."""
+    path = Path(path)
+    root = Path(root).resolve()
+    if not path.resolve().is_relative_to(root):
+        raise ValueError(f"{label} {path} escapes output directory {root}")
+    return path
+
+
+def find_pdfs(source_dir: Path) -> list[Path]:
+    """Return all PDFs under source_dir (recursive, case-insensitive, sorted).
+
+    Symlinked directories are skipped (logged) — recursive discovery must not
+    follow links into trees outside the source.
+    """
+    source_dir = Path(source_dir)
+    pdfs: list[Path] = []
+    for root, dirs, files in os.walk(source_dir):
+        root_path = Path(root)
+        for d in list(dirs):
+            p = root_path / d
+            if p.is_symlink():
+                logger.info("skipping symlinked directory: %s", p)
+                dirs.remove(d)
+        for filename in files:
+            p = root_path / filename
+            if p.is_file() and p.suffix.lower() == ".pdf":
+                pdfs.append(p)
+    return sorted(pdfs)
 
 
 def md_path_for(output_dir: Path, source_dir: Path, pdf: Path) -> Path:
     """Return the Markdown path for a PDF: <output>/<rel_parent>/<stem>/<stem>.md."""
     rel = pdf.relative_to(source_dir)
-    return Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.md"
+    path = Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.md"
+    return _check_inside(path, output_dir, "markdown path")
 
 
 def epub_path_for(pdf: Path, source_dir: Path, output_dir: Path, explicit_output: bool) -> Path:
@@ -340,7 +494,8 @@ def epub_path_for(pdf: Path, source_dir: Path, output_dir: Path, explicit_output
     """
     if explicit_output:
         rel = pdf.relative_to(source_dir)
-        return Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.epub"
+        path = Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.epub"
+        return _check_inside(path, output_dir, "epub path")
     return pdf.parent / f"{pdf.stem}.epub"
 
 
@@ -365,7 +520,7 @@ def process_pdf(
     """
     pdf = Path(pdf)
     source_dir = Path(source_dir)
-    output_dir = Path(output_dir)
+    output_dir = resolve_output_dir(str(output_dir), source_dir, explicit=explicit_output)
     rel_path = pdf.relative_to(source_dir)
     stem = pdf.stem
     out_dir = output_dir / rel_path.parent
@@ -488,7 +643,11 @@ def cli_main(argv: list[str] | None = None) -> int:
             print("Error: --source required for --list", file=sys.stderr)
             return 2
         source = args.source.resolve()
-        output = args.output.resolve() if args.output else (source / "output")
+        try:
+            output = resolve_output_dir(args.output, source, explicit=bool(args.output))
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 2
         pdfs = find_pdfs(source)
         already = sum(1 for p in pdfs if md_path_for(output, source, p).exists())
         emit_json({
@@ -503,16 +662,24 @@ def cli_main(argv: list[str] | None = None) -> int:
             print("Error: --pdf requires --source and --output", file=sys.stderr)
             return 2
         source = args.source.resolve()
-        output = args.output.resolve()
+        try:
+            output = resolve_output_dir(args.output, source, explicit=bool(args.explicit_output))
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 2
         pdf = args.pdf.resolve()
         cpu_cores = args.cpu_cores or detect_cpu_cores()
         parallel = args.parallel or auto_parallel(detect_vram_mb(), cpu_cores)
         detector_batch_size = args.detector_batch_size or auto_batch_size(detect_vram_mb(), cpu_cores)
-        result = process_pdf(
-            pdf, source, output,
-            parallel, args.dpi, detector_batch_size, cpu_cores,
-            args.explicit_output, args.dry_run, args.verbose,
-        )
+        try:
+            result = process_pdf(
+                pdf, source, output,
+                parallel, args.dpi, detector_batch_size, cpu_cores,
+                args.explicit_output, args.dry_run, args.verbose,
+            )
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 2
         emit_json(result)
         return 1 if result.get("status") == "failed" else 0
 

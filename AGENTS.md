@@ -8,34 +8,20 @@ changes.
 ## Git workflow
 
 1. **Before every change:** `git add <files you changed> && git commit -m "checkpoint: before <change>"` — never `git add -A` (sweeps in untracked artifacts).
-2. **After successful verification:** commit on `main` (`feat:`, `fix:`, `docs:`, `chore:`).
-3. **Docs check before committing** — verify every `docs/*.md` and top-level doc (`README.md`, `CONTRIBUTING.md`) matches the change (see `Design reference` → docs rule); update any stale doc in the same commit.
+2. **After successful verification:** commit on `main` (`fix:`, `feat:`, `docs:`, `chore:` — see prefixes below; reserve `checkpoint:` for pre-change checkpoints and `stable:` for verified releases).
+3. **Docs check before committing** — verify every `docs/*.md` and top-level doc (`README.md`, `CONTRIBUTING.md`) matches the change (see `Design reference` → docs rule); update stale docs in the same commit.
 4. **Update `CHANGES.md`** — add entries to `## Unreleased` as you work.
-5. **Choose the version** and bump `pyproject.toml`'s `version` in the same commit — `pyproject.toml` is the single source of truth; `CHANGES.md` and the git tag are derived from it.
-6. **Pre-release checklist (D7):** verify clean `git status` (no stale tracked artifacts), run the full test suite, then rename `## Unreleased` in `CHANGES.md` to `## vX.Y.Z — tagged vX.Y.Z (stable branch) (YYYY-MM-DD)`, commit, checkout `stable`, merge `main`, tag `vX.Y.Z`, checkout `main`.
-7. **Rollback** if broken: `git checkout stable`.
+5. Branches: `main` (working) · `stable` (known-good snapshot, updated only after full verification) · `feature` (optional). Release process — version bump, pre-release checklist, stable-branch/tag/rollback — lives in [CONTRIBUTING.md](CONTRIBUTING.md) → "Releases".
 
-### Choosing the version
+## Platform support
 
-- **MAJOR** — breaking changes (incompatible CLI/GUI/pipeline behavior)
-- **MINOR** — new features, backward compatible
-- **PATCH** — bug fixes, backward compatible
+`pdfs_to_epub/platform.py` is the single dispatch point (detect_platform / locate_conda_sh / locate_tool / gpu_mib / total_memory_mib / launcher_name / launcher_command). Linux is fully tested; macOS experimental; Windows/FreeBSD raise `UnsupportedPlatformError`. Call sites never touch `sys.platform` — import from `pdfs_to_epub.platform`. Detail: README.md → "Platform support".
 
-If unsure, treat it as MINOR (new feature) rather than PATCH.
+## Roadmap discipline
 
-### Branch strategy & commit prefixes
+Every item in `docs/ROADMAP.md` carries a difficulty tag `(x/10)` after the number — `- [ ] 3. (5/10) <title>`, 10 = hardest. Estimate at add time, update on material scope change (1 module + test → 1–3; module + integration points → 4–6; multi-module restructure → 7–8; GPU/conda stack or external protocol → 8–10). Out-of-scope items (F) are tagged too — informational.
 
-Branches: `main` (working) · `stable` (known-good snapshot, updated only after full verification) · `feature` (optional isolated PR branch).
-
-Prefixes: `checkpoint:` before a multi-step change · `stable:` verified release · `fix:` bug fix · `feat:` new feature · `docs:` documentation only · `chore:` maintenance.
-
-## Roadmap difficulty estimates
-
-Every item in `docs/ROADMAP.md` must carry a difficulty tag `(x/10)` immediately after
-the item number — `- [ ] 3. (5/10) <title>`. 10 is most difficult.
-
-- Estimate at add time and update on material scope change; calibrate by blast radius: 1 module + test → 1–3; module + integration points + tests → 4–6; multi-module restructure or cross-platform surface → 7–8; GPU/conda stack or external protocol → 8–10.
-- Out-of-scope items (section F) are tagged too — informational only.
+When a commit addresses a roadmap item, tick its box (`- [x]`) in the **same commit**, noting partial scope in the box line (e.g. "CLI report only; --fix pending"). Don't tick a partially-done item without flagging the gap.
 
 ## Ticking ROADMAP checkboxes
 
@@ -46,10 +32,8 @@ partially done without flagging the gap in the box line.
 
 ## Conventions
 
-- Parallel processing. `--parallel` is the inference-worker count inside marker_single (Surya), not cross-PDF parallelism. PDFs are processed serially by design: OCR is GPU-bound and Surya already parallelizes within a PDF, so running multiple PDFs concurrently would oversubscribe the GPU. Do not add a cross-PDF `--parallel` flag; if cross-PDF parallelism is ever needed, add a separate `--jobs` flag.
-
-- Comments document **why**, not **what**.
-- **Every working block of code committed must be commented.** Each function/block should carry a docstring or comment explaining what it does and why; a commit with uncommented logic is not complete.
+- **Parallel processing.** `--parallel` is the inference-worker count inside marker_single (Surya), not cross-PDF parallelism — PDFs are processed serially by design (OCR is GPU-bound). Never add a cross-PDF `--parallel`; if needed, add a separate `--jobs` flag.
+- **Comments** document why, not what. Every working block of code committed must carry a docstring or comment; otherwise the commit is not complete.
 - Do not add dependencies beyond what's needed.
 - The `sleep` in `wait_for_window` is intentional — do not remove it.
 - `CONDA_DEFAULT_ENV` is read-only (detect the active env).
@@ -57,31 +41,18 @@ partially done without flagging the gap in the box line.
 ## Tests
 
 - `ruff check .` must pass (config in `pyproject.toml`) — enforced by CI.
-
-- `pytest tests/` must be green before a commit touches `pdfs_to_epub/`
-  (run with the markerpdf env's python, e.g.
-  `/home/vijay/miniconda3/envs/markerpdf/bin/python -m pytest tests/`).
-- **Every function in the `pdfs_to_epub/` library modules must have a test
-  in `tests/`** — a real test, or a stub, unless it is not possible.
-- **Stubs** are allowed only for functions that genuinely cannot be tested
-  without the GPU/conda/subprocess stack (e.g. `marker.py` OCR orchestration,
-  `epub.py` pandoc invocation, `pipeline.py` orchestration, `cli.py` main,
-  machine-dependent `hardware.py` probes, `extract_pdf_meta.py`). A stub is
-  `pytest.skip("<reason>")` — never a bare `pass`. A stub must name the
-  reason in the skip message.
-- **Everything else gets a real test** — settings validation, JSON helpers,
-  progress round-trips, hardware threshold logic, metadata injection,
-  path computation, dry-run/skip orchestration.
+- `pytest tests/` must be green before a commit touches `pdfs_to_epub/` (run with the markerpdf env's python, e.g. `/home/vijay/miniconda3/envs/markerpdf/bin/python -m pytest tests/`).
+- **Every function in the `pdfs_to_epub/` library modules must have a test in `tests/`** — a real test, or a stub, unless it is not possible.
+- **Stubs** are allowed only for functions that genuinely cannot be tested without the GPU/conda/subprocess stack (`marker.py` OCR orchestration, `epub.py` pandoc invocation, `pipeline.py` orchestration, `cli.py` main, machine-dependent `hardware.py` probes, `extract_pdf_meta.py`). A stub is `pytest.skip("<reason>")` — never a bare `pass` — and names the reason.
+- **Everything else gets a real test** — settings validation, JSON helpers, progress round-trips, hardware threshold logic, metadata injection, path computation, dry-run/skip orchestration.
 - The main programs (`cli.main()`, `ConversionWorker`, `run_pipeline`) are tested end-to-end with the OCR subprocess monkeypatched out (`process_pdf` / `run_single_pdf` / `run_full_pipeline` / `_make_epub_bg` / `_activate_conda`), real filesystem, real progress file.
-- Real OCR is NOT automated (needs markerpdf env + GPU); verify manually.
-  The `integration` pytest marker is registered but intentionally empty.
-- When a stub becomes possible (e.g. a new machine-independent helper),
-  promote it to a real test in the same change.
+- Real OCR is NOT automated (needs the markerpdf env + GPU); verify manually. The `integration` marker is registered but intentionally empty.
+- When a stub becomes possible, promote it to a real test in the same change.
 - Do not commit a `tests/` change that leaves the suite red.
 
-## Stalled / looping agents (repeating condition)
+## Stalled / looping agents
 
-When an agent cannot complete the last prompt because of a repeating condition — the same error recurring, an infinite loop, a command failing the same way on every attempt — it must not silently retry or loop indefinitely. Instead:
+When blocked by a repeating condition (same error recurring, infinite loop, same command failing the same way every attempt), do not silently retry. Instead:
 
 1. **Stop** the failing action — no same-command retry without a new hypothesis.
 2. **Describe exactly what was tried** — command, error, attempt count.
@@ -90,82 +61,61 @@ When an agent cannot complete the last prompt because of a repeating condition �
 
 ## Bug handling (BUGS.md)
 
-- `BUGS.md` is local-only (gitignored). Do not commit it — `.gitignore` covers it, and `git add BUGS.md` stays inert. `git add -f BUGS.md` is the deliberate, reviewable escape hatch for sharing a bug list with other contributors; never use it by accident.
-- The durable record is `CHANGES.md` (bug fix entries) — the local BUGS.md entry is working state, not a release document.
-- Bugs are tracked one entry per bug, unique number (B1, B2, ...), grouped by severity (Critical / High / Medium / Low) and by file.
-- When you find a bug: add it to BUGS.md with the file, symptom, and root cause. Do not fix silently — record it first.
-- When you fix a bug: tick the checkbox (`- [x]`), update the entry with what was done, and add the matching `fix: ...` line under `## Unreleased` (see Git workflow → step 4). Leave unfixed bugs unchecked.
+- `BUGS.md` is local-only (gitignored). Never commit it — `git add BUGS.md` stays inert; `git add -f` is the deliberate, reviewable escape hatch, never an accident.
+- The durable record is `CHANGES.md` (bug-fix entries) — BUGS.md is working state, not a release document.
+- Bugs are tracked one entry per bug (B1, B2, ...), unique number, grouped by severity (Critical/High/Medium/Low) and file.
+- When you find a bug: record it in BUGS.md (file, symptom, root cause) first — do not fix silently. When you fix it: tick the checkbox, update the entry with what was done, add the matching `fix: ...` line under `## Unreleased`. Leave unfixed bugs unchecked.
 - Non-fatal issues (e.g. epubcheck warnings) go under "Not bugs" or as an unchecked Medium entry — do not mark them fixed.
 
 ## Naming conventions
 
-- **Shell scripts / Python functions:** `snake_case` — `inject_metadata`, `make_epub`, `extract_pdf_meta`.
-- **Shell locals:** `lower_case` — `md_file`, `pdf`, `out_dir`.
-- **Python locals:** `snake_case` — `pdf`, `md_file`, `epub_file`.
-- **Constants / env vars:** `UPPER_SNAKE_CASE` — `SURYA_INFERENCE_PARALLEL`.
+- Shell scripts / Python functions: `snake_case` — `inject_metadata`, `make_epub`, `extract_pdf_meta`.
+- Shell locals: `lower_case` — `md_file`, `pdf`, `out_dir`. Python locals: `snake_case` — `pdf`, `md_file`, `epub_file`.
+- Constants / env vars: `UPPER_SNAKE_CASE` — `SURYA_INFERENCE_PARALLEL`.
 
 ## Bash best practices
 
-- `set -euo pipefail` at the top.
-- Quote all variables: `"$var"`.
-- Use `$(...)` for command substitution.
-- Use `local` for function-local variables.
+- `set -euo pipefail`; quote all variables; `$(...)`; `local` function-locals.
 - Capture exit codes explicitly (`|| pandoc_status=$?`) before `set -euo pipefail` clobbers it.
-- Use `10#` prefix for `date` arithmetic (`10#$H` avoids octal parsing of `08`).
-- Use `[[ ... ]]` for tests.
-- Use `find -print0 | sort -z` for filenames with spaces.
+- `10#` prefix for `date` arithmetic (`10#$H` avoids octal parsing of `08`); `[[ ... ]]` for tests; `find -print0 | sort -z` for filenames with spaces.
 
 ## Python best practices
 
-- Shebang: `#!/usr/bin/env python3`.
-- Docstring at the top of every script.
-- Imports: stdlib → third-party → local.
-- `if __name__ == '__main__': main()`.
+- `#!/usr/bin/env python3` shebang; docstring at the top of every script; imports stdlib → third-party → local; `if __name__ == '__main__': main()`.
 - Type hints on signatures; docstring usage examples (`>>> load_settings()`) for functions in `pdfs_to_epub/`.
-- `try/except` around optional imports (e.g., `pypdfium2`).
-- Never print raw tracebacks to the user.
-- Use `pathlib` when possible.
+- `try/except` around optional imports (e.g. `pypdfium2`); never print raw tracebacks; `pathlib` over `os.path`.
 
 ## Design reference
 
-See [`docs/DESIGN.md`](docs/DESIGN.md) — the unified design reference, written in plain English pseudo-code (no language syntax: `def`, `try/except`, `=`, `None`, `+=`, import-style statements). Read it as prose, not code.
+See [docs/DESIGN.md](docs/DESIGN.md) — the unified design reference, plain-English pseudo-code (no programming language syntax). Read it as prose, not code.
 
-**Rule:** any change to the CLI (`pdfs_to_epub/cli.py`, `pdfs-to-epub.sh`, `pdfs_to_epub/pipeline.py`) or the GUI (`pdfs-to-epub-gui.py`, `launch-gui.sh`) must be reflected in `docs/DESIGN.md` in the same change — update the relevant architecture, entry sequence, worker loop, CLI loop, option table, window-pause behavior, settings, and error-handling as needed. A change that leaves `docs/DESIGN.md` stale is not complete.
+**Rule:** any change to the CLI (`cli.py`, `pdfs-to-epub.sh`, `pipeline.py`) or the GUI (`pdfs-to-epub-gui.py`, `launch-gui.sh`) must be reflected in `docs/DESIGN.md` in the same change. A change that leaves DESIGN.md stale is not complete.
 
-**Rule:** any change to user-visible behavior (commands, options, flags, paths, defaults, output layout, window behavior, settings) must update the matching `docs/*.md` in the same commit:
-- user-facing behavior (CLI/GUI usage, FAQ, log formats) → `docs/USER-GUIDE.md`
-- design/architecture (pipeline stages, data flow, settings model) → `docs/DESIGN.md`
-- roadmap items (new/changed plans, checkboxes, difficulty tags) → `docs/ROADMAP.md`
-
-Docs-only changes (typos, links, rewording) update the docs directly; behavior changes never leave the docs stale. A commit that changes behavior but leaves `docs/*.md` stale is not complete.
-
-## Project overview
-
-`pdfs-to-epub` converts PDFs to Markdown + EPUB books: conda activation → hardware detection → OCR → metadata injection → EPUB generation → summary.
+**Rule:** any change to user-visible behavior (commands, options, flags, paths, defaults, output layout, window behavior, settings) must update the matching `docs/*.md` in the same commit — user-facing → `docs/USER-GUIDE.md`; design/architecture → `docs/DESIGN.md`; roadmap items → `docs/ROADMAP.md`. Docs-only changes don't need a behavior commit. A commit that changes behavior but leaves docs stale is not complete.
 
 ## Project structure
 
 ```
-pdfs-to-epub.sh           # Thin Bash shim — conda activation + console script call
-pdfs-to-epub-gui.py       # Desktop GUI (PySide6)
-launch-gui.sh             # Bash wrapper for GUI
-pdfs_to_epub/             # Installable package (pip install .)
-  pipeline.py             # Main orchestration (shared by CLI and GUI)
-  marker.py / epub.py     # OCR (marker_single) / EPUB (pandoc) backends
-  metadata.py / hardware.py / settings.py / progress.py / json_utils.py / cli.py
-  extract_pdf_meta.py     # Standalone CLI helper: PDF metadata → YAML front matter
-pyproject.toml             # Package metadata + console script
-docs/                     # USER-GUIDE.md, DESIGN.md, ROADMAP.md, images/
-samples/                  # Sample PDFs (gitignored)
-output/                   # Markdown + images (gitignored)
-settings.yaml             # Shared settings (CLI + GUI), gitignored (dev fallback)
-README.md                 # User docs
-CONTRIBUTING.md           # Contribution guidelines
-LICENSE                   # MIT
+pdfs-to-epub.sh        # Thin Bash shim — conda activation + console script
+pdfs-to-epub-gui.py    # Desktop GUI (PySide6) — thin frontend over pdfs_to_epub/
+launch-gui.sh          # Bash wrapper for the GUI
+pdfs_to_epub/          # Installable package (pip install .)
+  pipeline.py          # Orchestration shared by CLI + GUI (run_pipeline / run_single_pdf / run_full_pipeline / process_pdf)
+  cli.py               # CLI main — conda activation, window-pausing, background EPUB jobs
+  marker.py / epub.py  # OCR (marker_single) / EPUB (pandoc) backends
+  window_hours.py      # Window math: in_window / seconds_until_open / settings_bounds
+  epub_jobs.py         # Shared spawn + tracker: make_epub_job / EpubJobTracker
+  conda.py             # Marker-env activation (activate_conda_env / ensure_marker_env)
+  settings.py / progress.py / json_utils.py / eta.py / verify.py
+  platform.py          # OS dispatch (detect_platform / locate_* / gpu_mib / launcher_*)
+  hardware.py / metadata.py / ocr.py
+  extract_pdf_meta.py  # Standalone CLI helper: PDF metadata → YAML front matter
+pyproject.toml         # Package metadata + console script
+docs/                  # USER-GUIDE.md, DESIGN.md, ROADMAP.md, images/
+tests/                 # pytest suite (tests/test_*.py)
+README.md / CONTRIBUTING.md / AGENTS.md / CHANGES.md / BUGS.md (local) / REFACTORING.md (local)
 ```
-
-(gitignore ignores output/, samples/*.pdf/epub, samples/output/, settings.yaml,
-BUGS.md, REFACTORING.md, __pycache__/, build/, *.egg-info/, dist/.)
+(gitignore ignores output/, samples/*.pdf/epub, samples/output/, settings.yaml, BUGS.md, REFACTORING.md, __pycache__/, build/, *.egg-info/, dist/.)
 
 ## Commands
 
@@ -201,7 +151,6 @@ PY
 
 ## Dependency rules
 
-- CLI (`pdfs_to_epub/cli.py`, console script `pdfs-to-epub`): conda activation, window-pausing, background EPUB jobs. Everything else (discovery, skip logic, OCR, metadata, EPUB paths, summary) lives in `pipeline.py` (shared with the GUI). `pdfs-to-epub.sh` is a thin Bash shim.
+- CLI (`cli.py`, console script `pdfs-to-epub`): conda activation (`conda.ensure_marker_env`), window-pausing (`window_hours`), background EPUB jobs (`epub_jobs`). Everything else lives in `pipeline.py` (shared with the GUI). `pdfs-to-epub.sh` is a thin Bash shim.
 - GUI (`pdfs-to-epub-gui.py`): imports pipeline/hardware/metadata/epub; uses `settings.yaml`.
 - Both read the same `settings.yaml` for defaults; precedence: CLI option > env var > `settings.yaml` > auto-detection. `--settings <path>` selects the file (default `~/.config/pdfs-to-epub/settings.yaml`, repo checkout as dev fallback).
-

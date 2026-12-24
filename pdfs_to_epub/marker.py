@@ -14,6 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .conda import ensure_marker_env, find_env_bin
 from .hardware import detect_cpu_cores
 
 logger = logging.getLogger(__name__)
@@ -35,16 +36,13 @@ def marker_single_path() -> str | None:
     if marker_path:
         return marker_path
 
-    # Try conda environment paths
-    possible_paths = [
-        Path.home() / "miniconda3/envs/markerpdf/bin/marker_single",
-        Path.home() / "anaconda3/envs/markerpdf/bin/marker_single",
-        Path.home() / "mambaforge/envs/markerpdf/bin/marker_single",
-    ]
-    for p in possible_paths:
-        if p.exists():
-            logger.info("Found marker_single at: %s", p)
-            return str(p)
+    # Try the shared conda env lookup (miniconda/anaconda3/mambaforge/.conda + conda info --base)
+    env_bin = find_env_bin()
+    if env_bin is not None:
+        candidate = env_bin / "marker_single"
+        if candidate.exists():
+            logger.info("Found marker_single at: %s", candidate)
+            return str(candidate)
 
     logger.info("marker_single not found in PATH or conda env")
     return None
@@ -56,46 +54,7 @@ def ensure_marker_single() -> bool:
     Returns:
         True if marker_single is found and available.
     """
-    if shutil.which("marker_single"):
-        return True
-
-    home = Path.home()
-    conda_dirs = [
-        home / "miniconda3",
-        home / "anaconda3",
-        home / "mambaforge",
-        home / ".conda",
-    ]
-
-    # Search for conda.sh in each potential conda home
-    conda_base = None
-    for conda_home in conda_dirs:
-        if conda_home.exists():
-            marker_path = conda_home / "envs" / "markerpdf" / "bin" / "marker_single"
-            if marker_path.exists():
-                return True
-            conda_base = conda_home
-            break
-
-    if conda_base:
-        try:
-            result = subprocess.run(
-                ["conda", "info", "--base"],
-                capture_output=True,
-                text=True,
-            )
-            if result.returncode == 0:
-                conda_base = Path(result.stdout.strip())
-        except Exception:
-            logger.debug('ignored exception', exc_info=True)
-            pass
-
-    if conda_base:
-        marker_path = conda_base / "envs" / "markerpdf" / "bin" / "marker_single"
-        if marker_path.exists():
-            return True
-
-    return False
+    return ensure_marker_env()
 
 
 def _parse_page_progress(line: str):

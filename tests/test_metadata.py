@@ -82,3 +82,43 @@ def test_inject_metadata_cleans_markup_in_values(tmp_path):
     text = md.read_text()
     assert "author: Acme" in text
     assert "subject: x y" in text
+
+
+def test_parse_pdf_date_creationdate():
+    from pdfs_to_epub.metadata import parse_pdf_date
+    assert parse_pdf_date({"creationdate": "D:20260103120000"}) == "2026-01-03"
+
+
+def test_parse_pdf_date_moddate_fallback():
+    from pdfs_to_epub.metadata import parse_pdf_date
+    assert parse_pdf_date({"moddate": "D:20240115183000"}) == "2024-01-15"
+
+
+def test_parse_pdf_date_invalid_returns_empty():
+    from pdfs_to_epub.metadata import parse_pdf_date
+    assert parse_pdf_date({"creationdate": "not-a-date"}) == ""
+    assert parse_pdf_date({}) == ""
+
+
+def test_front_matter_for_uses_title_and_date():
+    from pdfs_to_epub.metadata import front_matter_for
+    front = front_matter_for("/tmp/my_book.pdf", {"title": "My Book", "creationdate": "D:20260103120000", "author": "Me"})
+    assert front["title"] == "My Book"
+    assert front["date"] == "2026-01-03"
+    assert front["lang"] == "en"
+    assert front["author"] == "Me"
+
+
+def test_front_matter_for_title_fallback_to_stem_and_today():
+    from pdfs_to_epub.metadata import front_matter_for
+    front = front_matter_for("/tmp/my_book.pdf", {})
+    assert front["title"] == "my book"
+    from datetime import date
+    assert front["date"] == date.today().isoformat()
+    assert "author" not in front
+
+
+def test_front_matter_for_cleans_markup_in_title():
+    from pdfs_to_epub.metadata import front_matter_for
+    front = front_matter_for("/tmp/x.pdf", {"title": "<span></span>[About This Manual](#page-0-0)"})
+    assert front["title"] == "About This Manual"

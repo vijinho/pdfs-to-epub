@@ -23,6 +23,8 @@ from .settings import (
     cli_settings_json,
     default_settings,
     load_settings,
+    parse_settings,
+    resolve_context,
     save_settings,
     validate_settings,
 )
@@ -45,7 +47,9 @@ __all__ = [
     "load_settings",
     "make_epub",
     "marker_single_path",
+    "parse_settings",
     "resolve_backend_name",
+    "resolve_context",
     "run_marker_single",
     "run_pipeline",
     "save_settings",

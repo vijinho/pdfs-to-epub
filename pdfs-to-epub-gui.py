@@ -20,8 +20,6 @@ Usage:
 
 from __future__ import annotations
 
-import shutil
-import subprocess
 import sys
 import threading
 import time
@@ -56,6 +54,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from pdfs_to_epub.cleanup import delete_intermediate_markdown
+from pdfs_to_epub.epub_jobs import EpubJobTracker, make_epub_job
 from pdfs_to_epub.eta import eta_seconds, format_eta, rolling_avg
 from pdfs_to_epub.hardware import (
     detect_cpu_cores,
@@ -65,6 +65,7 @@ from pdfs_to_epub.hardware import (
 )
 from pdfs_to_epub.metadata import extract_pdf_meta, inject_metadata
 from pdfs_to_epub.settings import load_settings, save_settings
+from pdfs_to_epub.window_hours import in_window
 
 CONDA_ENV = "markerpdf"
 
@@ -203,7 +204,43 @@ class ConversionWorker(QThread):
         self.settings = settings
         self._cancel = threading.Event()
         self._pause = threading.Event()
-        self._epub_procs: list = []
+        self._epub_jobs = EpubJobTracker()
+
+    def _source_dir(self):
+        """Common ancestor of all dragged PDFs — the source root for the preserved layout."""
+        dirs = [Path(p).resolve().parent for p in self.pdfs]
+        if not dirs:
+            return Path.cwd()
+        root = dirs[0]
+        for d in dirs[1:]:
+            while not d.is_relative_to(root):
+                root = root.parent
+        return root
+
+    def _preserve_folders(self) -> bool:
+        return bool(self.settings.get("preserve_folders"))
+
+    def _rel_parent(self, pdf):
+        """Source-relative parent of the PDF, or None if not under the source root."""
+        try:
+            return Path(pdf).resolve().relative_to(self._source_dir()).parent
+        except ValueError:
+            return None
+
+    def _md_path_for(self, pdf):
+        """Markdown path for a PDF — preserved layout when preserve_folders, flat otherwise."""
+        from pdfs_to_epub.pipeline import md_path_for
+        rel = self._rel_parent(pdf)
+        if rel is not None and self._preserve_folders():
+            return md_path_for(self.output_dir, self._source_dir(), Path(pdf).resolve())
+        return self.output_dir / pdf.stem / pdf.stem / f"{pdf.stem}.md"
+
+    def _ocr_out_dir(self, pdf):
+        """Directory passed to the OCR stage: preserved subfolder or flat root."""
+        rel = self._rel_parent(pdf)
+        if rel is not None and self._preserve_folders():
+            return self.output_dir / rel
+        return self.output_dir
 
     def cancel(self) -> None:
         self._cancel.set()
@@ -263,7 +300,7 @@ class ConversionWorker(QThread):
                     self.overall_progress.emit(idx, total)
                     continue
 
-                md_file = self.output_dir / pdf.stem / pdf.stem / f"{pdf.stem}.md"
+                md_file = self._md_path_for(pdf)
                 if md_file.exists():
                     # Markdown exists but no status — treat as done (current behavior)
                     set_status(self.output_dir, key, "done")
@@ -280,7 +317,7 @@ class ConversionWorker(QThread):
                 reason = None
                 try:
                     result = run_single_pdf(
-                        pdf, self.output_dir,
+                        pdf, self._ocr_out_dir(pdf),
                         self.settings["parallel"], self.settings["dpi"],
                         self.settings["detector_batch_size"], cpu_cores,
                         progress_cb=lambda frac, p=pdf: self.file_progress.emit(str(p), frac),
@@ -331,6 +368,8 @@ class ConversionWorker(QThread):
         default → next to the source PDF."""
         from pdfs_to_epub.pipeline import epub_path_for
         explicit = bool(self.settings.get("output_dir"))
+        if self._preserve_folders() and self._rel_parent(pdf) is not None:
+            return epub_path_for(Path(pdf).resolve(), self._source_dir(), self.output_dir, explicit)
         return epub_path_for(pdf, pdf.parent, self.output_dir, explicit)
 
     def _inject_metadata(self, pdf: Path, md_file: Path) -> None:
@@ -349,27 +388,19 @@ class ConversionWorker(QThread):
             return
         self.log.emit(f"  Building EPUB: {epub_file.name}")
         epub_file.parent.mkdir(parents=True, exist_ok=True)
-        cmd = [sys.executable, "-m", "pdfs_to_epub.epub", str(md_file), "--output", str(epub_file)]
-        if self.settings.get("strict_epub"):
-            cmd.append("--strict-epub")
         try:
-            proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            self._epub_procs.append((proc, epub_file))
+            proc = make_epub_job(md_file, epub_file, bool(self.settings.get("strict_epub")))
+            self._epub_jobs.add(proc, epub_file)
         except Exception as e:
             self.log.emit(f"  [EPUB ✗] {epub_file.name}: {e}")
 
     def _wait_for_epub_jobs(self) -> None:
         """Wait for background EPUB jobs (tolerating failures) and log the outcome."""
-        for proc, epub_file in list(self._epub_procs):
-            self._epub_procs.remove((proc, epub_file))
-            try:
-                proc.wait(timeout=3 * 3600)
-                if proc.returncode != 0:
-                    self.log.emit(f"  [EPUB ✗] {epub_file.name}")
-                else:
-                    self.log.emit(f"  [EPUB ✓] {epub_file.name}")
-            except Exception:
+        for epub_file, rc in self._epub_jobs.wait_all():
+            if rc != 0:
                 self.log.emit(f"  [EPUB ✗] {epub_file.name}")
+            else:
+                self.log.emit(f"  [EPUB ✓] {epub_file.name}")
 
 
 # ─── Settings dialog ──────────────────────────────────────────────────────────
@@ -441,6 +472,10 @@ class SettingsDialog(QDialog):
         self.keep_markdown = QCheckBox("Keep intermediary markdown files")
         self.keep_markdown.setChecked(settings.get("keep_markdown", True))
         form.addRow("", self.keep_markdown)
+
+        self.preserve_folders = QCheckBox("Preserve subfolder structure (like the CLI)")
+        self.preserve_folders.setChecked(settings.get("preserve_folders", False))
+        form.addRow("", self.preserve_folders)
 
         # Fonts (variable-width + fixed-width)
         families = sorted(available_families())
@@ -531,6 +566,7 @@ class SettingsDialog(QDialog):
             "save_logs": self.save_logs.isChecked(),
             "log_file": self.log_file_edit.text().strip(),
             "keep_markdown": self.keep_markdown.isChecked(),
+            "preserve_folders": self.preserve_folders.isChecked(),
             "ocr_backend": self.ocr_backend.currentText(),
             "font_sans": self.font_sans.currentText(),
             "font_mono": self.font_mono.currentText(),
@@ -934,30 +970,26 @@ class MainWindow(QMainWindow):
 
         # Enforce running-hours window
         if self.settings.get("running_hours_enabled"):
-            # Wrap midnight windows (e.g. 22–6) are handled
+            # Wrap midnight windows (e.g. 22–6) are handled by the shared predicate
             start = self.settings.get("start_hour", 0)
             stop = self.settings.get("stop_hour", 8)
             now = datetime.now().hour
-            if start == stop:
-                in_window = True
-            elif start < stop:
-                in_window = start <= now < stop
-            else:  # wraps midnight, e.g. 22–6
-                in_window = now >= start or now < stop
-            if not in_window:
+            if not in_window(start, stop, datetime.now()):
                 QMessageBox.warning(
                     self, "Outside running hours",
                     f"Conversion is only allowed between {start:02d}:00 and {stop:02d}:00.\n"
                     f"Current hour: {now:02d}. Enable 'Run During Set Hours?' or adjust the hours in Settings.")
                 return
 
-        # Resolve output dir
-        if self.settings.get("output_dir"):
-            # Use the configured output folder
-            out = Path(self.settings["output_dir"]).expanduser()
-        else:
-            # Default: <first pdf folder>/output — but EPUBs go next to PDFs
-            out = self.pdfs[0].parent / "output"
+        # Resolve output dir via the shared facade (D11: one resolution entry)
+        from pdfs_to_epub.settings import resolve_context
+        source = self.pdfs[0].parent.resolve()
+        try:
+            ctx = resolve_context(source, None, settings=self.settings)
+        except ValueError as e:
+            QMessageBox.warning(self, "Invalid output", str(e))
+            return
+        out = ctx["output_dir"]
         out.mkdir(parents=True, exist_ok=True)
 
         # Set button to Processing, enable Cancel, reset progress
@@ -1144,21 +1176,7 @@ class MainWindow(QMainWindow):
         self._delete_intermediary_markdown()
 
     def _delete_intermediary_markdown(self) -> None:
-        # Dedupe: two PDFs with the same stem share the same intermediary folder.
-        folders = {md_file.parent for md_file in self._generated_markdowns}
-        deleted = 0
-        for folder in folders:
-            if folder.is_dir():
-                shutil.rmtree(folder, ignore_errors=True)
-                deleted += 1
-            # Remove the outer <stem> folder if it is now empty
-            outer = folder.parent
-            if outer.is_dir():
-                try:
-                    if not any(outer.iterdir()):
-                        outer.rmdir()
-                except OSError:
-                    pass
+        deleted = delete_intermediate_markdown(self._generated_markdowns)
         self._generated_markdowns = []
         self._log(f"Deleted {deleted} intermediary markdown folder(s)")
 
@@ -1219,10 +1237,10 @@ class MainWindow(QMainWindow):
 
 
 def _ensure_marker_in_path() -> None:
-    """Prepend the conda env's bin dir to PATH so marker_single is found (marker backend only)."""
-    from pdfs_to_epub.conda import activate_conda_env
+    """Activate the marker conda env so marker_single is found (marker backend only)."""
+    from pdfs_to_epub.conda import ensure_marker_env
 
-    activate_conda_env(CONDA_ENV)
+    ensure_marker_env(CONDA_ENV)
 
 
 def main() -> None:

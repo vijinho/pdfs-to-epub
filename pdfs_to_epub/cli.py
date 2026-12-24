@@ -22,6 +22,9 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from .epub_jobs import EpubJobTracker, make_epub_job
+from .window_hours import in_window, seconds_until_open, settings_bounds
+
 logger = logging.getLogger(__name__)
 
 CONDA_ENV = "markerpdf"
@@ -56,14 +59,14 @@ def _version() -> str:
 
 def _activate_conda() -> None:
     """Activate the markerpdf conda env if marker_single is not already in PATH (marker backend only)."""
-    from .conda import activate_conda_env
+    from .conda import ensure_marker_env
 
     if os.environ.get("CONDA_DEFAULT_ENV") == CONDA_ENV:
         return
     if shutil.which("marker_single"):
         return
     print(f"Not in conda env '{CONDA_ENV}' — attempting to activate…", file=sys.stderr)
-    if activate_conda_env(CONDA_ENV):
+    if ensure_marker_env():
         print(f"Activated conda env '{CONDA_ENV}'.", file=sys.stderr)
     else:
         print("WARNING: could not activate conda env — continuing anyway.", file=sys.stderr)
@@ -82,6 +85,7 @@ def _setup_report() -> dict:
         detect_ram_mb,
         detect_vram_mb,
     )
+    from .platform import detect_platform
 
     hw = {}
     try:
@@ -114,7 +118,7 @@ def _setup_report() -> dict:
         tools.append({"tool": "torch", "required": False, "status": "missing", "path": None, "hint": "pip install torch"})
 
     return {
-        "platform": sys.platform,
+        "platform": detect_platform(),
         "python": sys.version.split()[0],
         "cores": hw.get("cores"), "ram_mb": hw.get("ram_mb"),
         "gpu": hw.get("gpu"), "vram_mb": hw.get("vram_mb"),
@@ -142,10 +146,10 @@ def _window_bounds(args_window: str, settings: dict) -> tuple[str, int, int | No
     """
     if args_window != "off":
         return args_window, WINDOWS[args_window], None
-    if settings.get("running_hours_enabled"):
-        start = settings.get("start_hour")
-        stop = settings.get("stop_hour")
-        return "settings", int(stop) if stop is not None else 8, int(start) if start is not None else 0
+    sb = settings_bounds(settings)
+    if sb is not None:
+        start, stop = sb
+        return "settings", stop, start
     return args_window, WINDOWS[args_window], None
 
 
@@ -154,35 +158,12 @@ def _wait_for_window(window_end_hour: int, dry_run: bool, count: int, total: int
     """Sleep until the processing window opens if the current time is outside it."""
     if dry_run:
         return
+    start = start_hour if start_hour is not None else 0
     now = datetime.now()
-    in_window = True
-    if start_hour is None:
-        # Midnight-start window: 00:00–(end-1):59
-        in_window = now.hour < window_end_hour
-        wait_secs = None
-        if not in_window:
-            seconds_since_midnight = now.hour * 3600 + now.minute * 60 + now.second
-            wait_secs = 86400 - seconds_since_midnight
-    else:
-        # Settings window: start..stop, wrapping midnight (e.g. 22–6)
-        start = start_hour
-        stop = window_end_hour
-        if start == stop:
-            in_window = True
-        elif start < stop:
-            in_window = start <= now.hour < stop
-        else:
-            in_window = now.hour >= start or now.hour < stop
-        wait_secs = None
-        if not in_window:
-            # Time until the window next opens
-            if now.hour < start:
-                wait_secs = (start - now.hour) * 3600 - now.minute * 60 - now.second
-            else:
-                wait_secs = (start - now.hour) % 24 * 3600 - now.minute * 60 - now.second
-                if wait_secs < 0:
-                    wait_secs += 86400
-    if in_window:
+    if in_window(start, window_end_hour, now):
+        return
+    wait_secs: int | None = seconds_until_open(start, window_end_hour, now)
+    if wait_secs is None:  # unreachable in practice — guard, keep never-None
         return
     remaining = total - count - skipped
     print(f"  [PAUSE] Converted {count} file(s) this window.")
@@ -217,15 +198,8 @@ def _interruptible_sleep(wait_secs: int) -> None:
 
 
 def _make_epub_bg(md_file: Path, epub_file: Path, strict_epub: bool = False) -> subprocess.Popen:
-    """Launch a background EPUB job (non-blocking)."""
-    cmd = [sys.executable, "-m", "pdfs_to_epub.epub", str(md_file), "--output", str(epub_file)]
-    if strict_epub:
-        cmd.append("--strict-epub")
-    return subprocess.Popen(
-        cmd,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    """Launch a background EPUB job (non-blocking) — shared epub_jobs (D3)."""
+    return make_epub_job(md_file, epub_file, strict_epub)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -257,6 +231,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ocr-backend", default=None, metavar="NAME",
                         help="OCR backend (default: settings.yaml ocr_backend, else 'marker')")
     parser.add_argument("--setup", action="store_true", help="Check + report environment and exit")
+    parser.add_argument("--snapshot", action="store_true",
+                        help="Record the current environment into the lockfile and exit")
+    parser.add_argument("--verify", action="store_true",
+                        help="Diff live environment against the lockfile; exit 0 match / 1 required drift / 2 optional-only drift")
+    parser.add_argument("--verify-restore", action="store_true",
+                        help="Print exact reinstall commands for drifting tools (never modifies anything; refuses mid-run)")
+    parser.add_argument("--lock", type=Path, default=None,
+                        help="Path to environment.lock (default: <repo root>/environment.lock)")
     args = parser.parse_args(argv)
 
     if args.version:
@@ -278,6 +260,60 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         return 0
 
+    if args.snapshot or args.verify or args.verify_restore:
+        from .verify import (
+            LOCKFILE_NAME,
+            load_lock,
+            mid_run_check,
+            probe_environment,
+            restore_commands,
+            verify_environment,
+            write_lock,
+        )
+
+        lock_path = args.lock or (Path(__file__).resolve().parent.parent / LOCKFILE_NAME)
+        if args.snapshot:
+            try:
+                data = probe_environment()
+                write_lock(lock_path, data)
+            except Exception as e:
+                print(f"Error: could not snapshot environment: {e}", file=sys.stderr)
+                return 2
+            print(f"Snapshot recorded: {lock_path}")
+            return 0
+
+        lock = load_lock(lock_path)
+        if not lock:
+            print(f"Error: lockfile missing or unreadable: {lock_path} — run --snapshot first.", file=sys.stderr)
+            return 2
+
+        if args.verify_restore:
+            from .settings import load_settings
+
+            output = None
+            try:
+                output = load_settings().get("output_dir")
+            except Exception:
+                output = None
+            if output:
+                mid = mid_run_check(Path(output))
+                if mid:
+                    print(f"Error: conversion appears in progress in {mid['output_dir']} ({mid['pending']} pending) — refusing to print restore commands.", file=sys.stderr)
+                    return 1
+            for line in restore_commands(lock):
+                print(line)
+            return 0
+
+        result = verify_environment(lock)
+        for m in result["mismatches"]:
+            kind = m["kind"].upper()
+            print(f"[{kind}] {m['key']}: {m['detail']}")
+        if result["status"] == "match":
+            print("Environment matches lockfile.")
+            return 0
+        print(f"Environment drift ({result['status']}): {len(result['mismatches'])} mismatch(es)")
+        return 1 if result["status"] == "drift" else 2
+
     if args.source_dir is None:
         parser.print_help()
         return 0
@@ -287,48 +323,13 @@ def main(argv: list[str] | None = None) -> int:
         if not args.json:
             print(*a, **kw)
 
+    from .cleanup import delete_intermediate_markdown
     from .json_utils import emit_json
-    from .ocr import get_backend, resolve_backend_name
-    from .pipeline import find_pdfs, hardware_json, process_pdf, settings_json
+    from .pipeline import find_pdfs, md_path_for, process_pdf
     from .progress import load_progress, set_status
+    from .settings import resolve_context
 
-    # Hardware detection
-    hw = hardware_json()
-    cores = hw["cores"]
-    ram = hw["ram_mb"]
-    vram = hw["vram_mb"]
-    gpu = hw["gpu_name"]
-    hw_parallel = hw["parallel"]
-    hw_batch = hw["detector_batch_size"]
-
-    # Settings.yaml defaults (CLI option > env var > settings.yaml > auto-detect)
-    settings = settings_json(args.settings) if args.settings else settings_json()
-    env_parallel = os.environ.get("SURYA_INFERENCE_PARALLEL")
-    env_batch = os.environ.get("DETECTOR_BATCH_SIZE")
-
-    backend_name = resolve_backend_name(settings, args.ocr_backend)
-    try:
-        backend = get_backend(backend_name)
-    except ValueError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 2
-    if backend_name == "marker":
-        _activate_conda()
-    elif not backend.is_available():
-        print(f"WARNING: OCR backend '{backend_name}' is not available — OCR will likely fail.", file=sys.stderr)
-
-    parallel = args.parallel or (int(env_parallel) if env_parallel else None) or settings.get("parallel") or hw_parallel
-    detector_batch_size = args.detector_batch_size or (int(env_batch) if env_batch else None) or settings.get("detector_batch_size") or hw_batch
-    dpi = args.dpi if args.dpi is not None else (settings.get("dpi") or 96)
-    keep_markdown = settings.get("keep_markdown", True)
-    strict_epub = bool(settings.get("strict_epub", False)) or bool(args.strict_epub)
-
-    # Thread counts — respect existing env vars, otherwise use all cores
-    for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
-        if not os.environ.get(var):
-            os.environ[var] = str(cores)
-
-    # Resolve source and output directories
+    # Resolve source directory (must exist before the facade can resolve the output)
     source = args.source_dir
     if source.is_file():
         source = source.parent
@@ -337,14 +338,65 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: Source directory '{source}' does not exist.", file=sys.stderr)
         return 1
 
-    output = args.output_dir or args.output or settings.get("output_dir") or (source / "output")
-    if args.dry_run:
-        output = Path(output)
-    else:
-        output = Path(output).resolve()
-        output.mkdir(parents=True, exist_ok=True)
+    # Option resolution (CLI option > env var > settings.yaml > auto-detect),
+    # via the shared facade — one place resolves settings, backend, hardware,
+    # and the validated output dir for the CLI, pipeline, and GUI.
+    env_parallel = os.environ.get("SURYA_INFERENCE_PARALLEL")
+    env_batch = os.environ.get("DETECTOR_BATCH_SIZE")
+    overrides: dict = {}
+    if args.parallel is not None:
+        overrides["parallel"] = args.parallel
+    elif env_parallel:
+        overrides["parallel"] = int(env_parallel)
+    if args.detector_batch_size is not None:
+        overrides["detector_batch_size"] = args.detector_batch_size
+    elif env_batch:
+        overrides["detector_batch_size"] = int(env_batch)
+    if args.dpi is not None:
+        overrides["dpi"] = args.dpi
+    if args.ocr_backend:
+        overrides["ocr_backend"] = args.ocr_backend
+    if args.strict_epub:
+        overrides["strict_epub"] = True
 
-    explicit_output = bool(args.output_dir or args.output or settings.get("output_dir"))
+    try:
+        ctx = resolve_context(
+            source, args.output_dir or args.output,
+            settings_file=args.settings, overrides=overrides,
+        )
+    except ValueError as e:
+        # Unknown backend -> 2; output refusal -> 1 (same contract as before)
+        msg = str(e)
+        print(f"Error: {msg}", file=sys.stderr)
+        return 2 if "OCR backend" in msg else 1
+
+    settings = ctx["settings"]
+    backend = ctx["backend"]
+    backend_name = ctx["backend_name"]
+    if backend_name == "marker":
+        _activate_conda()
+    elif not backend.is_available():
+        print(f"WARNING: OCR backend '{backend_name}' is not available — OCR will likely fail.", file=sys.stderr)
+
+    cores = ctx["cores"]
+    ram = ctx["ram_mb"]
+    vram = ctx["vram_mb"]
+    gpu = ctx["gpu_name"]
+    parallel = ctx["parallel"]
+    detector_batch_size = ctx["detector_batch_size"]
+    dpi = ctx["dpi"]
+    keep_markdown = ctx["keep_markdown"]
+    strict_epub = ctx["strict_epub"]
+    output = ctx["output_dir"]
+    explicit_output = ctx["explicit_output"]
+
+    # Thread counts — respect existing env vars, otherwise use all cores
+    for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+        if not os.environ.get(var):
+            os.environ[var] = str(cores)
+
+    if not args.dry_run:
+        output.mkdir(parents=True, exist_ok=True)
     window_name, window_end_hour, settings_start = _window_bounds(args.window, settings)
 
     _print(f"Hardware:  {cores} CPU cores, {ram} MB RAM, {gpu} ({vram} MB VRAM)")
@@ -366,7 +418,7 @@ def main(argv: list[str] | None = None) -> int:
     pdfs = find_pdfs(source)
     total = len(pdfs)
     progress = load_progress(output)
-    already = sum(1 for p in pdfs if (output / p.relative_to(source).parent / p.stem / f"{p.stem}.md").exists())
+    already = sum(1 for p in pdfs if md_path_for(output, source, p).exists())
 
     _print("=== Phase 1: Converting PDFs to Markdown (OCR) ===")
     _print()
@@ -378,7 +430,7 @@ def main(argv: list[str] | None = None) -> int:
     skipped = 0
     window_count = 0
     total_converted = 0
-    epub_procs: list[tuple[subprocess.Popen, str]] = []
+    epub_tracker = EpubJobTracker(kill_on_timeout=True)
     per_pdf: list[dict] = []
     failures: list[dict] = []
     generated_markdowns: list[Path] = []
@@ -434,7 +486,7 @@ def main(argv: list[str] | None = None) -> int:
             set_status(output, key, "done")
             per_pdf.append({"pdf": rel_path, "status": "skipped"})
             _print(f"  [SKIPPED] {rel_path}")
-            epub_procs.append((_make_epub_bg(Path(md_file), Path(epub_file), strict_epub), rel_path))
+            epub_tracker.add(_make_epub_bg(Path(md_file), Path(epub_file), strict_epub), rel_path)
             continue
 
         if status == "failed":
@@ -451,7 +503,7 @@ def main(argv: list[str] | None = None) -> int:
         set_status(output, key, "done")
         per_pdf.append({"pdf": rel_path, "status": "converted"})
         _print(f"  [CONVERT] {rel_path}")
-        epub_procs.append((_make_epub_bg(Path(md_file), Path(epub_file), strict_epub), rel_path))
+        epub_tracker.add(_make_epub_bg(Path(md_file), Path(epub_file), strict_epub), rel_path)
         generated_markdowns.append(Path(md_file))
 
     # Wait for background EPUB jobs
@@ -463,13 +515,7 @@ def main(argv: list[str] | None = None) -> int:
         _print("Dry run — no EPUB generation.")
     else:
         _print("Waiting for EPUB generation (up to 3 hours)…")
-        for proc, rel in epub_procs:
-            try:
-                proc.wait(timeout=3 * 3600)
-                rc = proc.returncode
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                rc = -1
+        for rel, rc in epub_tracker.wait_all():
             if rc != 0:
                 epub_failures += 1
                 failures.append({"pdf": rel, "error": f"epub failed (exit {rc})"})
@@ -478,19 +524,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Delete intermediary Markdown for files created this run, unless kept
     if not keep_markdown and not args.dry_run and generated_markdowns:
-        folders = {md.parent for md in generated_markdowns}
-        deleted = 0
-        for folder in folders:
-            if folder.is_dir():
-                shutil.rmtree(folder, ignore_errors=True)
-                deleted += 1
-            outer = folder.parent
-            if outer.is_dir():
-                try:
-                    if not any(outer.iterdir()):
-                        outer.rmdir()
-                except OSError:
-                    pass
+        deleted = delete_intermediate_markdown(generated_markdowns)
         _print(f"Deleted {deleted} intermediary markdown folder(s).")
 
     # Summary

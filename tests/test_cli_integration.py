@@ -58,7 +58,7 @@ def test_dry_run_json_summary(monkeypatch, fake_pdf, settings_file, tmp_path, ca
     fake_pdf("a.pdf")
     fake_pdf("b.pdf")
     rc = main(["--dry-run", "--json", "--settings", str(settings_file),
-               str(fake_pdf.__wrapped__.__self__ if False else tmp_path / "src"), str(tmp_path / "out")])
+               str(tmp_path / "src"), str(tmp_path / "out")])
     out = capsys.readouterr().out
     data = json.loads(out)
     assert rc == 0
@@ -189,3 +189,14 @@ def test_keep_markdown_false_deletes_generated_files(monkeypatch, fake_pdf, tmp_
     main(["--json", "--settings", str(settings_f), str(tmp_path / "src"), str(out_dir)])
     capsys.readouterr()
     assert not md.exists()
+
+
+def test_version():
+    # Real: prints the version from package metadata without touching conda/GPU
+    import subprocess
+    result = subprocess.run(
+        ["python3", "-m", "pdfs_to_epub.cli", "--version"],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0
+    assert "pdfs-to-epub" in result.stdout

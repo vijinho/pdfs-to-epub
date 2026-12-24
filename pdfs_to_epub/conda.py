@@ -91,3 +91,18 @@ def activate_conda_env(env: str = CONDA_ENV) -> bool:
         return False
     os.environ["PATH"] = str(env_bin) + os.pathsep + os.environ.get("PATH", "")
     return shutil.which("marker_single") is not None
+
+
+def ensure_marker_env(env: str = CONDA_ENV) -> bool:
+    """Activate the marker conda env if marker_single is not already in PATH.
+
+    The shared facade both the CLI (_activate_conda) and the GUI
+    (_ensure_marker_in_path) route through (D3). Returns True if
+    marker_single is available after the attempt; does not exit, does not
+    print — the caller keeps its own messaging.
+    """
+    if os.environ.get("CONDA_DEFAULT_ENV") == env:
+        return True
+    if shutil.which("marker_single"):
+        return True
+    return activate_conda_env(env)
