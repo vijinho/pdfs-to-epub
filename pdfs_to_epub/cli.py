@@ -82,6 +82,7 @@ def _setup_report() -> dict:
         detect_ram_mb,
         detect_vram_mb,
     )
+    from .platform import detect_platform
 
     hw = {}
     try:
@@ -114,7 +115,7 @@ def _setup_report() -> dict:
         tools.append({"tool": "torch", "required": False, "status": "missing", "path": None, "hint": "pip install torch"})
 
     return {
-        "platform": sys.platform,
+        "platform": detect_platform(),
         "python": sys.version.split()[0],
         "cores": hw.get("cores"), "ram_mb": hw.get("ram_mb"),
         "gpu": hw.get("gpu"), "vram_mb": hw.get("vram_mb"),

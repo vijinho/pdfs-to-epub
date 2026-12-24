@@ -29,6 +29,16 @@ Branches: `main` (working) · `stable` (known-good snapshot, updated only after 
 
 Prefixes: `checkpoint:` before a multi-step change · `stable:` verified release · `fix:` bug fix · `feat:` new feature · `docs:` documentation only · `chore:` maintenance.
 
+## Platform support
+
+`pdfs_to_epub/platform.py` is the single dispatch point for OS-specific behavior
+(detect_platform / locate_conda_sh / locate_tool / gpu_mib / total_memory_mib /
+launcher_name / launcher_command). Linux is fully tested; macOS is experimental
+(sysctl/system_profiler/nvidia-smi, `.command` launcher); Windows/FreeBSD are
+stubs that raise `UnsupportedPlatformError`. Call sites never touch `sys.platform`
+directly — import from `pdfs_to_epub.platform`. Keep non-Linux behavior raising,
+not silently mis-detecting.
+
 ## Roadmap difficulty estimates
 
 Every item in `docs/ROADMAP.md` must carry a difficulty tag `(x/10)` immediately after

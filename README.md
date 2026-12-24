@@ -38,6 +38,14 @@ Convert PDFs to Markdown + EPUB3 books, fully automated.
 
 (all tools: see `pdfs-to-epub --help`)
 
+## Platform support
+
+- **Linux** — fully tested. `pdfs_to_epub/platform.py` delegates to the Linux probes (`/proc`, `nvidia-smi`/`rocm-smi`/`amdsmi`, conda). This is the reference platform.
+- **macOS** — experimental. `sysctl`/`system_profiler`/`nvidia-smi` probes and a `launch-gui.command` launcher; untested.
+- **Windows** — experimental, stubbed. The GUI launcher (`launch-gui.bat`) prints an experimental banner; platform shims raise `UnsupportedPlatformError` rather than mis-detect.
+- **FreeBSD** — experimental, stubbed (detected via `os.uname()`).
+- Dispatch lives in `pdfs_to_epub/platform.py`; call sites never touch `sys.platform` directly.
+
 ## Installation
 
 ```bash

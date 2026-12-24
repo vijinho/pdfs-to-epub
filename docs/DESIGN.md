@@ -108,6 +108,27 @@ progress parsing, the `<out>/<stem>/<stem>.md` layout, the 1h timeout, and the
 one `register_backend` call + a settings-validation entry — pipeline/CLI/GUI
 code stays unchanged.
 
+### Platform dispatch
+
+All OS-specific behavior routes through `pdfs_to_epub/platform.py` (D1):
+
+- `detect_platform()` — sys.platform first (`linux`/`darwin`/`win32`), then
+  `os.uname().sysname` for FreeBSD (`sys.platform == "freebsd"` is not
+  guaranteed). Returns `linux` / `macos` / `windows` / `freebsd` / `unknown`.
+- `locate_conda_sh()` / `activate_conda_cmd()` — conda.sh discovery + the bash
+  activation command spec (Linux/macOS; delegates to `conda.py`).
+- `locate_tool(name)` — PATH lookup (Linux/macOS; Windows/FreeBSD raise
+  `UnsupportedPlatformError`).
+- `gpu_mib()` / `total_memory_mib()` — Linux delegates to `hardware.py`
+  probes (nvidia-smi/rocm-smi/amdsmi, /proc); macOS uses nvidia-smi /
+  system_profiler / sysctl. Windows/FreeBSD stubs raise.
+- `launcher_name()` / `launcher_command()` — per-platform `launch-gui`
+  invocation (`.sh` Linux/FreeBSD, `.command` macOS, `.bat` Windows).
+
+Call sites (`cli.py` report, `verify.py` restore hints) import from
+platform.py; they never read `sys.platform` directly. Linux behavior is
+byte-identical to the pre-shim code. Non-Linux backends are experimental.
+
 ### Conda / marker_single detection
 
 If `marker_single` is not found in the PATH:

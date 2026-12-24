@@ -25,6 +25,8 @@ from pathlib import Path
 
 import yaml
 
+from .platform import detect_platform
+
 LOCKFILE_NAME = "environment.lock"
 LOCK_VERSION = 1
 
@@ -111,7 +113,7 @@ def probe_environment() -> dict:
     return {
         "version": LOCK_VERSION,
         "recorded_at": _now_iso(),
-        "platform": sys.platform,
+        "platform": detect_platform(),
         "python": {"version": sys.version.split()[0], "executable": python_path},
         "conda_env": os.environ.get("CONDA_DEFAULT_ENV"),
         "marker_pdf": {"version": _pkg_version("marker-pdf"), "marker_single": marker_path},
@@ -214,7 +216,8 @@ def verify_environment(lock: dict, live: dict | None = None) -> dict:
 
 def restore_commands(lock: dict, platform: str | None = None) -> list[str]:
     """Exact reinstall commands, one per line. Never a sudo command."""
-    platform = platform or sys.platform
+    platform = platform or detect_platform()
+    restore_key = {"macos": "darwin", "windows": "win32"}.get(platform, platform)
     lines: list[str] = []
     lines.append("# Restore commands for missing/drifted tools (run manually by the user):")
 
@@ -241,7 +244,7 @@ def restore_commands(lock: dict, platform: str | None = None) -> list[str]:
         lines.append(f"conda create -n {conda_env} python={py_v}" if py_v else f"conda create -n {conda_env} python")
 
     pandoc_v = _get_tool(lock, "pandoc").get("version")
-    platform_hint = PLATFORM_RESTORE.get(platform, PLATFORM_RESTORE["linux"])
+    platform_hint = PLATFORM_RESTORE.get(restore_key, PLATFORM_RESTORE["linux"])
     lines.append("")
     lines.append("# pandoc (system tool):")
     lines.append(f"# {pandoc_v}: {platform_hint}" if pandoc_v else f"# {platform_hint}")
