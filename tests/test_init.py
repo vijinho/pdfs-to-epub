@@ -23,5 +23,5 @@ def test_top_level_exports_present():
     for name in ("detect_hardware", "auto_parallel", "auto_batch_size",
                  "extract_pdf_meta", "inject_metadata", "load_settings",
                  "save_settings", "validate_settings", "cli_settings_json",
-                 "SETTINGS_FILE"):
+                 "SETTINGS_FILE", "parse_settings", "resolve_context"):
         assert hasattr(pdfs_to_epub, name), name

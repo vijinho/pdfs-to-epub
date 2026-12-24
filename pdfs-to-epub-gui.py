@@ -951,16 +951,15 @@ class MainWindow(QMainWindow):
                     f"Current hour: {now:02d}. Enable 'Run During Set Hours?' or adjust the hours in Settings.")
                 return
 
-        # Resolve output dir (validated: system paths refused, symlinks resolved)
-        from pdfs_to_epub.pipeline import resolve_output_dir
-        explicit_output = bool(self.settings.get("output_dir"))
-        raw_output = self.settings.get("output_dir") or None
+        # Resolve output dir via the shared facade (D11: one resolution entry)
+        from pdfs_to_epub.settings import resolve_context
         source = self.pdfs[0].parent.resolve()
         try:
-            out = resolve_output_dir(raw_output, source, explicit=explicit_output)
+            ctx = resolve_context(source, None, settings=self.settings)
         except ValueError as e:
             QMessageBox.warning(self, "Invalid output", str(e))
             return
+        out = ctx["output_dir"]
         out.mkdir(parents=True, exist_ok=True)
 
         # Set button to Processing, enable Cancel, reset progress

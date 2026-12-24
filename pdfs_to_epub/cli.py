@@ -288,47 +288,11 @@ def main(argv: list[str] | None = None) -> int:
             print(*a, **kw)
 
     from .json_utils import emit_json
-    from .ocr import get_backend, resolve_backend_name
-    from .pipeline import find_pdfs, hardware_json, process_pdf, resolve_output_dir, settings_json
+    from .pipeline import find_pdfs, process_pdf
     from .progress import load_progress, set_status
+    from .settings import resolve_context
 
-    # Hardware detection
-    hw = hardware_json()
-    cores = hw["cores"]
-    ram = hw["ram_mb"]
-    vram = hw["vram_mb"]
-    gpu = hw["gpu_name"]
-    hw_parallel = hw["parallel"]
-    hw_batch = hw["detector_batch_size"]
-
-    # Settings.yaml defaults (CLI option > env var > settings.yaml > auto-detect)
-    settings = settings_json(args.settings) if args.settings else settings_json()
-    env_parallel = os.environ.get("SURYA_INFERENCE_PARALLEL")
-    env_batch = os.environ.get("DETECTOR_BATCH_SIZE")
-
-    backend_name = resolve_backend_name(settings, args.ocr_backend)
-    try:
-        backend = get_backend(backend_name)
-    except ValueError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 2
-    if backend_name == "marker":
-        _activate_conda()
-    elif not backend.is_available():
-        print(f"WARNING: OCR backend '{backend_name}' is not available — OCR will likely fail.", file=sys.stderr)
-
-    parallel = args.parallel or (int(env_parallel) if env_parallel else None) or settings.get("parallel") or hw_parallel
-    detector_batch_size = args.detector_batch_size or (int(env_batch) if env_batch else None) or settings.get("detector_batch_size") or hw_batch
-    dpi = args.dpi if args.dpi is not None else (settings.get("dpi") or 96)
-    keep_markdown = settings.get("keep_markdown", True)
-    strict_epub = bool(settings.get("strict_epub", False)) or bool(args.strict_epub)
-
-    # Thread counts — respect existing env vars, otherwise use all cores
-    for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
-        if not os.environ.get(var):
-            os.environ[var] = str(cores)
-
-    # Resolve source and output directories
+    # Resolve source directory (must exist before the facade can resolve the output)
     source = args.source_dir
     if source.is_file():
         source = source.parent
@@ -337,13 +301,63 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: Source directory '{source}' does not exist.", file=sys.stderr)
         return 1
 
-    explicit_output = bool(args.output_dir or args.output or settings.get("output_dir"))
-    raw_output = args.output_dir or args.output or settings.get("output_dir")
+    # Option resolution (CLI option > env var > settings.yaml > auto-detect),
+    # via the shared facade — one place resolves settings, backend, hardware,
+    # and the validated output dir for the CLI, pipeline, and GUI.
+    env_parallel = os.environ.get("SURYA_INFERENCE_PARALLEL")
+    env_batch = os.environ.get("DETECTOR_BATCH_SIZE")
+    overrides: dict = {}
+    if args.parallel is not None:
+        overrides["parallel"] = args.parallel
+    elif env_parallel:
+        overrides["parallel"] = int(env_parallel)
+    if args.detector_batch_size is not None:
+        overrides["detector_batch_size"] = args.detector_batch_size
+    elif env_batch:
+        overrides["detector_batch_size"] = int(env_batch)
+    if args.dpi is not None:
+        overrides["dpi"] = args.dpi
+    if args.ocr_backend:
+        overrides["ocr_backend"] = args.ocr_backend
+    if args.strict_epub:
+        overrides["strict_epub"] = True
+
     try:
-        output = resolve_output_dir(raw_output, source, explicit=explicit_output)
+        ctx = resolve_context(
+            source, args.output_dir or args.output,
+            settings_file=args.settings, overrides=overrides,
+        )
     except ValueError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
+        # Unknown backend -> 2; output refusal -> 1 (same contract as before)
+        msg = str(e)
+        print(f"Error: {msg}", file=sys.stderr)
+        return 2 if "OCR backend" in msg else 1
+
+    settings = ctx["settings"]
+    backend = ctx["backend"]
+    backend_name = ctx["backend_name"]
+    if backend_name == "marker":
+        _activate_conda()
+    elif not backend.is_available():
+        print(f"WARNING: OCR backend '{backend_name}' is not available — OCR will likely fail.", file=sys.stderr)
+
+    cores = ctx["cores"]
+    ram = ctx["ram_mb"]
+    vram = ctx["vram_mb"]
+    gpu = ctx["gpu_name"]
+    parallel = ctx["parallel"]
+    detector_batch_size = ctx["detector_batch_size"]
+    dpi = ctx["dpi"]
+    keep_markdown = ctx["keep_markdown"]
+    strict_epub = ctx["strict_epub"]
+    output = ctx["output_dir"]
+    explicit_output = ctx["explicit_output"]
+
+    # Thread counts — respect existing env vars, otherwise use all cores
+    for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+        if not os.environ.get(var):
+            os.environ[var] = str(cores)
+
     if not args.dry_run:
         output.mkdir(parents=True, exist_ok=True)
     window_name, window_end_hour, settings_start = _window_bounds(args.window, settings)

@@ -164,6 +164,105 @@ def save_settings(settings: dict, settings_file=None) -> None:
         pass
 
 
+def parse_settings(settings_file=None, overrides=None) -> dict:
+    """Parsed, validated settings: defaults <- settings.yaml <- CLI/GUI overrides.
+
+    Args:
+        settings_file: YAML path (default: ~/.config/pdfs-to-epub/settings.yaml
+            or the repo checkout fallback).
+        overrides: dict of {key: value} forced on top of the file values.
+            None values are skipped; unknown keys are ignored.
+
+    Returns:
+        Validated settings dict with every key populated. The ocr_backend key
+        is preserved verbatim so get_backend() can raise on an unknown name —
+        callers rely on that (CLI maps it to exit code 2).
+    """
+    settings = load_settings(settings_file)
+    if overrides:
+        merged = {k: v for k, v in overrides.items() if v is not None and k in settings}
+        settings = validate_settings({**settings, **merged})
+        backend_override = overrides.get("ocr_backend")
+        if backend_override is not None:
+            settings["ocr_backend"] = backend_override
+    return settings
+
+
+def resolve_context(source_dir, output_dir=None, *, settings_file=None,
+                    overrides=None, explicit_output=None, settings=None) -> dict:
+    """Shared option-resolution facade (D10 + D11).
+
+    Resolves the full run context in one call: hardware defaults, settings,
+    OCR backend name/instance, and the validated output directory. Callers
+    (CLI, pipeline orchestration, GUI) pass the same arguments and get a
+    consistent context back — no per-caller re-resolution.
+
+    Args:
+        source_dir: source directory (must exist).
+        output_dir: raw output path (None/empty -> settings -> <source>/output).
+        settings_file: YAML path (default: user config / repo fallback).
+        overrides: CLI/GUI overrides merged onto the loaded settings.
+        explicit_output: whether the output folder was explicitly given.
+            Defaults to True if raw output is given or settings output_dir is set.
+        settings: pre-loaded settings dict — skips re-parsing from disk.
+
+    Returns:
+        dict with keys: settings, backend_name, backend, cores, ram_mb, vram_mb,
+        gpu_name, model, parallel, dpi, detector_batch_size, keep_markdown,
+        strict_epub, output_dir, explicit_output.
+
+    Raises:
+        ValueError: output directory refused by E4 validation (log + exit).
+    """
+    from .ocr import get_backend, resolve_backend_name
+    from .pipeline import hardware_json, resolve_output_dir
+
+    hw = hardware_json()
+    cores, ram, vram = hw["cores"], hw["ram_mb"], hw["vram_mb"]
+    if settings is not None:
+        merged = dict(settings)
+        if overrides:
+            for key, value in overrides.items():
+                if value is not None and key in merged:
+                    merged[key] = value
+        settings = validate_settings(merged)
+        backend_override = (overrides or {}).get("ocr_backend")
+        if backend_override is not None:
+            settings["ocr_backend"] = backend_override
+    else:
+        settings = parse_settings(settings_file, overrides)
+
+    backend_name = resolve_backend_name(settings)
+    backend = get_backend(backend_name)
+
+    raw = str(output_dir).strip() if output_dir is not None else None
+    raw = raw or None
+    settings_dir = str(settings.get("output_dir") or "").strip()
+    if raw is None and settings_dir:
+        raw = settings_dir
+    explicit = explicit_output if explicit_output is not None else bool(raw)
+
+    out = resolve_output_dir(raw, Path(source_dir), explicit=explicit)
+
+    return {
+        "settings": settings,
+        "backend_name": backend_name,
+        "backend": backend,
+        "cores": cores,
+        "ram_mb": ram,
+        "vram_mb": vram,
+        "gpu_name": hw["gpu_name"],
+        "model": hw["model"],
+        "parallel": settings["parallel"],
+        "dpi": settings["dpi"],
+        "detector_batch_size": settings["detector_batch_size"],
+        "keep_markdown": settings["keep_markdown"],
+        "strict_epub": settings["strict_epub"],
+        "output_dir": out,
+        "explicit_output": explicit,
+    }
+
+
 def cli_settings_json(settings_file=None) -> dict:
     """Return the settings keys the CLI uses: parallel, dpi, detector_batch_size,
     output_dir. Missing or invalid values are omitted."""
