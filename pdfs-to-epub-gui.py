@@ -28,7 +28,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, Signal
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QLineEdit, QComboBox, QSpinBox,
@@ -110,6 +110,49 @@ def build_qss(theme: str) -> str:
         QScrollBar::handle:horizontal {{ background: {c['scrollbar_handle']}; border-radius: 5px; min-width: 20px; }}
     """
 
+# ─── Bundled fonts (OFL) ──────────────────────────────────────────────────────
+
+FONTS_DIR = Path(__file__).resolve().parent / "assets" / "fonts"
+BUNDLED_SANS = "Sora"
+BUNDLED_MONO = "Intel One Mono"
+_loaded_font_paths: set[str] = set()
+
+
+def load_bundled_fonts() -> None:
+    """Add any bundled TTFs to the app's font database (idempotent).
+
+    The bundled fonts (Sora, Intel One Mono) are licensed SIL OFL 1.1 and shipped
+    in assets/fonts/ with OFL.txt; adding them makes them available even on machines
+    that do not have them installed.
+    """
+    for ttf in sorted(FONTS_DIR.glob("*.ttf")):
+        key = str(ttf)
+        if key in _loaded_font_paths:
+            continue
+        if QFontDatabase.addApplicationFont(key) != -1:
+            _loaded_font_paths.add(key)
+
+
+def available_families() -> set[str]:
+    """Return the set of font family names known to the app (system + bundled)."""
+    return set(QFontDatabase.families())
+
+
+def default_sans() -> str:
+    """Default variable-width font: Sora, else the platform Sans."""
+    return BUNDLED_SANS if BUNDLED_SANS in available_families() else "Sans"
+
+
+def default_mono() -> str:
+    """Default fixed-width font: Intel One Mono, else the platform Monospace."""
+    return BUNDLED_MONO if BUNDLED_MONO in available_families() else "Monospace"
+
+
+def resolve_font(family: str | None, fallback: str) -> str:
+    """Return family if it is installed; otherwise the fallback."""
+    return family if (family and family in available_families()) else fallback
+
+
 # ─── Settings persistence (shared: pdfs_to_epub.settings) ───
 
 # ─── Hardware detection (shared: pdfs_to_epub.hardware) ───
@@ -163,7 +206,6 @@ class ConversionWorker(QThread):
             self.finished.emit(0, 0, 0)
             return
 
-        self._apply_theme()
         cpu_cores = detect_cpu_cores()
         progress = load_progress(self.output_dir)
         self.log.emit(f"Processing {total} PDF(s) with parallel workers: {self.settings['parallel']}")
@@ -330,6 +372,28 @@ class SettingsDialog(QDialog):
         self.keep_markdown.setChecked(settings.get("keep_markdown", True))
         form.addRow("", self.keep_markdown)
 
+        # Fonts (variable-width + fixed-width)
+        families = sorted(available_families())
+        self.font_sans = QComboBox()
+        default_sans_fam = resolve_font(settings.get("font_sans"), default_sans())
+        self.font_sans.addItems([default_sans_fam] + [f for f in families if f != default_sans_fam])
+        self.font_sans.setCurrentText(default_sans_fam)
+        self.font_preview_sans = QLabel("PDF → EPUB Converter 0123456789")
+        self.font_preview_sans.setFont(QFont(default_sans_fam, 13, QFont.Bold))
+        form.addRow("Sans font:", self.font_sans)
+        form.addRow("", self.font_preview_sans)
+
+        self.font_mono = QComboBox()
+        default_mono_fam = resolve_font(settings.get("font_mono"), default_mono())
+        self.font_mono.addItems([default_mono_fam] + [f for f in families if f != default_mono_fam])
+        self.font_mono.setCurrentText(default_mono_fam)
+        self.font_preview_mono = QLabel("PDF → EPUB Converter 0123456789")
+        self.font_preview_mono.setFont(QFont(default_mono_fam, 9))
+        form.addRow("Mono font:", self.font_mono)
+        form.addRow("", self.font_preview_mono)
+        self.font_sans.currentTextChanged.connect(self._update_font_preview)
+        self.font_mono.currentTextChanged.connect(self._update_font_preview)
+
         self.log_file_edit = QLineEdit(settings.get("log_file", ""))
         self.log_file_edit.setPlaceholderText("(default: <source>/pdfs-to-epub.log)")
         self.btn_log_browse = QPushButton("Browse…")
@@ -377,6 +441,13 @@ class SettingsDialog(QDialog):
         if file:
             self.log_file_edit.setText(file)
 
+    def _update_font_preview(self) -> None:
+        """Update the preview labels to the chosen families."""
+        sans = self.font_sans.currentText()
+        mono = self.font_mono.currentText()
+        self.font_preview_sans.setFont(QFont(sans, 13, QFont.Bold))
+        self.font_preview_mono.setFont(QFont(mono, 9))
+
     def values(self) -> dict:
         """Return the current form values as a settings dict."""
         return {
@@ -390,6 +461,8 @@ class SettingsDialog(QDialog):
             "save_logs": self.save_logs.isChecked(),
             "log_file": self.log_file_edit.text().strip(),
             "keep_markdown": self.keep_markdown.isChecked(),
+            "font_sans": self.font_sans.currentText(),
+            "font_mono": self.font_mono.currentText(),
         }
 
 
@@ -466,7 +539,8 @@ class MainWindow(QMainWindow):
         # Header
         header = QHBoxLayout()
         # Title + settings/help buttons
-        title = QLabel("PDF → EPUB Converter")
+        self.title_label = QLabel("PDF → EPUB Converter")
+        title = self.title_label
         title.setFont(QFont("Sans", 20, QFont.Bold))
         header.addWidget(title)
         header.addStretch()
@@ -506,7 +580,7 @@ class MainWindow(QMainWindow):
         drop_layout = QVBoxLayout(self.drop_zone)
         drop_label = QLabel("Drag & drop PDFs or folders here")
         drop_label.setAlignment(Qt.AlignCenter)
-        drop_label.setFont(QFont("Sans", 13, QFont.Bold))
+        drop_label.setFont(QFont("Sans", 13, QFont.Bold))  # family swapped by _apply_fonts
         self._register_theme_widget(drop_label, lambda: f"color: {theme_colors(self.theme)['muted']};")
         self.drop_label = drop_label
         drop_layout.addWidget(drop_label)
@@ -529,7 +603,7 @@ class MainWindow(QMainWindow):
         btn_row.addWidget(self.btn_clear)
         btn_row.addStretch()
         self.btn_convert = QPushButton("▶ Convert")
-        self.btn_convert.setFont(QFont("Sans", 12, QFont.Bold))
+        self.btn_convert.setFont(QFont("Sans", 12, QFont.Bold))  # family swapped by _apply_fonts
         self.btn_convert.setStyleSheet("background: #2ea02e; color: white; padding: 8px 22px; border-radius: 6px; border: 1px solid #2ea02e;")
         self.btn_convert.clicked.connect(self._on_convert_clicked)
         btn_row.addWidget(self.btn_convert)
@@ -592,6 +666,10 @@ class MainWindow(QMainWindow):
         # Bottom status bar
         self.setStatusBar(self.status)
         self.status.showMessage("Idle")
+
+        # Apply theme and fonts last so every explicit-styled/font widget gets its values
+        self._apply_theme()
+        self._apply_fonts()
 
     # ── Drag & drop ──
 
@@ -675,12 +753,27 @@ class MainWindow(QMainWindow):
         self.drop_label.setStyleSheet(f"color: {theme_colors(self.theme)['muted']};")
         self.drop_zone._restyle()
 
+    def _apply_fonts(self) -> None:
+        """Apply the configured sans/mono families to the app and all explicit-font widgets."""
+        sans = resolve_font(self.settings.get("font_sans"), default_sans())
+        mono = resolve_font(self.settings.get("font_mono"), default_mono())
+        self.settings["font_sans"] = sans
+        self.settings["font_mono"] = mono
+        app = QApplication.instance()
+        if app is not None:
+            app.setFont(QFont(sans, 10))
+        self.title_label.setFont(QFont(sans, 20, QFont.Bold))
+        self.drop_label.setFont(QFont(sans, 13, QFont.Bold))
+        self.btn_convert.setFont(QFont(sans, 12, QFont.Bold))
+        self.log_view.setFont(QFont(mono, 9))
+
     def _toggle_theme(self) -> None:
         """Switch dark/light, persist, and re-apply immediately."""
         self.theme = "light" if self.theme == "dark" else "dark"
         self.settings["theme"] = self.theme
         save_settings(self.settings)
         self._apply_theme()
+        self._apply_fonts()
         self.btn_theme.setText("☀ Light" if self.theme == "dark" else "🌙 Dark")
         self._log(f"Theme: {self.theme}")
 
@@ -698,6 +791,7 @@ class MainWindow(QMainWindow):
         dlg = SettingsDialog(self.settings, self)
         if dlg.exec() == QDialog.Accepted:
             self.settings.update(dlg.values())
+            self._apply_fonts()
             save_settings(self.settings)
             self._log(f"Settings updated: running_hours={self.settings['running_hours_enabled']} ({self.settings['start_hour']:02d}–{self.settings['stop_hour']:02d}), dpi={self.settings['dpi']}, parallel={self.settings['parallel']}, batch={self.settings['detector_batch_size']}")
 
@@ -947,6 +1041,7 @@ def main() -> None:
     app.setApplicationName("PDFs to EPUB")
     app.setOrganizationName("markerpdf")
 
+    load_bundled_fonts()
     settings = load_settings()
     theme = settings.get("theme", "dark")
     app.setStyleSheet(build_qss(theme))

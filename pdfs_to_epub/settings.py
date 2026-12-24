@@ -44,6 +44,8 @@ DEFAULTS = {
     "log_file": "",
     "keep_markdown": True,
     "theme": "dark",
+    "font_sans": "",
+    "font_mono": "",
 }
 
 
@@ -64,6 +66,8 @@ def default_settings() -> dict:
         "log_file": "",
         "keep_markdown": True,
         "theme": "dark",
+        "font_sans": "",
+        "font_mono": "",
     }
 
 
@@ -106,6 +110,8 @@ def validate_settings(raw) -> dict:
         "log_file": _str(raw.get("log_file"), ""),
         "keep_markdown": _bool(raw.get("keep_markdown"), True),
         "theme": raw.get("theme") if raw.get("theme") in ("dark", "light") else "dark",
+        "font_sans": _str(raw.get("font_sans"), ""),
+        "font_mono": _str(raw.get("font_mono"), ""),
     }
 
 

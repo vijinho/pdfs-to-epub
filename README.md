@@ -14,7 +14,7 @@ Convert PDFs to Markdown + EPUB3 books, fully automated.
 - **EPUBs carry the metadata** — Pandoc inherits the front matter, so the EPUB's metadata matches the source PDF.
 - **Deliberately slow OCR** — serial processing, high DPI (default 96, up to 1200), auto-detected parallel workers and detector batch size. Speed is traded for quality; serial order keeps GPU memory predictable.
 - **Batch-oriented** — whole folders, sorted, deduplicated, skipping already-converted files; produces Markdown + EPUB in one pass.
-- **Desktop GUI** — drag & drop, progress bars, hideable log console, persisted settings, dark/light theme.
+- **Desktop GUI** — drag & drop, progress bars, hideable log console, persisted settings, dark/light theme, Sora + Intel One Mono fonts (bundled, OFL).
 
 ## Features
 

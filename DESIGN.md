@@ -376,6 +376,26 @@ output folder); precedence is CLI option > environment variable > `settings.yaml
 - **Duplicate handling:** resolved paths are checked against existing entries.
 - **Delete key:** removes the selected file(s) from the list.
 
+**Fonts (sans / mono):**
+Two font families are configurable: a variable-width sans (UI text) and a
+fixed-width mono (log console).
+- Bundled OFL 1.1 fonts ship in `assets/fonts/`: Sora (regular + bold) and
+  Intel One Mono (regular + bold), with `OFL.txt` (license + attribution).
+  They are loaded at startup via `QFontDatabase.addApplicationFont`, so they
+  work regardless of system availability.
+- Defaults: `font_sans = Sora`, `font_mono = Intel One Mono`. If a family is
+  somehow unavailable, the app silently falls back to the platform `Sans` /
+  `Monospace` (same tolerance as the other settings).
+- Settings dialog: combo for each family (system + bundled families, sorted,
+  resolved default first) with a live preview label each (`PDF → EPUB
+  Converter 0123456789`). Changing the combos updates the preview live;
+  saving applies immediately (same pattern as the theme toggle) and persists
+  `font_sans` / `font_mono` to `settings.yaml`.
+- Applied: `QApplication.setFont(QFont(sans, 10))` at startup; explicit-font
+  widgets keep their sizes/weights and only swap family (title 20pt bold,
+  drop label 13pt bold, Convert button 12pt bold); log console swaps to the
+  mono family (9pt).
+
 **Themes (dark / light):**
 A custom stylesheet is applied to the whole window; two themes are available: `dark` (default) and `light`.
 - Both themes are built from a single color dict (`THEMES` in `pdfs-to-epub-gui.py`); a `build_qss(theme)` function renders the app-level stylesheet.

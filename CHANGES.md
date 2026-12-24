@@ -16,6 +16,14 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- GUI: font selector — variable-width sans (Sora) and fixed-width mono
+  (Intel One Mono) families, with fallback to the platform default when a
+  family is unavailable. Sora and Intel One Mono TTFs are bundled in
+  `assets/fonts/` under the SIL OFL 1.1 (`OFL.txt` included, attribution in
+  README); loaded via `QFontDatabase.addApplicationFont` at startup. Two
+  combos + live preview in the Settings dialog (default `Sora` / `Intel One
+  Mono`). `font_sans` / `font_mono` persist to `settings.yaml`.
+
 - GUI: light/dark theme toggle — a header button (`☀ Light` / `🌙 Dark`)
   flips between two themes immediately and persists `theme` to `settings.yaml`
   (default `dark`). Both themes are built from a single color dict; inline
