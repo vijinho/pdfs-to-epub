@@ -10,8 +10,11 @@ Usage:
 """
 
 import json
+import logging
 import sys
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 def load_json(path: Path, default=None):
@@ -21,6 +24,7 @@ def load_json(path: Path, default=None):
         if path.exists():
             return json.loads(path.read_text(encoding="utf-8"))
     except Exception:
+        logger.debug('ignored exception', exc_info=True)
         pass
     return default
 
@@ -32,6 +36,7 @@ def save_json(path: Path, data) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     except Exception:
+        logger.debug('ignored exception', exc_info=True)
         pass
 
 

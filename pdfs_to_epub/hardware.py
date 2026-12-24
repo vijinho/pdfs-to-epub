@@ -1,11 +1,14 @@
 """Hardware detection utilities."""
 
+import logging
 import os
 import re
 import shutil
 import subprocess
 from functools import cache
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 @cache
@@ -42,6 +45,7 @@ def detect_vram_mb() -> int:
             if m:
                 return int(int(m.group(1)) / 1048576)
     except Exception:
+        logger.debug('ignored exception', exc_info=True)
         pass
     return 0
 
@@ -60,6 +64,7 @@ def _cgroup_self_path() -> str:
                 if line.startswith("0::"):
                     return line[3:]
     except Exception:
+        logger.debug('ignored exception', exc_info=True)
         pass
     return "/"
 
@@ -75,6 +80,7 @@ def _cgroup_v2_cpu_cores(root: Path, rel: str) -> int | None:
             return None
         return max(1, -(-quota // period))  # ceil
     except Exception:
+        logger.debug('ignored exception', exc_info=True)
         return None
 
 
@@ -86,6 +92,7 @@ def _cgroup_v2_memory_mb(root: Path, rel: str) -> int | None:
             return None
         return int(val) // (1024 * 1024)
     except Exception:
+        logger.debug('ignored exception', exc_info=True)
         return None
 
 
@@ -110,6 +117,7 @@ def _cgroup_v1_limits(root: Path) -> tuple[int | None, int | None]:
                     if quota > 0 and period > 0:
                         cpu = max(1, -(-quota // period))
                 except Exception:
+                    logger.debug('ignored exception', exc_info=True)
                     pass
             elif controller == "memory":
                 try:
@@ -119,6 +127,7 @@ def _cgroup_v1_limits(root: Path) -> tuple[int | None, int | None]:
                     if val < 1 << 62:
                         mem = val // (1024 * 1024)
                 except Exception:
+                    logger.debug('ignored exception', exc_info=True)
                     pass
     except Exception:
         pass
@@ -150,6 +159,7 @@ def detect_cpu_cores() -> int:
             return cpu
         return os.cpu_count() or 1
     except Exception:
+        logger.debug('ignored exception', exc_info=True)
         return 1
 
 
@@ -170,6 +180,7 @@ def detect_ram_mb() -> int:
                     # MemTotal is in kB; convert to MB
                     return int(line.split()[1]) // 1024
     except Exception:
+        logger.debug('ignored exception', exc_info=True)
         pass
     return 0
 
@@ -188,6 +199,7 @@ def detect_cpu_model() -> str:
                 if m:
                     return m.group(1).strip()
     except Exception:
+        logger.debug('ignored exception', exc_info=True)
         pass
     return "unknown"
 
@@ -210,6 +222,7 @@ def detect_gpu_vendor() -> str:
         with open("/proc/driver/nvidia/gpu") as f:
             return f.read().strip()
     except Exception:
+        logger.debug('ignored exception', exc_info=True)
         pass
     return "unknown"
 
@@ -252,6 +265,7 @@ def detect_gpu_vendor_and_name() -> tuple[str, str]:
             else:
                 return ("amd", "AMD GPU")
     except Exception:
+        logger.debug('ignored exception', exc_info=True)
         pass
     return ("unknown", "unknown")
 

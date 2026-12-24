@@ -12,13 +12,17 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
 from datetime import datetime
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 CONDA_ENV = "markerpdf"
 
@@ -37,7 +41,7 @@ def _version() -> str:
         from importlib.metadata import version
         return version("pdfs-to-epub")
     except Exception:
-        pass
+        logger.debug("importlib.metadata version failed", exc_info=True)
     try:
         out = subprocess.check_output(
             ["git", "-C", str(Path(__file__).resolve().parent.parent), "describe", "--tags", "--always"],
@@ -46,58 +50,88 @@ def _version() -> str:
         if out:
             return out
     except Exception:
-        pass
+        logger.debug("git describe failed", exc_info=True)
     return "unknown"
 
 
 def _activate_conda() -> None:
     """Activate the markerpdf conda env if marker_single is not already in PATH (marker backend only)."""
+    from .conda import activate_conda_env
+
     if os.environ.get("CONDA_DEFAULT_ENV") == CONDA_ENV:
         return
     if shutil.which("marker_single"):
         return
     print(f"Not in conda env '{CONDA_ENV}' — attempting to activate…", file=sys.stderr)
-    home = Path.home()
-    conda_sh = None
-    for candidate in [
-        home / "miniconda3/etc/profile.d/conda.sh",
-        home / "anaconda3/etc/profile.d/conda.sh",
-        home / "miniforge3/etc/profile.d/conda.sh",
-        home / "mambaforge/etc/profile.d/conda.sh",
-        home / ".conda/etc/profile.d/conda.sh",
-    ]:
-        if candidate.exists():
-            conda_sh = candidate
-            break
-    if conda_sh is None:
-        conda_bin = shutil.which("conda")
-        if conda_bin:
-            try:
-                base = subprocess.check_output([conda_bin, "info", "--base"], text=True).strip()
-                candidate = Path(base) / "etc/profile.d/conda.sh"
-                if candidate.exists():
-                    conda_sh = candidate
-            except Exception:
-                pass
-    if conda_sh is None:
-        print("WARNING: conda not found — continuing anyway.", file=sys.stderr)
-        return
-    # Activate in a subprocess: conda activate does not persist to this process,
-    # so we prepend the env's bin dir to PATH instead.
-    try:
-        env_bin = subprocess.check_output(
-            ["bash", "-c", f"source {conda_sh} && conda activate {CONDA_ENV} && echo $CONDA_PREFIX"],
-            text=True,
-        ).strip()
-        if env_bin:
-            bin_dir = str(Path(env_bin) / "bin")
-            os.environ["PATH"] = bin_dir + os.pathsep + os.environ.get("PATH", "")
-            print(f"Activated conda env '{CONDA_ENV}'.", file=sys.stderr)
-    except Exception:
+    if activate_conda_env(CONDA_ENV):
+        print(f"Activated conda env '{CONDA_ENV}'.", file=sys.stderr)
+    else:
         print("WARNING: could not activate conda env — continuing anyway.", file=sys.stderr)
+        print(f"         Activate the env manually: conda activate {CONDA_ENV}", file=sys.stderr)
     if not shutil.which("marker_single"):
         print("WARNING: marker_single not found in PATH — OCR will likely fail.", file=sys.stderr)
-        print(f"         Activate the env manually: conda activate {CONDA_ENV}", file=sys.stderr)
+
+
+
+
+def _setup_report() -> dict:
+    """Probe the environment and return a report dict (B3: setup/doctor)."""
+    from .hardware import (
+        detect_cpu_cores,
+        detect_gpu_vendor_and_name,
+        detect_ram_mb,
+        detect_vram_mb,
+    )
+
+    hw = {}
+    try:
+        _, gpu = detect_gpu_vendor_and_name()
+        hw = {"cores": detect_cpu_cores(), "ram_mb": detect_ram_mb(), "vram_mb": detect_vram_mb(), "gpu": gpu}
+    except Exception:
+        logger.debug("hardware probe failed", exc_info=True)
+
+    tools = []
+
+    def _check(name, required, hint, cmd=None):
+        path = shutil.which(cmd or name)
+        tools.append({"tool": name, "required": required, "status": "ok" if path else "missing",
+                      "path": path, "hint": hint})
+
+    _check("python3", True, "Install Python 3.10+", "python3")
+    _check("marker_single", True, "conda activate markerpdf  (conda create -y -n markerpdf python=3.11 && pip install marker-pdf torch)")
+    _check("pandoc", True, "sudo apt-get install pandoc (or brew/choco/pkg)")
+    _check("epubcheck", False, "Optional EPUB validation")
+    _check("conda", False, "Install miniconda/mambaforge")
+    try:
+        import pypdfium2  # noqa: F401
+        tools.append({"tool": "pypdfium2", "required": False, "status": "ok", "path": None, "hint": ""})
+    except ImportError:
+        tools.append({"tool": "pypdfium2", "required": False, "status": "missing", "path": None, "hint": "pip install pypdfium2"})
+    try:
+        import torch  # noqa: F401
+        tools.append({"tool": "torch", "required": False, "status": "ok", "path": None, "hint": ""})
+    except ImportError:
+        tools.append({"tool": "torch", "required": False, "status": "missing", "path": None, "hint": "pip install torch"})
+
+    return {
+        "platform": sys.platform,
+        "python": sys.version.split()[0],
+        "cores": hw.get("cores"), "ram_mb": hw.get("ram_mb"),
+        "gpu": hw.get("gpu"), "vram_mb": hw.get("vram_mb"),
+        "tools": tools,
+    }
+
+
+def _print_setup_report(report: dict) -> None:
+    print(f"Platform:  {report['platform']}")
+    print(f"Python:    {report['python']}")
+    if report.get("cores"):
+        print(f"Hardware:  {report['cores']} cores, {report['ram_mb']} MB RAM, {report.get('gpu') or 'no GPU'} ({report.get('vram_mb') or 0} MB VRAM)")
+    print()
+    print(f"{'Tool':<16}{'Status':<10}{'Hint'}")
+    for t in report["tools"]:
+        mark = "✓" if t["status"] == "ok" else "✗"
+        print(f"{mark} {t['tool']:<14}{t['status']:<10}{t['hint']}")
 
 
 def _window_bounds(args_window: str, settings: dict) -> tuple[str, int, int | None]:
@@ -157,7 +191,28 @@ def _wait_for_window(window_end_hour: int, dry_run: bool, count: int, total: int
         print(f"          Outside processing window (00:00–{window_end_hour - 1:02d}:59). Sleeping {wait_secs // 3600}h {(wait_secs % 3600) // 60}m…")
     else:
         print(f"          Outside processing window ({start_hour:02d}:00–{window_end_hour:02d}:00). Sleeping {wait_secs // 3600}h {(wait_secs % 3600) // 60}m…")
-    time.sleep(wait_secs)
+    _interruptible_sleep(wait_secs)
+
+
+_stop_requested = False
+
+
+def _interruptible_sleep(wait_secs: int) -> None:
+    """Sleep in short intervals, honoring SIGINT/SIGTERM so Ctrl-C exits promptly."""
+    global _stop_requested
+    def _handler(sig, frame):
+        _stop_requested = True
+    old_int = signal.signal(signal.SIGINT, _handler)
+    old_term = signal.signal(signal.SIGTERM, _handler)
+    try:
+        remaining = wait_secs
+        while remaining > 0 and not _stop_requested:
+            step = min(1.0, remaining)
+            time.sleep(step)
+            remaining -= step
+    finally:
+        signal.signal(signal.SIGINT, old_int)
+        signal.signal(signal.SIGTERM, old_term)
 
 
 def _make_epub_bg(md_file: Path, epub_file: Path, strict_epub: bool = False) -> subprocess.Popen:
@@ -200,10 +255,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--strict-epub", action="store_true", help="Fail the EPUB job if epubcheck reports ERROR/FATAL")
     parser.add_argument("--ocr-backend", default=None, metavar="NAME",
                         help="OCR backend (default: settings.yaml ocr_backend, else 'marker')")
+    parser.add_argument("--setup", action="store_true", help="Check + report environment and exit")
     args = parser.parse_args(argv)
 
     if args.version:
         print(f"pdfs-to-epub {_version()}")
+        return 0
+
+    if args.setup:
+        report = _setup_report()
+        if args.json:
+            from .json_utils import emit_json
+            emit_json(report)
+        else:
+            _print_setup_report(report)
+        required_missing = any(t["required"] and t["status"] != "ok" for t in report["tools"])
+        optional_missing = any(not t["required"] and t["status"] != "ok" for t in report["tools"])
+        if required_missing:
+            return 1
+        if optional_missing:
+            return 2
         return 0
 
     if args.source_dir is None:
@@ -306,13 +377,16 @@ def main(argv: list[str] | None = None) -> int:
     skipped = 0
     window_count = 0
     total_converted = 0
-    epub_procs: list[subprocess.Popen] = []
+    epub_procs: list[tuple[subprocess.Popen, str]] = []
     per_pdf: list[dict] = []
     failures: list[dict] = []
     generated_markdowns: list[Path] = []
 
     for pdf in pdfs:
         _wait_for_window(window_end_hour, args.dry_run, window_count, total, skipped, settings_start)
+        if _stop_requested:
+            _print("\nInterrupted — exiting.")
+            break
 
         # Resume: skip PDFs marked done; retry pending/failed;
         # fall back to the Markdown-existence check for untracked PDFs
@@ -359,7 +433,7 @@ def main(argv: list[str] | None = None) -> int:
             set_status(output, key, "done")
             per_pdf.append({"pdf": rel_path, "status": "skipped"})
             _print(f"  [SKIPPED] {rel_path}")
-            epub_procs.append(_make_epub_bg(Path(md_file), Path(epub_file), strict_epub))
+            epub_procs.append((_make_epub_bg(Path(md_file), Path(epub_file), strict_epub), rel_path))
             continue
 
         if status == "failed":
@@ -376,26 +450,28 @@ def main(argv: list[str] | None = None) -> int:
         set_status(output, key, "done")
         per_pdf.append({"pdf": rel_path, "status": "converted"})
         _print(f"  [CONVERT] {rel_path}")
-        epub_procs.append(_make_epub_bg(Path(md_file), Path(epub_file), strict_epub))
+        epub_procs.append((_make_epub_bg(Path(md_file), Path(epub_file), strict_epub), rel_path))
         generated_markdowns.append(Path(md_file))
 
     # Wait for background EPUB jobs
     _print()
     _print("━" * 64)
     _print()
+    epub_failures = 0
     if args.dry_run:
         _print("Dry run — no EPUB generation.")
     else:
         _print("Waiting for EPUB generation (up to 3 hours)…")
-        epub_failures = 0
-        for proc in epub_procs:
+        for proc, rel in epub_procs:
             try:
                 proc.wait(timeout=3 * 3600)
-                if proc.returncode != 0:
-                    epub_failures += 1
+                rc = proc.returncode
             except subprocess.TimeoutExpired:
-                epub_failures += 1
                 proc.kill()
+                rc = -1
+            if rc != 0:
+                epub_failures += 1
+                failures.append({"pdf": rel, "error": f"epub failed (exit {rc})"})
         if epub_failures:
             print(f"WARNING: {epub_failures} EPUB job(s) failed.", file=sys.stderr)
 
@@ -437,12 +513,16 @@ def main(argv: list[str] | None = None) -> int:
     _print(f"   Markdowns:         {source} → {output} (organized)")
     _print("━" * 64)
 
+    if _stop_requested:
+        _print("Interrupted.")
+        return 130
     if args.json:
         emit_json({
             "total": total,
             "converted": total_converted,
             "skipped": skipped,
             "failed": len(failures),
+            "epub_failures": epub_failures,
             "window_count": window_count,
             "per_pdf": per_pdf,
             "failures": failures,

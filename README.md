@@ -197,6 +197,7 @@ Prefixes: `checkpoint:`, `stable:`, `fix:`, `feat:`, `docs:`, `chore:`. See [AGE
 - GUI flattens subfolders (`<output_dir>/<base>/`); CLI preserves them.
 - Both use whole-hour windows only (CLI: 00:00–06:59 / 00:00–07:59; GUI: Start/Stop Hour 00–23).
 - CLI sleeps outside the window until it next opens; GUI only warns (no sleep).
+- OCR'd Markdown is untrusted input: `sanitize_markdown` is regex-based and best-effort for the front matter/title; raw HTML in the body is passed to pandoc verbatim (it is how OCR page-anchor spans survive). Do not run this on untrusted PDFs without reviewing output; the EPUB is not sanitized end-to-end.
 
 Patches welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 

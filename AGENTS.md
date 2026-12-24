@@ -12,7 +12,7 @@ changes.
 3. **Docs check before committing** — verify every `docs/*.md` and top-level doc (`README.md`, `CONTRIBUTING.md`) matches the change (see `Design reference` → docs rule); update any stale doc in the same commit.
 4. **Update `CHANGES.md`** — add entries to `## Unreleased` as you work.
 5. **Choose the version** and bump `pyproject.toml`'s `version` in the same commit — `pyproject.toml` is the single source of truth; `CHANGES.md` and the git tag are derived from it.
-6. **At release time:** rename `## Unreleased` in `CHANGES.md` to `## vX.Y.Z — tagged vX.Y.Z (stable branch) (YYYY-MM-DD)`, commit, checkout `stable`, merge `main`, tag `vX.Y.Z`, checkout `main`.
+6. **Pre-release checklist (D7):** verify clean `git status` (no stale tracked artifacts), run the full test suite, then rename `## Unreleased` in `CHANGES.md` to `## vX.Y.Z — tagged vX.Y.Z (stable branch) (YYYY-MM-DD)`, commit, checkout `stable`, merge `main`, tag `vX.Y.Z`, checkout `main`.
 7. **Rollback** if broken: `git checkout stable`.
 
 ### Choosing the version

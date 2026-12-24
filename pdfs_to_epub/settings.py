@@ -9,6 +9,7 @@ is the single source of truth for:
   - the JSON view the CLI consumes
 """
 
+import logging
 from pathlib import Path
 
 import yaml
@@ -20,6 +21,8 @@ from .hardware import (
     detect_ram_mb,
     detect_vram_mb,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _default_settings_file() -> Path:
@@ -93,6 +96,7 @@ def validate_settings(raw) -> dict:
             if lo <= n <= hi:
                 return n
         except Exception:
+            logger.debug('ignored exception', exc_info=True)
             pass
         return default
 
@@ -144,6 +148,7 @@ def load_settings(settings_file=None) -> dict:
                 raw = yaml.safe_load(f)
             return validate_settings(raw)
     except Exception:
+        logger.debug('ignored exception', exc_info=True)
         pass
     return default_settings()
 
@@ -155,6 +160,7 @@ def save_settings(settings: dict, settings_file=None) -> None:
         with open(path, "w", encoding="utf-8") as f:
             yaml.safe_dump(settings, f, default_flow_style=False)
     except Exception:
+        logger.debug('ignored exception', exc_info=True)
         pass
 
 
@@ -167,12 +173,14 @@ def cli_settings_json(settings_file=None) -> dict:
         if path.exists():
             raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except Exception:
+        logger.debug('ignored exception', exc_info=True)
         raw = {}
 
     def _int(v):
         try:
             return int(v)
         except Exception:
+            logger.debug('ignored exception', exc_info=True)
             return None
 
     def _bool(v, default=False):

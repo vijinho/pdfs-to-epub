@@ -11,10 +11,10 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install package
-        run: pip install -e .[dev]
+        run: pip install -e .[dev] pytest-cov
       - name: Ruff
         run: ruff check .
       - name: Shellcheck
         run: shellcheck *.sh
       - name: Tests
-        run: pytest tests/ -q
+        run: pytest tests/ -q --cov=pdfs_to_epub --cov-report=term-missing --cov-fail-under=50

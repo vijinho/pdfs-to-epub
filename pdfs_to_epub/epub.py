@@ -25,6 +25,7 @@ def sanitize_markdown(md_file: Path) -> bool:
     try:
         original = md_file.read_text(encoding="utf-8", errors="replace")
     except Exception:
+        logger.debug('ignored exception', exc_info=True)
         return False
 
     def _empty_img(m):

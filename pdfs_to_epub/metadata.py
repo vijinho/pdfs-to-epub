@@ -95,6 +95,7 @@ def _first_heading(md_file: Path) -> str:
             if m:
                 return m.group(1).strip()
     except Exception:
+        logger.debug('ignored exception', exc_info=True)
         pass
     return ""
 

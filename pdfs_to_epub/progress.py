@@ -68,3 +68,41 @@ def save_failures(output_dir: Path, failures: dict) -> None:
         data = {"pdfs": load_progress(output_dir), "failures": {}}
     data["failures"] = failures
     save_json(Path(output_dir) / PROGRESS_FILE, data)
+
+
+class ProgressStore:
+    """One read-modify-write per status flip.
+
+    Holds the in-memory status dict + failures map, persists once on save().
+    Free functions (load_progress/set_status/...) remain as backwards-compatible
+    one-shot wrappers.
+    """
+
+    def __init__(self, output_dir: Path):
+        self.output_dir = Path(output_dir)
+        data = load_json(self.output_dir / PROGRESS_FILE, default=None)
+        self.pdfs: dict = {}
+        self.failures: dict = {}
+        if isinstance(data, dict):
+            if isinstance(data.get("pdfs"), dict):
+                self.pdfs = {k: v for k, v in data["pdfs"].items() if v in VALID_STATUSES}
+            if isinstance(data.get("failures"), dict):
+                self.failures = {k: str(v) for k, v in data["failures"].items() if isinstance(v, str)}
+
+    def status(self, key: str) -> str | None:
+        return self.pdfs.get(key)
+
+    def set(self, key: str, status: str, reason: str | None = None) -> None:
+        if status not in VALID_STATUSES:
+            return
+        self.pdfs[key] = status
+        if status == "failed" and reason:
+            self.failures[key] = reason
+        else:
+            self.failures.pop(key, None)
+
+    def save(self) -> None:
+        save_json(self.output_dir / PROGRESS_FILE, {"pdfs": self.pdfs, "failures": self.failures})
+
+    def __len__(self) -> int:
+        return len(self.pdfs)

@@ -14,6 +14,17 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - **MINOR** — new features, backward compatible
 - **PATCH** — bug fixes, backward compatible
 
+## Unreleased
+
+- `--setup` flag: `pdfs-to-epub --setup` prints a per-tool environment report (python, conda env/marker_single, pandoc, epubcheck, pypdfium2, torch/GPU) with exit codes 0 (all required present) / 1 (required missing) / 2 (optional missing); `--json` emits the same report machine-readably.
+- `pdfs_to_epub/conda.py`: shared conda discovery + activation helper (find_conda_sh / find_env_bin / activate_conda_env) — replaces the copy-pasted lookup in cli.py, marker.py, GUI. Activation uses `shlex.quote` for the source/activate command.
+- `pdfs_to_epub/progress.py` now exposes `ProgressStore` — one in-memory dict per output dir, one save() per status flip (was three read-modify-write cycles in set_status).
+- CLI `--json` output now includes `epub_failures` and appends EPUB failures to the `failures` list (was: stderr-only count).
+- CLI window pause is interruptible: short-sleep loop honoring SIGINT/SIGTERM; exits 130 on Ctrl-C.
+- CI: `pytest-cov` with a 50% floor (pure-logic modules well above; total 53%).
+- Silent `except Exception` sites now log at debug level (hardware/marker/metadata/settings/pipeline/json_utils).
+- Docs: untrusted-input stance for OCR'd Markdown noted in README Limitations; release checklist gained a clean-git-status step.
+
 ## v1.4.0 — tagged v1.4.0 (stable branch) (2026-12-24)
 
 - Docs: AGENTS.md streamlined further — merged branch/prefix tables, compacted structure/commands/GUI-headless/deps sections, fixed typo.

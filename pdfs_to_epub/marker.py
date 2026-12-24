@@ -87,6 +87,7 @@ def ensure_marker_single() -> bool:
             if result.returncode == 0:
                 conda_base = Path(result.stdout.strip())
         except Exception:
+            logger.debug('ignored exception', exc_info=True)
             pass
 
     if conda_base:
@@ -205,6 +206,7 @@ def run_marker_single(
                             try:
                                 progress_cb(frac)
                             except Exception:
+                                logger.debug('ignored exception', exc_info=True)
                                 pass
             finally:
                 pass

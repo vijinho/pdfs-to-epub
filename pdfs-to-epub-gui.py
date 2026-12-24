@@ -20,7 +20,6 @@ Usage:
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import sys
@@ -1221,14 +1220,9 @@ class MainWindow(QMainWindow):
 
 def _ensure_marker_in_path() -> None:
     """Prepend the conda env's bin dir to PATH so marker_single is found (marker backend only)."""
-    if shutil.which("marker_single"):
-        return
-    home = Path.home()
-    for base in [home / "miniconda3", home / "anaconda3", home / "miniforge3", home / "mambaforge"]:
-        bin_dir = base / "envs" / CONDA_ENV / "bin"
-        if (bin_dir / "marker_single").exists():
-            os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
-            return
+    from pdfs_to_epub.conda import activate_conda_env
+
+    activate_conda_env(CONDA_ENV)
 
 
 def main() -> None:
