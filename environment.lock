@@ -1,0 +1,25 @@
+version: 1
+recorded_at: '2026-12-24T16:23:57+00:00'
+platform: linux
+python:
+  version: 3.12.14
+  executable: /home/vijay/miniconda3/envs/markerpdf/bin/python
+conda_env: null
+marker_pdf:
+  version: 2.1.0
+  marker_single: null
+pypdfium2:
+  version: 5.10.1
+torch:
+  version: 2.15.0
+  cuda_available: false
+pandoc:
+  version: '3.11'
+  path: /usr/sbin/pandoc
+epubcheck:
+  version: 5.4.0
+  path: /usr/sbin/epubcheck
+gpu:
+  vendor: amd
+  name: AMD Radeon RX 7900 XTX
+  vram_mb: 24560

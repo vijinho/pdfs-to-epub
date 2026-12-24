@@ -257,6 +257,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ocr-backend", default=None, metavar="NAME",
                         help="OCR backend (default: settings.yaml ocr_backend, else 'marker')")
     parser.add_argument("--setup", action="store_true", help="Check + report environment and exit")
+    parser.add_argument("--snapshot", action="store_true",
+                        help="Record the current environment into the lockfile and exit")
+    parser.add_argument("--verify", action="store_true",
+                        help="Diff live environment against the lockfile; exit 0 match / 1 required drift / 2 optional-only drift")
+    parser.add_argument("--verify-restore", action="store_true",
+                        help="Print exact reinstall commands for drifting tools (never modifies anything; refuses mid-run)")
+    parser.add_argument("--lock", type=Path, default=None,
+                        help="Path to environment.lock (default: <repo root>/environment.lock)")
     args = parser.parse_args(argv)
 
     if args.version:
@@ -277,6 +285,60 @@ def main(argv: list[str] | None = None) -> int:
         if optional_missing:
             return 2
         return 0
+
+    if args.snapshot or args.verify or args.verify_restore:
+        from .verify import (
+            LOCKFILE_NAME,
+            load_lock,
+            mid_run_check,
+            probe_environment,
+            restore_commands,
+            verify_environment,
+            write_lock,
+        )
+
+        lock_path = args.lock or (Path(__file__).resolve().parent.parent / LOCKFILE_NAME)
+        if args.snapshot:
+            try:
+                data = probe_environment()
+                write_lock(lock_path, data)
+            except Exception as e:
+                print(f"Error: could not snapshot environment: {e}", file=sys.stderr)
+                return 2
+            print(f"Snapshot recorded: {lock_path}")
+            return 0
+
+        lock = load_lock(lock_path)
+        if not lock:
+            print(f"Error: lockfile missing or unreadable: {lock_path} — run --snapshot first.", file=sys.stderr)
+            return 2
+
+        if args.verify_restore:
+            from .settings import load_settings
+
+            output = None
+            try:
+                output = load_settings().get("output_dir")
+            except Exception:
+                output = None
+            if output:
+                mid = mid_run_check(Path(output))
+                if mid:
+                    print(f"Error: conversion appears in progress in {mid['output_dir']} ({mid['pending']} pending) — refusing to print restore commands.", file=sys.stderr)
+                    return 1
+            for line in restore_commands(lock):
+                print(line)
+            return 0
+
+        result = verify_environment(lock)
+        for m in result["mismatches"]:
+            kind = m["kind"].upper()
+            print(f"[{kind}] {m['key']}: {m['detail']}")
+        if result["status"] == "match":
+            print("Environment matches lockfile.")
+            return 0
+        print(f"Environment drift ({result['status']}): {len(result['mismatches'])} mismatch(es)")
+        return 1 if result["status"] == "drift" else 2
 
     if args.source_dir is None:
         parser.print_help()

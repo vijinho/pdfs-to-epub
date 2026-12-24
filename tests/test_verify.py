@@ -1,0 +1,223 @@
+"""Hermetic tests for the environment snapshot/verify facade (B4).
+
+All probes are monkeypatched; no real hardware or subprocess calls.
+"""
+
+import sys
+import types
+
+import pytest
+
+from pdfs_to_epub import verify
+from pdfs_to_epub.verify import (
+    load_lock,
+    restore_commands,
+    verify_environment,
+    write_lock,
+)
+
+
+@pytest.fixture
+def fake_probes(monkeypatch):
+    """Deterministic environment probes (no hardware access)."""
+    monkeypatch.setattr(verify, "_pkg_version",
+                        lambda name: {"marker-pdf": "1.10.0", "pypdfium2": "4.30.3", "torch": "2.5.0"}.get(name))
+    monkeypatch.setattr(verify, "_which",
+                        lambda name: {"marker_single": "/opt/conda/envs/markerpdf/bin/marker_single",
+                                      "pandoc": "/usr/bin/pandoc",
+                                      "epubcheck": "/usr/local/bin/epubcheck"}.get(name))
+    monkeypatch.setattr(verify, "_pandoc_version", lambda p: "3.1.11" if p else None)
+    monkeypatch.setattr(verify, "_epubcheck_version", lambda p: "5.4.0" if p else None)
+    monkeypatch.setenv("CONDA_DEFAULT_ENV", "markerpdf")
+    stub = types.ModuleType("torch")
+    stub.cuda = types.SimpleNamespace(is_available=lambda: True)
+    monkeypatch.setitem(sys.modules, "torch", stub)
+
+    import pdfs_to_epub.hardware as hw
+    monkeypatch.setattr(hw, "detect_gpu_vendor_and_name", lambda: ("nvidia", "RTX 4090"))
+    monkeypatch.setattr(hw, "detect_vram_mb", lambda: 24564)
+
+
+@pytest.fixture
+def lock_path(tmp_path):
+    p = tmp_path / "environment.lock"
+    return p
+
+
+def _live(tmp_path):
+    """A live snapshot dict matching the fake lock below."""
+    return verify.probe_environment()
+
+
+def _lock_data():
+    return {
+        "version": 1,
+        "recorded_at": "2026-12-24T00:00:00+00:00",
+        "platform": "linux",
+        "python": {"version": sys.version.split()[0], "executable": sys.executable},
+        "conda_env": "markerpdf",
+        "marker_pdf": {"version": "1.10.0", "marker_single": "/opt/conda/envs/markerpdf/bin/marker_single"},
+        "pypdfium2": {"version": "4.30.3"},
+        "torch": {"version": "2.5.0", "cuda_available": True},
+        "pandoc": {"version": "3.1.11", "path": "/usr/bin/pandoc"},
+        "epubcheck": {"version": "5.4.0", "path": "/usr/local/bin/epubcheck"},
+        "gpu": {"vendor": "nvidia", "name": "RTX 4090", "vram_mb": 24564},
+    }
+
+
+def test_write_load_roundtrip(lock_path, fake_probes):
+    data = verify.probe_environment()
+    write_lock(lock_path, data)
+    loaded = load_lock(lock_path)
+    assert loaded["python"]["version"] == data["python"]["version"]
+    assert loaded["conda_env"] == "markerpdf"
+    assert loaded["marker_pdf"]["version"] == "1.10.0"
+    assert loaded["gpu"]["vendor"] == "nvidia"
+
+
+def test_diff_match(lock_path, fake_probes):
+    data = verify.probe_environment()
+    assert verify_environment(data, data)["status"] == "match"
+
+
+def test_diff_required_drift_python(lock_path, fake_probes):
+    lock = _lock_data()
+    live = _live(lock_path.parent)
+    live["python"]["version"] = "3.9.0"
+    out = verify_environment(lock, live)
+    assert out["status"] == "drift"
+    assert any(m["key"] == "python" and m["kind"] == "required" for m in out["mismatches"])
+
+
+def test_diff_required_drift_pandoc_missing(lock_path, fake_probes):
+    lock = _lock_data()
+    live = _live(lock_path.parent)
+    live["pandoc"] = {"version": None, "path": None}
+    out = verify_environment(lock, live)
+    assert out["status"] == "drift"
+
+
+def test_diff_optional_only_partial(lock_path, fake_probes):
+    lock = _lock_data()
+    live = _live(lock_path.parent)
+    live["torch"]["version"] = "2.4.0"
+    live["torch"]["cuda_available"] = False
+    out = verify_environment(lock, live)
+    assert out["status"] == "partial"
+    assert all(m["kind"] == "optional" for m in out["mismatches"])
+
+
+def test_diff_gpu_mismatch_partial(lock_path, fake_probes):
+    lock = _lock_data()
+    live = _live(lock_path.parent)
+    live["gpu"]["name"] = "GTX 1650"
+    out = verify_environment(lock, live)
+    assert out["status"] == "partial"
+    assert any(m["key"] == "gpu" for m in out["mismatches"])
+
+
+def test_diff_conda_mismatch_partial(lock_path, fake_probes):
+    lock = _lock_data()
+    live = _live(lock_path.parent)
+    live["conda_env"] = "other-env"
+    out = verify_environment(lock, live)
+    assert out["status"] == "partial"
+
+
+def test_restore_commands_contains_pins_no_sudo(lock_path, fake_probes):
+    lock = _lock_data()
+    lines = restore_commands(lock)
+    text = "\n".join(lines)
+    assert "pip install --upgrade" in text
+    assert "marker-pdf==1.10.0" in text
+    assert "pypdfium2==4.30.3" in text
+    assert "torch==2.5.0" in text
+    assert "pandoc" in text
+    assert "epubcheck" in text
+    assert "sudo" not in text.lower()
+
+
+def test_mid_run_check(tmp_path):
+    from pdfs_to_epub.progress import set_status
+    out = tmp_path / "out"
+    out.mkdir()
+    set_status(out, "/x/book.pdf", "pending")
+    assert verify.mid_run_check(out) == {"output_dir": str(out), "pending": 1}
+    set_status(out, "/x/book.pdf", "done")
+    assert verify.mid_run_check(out) is None
+
+
+def test_restore_refuses_mid_run(tmp_path, monkeypatch, fake_probes):
+    """--verify-restore exits 1 when .progress.json in the configured output has pending entries."""
+    from pdfs_to_epub.cli import main
+    from pdfs_to_epub.progress import set_status
+
+    out = tmp_path / "out"
+    out.mkdir()
+    set_status(out, "/x/book.pdf", "pending")
+
+    def fake_load_settings():
+        return {"output_dir": str(out)}
+
+    monkeypatch.setattr("pdfs_to_epub.settings.load_settings", fake_load_settings)
+    # snapshot a lockfile at the default path would touch the repo — use --lock
+    lock = tmp_path / "environment.lock"
+    write_lock(lock, _lock_data())
+    rc = main(["--snapshot", "--lock", str(lock)])
+    assert rc == 0
+    pytest.raises(Exception)  # no-op; real check below
+    rc = main(["--verify-restore", "--lock", str(lock)])
+    assert rc == 1
+
+
+def test_snapshot_writes_lock_via_cli(tmp_path, fake_probes):
+    from pdfs_to_epub.cli import main
+
+    lock = tmp_path / "environment.lock"
+    rc = main(["--snapshot", "--lock", str(lock)])
+    assert rc == 0
+    loaded = load_lock(lock)
+    assert loaded["conda_env"] == "markerpdf"
+    assert loaded["marker_pdf"]["version"] == "1.10.0"
+    assert loaded["torch"]["version"] == "2.5.0"
+
+
+def test_verify_missing_lock_errors(tmp_path):
+    from pdfs_to_epub.cli import main
+
+    lock = tmp_path / "environment.lock"
+    rc = main(["--verify", "--lock", str(lock)])
+    assert rc == 2
+
+
+def test_verify_matches_exit_zero(tmp_path, fake_probes):
+    from pdfs_to_epub.cli import main
+
+    lock = tmp_path / "environment.lock"
+    write_lock(lock, _lock_data())
+    rc = main(["--verify", "--lock", str(lock)])
+    assert rc == 0
+
+
+def test_verify_drift_exit_one(tmp_path, monkeypatch, fake_probes):
+    from pdfs_to_epub.cli import main
+
+    lock = tmp_path / "environment.lock"
+    write_lock(lock, _lock_data())
+    # drift python
+    monkeypatch.setattr(verify, "_pkg_version", lambda name: {"marker-pdf": "1.10.0", "pypdfium2": "4.30.3", "torch": "2.5.0"}.get(name))
+    monkeypatch.setattr(sys, "version", "3.9.9 (fake)")
+    rc = main(["--verify", "--lock", str(lock)])
+    assert rc == 1
+
+
+def test_verify_restore_prints_no_sudo(tmp_path, fake_probes, capsys):
+    from pdfs_to_epub.cli import main
+
+    lock = tmp_path / "environment.lock"
+    write_lock(lock, _lock_data())
+    rc = main(["--verify-restore", "--lock", str(lock)])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "pip install --upgrade" in out
+    assert "sudo" not in out.lower()
