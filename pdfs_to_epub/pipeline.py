@@ -14,6 +14,7 @@ Usage:
 import logging
 import os
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from .epub import make_epub
@@ -131,6 +132,115 @@ def run_pipeline(
     }
 
 
+# ── Pipeline stage chain (D8) ──────────────────────────────────────────
+# A pipeline is a composable list of stages; "ocr-only" composes [OcrStage]
+# (the GUI's path) and "full" composes [OcrStage, MetadataStage, EpubStage].
+# The pipeline flag selects the chain instead of branching inline.
+
+@dataclass
+class StageContext:
+    """Mutable carry object threaded through the stage chain."""
+
+    pdf_path: Path
+    output_dir: Path
+    parallel: int
+    dpi: int
+    detector_batch_size: int
+    cpu_cores: int
+    backend: object = None
+    progress_cb: object = None
+    md_file: Path | None = None
+    epub_file: Path | None = None
+    ocr_result: Path | None = None
+    metadata: dict | None = None
+
+
+class _OcrFailed(Exception):
+    """Internal control flow: the OCR backend returned None."""
+
+
+class OcrStage:
+    """OCR → Markdown (backend dispatch, unchanged)."""
+
+    def __call__(self, ctx: StageContext) -> None:
+        base = ctx.pdf_path.stem
+        mdc_dir = ctx.output_dir / base
+        mdc_dir.mkdir(parents=True, exist_ok=True)
+
+        logger.info(
+            "OCR: %s (DPI=%d, workers=%d, CPU cores=%d)",
+            ctx.pdf_path.name, ctx.dpi, ctx.parallel, ctx.cpu_cores,
+        )
+        result = _backend(ctx.backend).run(
+            ctx.pdf_path,
+            mdc_dir,
+            parallel=ctx.parallel,
+            dpi=ctx.dpi,
+            detector_batch_size=ctx.detector_batch_size,
+            cpu_cores=ctx.cpu_cores,
+            keep_alive=True,
+            progress_cb=ctx.progress_cb,
+        )
+        if result is None:
+            logger.error("OCR failed for %s", ctx.pdf_path.name)
+            raise _OcrFailed(ctx.pdf_path.name)
+
+        logger.info("OCR complete: %s", base + ".md")
+        ctx.ocr_result = result
+
+
+class MetadataStage:
+    """Step 2 — YAML front-matter injection from PDF metadata."""
+
+    def __call__(self, ctx: StageContext) -> None:
+        logger.info("Step 2: Extracting metadata...")
+        metadata = extract_pdf_meta(ctx.pdf_path)
+        inject_metadata(ctx.md_file, metadata)
+        logger.info("Metadata injected: title=%s", metadata.get("title", "N/A"))
+        ctx.metadata = metadata
+
+
+class EpubStage:
+    """Step 3 — EPUB generation (failures logged, conversion continues)."""
+
+    def __call__(self, ctx: StageContext) -> None:
+        logger.info("Step 3: Generating EPUB...")
+        try:
+            make_epub(ctx.md_file, ctx.epub_file, use_resource_path=True)
+            logger.info("EPUB generated: %s", ctx.epub_file.name)
+        except Exception as e:
+            logger.warning("EPUB generation failed for %s: %s", ctx.pdf_path.stem, e)
+            # Continue anyway
+
+
+#: Stage lists by pipeline mode (mirrors the backend Strategy pattern).
+OCR_ONLY_CHAIN = (OcrStage,)
+FULL_CHAIN = (OcrStage, MetadataStage, EpubStage)
+
+
+def _make_ctx(pdf_path, output_dir, parallel, dpi, detector_batch_size, cpu_cores,
+              backend=None, progress_cb=None) -> StageContext:
+    base = pdf_path.stem
+    return StageContext(
+        pdf_path=pdf_path,
+        output_dir=output_dir,
+        parallel=parallel,
+        dpi=dpi,
+        detector_batch_size=detector_batch_size,
+        cpu_cores=cpu_cores,
+        backend=backend,
+        progress_cb=progress_cb,
+        md_file=output_dir / base / base / f"{base}.md",
+        epub_file=pdf_path.parent / base / f"{base}.epub",
+    )
+
+
+def _run_stages(ctx: StageContext, chain) -> StageContext:
+    for stage_cls in chain:
+        stage_cls()(ctx)
+    return ctx
+
+
 def run_single_pdf(
     pdf_path: Path,
     output_dir: Path,
@@ -141,7 +251,7 @@ def run_single_pdf(
     progress_cb=None,
     backend=None,
 ) -> dict | None:
-    """Run OCR on a single PDF file.
+    """Run OCR on a single PDF via the OCR-only chain.
 
     Args:
         pdf_path: Path to the input PDF.
@@ -155,29 +265,13 @@ def run_single_pdf(
     Returns:
         Dictionary with result or None if failed.
     """
-    base = pdf_path.stem
-    mdc_dir = output_dir / base
-    mdc_dir.mkdir(parents=True, exist_ok=True)
-
-    logger.info("OCR: %s (DPI=%d, workers=%d, CPU cores=%d)", pdf_path.name, dpi, parallel, cpu_cores)
-
-    result = _backend(backend).run(
-        pdf_path,
-        mdc_dir,
-        parallel=parallel,
-        dpi=dpi,
-        detector_batch_size=detector_batch_size,
-        cpu_cores=cpu_cores,
-        keep_alive=True,
-        progress_cb=progress_cb,
-    )
-
-    if result is None:
-        logger.error("OCR failed for %s", pdf_path.name)
+    ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, detector_batch_size,
+                    cpu_cores, backend=backend, progress_cb=progress_cb)
+    try:
+        _run_stages(ctx, OCR_ONLY_CHAIN)
+    except _OcrFailed:
         return None
-
-    logger.info("OCR complete: %s", base + ".md")
-    return {"success": True, "path": result}
+    return {"success": True, "path": ctx.ocr_result}
 
 
 def run_full_pipeline(
@@ -190,12 +284,7 @@ def run_full_pipeline(
     pipeline: str = "full",
     backend=None,
 ) -> dict:
-    """Run the full pipeline for a single PDF.
-
-    Steps:
-      1. OCR → Markdown
-      2. Metadata injection (YAML front matter)
-      3. EPUB generation
+    """Run the full pipeline for a single PDF: OCR → metadata → EPUB.
 
     Args:
         pdf_path: Path to the input PDF.
@@ -208,50 +297,20 @@ def run_full_pipeline(
     Returns:
         Dictionary with conversion details.
     """
-    base = pdf_path.stem
-    md_file = output_dir / base / base / f"{base}.md"
-    epub_file = pdf_path.parent / base / f"{base}.epub"
-    epub_file.parent.mkdir(parents=True, exist_ok=True)
+    ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, detector_batch_size,
+                    cpu_cores, backend=backend)
+    ctx.epub_file.parent.mkdir(parents=True, exist_ok=True)
 
-    # Step 1: OCR
-    logger.info("Step 1: OCR with marker_single (DPI=%d, batch=%d)", dpi, detector_batch_size)
-
-    result = _backend(backend).run(
-        pdf_path,
-        output_dir / base,
-        parallel=parallel,
-        dpi=dpi,
-        detector_batch_size=detector_batch_size,
-        cpu_cores=cpu_cores,
-        keep_alive=True,
-    )
-
-    if result is None:
-        logger.error("OCR failed for %s", pdf_path.name)
+    chain = FULL_CHAIN if pipeline == "full" else (OcrStage, MetadataStage)
+    try:
+        _run_stages(ctx, chain)
+    except _OcrFailed:
         return {"success": False, "error": "OCR failed"}
-
-    logger.info("OCR complete: %s", base + ".md")
-
-    # Step 2: Metadata injection
-    logger.info("Step 2: Extracting metadata...")
-    metadata = extract_pdf_meta(pdf_path)
-    inject_metadata(md_file, metadata)
-    logger.info("Metadata injected: title=%s", metadata.get("title", "N/A"))
-
-    # Step 3: EPUB generation
-    if pipeline == "full":
-        logger.info("Step 3: Generating EPUB...")
-        try:
-            make_epub(md_file, epub_file, use_resource_path=True)
-            logger.info("EPUB generated: %s", epub_file.name)
-        except Exception as e:
-            logger.warning("EPUB generation failed for %s: %s", base, e)
-            # Continue anyway
 
     return {
         "success": True,
-        "md_file": str(md_file.relative_to(output_dir)),
-        "epub_file": str(epub_file.name),
+        "md_file": str(ctx.md_file.relative_to(output_dir)),
+        "epub_file": ctx.epub_file.name,
     }
 
 
