@@ -135,6 +135,8 @@ def make_epub(
         "--toc",
         f"--toc-depth={toc_depth}",
         f"--split-level={split_level}",
+        # Default language tag; a front-matter `lang:` in the markdown overrides this.
+        "--metadata", "lang:en",
     ]
     if use_resource_path:
         # Let pandoc find images next to the Markdown
