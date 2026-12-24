@@ -52,7 +52,7 @@ def _fake_hw(monkeypatch):
 
 
 def _no_epubs(monkeypatch):
-    monkeypatch.setattr(cli, "_make_epub_bg", lambda md, epub: MagicMock(wait=lambda *a, **k: 0, returncode=0))
+    monkeypatch.setattr(cli, "_make_epub_bg", lambda md, epub, strict_epub=False: MagicMock(wait=lambda *a, **k: 0, returncode=0))
 
 
 def test_dry_run_json_summary(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):

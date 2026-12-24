@@ -95,6 +95,25 @@ def ensure_marker_single() -> bool:
     return False
 
 
+def _parse_page_progress(line: str):
+    """Parse a marker_single log line into a 0..1 progress fraction, or None.
+
+    marker_single (Surya) logs page tokens like "3/12". Any line matching
+    "<n>/<m>" with n<=m counts; the value is clamped to [0, 1].
+    """
+    import re
+    m = re.search(r"(\d+)\s*/\s*(\d+)", line)
+    if not m:
+        return None
+    try:
+        n, total = int(m.group(1)), int(m.group(2))
+    except ValueError:
+        return None
+    if total <= 0:
+        return None
+    return min(1.0, n / total)
+
+
 def run_marker_single(
     pdf_path: Path,
     output_dir: Path,
@@ -103,6 +122,7 @@ def run_marker_single(
     detector_batch_size: int,
     cpu_cores: Optional[int] = None,
     keep_alive: bool = True,
+    progress_cb=None,
 ) -> Optional[Path]:
     """Run marker_single on a single PDF file.
 
@@ -114,6 +134,8 @@ def run_marker_single(
         detector_batch_size: Number of pages per detection batch.
         cpu_cores: Number of CPU cores for CPU fallback.
         keep_alive: Whether to keep the inference engine alive after OCR.
+        progress_cb: Optional callable(fraction) — called with a 0..1 progress
+            estimate each time a "i/n" page token is parsed (monotonic).
 
     Returns:
         Path to the generated Markdown file, or None if OCR failed.
@@ -154,27 +176,54 @@ def run_marker_single(
 
     logger.info("Running marker_single: %s", " ".join(cmd))
 
+    proc = None
     try:
-        result = subprocess.run(
+        import threading
+
+        proc = subprocess.Popen(
             cmd,
             env=env,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             text=True,
-            timeout=3600,  # 1 hour timeout per PDF
+            errors="replace",
         )
 
-        if result.returncode != 0:
-            error = result.stderr.strip()
-            if not error:
-                error = result.stdout.strip()
+        output_lines = []
+        last_fraction = [0.0]
 
-            logger.warning("marker_single exit code %d: %s", result.returncode, error)
+        def _reader_thread():
+            try:
+                for line in proc.stdout:
+                    output_lines.append(line)
+                    if progress_cb is not None:
+                        frac = _parse_page_progress(line)
+                        if frac is not None and frac > last_fraction[0]:
+                            last_fraction[0] = frac
+                            try:
+                                progress_cb(frac)
+                            except Exception:
+                                pass
+            finally:
+                pass
+
+        t = threading.Thread(target=_reader_thread, daemon=True)
+        t.start()
+        try:
+            proc.wait(timeout=3600)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            logger.warning("marker_single timed out after 1 hour for %s", pdf_path.name)
+            return None
+        t.join(timeout=5)
+
+        output = "".join(output_lines)
+        if proc.returncode != 0:
+            logger.warning("marker_single exit code %d: %s", proc.returncode, output.strip())
             return None
 
         logger.info("marker_single succeeded for %s", pdf_path.name)
-    except subprocess.TimeoutExpired:
-        logger.warning("marker_single timed out after 1 hour for %s", pdf_path.name)
-        return None
     except FileNotFoundError:
         logger.error("Error: marker_single executable not found")
         return None

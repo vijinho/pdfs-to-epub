@@ -161,10 +161,13 @@ def _wait_for_window(window_end_hour: int, dry_run: bool, count: int, total: int
     time.sleep(wait_secs)
 
 
-def _make_epub_bg(md_file: Path, epub_file: Path) -> subprocess.Popen:
+def _make_epub_bg(md_file: Path, epub_file: Path, strict_epub: bool = False) -> subprocess.Popen:
     """Launch a background EPUB job (non-blocking)."""
+    cmd = [sys.executable, "-m", "pdfs_to_epub.epub", str(md_file), "--output", str(epub_file)]
+    if strict_epub:
+        cmd.append("--strict-epub")
     return subprocess.Popen(
-        [sys.executable, "-m", "pdfs_to_epub.epub", str(md_file), "--output", str(epub_file)],
+        cmd,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -195,6 +198,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--verbose", "-v", action="store_true", help="Print extra debug output")
     parser.add_argument("--version", "-V", action="store_true", help="Print the version and exit")
     parser.add_argument("--json", action="store_true", help="Emit a machine-readable JSON summary to stdout")
+    parser.add_argument("--strict-epub", action="store_true", help="Fail the EPUB job if epubcheck reports ERROR/FATAL")
     args = parser.parse_args(argv)
 
     if args.version:
@@ -235,6 +239,7 @@ def main(argv: list[str] | None = None) -> int:
     detector_batch_size = args.detector_batch_size or (int(env_batch) if env_batch else None) or settings.get("detector_batch_size") or hw_batch
     dpi = args.dpi if args.dpi is not None else (settings.get("dpi") or 96)
     keep_markdown = settings.get("keep_markdown", True)
+    strict_epub = bool(settings.get("strict_epub", False)) or bool(args.strict_epub)
 
     # Thread counts — respect existing env vars, otherwise use all cores
     for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
@@ -342,7 +347,7 @@ def main(argv: list[str] | None = None) -> int:
             set_status(output, key, "done")
             per_pdf.append({"pdf": rel_path, "status": "skipped"})
             _print(f"  [SKIPPED] {rel_path}")
-            epub_procs.append(_make_epub_bg(Path(md_file), Path(epub_file)))
+            epub_procs.append(_make_epub_bg(Path(md_file), Path(epub_file), strict_epub))
             continue
 
         if status == "failed":
@@ -359,7 +364,7 @@ def main(argv: list[str] | None = None) -> int:
         set_status(output, key, "done")
         per_pdf.append({"pdf": rel_path, "status": "converted"})
         _print(f"  [CONVERT] {rel_path}")
-        epub_procs.append(_make_epub_bg(Path(md_file), Path(epub_file)))
+        epub_procs.append(_make_epub_bg(Path(md_file), Path(epub_file), strict_epub))
         generated_markdowns.append(Path(md_file))
 
     # Wait for background EPUB jobs

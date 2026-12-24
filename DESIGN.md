@@ -44,7 +44,7 @@ PDFs are processed **serially** to keep GPU memory predictable.
 
 | Aspect | CLI | GUI |
 |--------|-----|-----|
-| Output layout | Markdown in `<output>/<subdir>/<base>/<base>.md` (or `<source>/output/...` by default); EPUB next to Markdown (explicit output) or next to source PDF (default) | Markdown in `<output>/<base>/<base>/<base>.md` (flattened); EPUB in `<base>/` subfolder next to source PDF |
+| Output layout | Markdown in `<output>/<subdir>/<base>/<base>.md` (or `<source>/output/...` by default); EPUB next to Markdown (explicit output) or next to source PDF (default) | Markdown in `<output>/<base>/<base>/<base>.md` (flattened); EPUB next to source PDF (explicit output: the output folder) |
 | EPUB job | Background process | Synchronous inside the worker thread |
 | Window pause | Active (`wait_for_window`, sleeps until the window next opens) | Warning dialog when outside the window (no sleep) |
 | Settings persistence | `settings.yaml` (shared with the GUI) | YAML file (`settings.yaml`) |
@@ -155,6 +155,7 @@ else:
 - Options: read Markdown as GitHub-flavored Markdown, write EPUB3, with a table of contents (depth 2) and one chapter per top-level heading.
 - Optional `epubcheck` validation reports warnings as `[EPUB ⚠]`.
 - Errors are logged but do not abort the entire pipeline.
+- `--strict-epub` (CLI flag / `strict_epub` setting) makes epubcheck ERROR/FATAL lines fail the EPUB job instead.
 
 ### Error handling
 
@@ -189,7 +190,7 @@ else:
 
 <!-- GUI (flattened, no subfolder preservation) -->
 <output_dir>/book/book/book.md  (intermediate)
-<source_dir>/book/book.epub      (subfolder next to source PDF)
+<source_dir>/book.epub           (next to source PDF; explicit output: <output_dir>/book/book.epub)
 ```
 
 ### CLI-specific design (`pdfs_to_epub/cli.py`)
@@ -247,7 +248,7 @@ after the loop:
   print summary (or --json: emit JSON summary to stdout, human output suppressed; warnings stay on stderr)
 ```
 
-**Background EPUB jobs** (Python): the CLI launches `python3 -m pdfs_to_epub.epub <md> --output <epub> &` per PDF and waits for them after the loop (tolerating failures).
+**Background EPUB jobs** (both CLI and GUI): each PDF that converted launches `python3 -m pdfs_to_epub.epub <md> --output <epub>` as a subprocess (with `--strict-epub` when the strict setting/flag is on). The worker waits for the jobs after the loop (tolerating failures) and logs each `[EPUB ✓]` / `[EPUB ✗]`.
 
 **Command-line interface:**
 
@@ -309,8 +310,9 @@ App starts → MainWindow with:
     of them if no selection — back to the queue; status reset to pending)
   - log console (a text area, hideable)
   → start ConversionWorker (a background thread)
-      → emits signals to the UI (log, progress, status)
-      → completes → summary line in the log; intermediate Markdown deleted unless keep_markdown is set
+      → emits signals to the UI (log, per-file progress, status)
+      → completes → waits for background EPUB jobs → summary line in the log;
+        intermediate Markdown deleted unless keep_markdown is set
 ```
 
 **Entry sequence:**
@@ -339,7 +341,7 @@ for each PDF (indexed):
   base = the PDF's filename without extension
   out_dir = output_dir / base                # the GUI FLATTENS subfolders
   md_file = out_dir / base / "<base>.md"     # nested twice: <output>/<base>/<base>/<base>.md
-  epub_file = the PDF's folder / base / "<base>.epub"  # EPUB in a <base> subfolder next to the source PDF
+  epub_file = the PDF's folder / "<base>.epub"  # next to source PDF (explicit output: output folder)
 
   if Markdown file exists:
     skipped count += 1   # the GUI skips entirely — no EPUB rebuild (the CLI rebuilds)
@@ -347,6 +349,8 @@ for each PDF (indexed):
     t0 = current time
     try:
       result = run OCR (marker_single) on the PDF
+        (progress callback emits file_progress(filename, fraction) as page
+         tokens are parsed from marker_single's output)
     on failure:
       result = none; reason = the error message
     elapsed = current time - t0
@@ -354,7 +358,8 @@ for each PDF (indexed):
       converted count += 1
       set status "done"
       inject PDF metadata
-      build the EPUB  # SYNCHRONOUS in the worker thread
+      build the EPUB  # background subprocess (python3 -m pdfs_to_epub.epub),
+                      # waited for after the loop, like the CLI
     else:
       failed count += 1
       reason = reason or "OCR failed (no result)"
@@ -362,6 +367,7 @@ for each PDF (indexed):
     emit file_done(filename, success, elapsed)
     emit failed(filename, reason)  # only on failure
   emit overall_progress(index+1, total)
+wait for the background EPUB jobs (tolerating failures)
 emit finished(converted, skipped, failed)
 ```
 
@@ -371,7 +377,8 @@ emit finished(converted, skipped, failed)
 - The worker holds a `_pause` event; the UI sets/clears it via `pause()` / `resume()`.
 
 **Progress tracking / ETA / failures:**
-- The worker records per-file elapsed seconds and emits `file_done(path, ok, elapsed)`; the GUI keeps the last 5 durations and computes remaining time as `avg × remaining` (shown in the ETA label next to the overall bar). With no completed file yet the label shows "ETA: —".
+- The worker records per-file elapsed seconds and emits `file_done(path, ok, elapsed)`. The GUI keeps the last 5 durations and computes remaining time as `avg × remaining` via `pdfs_to_epub/eta.py` (`eta_seconds` / `format_eta`, unit-tested), shown in the ETA label next to the overall bar. With no completed file yet the label shows "ETA: —".
+- Per-file progress: `run_marker_single` streams marker_single's output; every page token (`"i/n"`) parses to a 0..1 fraction, which the worker emits as `file_progress(path, fraction)` (monotonic). The GUI per-file bar follows this signal.
 - Per-file items in the queue list are color-coded (queued muted, active amber, done green, failed red).
 - Failed files are shown in a separate Failed listing with their reason; "Re-queue Failed" resets their status to `pending` in `.progress.json` and returns them to the queue (the worker retries pending/failed files).
 
@@ -389,7 +396,7 @@ emit finished(converted, skipped, failed)
 - GUI: status is set to `done` after OCR + metadata + EPUB (synchronous). CLI: status is set to `done` after OCR + metadata (EPUB job launched in background) — EPUB failure is not tracked by the progress file.
 - The progress file is per output folder, not per run — a fresh run in the same output folder resumes from the same file.
 
-**Key difference from the CLI:** the worker runs synchronously — EPUB generation is not spawned as a background process, so the log stays ordered and the progress bar reflects completion accurately.
+**Key difference from the CLI:** the GUI adds pause/resume, its own progress signals, and the Failed listing; both spawn background EPUB jobs and wait for them at the end.
 
 **Settings dialog:**
 

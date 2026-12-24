@@ -16,6 +16,18 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- GUI: background EPUB jobs — the worker spawns `python3 -m pdfs_to_epub.epub` per PDF (like the CLI) and waits for them after the loop, logging each `[EPUB ✓]` / `[EPUB ✗]`. Strict EPUB failures are surfaced the same way.
+- GUI: per-file progress — `run_marker_single` streams marker_single's output; each page token parses to a 0..1 fraction emitted as a `file_progress` signal, driving the per-file bar.
+- CLI: `--strict-epub` flag (and `strict_epub` setting) — epubcheck ERROR/FATAL lines fail the EPUB job instead of being logged as warnings.
+- ETA: `pdfs_to_epub/eta.py` — rolling-average ETA + formatting, unit-tested; GUI uses it instead of the inline math.
+- `pdfs_to_epub/pipeline.py` main now uses argparse (was hand-rolled argv parsing).
+- `metadata.py` is the single source of PDF metadata extraction; `extract_pdf_meta.py` is a thin YAML-printing shim. Dead `figures.json` sidecar dropped.
+- GUI EPUB path uses the shared `epub_path_for` rule (explicit output → output folder; default → next to source PDF).
+- Tests: pandoc-backed golden test for sanitize_markdown → make_epub (integration-gated); real ETA tests.
+- Docs: `docs/USER-GUIDE.md` (batch conversion, GUI usage, troubleshooting FAQ).
+- Docs: DESIGN.md/README.md updated for all of the above.
+
+
 - Docs: DESIGN.md rewritten as English pseudo-code; CLI design section updated to current behavior (settings-based window, recursive Markdown layout, dry-run, background EPUB jobs for already-converted files). AGENTS.md: new rules — DESIGN.md must stay pseudo-code, and CLI/GUI changes must update DESIGN.md in the same change.
 
 ## v1.3.0 — tagged v1.3.0 (stable branch) (2026-12-24)

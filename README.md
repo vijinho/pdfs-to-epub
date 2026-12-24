@@ -65,7 +65,7 @@ sudo apt-get install epubcheck
 ./launch-gui.sh
 ```
 
-Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…), press Convert, and watch progress bars and a log console (hidden by default — click "Show Log"). EPUBs are saved in a `<base>/` subfolder next to the source PDFs.
+Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…), press Convert, and watch progress bars and a log console (hidden by default — click "Show Log"). EPUBs are saved next to the source PDFs (explicit output folder: inside it).
 
 Settings persist to `settings.yaml` (dialog): "Run During Set Hours?" (unchecked by default; Start/Stop Hour rows hidden when unchecked), parallel workers, detector batch size, DPI, output folder, save logs (Log file row appears only when "Save logs:" is checked), keep intermediary markdown (default checked), sans/mono font with live preview, and dark/light theme via the header toggle (`☀ Light` / `🌙 Dark`).
 
@@ -105,6 +105,7 @@ auto-detection. The default settings file is `~/.config/pdfs-to-epub/settings.ya
 | `--verbose` | Print extra debug output (env vars, per-PDF actions) | — |
 | `--version` | Print the version and exit | — |
 | `--json` | Emit a machine-readable JSON summary (`total`/`converted`/`skipped`/`failed`/`window_count` + per-PDF status + failures) to stdout; human output suppressed, warnings to stderr | — |
+| `--strict-epub` | Fail the EPUB job if epubcheck reports ERROR/FATAL (also via `strict_epub` in settings.yaml) | off |
 | `--help` | Show help (including debug info) | — |
 
 ```bash
@@ -118,7 +119,7 @@ pdfs-to-epub --parallel 4 --detector-batch-size 32 --dpi 120 /path/to/pdfs
 ## Output layout
 
 - **Markdown** → `<output>/<subfolders>/<base>/<base>.md` (images alongside; CLI preserves source subfolders, GUI flattens).
-- **EPUB** → CLI: next to the Markdown (explicit output) or next to the source PDF (default). GUI: `<base>/` subfolder next to the source PDF.
+- **EPUB** → CLI: next to the Markdown (explicit output) or next to the source PDF (default). GUI: same rule as the CLI.
 - **`.progress.json`** → `<output_dir>/.progress.json` — per-PDF status (`pending`/`done`/`failed`), keyed by absolute PDF path. Shared by CLI and GUI; resume skips `done`, retries `failed`/`pending`.
 - PDFs already converted (matching `.md`) are skipped. CLI still rebuilds the EPUB on skip; GUI skips entirely.
 - Intermediary Markdown created this run is deleted when `keep_markdown` is false — CLI and GUI.
@@ -212,6 +213,10 @@ Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between stable versions are 
 ## Design reference
 
 See [DESIGN.md](DESIGN.md) — a unified design reference covering both implementations, written in plain English pseudo-code (no programming language).
+
+## Guides
+
+See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) — batch conversion, GUI usage, troubleshooting FAQ.
 
 ## Author
 

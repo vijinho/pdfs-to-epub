@@ -131,6 +131,7 @@ def run_single_pdf(
     dpi: int,
     detector_batch_size: int,
     cpu_cores: int,
+    progress_cb=None,
 ) -> Optional[dict]:
     """Run OCR on a single PDF file.
 
@@ -141,6 +142,7 @@ def run_single_pdf(
         dpi: OCR/resolution DPI.
         detector_batch_size: Number of pages per detection batch.
         cpu_cores: Number of CPU cores for CPU fallback.
+        progress_cb: Optional callable(fraction) — page-progress estimate.
 
     Returns:
         Dictionary with result or None if failed.
@@ -159,6 +161,7 @@ def run_single_pdf(
         detector_batch_size,
         cpu_cores,
         keep_alive=True,
+        progress_cb=progress_cb,
     )
 
     if result is None:
@@ -247,8 +250,8 @@ def main(argv: List[str] = None) -> int:
     """Entry point for the command-line tool.
 
     Usage:
-        python3 -m pdfs_to_epub.pipeline --source /path/to/pdfs --output /path/to/output
-        python3 -m pdfs_to_epub.pipeline --pipeline ocr-only --source /path/to/pdfs --output /path/to/output
+        python3 -m pdfs_to_epub.pipeline --source DIR --output DIR
+        python3 -m pdfs_to_epub.pipeline --pipeline ocr-only --source DIR --output DIR
 
     Args:
         argv: Command-line arguments (defaults to sys.argv).
@@ -256,63 +259,41 @@ def main(argv: List[str] = None) -> int:
     Returns:
         Exit code (0 for success, non-zero for failure).
     """
-    global pipeline
+    import argparse
 
-    source_dir = Path(".")
-    output_dir = Path(".")
-    parallel = 4
-    dpi = 96
-    detector_batch_size = 64
-    pipeline = "full"
-
-    # Parse arguments
-    args = sys.argv[1:] if argv is None else argv
-    i = 0
-    while i < len(args):
-        if args[i] == "--source" and i + 1 < len(args):
-            source_dir = Path(args[i + 1])
-            i += 2
-        elif args[i] == "--output" and i + 1 < len(args):
-            output_dir = Path(args[i + 1])
-            i += 2
-        elif args[i] == "--parallel":
-            parallel = int(args[i + 1])
-            i += 2
-        elif args[i] == "--dpi":
-            dpi = int(args[i + 1])
-            i += 2
-        elif args[i] == "--detector-batch-size":
-            detector_batch_size = int(args[i + 1])
-            i += 2
-        elif args[i] == "--pipeline":
-            pipeline = args[i + 1]
-            i += 2
-        elif args[i] == "--help" or args[i] == "-h":
-            print(__doc__)
-            return 0
-        elif args[i].startswith("--"):
-            print(f"Unknown option: {args[i]}")
-            return 1
-        else:
-            print(f"Unknown positional argument: {args[i]}")
-            return 1
+    parser = argparse.ArgumentParser(
+        description="Convert PDFs to Markdown + EPUB books.",
+        epilog="Example: pdfs-to-epub.pipeline --source ./samples --output ./output",
+    )
+    parser.add_argument("--source", type=Path, default=Path("."),
+                        help="Source directory containing the PDFs")
+    parser.add_argument("--output", type=Path, default=Path("."),
+                        help="Output directory for Markdown files")
+    parser.add_argument("--parallel", type=int, default=4,
+                        help="Inference workers (0 = auto)")
+    parser.add_argument("--dpi", type=int, default=96, help="OCR DPI")
+    parser.add_argument("--detector-batch-size", type=int, default=64,
+                        help="Detector batch size")
+    parser.add_argument("--pipeline", choices=("full", "ocr-only"), default="full",
+                        help="full = OCR + metadata + EPUB; ocr-only = OCR only")
+    args = parser.parse_args(argv)
 
     # Ensure output directory exists
-    output_dir.mkdir(parents=True, exist_ok=True)
+    args.output.mkdir(parents=True, exist_ok=True)
 
     # Validate source directory
-    if not source_dir.exists():
-        print(f"Error: Source directory '{source_dir}' does not exist.")
+    if not args.source.exists():
+        print(f"Error: Source directory '{args.source}' does not exist.", file=sys.stderr)
         return 1
 
     # Run the pipeline
     results = run_pipeline(
-        source_dir,
-        output_dir,
-        parallel,
-        dpi,
-        detector_batch_size,
-        pipeline=pipeline,
+        args.source,
+        args.output,
+        args.parallel,
+        args.dpi,
+        args.detector_batch_size,
+        pipeline=args.pipeline,
     )
 
     # Print summary

@@ -39,6 +39,42 @@ def extract_pdf_meta(pdf_path: Path) -> dict:
     return metadata
 
 
+def parse_pdf_date(meta: dict) -> str:
+    """Return an ISO date from PDF metadata (CreationDate/ModDate), else ''."""
+    for key in ("creationdate", "moddate"):
+        v = meta.get(key)
+        if v:
+            m = re.match(r"D:(\d{4})(\d{2})(\d{2})", str(v))
+            if m:
+                return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    return ""
+
+
+def front_matter_for(pdf_path: Path, metadata: dict | None = None) -> dict:
+    """Build the YAML front-matter dict for a PDF (shared by inject_metadata
+    and the standalone extract_pdf_meta helper).
+
+    Title fallback: PDF metadata title → filename stem → "Untitled".
+    Date: CreationDate/ModDate when parseable, else today.
+    """
+    pdf_path = Path(pdf_path)
+    if metadata is None:
+        metadata = extract_pdf_meta(pdf_path)
+    stem = pdf_path.stem
+    title = metadata.get("title") or stem.replace("_", " ").replace("-", " ") or "Untitled"
+    title = _clean_text(title)
+    front = {"title": title, "lang": "en"}
+    date = parse_pdf_date(metadata) or date.today().isoformat()
+    front["date"] = date
+    for key in ("author", "subject", "creator"):
+        value = metadata.get(key)
+        if value and str(value).strip():
+            v = _clean_text(value)
+            if v:
+                front[key] = v
+    return front
+
+
 def _clean_text(value: str) -> str:
     """Strip raw OCR markup from a metadata string.
 
@@ -92,9 +128,8 @@ def inject_metadata(md_file: Path, metadata: dict) -> None:
                 front_matter[key] = value
     header = "---\n" + yaml.safe_dump(front_matter, allow_unicode=True) + "---\n\n"
 
-    # Sidecar files next to the Markdown (kept for compatibility)
+    # Sidecar next to the Markdown (kept for compatibility)
     (md_file.parent / "meta.json").write_text(json.dumps(metadata), encoding="utf-8")
-    (md_file.parent / "figures.json").write_text("[]", encoding="utf-8")
 
     existing = md_file.read_text(encoding="utf-8", errors="replace") if md_file.exists() else ""
     # Strip XML-invalid control characters so Pandoc/epubcheck don't fail

@@ -65,7 +65,7 @@ def test_inject_metadata_writes_sidecars(tmp_path):
     md.write_text("content\n")
     inject_metadata(md, {"title": "T"})
     assert (md.parent / "meta.json").exists()
-    assert (md.parent / "figures.json").exists()
+    assert not (md.parent / "figures.json").exists()
 
 
 def test_inject_metadata_cleans_markup_in_title(tmp_path):

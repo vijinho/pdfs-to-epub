@@ -99,6 +99,7 @@ def make_epub(
     use_resource_path: bool = True,
     toc_depth: int = 2,
     split_level: int = 1,
+    strict_epub: bool = False,
 ) -> tuple[bool, list[str]]:
     """Convert a Markdown file to EPUB3 using Pandoc.
 
@@ -108,6 +109,8 @@ def make_epub(
         use_resource_path: Whether to include the image folder as a resource path.
         toc_depth: Maximum depth of the TOC (1 or 2).
         split_level: Maximum heading level to split chapters at.
+        strict_epub: If True, epubcheck ERROR/FATAL lines make the build fail.
+            Default False — epubcheck findings are logged as warnings.
 
     Returns:
         Tuple of (success: bool, messages: list of log messages).
@@ -184,21 +187,30 @@ def make_epub(
         return False, messages
 
     # Optionally validate with epubcheck. Epubcheck complaints are non-fatal
-    # once the EPUB was generated — surface them as warnings and ignore the
-    # outcome, so epubcheck ERROR/FATAL lines never fail or flag the build.
+    # by default — surface them as warnings and ignore the outcome. With
+    # strict_epub, ERROR/FATAL lines make the build fail loudly.
+    epubcheck_errors: list[str] = []
     if result.returncode == 0 and shutil.which("epubcheck"):
         try:
-            result = subprocess.run(
+            ec = subprocess.run(
                 ["epubcheck", str(epub_file)],
                 capture_output=True,
                 text=True,
                 timeout=60,
             )
-            for line in (result.stdout + result.stderr).splitlines():
+            for line in (ec.stdout + ec.stderr).splitlines():
                 if line.strip():
                     logger.warning(f"epubcheck: {line}")
+                    if strict_epub and re.search(r"\b(ERROR|FATAL)\b", line):
+                        epubcheck_errors.append(line.strip())
         except Exception as e:
             logger.warning(f"epubcheck failed: {e}")
+
+    if strict_epub and epubcheck_errors:
+        for msg in epubcheck_errors:
+            messages.append(f"  [EPUB ✗] epubcheck: {msg}")
+        logger.error(f"[EPUB ✗] epubcheck failed for {epub_file.name}")
+        return False, messages
 
     logger.info(f"[EPUB ✓] {epub_file.name}")
     return True, messages
@@ -214,6 +226,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, default=None, help="Output EPUB file")
     parser.add_argument("--toc-depth", type=int, default=2, help="TOC depth")
     parser.add_argument("--split-level", type=int, default=1, help="Split chapter level")
+    parser.add_argument("--strict-epub", action="store_true", help="Fail if epubcheck reports ERROR/FATAL")
 
     args = parser.parse_args()
 
@@ -224,7 +237,7 @@ if __name__ == "__main__":
         else (md_file.parent / f"{md_file.stem}.epub")
     )
 
-    success, messages = make_epub(md_file, epub_file, use_resource_path=True)
+    success, messages = make_epub(md_file, epub_file, use_resource_path=True, strict_epub=args.strict_epub)
 
     print("\n".join(messages))
     sys.exit(0 if success else 1)

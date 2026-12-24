@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -42,6 +43,7 @@ from PySide6.QtWidgets import (
 from pdfs_to_epub.hardware import detect_cpu_cores, detect_vram_mb, detect_ram_mb, detect_gpu_vendor_and_name
 from pdfs_to_epub.metadata import extract_pdf_meta, inject_metadata
 from pdfs_to_epub.settings import load_settings, save_settings
+from pdfs_to_epub.eta import eta_seconds, format_eta, rolling_avg
 
 CONDA_ENV = "markerpdf"
 
@@ -167,6 +169,7 @@ class ConversionWorker(QThread):
     log = Signal(str)
     file_started = Signal(str, int)      # absolute path, index
     file_done = Signal(str, bool, float) # absolute path, success, elapsed seconds
+    file_progress = Signal(str, float)   # absolute path, progress fraction 0..1
     failed = Signal(str, str)            # absolute path, reason
     markdown_created = Signal(str)       # absolute path of generated .md
     overall_progress = Signal(int, int)  # done, total
@@ -179,6 +182,7 @@ class ConversionWorker(QThread):
         self.settings = settings
         self._cancel = threading.Event()
         self._pause = threading.Event()
+        self._epub_procs: list = []
 
     def cancel(self) -> None:
         self._cancel.set()
@@ -255,6 +259,7 @@ class ConversionWorker(QThread):
                         pdf, self.output_dir,
                         self.settings["parallel"], self.settings["dpi"],
                         self.settings["detector_batch_size"], cpu_cores,
+                        progress_cb=lambda frac, p=pdf: self.file_progress.emit(str(p), frac),
                     )
                 except Exception as e:
                     result = None
@@ -279,21 +284,29 @@ class ConversionWorker(QThread):
                 actual_md = Path(result.get("path")) if result and result.get("path") else md_file
                 md_file = actual_md
 
-                # Inject metadata, then build the EPUB next to the source PDF
+                # Inject metadata, then launch the EPUB build as a background job
                 self._inject_metadata(pdf, md_file)
                 self.markdown_created.emit(str(md_file))
 
-                epub_file = pdf.parent / pdf.stem / f"{pdf.stem}.epub"
+                epub_file = self._epub_path_for(pdf)
                 self._make_epub(md_file, epub_file)
                 set_status(self.output_dir, key, "done")
 
                 self.overall_progress.emit(idx, total)
 
+            self._wait_for_epub_jobs()
             self.finished.emit(converted, skipped, failed)
 
         except Exception as e:
             self.log.emit(f"Conversion error: {e}")
             self.finished.emit(converted, skipped, failed)
+
+    def _epub_path_for(self, pdf: Path) -> Path:
+        """EPUB path via the shared rule: explicit output folder → output folder;
+        default → next to the source PDF."""
+        from pdfs_to_epub.pipeline import epub_path_for
+        explicit = bool(self.settings.get("output_dir"))
+        return epub_path_for(pdf, pdf.parent, self.output_dir, explicit)
 
     def _inject_metadata(self, pdf: Path, md_file: Path) -> None:
         """Inject PDF metadata as YAML front-matter into the Markdown file."""
@@ -305,20 +318,33 @@ class ConversionWorker(QThread):
             self.log.emit(f"  [WARN] metadata injection failed: {e}")
 
     def _make_epub(self, md_file: Path, epub_file: Path) -> None:
-        from pdfs_to_epub.epub import make_epub
+        """Launch the EPUB build as a background subprocess (like the CLI)."""
         if epub_file.exists():
             self.log.emit(f"  [EPUB SKIP] {epub_file.name}")
             return
         self.log.emit(f"  Building EPUB: {epub_file.name}")
         epub_file.parent.mkdir(parents=True, exist_ok=True)
+        cmd = [sys.executable, "-m", "pdfs_to_epub.epub", str(md_file), "--output", str(epub_file)]
+        if self.settings.get("strict_epub"):
+            cmd.append("--strict-epub")
         try:
-            ok, messages = make_epub(md_file, epub_file, use_resource_path=True)
-            for m in messages:
-                if m.strip():
-                    self.log.emit(f"  {m}")
-            self.log.emit(f"  [EPUB {'✓' if ok else '✗'}] {epub_file.name}")
+            proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._epub_procs.append((proc, epub_file))
         except Exception as e:
             self.log.emit(f"  [EPUB ✗] {epub_file.name}: {e}")
+
+    def _wait_for_epub_jobs(self) -> None:
+        """Wait for background EPUB jobs (tolerating failures) and log the outcome."""
+        for proc, epub_file in list(self._epub_procs):
+            self._epub_procs.remove((proc, epub_file))
+            try:
+                proc.wait(timeout=3 * 3600)
+                if proc.returncode != 0:
+                    self.log.emit(f"  [EPUB ✗] {epub_file.name}")
+                else:
+                    self.log.emit(f"  [EPUB ✓] {epub_file.name}")
+            except Exception:
+                self.log.emit(f"  [EPUB ✗] {epub_file.name}")
 
 
 # ─── Settings dialog ──────────────────────────────────────────────────────────
@@ -533,6 +559,7 @@ class MainWindow(QMainWindow):
         self.theme = self.settings.get("theme", "dark")
         self._theme_widgets: list[tuple] = []  # (widget, style_fn) for theme re-apply
         self._durations: list[float] = []
+        self._active_path: str | None = None
         self._total = 0
         self._queue_out: Path | None = None
 
@@ -934,6 +961,7 @@ class MainWindow(QMainWindow):
         self.worker.log.connect(self._log)
         self.worker.file_started.connect(self._on_file_started)
         self.worker.file_done.connect(self._on_file_done)
+        self.worker.file_progress.connect(self._on_file_progress)
         self.worker.failed.connect(self._on_failed)
         self.worker.markdown_created.connect(self._on_markdown_created)
         self.worker.overall_progress.connect(self._on_progress)
@@ -970,28 +998,20 @@ class MainWindow(QMainWindow):
             if item.text() == path:
                 item.setForeground(QColor(color))
 
-    def _fmt_eta(self, seconds: float) -> str:
-        if seconds < 60:
-            return f"~{seconds:.0f}s"
-        if seconds < 3600:
-            return f"~{seconds / 60:.1f} min"
-        return f"~{seconds / 3600:.1f} h"
-
     def _update_eta(self, done: int, total: int) -> None:
-        """Update the ETA label using a rolling average of recent file durations."""
+        """Update the ETA label using the shared rolling-average math."""
         remaining = max(0, total - done)
-        if remaining == 0:
+        eta = eta_seconds(self._durations, remaining)
+        avg = rolling_avg(self._durations)
+        if eta is None:
             self.eta_label.setText("ETA: —")
             return
-        recent = self._durations[-5:]
-        if not recent:
-            self.eta_label.setText("ETA: —")
-            return
-        avg = sum(recent) / len(recent)
-        self.eta_label.setText(f"ETA: {self._fmt_eta(avg * remaining)} (~{avg:.0f}s/file)")
+        suffix = f" (~{avg:.0f}s/file)" if avg else ""
+        self.eta_label.setText(f"ETA: {format_eta(eta).removeprefix('ETA: ')}{suffix}")
 
     def _on_file_started(self, path: str, idx: int) -> None:
         """Update the per-file progress label/bar when a file starts."""
+        self._active_path = path
         self.current_label.setText(f"[{idx}] {path}")
         self.current_bar.setValue(0)
         self._set_item_color(path, "#ffd54f")  # active = amber
@@ -1002,6 +1022,11 @@ class MainWindow(QMainWindow):
         self.current_bar.setValue(100 if ok else 0)
         self._set_item_color(path, "#4caf50" if ok else "#ef5350")  # green / red
         self._update_eta(self.overall_bar.value(), self._total)
+
+    def _on_file_progress(self, path: str, fraction: float) -> None:
+        """Update the per-file progress bar from the OCR progress signal."""
+        if path == self._active_path:
+            self.current_bar.setValue(int(fraction * 100))
 
     def _on_failed(self, path: str, reason: str) -> None:
         """Add the failed file to the Failed listing and enable Re-queue."""
