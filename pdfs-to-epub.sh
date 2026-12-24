@@ -55,4 +55,4 @@ if command -v pdfs-to-epub &>/dev/null; then
 fi
 
 # Fallback: run from the repo checkout (no install required)
-exec python3 -m pdfs_to_epub.cli "$@"
+PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m pdfs_to_epub.cli "$@"
