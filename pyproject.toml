@@ -39,3 +39,4 @@ pdfs_to_epub = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["integration: real OCR/subprocess/GPU — opt-in, `pytest -m integration`"]

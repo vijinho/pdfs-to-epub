@@ -67,8 +67,12 @@ If unsure, treat it as MINOR (new feature) rather than PATCH.
 - **Everything else gets a real test** — settings validation, JSON helpers,
   progress round-trips, hardware threshold logic, metadata injection,
   path computation, dry-run/skip orchestration.
-- Pure-logic functions must also be exercised through the CLI/GUI-adjacent
-  paths (e.g. `process_pdf` dry-run, `process_pdf` already-converted).
+- The main programs themselves (`cli.main()`, `ConversionWorker`, `run_pipeline`)
+  are tested end-to-end with the OCR subprocess monkeypatched out — keep those
+  tests hermetic (patch `process_pdf` / `run_single_pdf` / `run_full_pipeline` /
+  `_make_epub_bg` / `_activate_conda`, real filesystem, real progress file).
+- Real OCR is NOT automated (needs markerpdf env + GPU); verify manually.
+  The `integration` pytest marker is registered but intentionally empty.
 - When a stub becomes possible (e.g. a new machine-independent helper),
   promote it to a real test in the same change.
 - Do not commit a `tests/` change that leaves the suite red.

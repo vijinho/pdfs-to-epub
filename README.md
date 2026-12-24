@@ -127,10 +127,22 @@ pdfs-to-epub --parallel 4 --detector-batch-size 32 --dpi 120 /path/to/pdfs
 python3 -m pytest tests/    # with the markerpdf conda env active
 ```
 
-`tests/` covers the pure-logic library modules (settings, JSON helpers,
-progress tracking, hardware thresholds, metadata injection, path
-computation) with real tests, and stubs (`pytest.skip` with a reason) for
-OCR/subprocess/GPU-bound functions (`marker`, `epub`, pipeline orchestration,
+`tests/` covers the pure-logic library modules and, with the OCR subprocess
+monkeypatched out, the main programs themselves — the CLI's `main()`
+(dry-run JSON summary, converted/failed/skipped paths, keep-markdown,
+progress-file bookkeeping) and the GUI's `ConversionWorker` (skip/done/failed
+loop, signals, resume) and `pipeline.run_pipeline` (counting/early-skip).
+
+What cannot be tested this way: the real OCR run itself — `marker_single`
+needs the markerpdf env and a GPU. Those live behind the `integration`
+pytest marker (`pytest -m integration`), which is unpopulated by design: there
+is no CI GPU, and a full conversion would take minutes and a multi-PDF
+fixture. Verify real conversions manually via `--dry-run --json` plus an
+actual run on a small sample.
+
+The stubs (`pytest.skip` with a reason) cover the pure-OCR/subprocess/GPU-bound
+helpers (`marker`, `epub`, pipeline orchestration, CLI main internals, hardware
+probes, `extract_pdf_meta`) (`marker`, `epub`, pipeline orchestration,
 CLI main, hardware probes, `extract_pdf_meta`). See [AGENTS.md](AGENTS.md)
 ("Tests") for the rules — every library function must have at least a stub.
 

@@ -452,3 +452,27 @@ The log console updates live via signals from the worker; the file is written as
   `dev` extra holds `pytest>=8.0`.
 - AGENTS.md "Tests" section is the rule: every library function must have at
   least a stub; pure-logic functions must be real tests.
+
+### Main-program integration tests
+
+With the OCR subprocess monkeypatched out, the whole main programs are
+exercised end-to-end (via real `main()` / `ConversionWorker.run()` /
+`run_pipeline()` calls):
+
+- `tests/test_cli_integration.py` — argparse + settings + `--json` summary,
+  converted / failed / skipped paths, `.progress.json` bookkeeping,
+  keep_markdown deletion (both settings), conda-activation and EPUB-spawn
+  stubbed.
+- `tests/test_gui_worker.py` — real `ConversionWorker` (QThread) with
+  `run_single_pdf` monkeypatched: skip/done/failed bookkeeping, signal
+  emission, resume from `.progress.json`.
+- `tests/test_pipeline_run.py` — real `run_pipeline`: total/converted/skipped/
+  failed counting, the all-skipped early return, the no-PDFs path, the
+  `ocr-only` single-PDF route.
+
+Limit (documented, intentional): there is no automated test of real OCR —
+`marker_single` requires the markerpdf env + a GPU and would take minutes
+per fixture. A `integration` pytest marker (`pytest -m integration`) is
+registered for such tests; it is unpopulated by design. Real conversions are
+verified manually (`--dry-run --json` for the CLI, a small real sample run,
+the offscreen GUI smoke test).

@@ -16,6 +16,12 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- Tests: main-program integration tests — CLI `main()` (dry-run JSON summary,
+  converted/failed/skipped, keep_markdown, progress file), GUI `ConversionWorker`
+  (skip/done/failed, signals, resume), `run_pipeline` counting — with the OCR
+  subprocess monkeypatched out. Real OCR stays manual; the `integration`
+  pytest marker is registered but intentionally empty.
+
 - Tests: real tests for the pure-logic library modules (settings,
   json_utils, progress, hardware auto-detect thresholds, metadata injection,
   pipeline path computation / dry-run / skip) plus explicit `pytest.skip`
