@@ -1,12 +1,11 @@
 """EPUB generation using Pandoc."""
 
-import re
-import subprocess
 import logging
+import re
 import shutil
+import subprocess
 import time
 from pathlib import Path
-
 
 logger = logging.getLogger(__name__)
 
@@ -52,13 +51,13 @@ def sanitize_markdown(md_file: Path) -> bool:
                 return ""
             return f"{hm.group(1)} {v}"
 
-        lines = [_clean_title(l) for l in body.splitlines() if l.strip()]
-        lines = [l for l in lines if l]
+        lines = [_clean_title(line) for line in body.splitlines() if line.strip()]
+        lines = [line for line in lines if line]
         # Drop empty scalar keys (RSC-005) — but keep unknown keys intact.
-        lines = [l for l in lines if not re.match(r'^(?:subject|author|creator|producer):\s*(?:""|\'\'|)\s*$', l)]
+        lines = [line for line in lines if not re.match(r'^(?:subject|author|creator|producer):\s*(?:""|\'\'|)\s*$', line)]
         return header + "\n".join(lines) + "\n" + footer
 
-    text = re.sub(r'\A(---\n)(.*?)(---\n)', _clean_fm, text, flags=re.S)
+    text = re.sub(r'\A(---\n)(.*?)(---\n)', _clean_fm, text, flags=re.DOTALL)
 
     # Images with empty src: pandoc emits src="../" (RSC-007). Keep the alt text.
     text = re.sub(r'!\[([^\]]*)\]\(\s*\)', _empty_img, text)

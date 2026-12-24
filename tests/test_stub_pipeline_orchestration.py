@@ -6,10 +6,6 @@ process_pdf dry-run + already-converted paths) live in tests/test_pipeline_paths
 
 import pytest
 
-from pdfs_to_epub.pipeline import (
-    run_pipeline, run_single_pdf, run_full_pipeline, cli_main, hardware_json,
-)
-
 
 def test_run_pipeline():
     pytest.skip("run_pipeline is the full orchestration entry (GPU + subprocesses)")

@@ -1,14 +1,14 @@
 """Hardware detection utilities."""
 
+import os
 import re
 import shutil
 import subprocess
+from functools import cache
 from pathlib import Path
-import os
-from functools import lru_cache
 
 
-@lru_cache(maxsize=None)
+@cache
 def detect_vram_mb() -> int:
     """Detect total VRAM in MB.
 
@@ -54,7 +54,7 @@ def _cgroup_root() -> Path:
 def _cgroup_self_path() -> str:
     """Path of this process's cgroup from /proc/self/cgroup (v2)."""
     try:
-        with open("/proc/self/cgroup", "r", encoding="utf-8") as f:
+        with open("/proc/self/cgroup", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if line.startswith("0::"):
@@ -66,7 +66,7 @@ def _cgroup_self_path() -> str:
 
 def _cgroup_v2_cpu_cores(root: Path, rel: str) -> int | None:
     try:
-        with open(root / rel.lstrip("/") / "cpu.max", "r", encoding="utf-8") as f:
+        with open(root / rel.lstrip("/") / "cpu.max", encoding="utf-8") as f:
             parts = f.read().split()
         if not parts or parts[0] == "max":
             return None
@@ -80,7 +80,7 @@ def _cgroup_v2_cpu_cores(root: Path, rel: str) -> int | None:
 
 def _cgroup_v2_memory_mb(root: Path, rel: str) -> int | None:
     try:
-        with open(root / rel.lstrip("/") / "memory.max", "r", encoding="utf-8") as f:
+        with open(root / rel.lstrip("/") / "memory.max", encoding="utf-8") as f:
             val = f.read().strip()
         if not val or val == "max":
             return None
@@ -93,8 +93,8 @@ def _cgroup_v1_limits(root: Path) -> tuple[int | None, int | None]:
     """Read cgroup v1 cpu.cfs_quota_us and memory.limit_in_bytes."""
     cpu = mem = None
     try:
-        with open("/proc/self/cgroup", "r", encoding="utf-8") as f:
-            entries = [l.strip() for l in f if l.strip()]
+        with open("/proc/self/cgroup", encoding="utf-8") as f:
+            entries = [line.strip() for line in f if line.strip()]
         for e in entries:
             fields = e.split(":")
             if len(fields) != 3 or fields[0] == "0":
@@ -137,7 +137,7 @@ def _cgroup_limits() -> tuple[int | None, int | None]:
     return cpu, mem
 
 
-@lru_cache(maxsize=None)
+@cache
 def detect_cpu_cores() -> int:
     """Detect the number of CPU cores.
 
@@ -153,7 +153,7 @@ def detect_cpu_cores() -> int:
         return 1
 
 
-@lru_cache(maxsize=None)
+@cache
 def detect_ram_mb() -> int:
     """Detect total system RAM in MB.
 
@@ -164,7 +164,7 @@ def detect_ram_mb() -> int:
         _, mem = _cgroup_limits()
         if mem:
             return mem
-        with open("/proc/meminfo", "r", encoding="utf-8") as f:
+        with open("/proc/meminfo", encoding="utf-8") as f:
             for line in f:
                 if line.startswith("MemTotal:"):
                     # MemTotal is in kB; convert to MB
@@ -174,7 +174,7 @@ def detect_ram_mb() -> int:
     return 0
 
 
-@lru_cache(maxsize=None)
+@cache
 def detect_cpu_model() -> str:
     """Detect CPU model name.
 
@@ -182,7 +182,7 @@ def detect_cpu_model() -> str:
         CPU model name string, or "unknown".
     """
     try:
-        with open("/proc/cpuinfo", "r", encoding="utf-8") as f:
+        with open("/proc/cpuinfo", encoding="utf-8") as f:
             for line in f:
                 m = re.match(r"model name\s*:\s*(.*)", line)
                 if m:
@@ -192,7 +192,7 @@ def detect_cpu_model() -> str:
     return "unknown"
 
 
-@lru_cache(maxsize=None)
+@cache
 def detect_gpu_vendor() -> str:
     """Detect GPU vendor.
 
@@ -207,14 +207,14 @@ def detect_gpu_vendor() -> str:
         return "intel"
 
     try:
-        with open("/proc/driver/nvidia/gpu", "r") as f:
+        with open("/proc/driver/nvidia/gpu") as f:
             return f.read().strip()
     except Exception:
         pass
     return "unknown"
 
 
-@lru_cache(maxsize=None)
+@cache
 def detect_gpu_vendor_and_name() -> tuple[str, str]:
     """Detect GPU vendor and name.
 

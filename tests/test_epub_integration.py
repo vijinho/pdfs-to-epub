@@ -3,8 +3,6 @@
 Requires pandoc (and a real fixture). Opt-in via `pytest -m integration`.
 """
 import shutil
-import subprocess
-from pathlib import Path
 
 import pytest
 

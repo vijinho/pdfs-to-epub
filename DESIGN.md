@@ -65,6 +65,10 @@ PDFs are processed **serially** to keep GPU memory predictable.
 The project uses [Semantic Versioning](https://semver.org/): `vMAJOR.MINOR.PATCH`.
 Each stable release is tagged on the `stable` branch. Changes are tracked in `CHANGES.md`.
 
+### Linting & CI
+
+`ruff` (config in `pyproject.toml`) enforces style/imports/bug-pattern rules; CI runs ruff, shellcheck over `*.sh`, and pytest. Lint runs in the `dev` extra.
+
 ### Hardware auto-detection
 
 Detected via: CPU cores and RAM (cgroup v2 `cpu.max` / `memory.max` or v1 `cpu.cfs_quota_us` / `memory.limit_in_bytes` when the process is inside a constrained cgroup, falling back to host core count and `/proc/meminfo`), GPU memory (NVIDIA/AMD monitoring tools).

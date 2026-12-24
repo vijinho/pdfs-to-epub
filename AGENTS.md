@@ -53,6 +53,8 @@ If unsure, treat it as MINOR (new feature) rather than PATCH.
 
 ## Tests
 
+- `ruff check .` must pass (config in `pyproject.toml`) — enforced by CI.
+
 - `pytest tests/` must be green before a commit touches `pdfs_to_epub/`
   (run with the markerpdf env's python, e.g.
   `/home/vijay/miniconda3/envs/markerpdf/bin/python -m pytest tests/`).

@@ -2,11 +2,6 @@
 
 import pytest
 
-from pdfs_to_epub.hardware import (
-    detect_vram_mb, detect_cpu_cores, detect_ram_mb, detect_cpu_model,
-    detect_gpu_vendor, detect_gpu_vendor_and_name, detect_hardware,
-)
-
 
 def test_detect_vram_mb():
     pytest.skip("detect_vram_mb probes nvidia-smi/rocm — machine-dependent")

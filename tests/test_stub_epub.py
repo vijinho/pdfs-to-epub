@@ -2,7 +2,7 @@
 
 import pytest
 
-from pdfs_to_epub.epub import make_epub, sanitize_markdown
+from pdfs_to_epub.epub import sanitize_markdown
 
 
 def test_make_epub():
@@ -33,7 +33,7 @@ def test_sanitize_moves_page_spans_out_of_headings(tmp_path):
     )
     assert sanitize_markdown(md) is True
     text = md.read_text()
-    head_line = next(l for l in text.splitlines() if l.startswith("## "))
+    head_line = next(line for line in text.splitlines() if line.startswith("## "))
     assert "<span" not in head_line
     assert "<span id=\"page-1-0\"></span>" in text
     assert "<span id=\"page-1-2\"></span>" in text

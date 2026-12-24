@@ -1,10 +1,12 @@
 """Real tests for pdfs_to_epub.settings (validation / load / save / cli json)."""
 
-import pytest
 
 from pdfs_to_epub.settings import (
-    default_settings, validate_settings, load_settings, save_settings,
     cli_settings_json,
+    default_settings,
+    load_settings,
+    save_settings,
+    validate_settings,
 )
 
 

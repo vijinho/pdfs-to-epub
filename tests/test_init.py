@@ -16,7 +16,7 @@ def test_make_epub_lazy_import():
 def test_unknown_attribute_raises():
     import pytest
     with pytest.raises(AttributeError):
-        pdfs_to_epub.does_not_exist
+        pdfs_to_epub.does_not_exist  # noqa: B018
 
 
 def test_top_level_exports_present():

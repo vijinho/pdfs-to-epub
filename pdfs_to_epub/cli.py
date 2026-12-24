@@ -12,7 +12,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import shutil
 import subprocess
@@ -216,10 +215,9 @@ def main(argv: list[str] | None = None) -> int:
         if not args.json:
             print(*a, **kw)
 
-    from .hardware import detect_cpu_cores, detect_ram_mb, detect_vram_mb
-    from .pipeline import hardware_json, settings_json, find_pdfs, process_pdf
-    from .progress import load_progress, set_status
     from .json_utils import emit_json
+    from .pipeline import find_pdfs, hardware_json, process_pdf, settings_json
+    from .progress import load_progress, set_status
 
     # Hardware detection
     hw = hardware_json()

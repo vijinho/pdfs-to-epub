@@ -13,7 +13,14 @@ from pathlib import Path
 
 import yaml
 
-from .hardware import detect_vram_mb, detect_cpu_cores, detect_ram_mb, auto_parallel, auto_batch_size
+from .hardware import (
+    auto_batch_size,
+    auto_parallel,
+    detect_cpu_cores,
+    detect_ram_mb,
+    detect_vram_mb,
+)
+
 
 def _default_settings_file() -> Path:
     """Return the default settings.yaml path.
@@ -124,7 +131,7 @@ def load_settings(settings_file=None) -> dict:
     try:
         path = Path(settings_file) if settings_file else SETTINGS_FILE
         if path.exists():
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 raw = yaml.safe_load(f)
             return validate_settings(raw)
     except Exception:

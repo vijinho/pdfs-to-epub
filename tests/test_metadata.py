@@ -1,11 +1,8 @@
 """Real tests for pdfs_to_epub.metadata (front-matter injection / heading fallback)."""
 
-from datetime import date
 
-import pytest
-import yaml
 
-from pdfs_to_epub.metadata import inject_metadata, _first_heading
+from pdfs_to_epub.metadata import _first_heading, inject_metadata
 
 
 def test_first_heading_returns_heading_text(tmp_path):

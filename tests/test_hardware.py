@@ -4,7 +4,7 @@ detect_vram_mb / detect_cpu_cores / detect_ram_mb etc. are machine-dependent
 (subprocess / platform probes) and are covered by stubs in test_hardware_detect.py.
 """
 
-from pdfs_to_epub.hardware import auto_parallel, auto_batch_size
+from pdfs_to_epub.hardware import auto_batch_size, auto_parallel
 
 
 def test_auto_parallel_gpu_thresholds():

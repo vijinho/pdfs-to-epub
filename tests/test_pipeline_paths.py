@@ -5,9 +5,7 @@ OCR/subprocess-bound functions are stubbed in test_pipeline_stub.py.
 
 from pathlib import Path
 
-import pytest
-
-from pdfs_to_epub.pipeline import find_pdfs, md_path_for, epub_path_for, process_pdf
+from pdfs_to_epub.pipeline import epub_path_for, find_pdfs, md_path_for, process_pdf
 
 
 def _touch(path):

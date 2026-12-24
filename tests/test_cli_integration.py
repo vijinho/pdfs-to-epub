@@ -6,9 +6,6 @@ keep_markdown deletion, window logic) runs for real.
 """
 
 import json
-import os
-import subprocess
-from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest

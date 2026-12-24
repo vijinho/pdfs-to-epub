@@ -10,7 +10,7 @@ Each section has an alphabetical abbreviation, and each suggestion within that s
 
 - [x] 1. Extract the ETA/time-remaining math (rolling average over the last 5 durations) into a pure, unit-tested function — today it is only smoke-tested.
 - [x] 2. Add a real pandoc-backed test for `sanitize_markdown` → `make_epub` (golden small PDF/MD fixture, gated by the `integration` marker since it needs pandoc); the current stub stays for CI.
-- [ ] 3. Linting/formatting. Add `ruff` (or `flake8` + `black`) for Python and `shellcheck` for the bash scripts, and enforce them in CI.
+- [x] 3. Linting/formatting. Add `ruff` (or `flake8` + `black`) for Python and `shellcheck` for the bash scripts, and enforce them in CI.
 
 ## B. Features
 

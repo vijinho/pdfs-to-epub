@@ -3,21 +3,19 @@
 Handles marker_single command, environment variables, and output parsing.
 """
 
+import logging
 import os
-import sys
 import shutil
 import subprocess
-import logging
+import sys
 from pathlib import Path
-from typing import Optional
 
 from .hardware import detect_cpu_cores
-
 
 logger = logging.getLogger(__name__)
 
 
-def marker_single_path() -> Optional[str]:
+def marker_single_path() -> str | None:
     """Return the absolute path to marker_single executable.
 
     Tries:
@@ -120,10 +118,10 @@ def run_marker_single(
     parallel: int,
     dpi: int,
     detector_batch_size: int,
-    cpu_cores: Optional[int] = None,
+    cpu_cores: int | None = None,
     keep_alive: bool = True,
     progress_cb=None,
-) -> Optional[Path]:
+) -> Path | None:
     """Run marker_single on a single PDF file.
 
     Args:
@@ -248,8 +246,8 @@ def process_batch(
     parallel: int,
     dpi: int,
     detector_batch_size: int,
-    cpu_cores: Optional[int] = None,
-) -> list[tuple[Path, Optional[Path]]]:
+    cpu_cores: int | None = None,
+) -> list[tuple[Path, Path | None]]:
     """Process a batch of PDFs with marker_single.
 
     Processes PDFs sequentially (OCR is GPU-bound; parallelism is handled
@@ -270,7 +268,7 @@ def process_batch(
     core_count = cpu_cores or detect_cpu_cores()
 
     # Determine number of workers
-    workers = parallel if parallel <= core_count else core_count
+    workers = min(parallel, core_count)
     if workers < 1:
         workers = 1
 
@@ -299,7 +297,6 @@ def process_batch(
 
 if __name__ == "__main__":
     import argparse
-    import json
 
     # CLI entry point: run OCR on a single PDF
     parser = argparse.ArgumentParser(description="Run OCR with marker_single")

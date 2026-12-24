@@ -1,9 +1,12 @@
 """Real tests for pdfs_to_epub.progress (crash-resume status tracking)."""
 
-from pathlib import Path
 
 from pdfs_to_epub.progress import (
-    load_progress, save_progress, set_status, PROGRESS_FILE, VALID_STATUSES,
+    PROGRESS_FILE,
+    VALID_STATUSES,
+    load_progress,
+    save_progress,
+    set_status,
 )
 
 

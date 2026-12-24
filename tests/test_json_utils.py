@@ -1,11 +1,8 @@
 """Real tests for pdfs_to_epub.json_utils (load_json / save_json / emit_json)."""
 
 import json
-import io
 
-import pytest
-
-from pdfs_to_epub.json_utils import load_json, save_json, emit_json
+from pdfs_to_epub.json_utils import emit_json, load_json, save_json
 
 
 def test_load_json_missing_returns_default(tmp_path):

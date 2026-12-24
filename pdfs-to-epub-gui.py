@@ -29,21 +29,43 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, Signal, QTimer
-from PySide6.QtGui import QFont, QFontDatabase, QColor
+from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtGui import QColor, QFont, QFontDatabase
 from PySide6.QtWidgets import (
-    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QLabel, QPushButton, QLineEdit, QComboBox, QSpinBox,
-    QCheckBox, QFileDialog, QListWidget, QListWidgetItem, QProgressBar,
-    QTextEdit, QGroupBox, QDialog, QDialogButtonBox,
-    QStatusBar, QMessageBox, QFrame,
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
+    QFrame,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMainWindow,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QSpinBox,
+    QStatusBar,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
 )
 
-from pdfs_to_epub.hardware import detect_cpu_cores, detect_vram_mb, detect_ram_mb, detect_gpu_vendor_and_name
+from pdfs_to_epub.eta import eta_seconds, format_eta, rolling_avg
+from pdfs_to_epub.hardware import (
+    detect_cpu_cores,
+    detect_gpu_vendor_and_name,
+    detect_ram_mb,
+    detect_vram_mb,
+)
 from pdfs_to_epub.metadata import extract_pdf_meta, inject_metadata
 from pdfs_to_epub.settings import load_settings, save_settings
-from pdfs_to_epub.eta import eta_seconds, format_eta, rolling_avg
 
 CONDA_ENV = "markerpdf"
 
@@ -198,8 +220,8 @@ class ConversionWorker(QThread):
 
     def run(self) -> None:
         """Run the conversion pipeline using the shared pdfs_to_epub.pipeline module."""
-        from pdfs_to_epub.pipeline import run_single_pdf
         from pdfs_to_epub.hardware import detect_cpu_cores
+        from pdfs_to_epub.pipeline import run_single_pdf
         from pdfs_to_epub.progress import load_progress, set_status
 
         pdfs = [p.resolve() for p in self.pdfs]

@@ -4,9 +4,6 @@ run_full_pipeline / run_single_pdf are monkeypatched out (subprocess OCR);
 the counting/skip logic — the part that's actually ours — runs for real.
 """
 
-import os
-import sys
-from pathlib import Path
 
 import pytest
 

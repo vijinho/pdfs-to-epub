@@ -2,8 +2,6 @@
 
 import pytest
 
-from pdfs_to_epub.cli import _version, _activate_conda, _wait_for_window, _make_epub_bg, main
-
 
 def test_version():
     # Real: prints the version from package metadata without touching conda/GPU

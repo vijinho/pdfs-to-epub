@@ -11,21 +11,17 @@ Usage:
     python3 -m pdfs_to_epub.pipeline --pipeline ocr-only
 """
 
-import os
-import sys
 import logging
-import shutil
+import sys
 from pathlib import Path
-from typing import Optional, List
 
-from .json_utils import emit_json
+from .epub import make_epub
 
 # Local imports
-from .hardware import detect_vram_mb, detect_cpu_cores, auto_parallel, auto_batch_size
+from .hardware import auto_batch_size, auto_parallel, detect_cpu_cores, detect_vram_mb
+from .json_utils import emit_json
 from .marker import run_marker_single
-from .epub import make_epub
 from .metadata import extract_pdf_meta, inject_metadata
-
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +32,7 @@ def run_pipeline(
     parallel: int,
     dpi: int,
     detector_batch_size: int,
-    cpu_cores: Optional[int] = None,
+    cpu_cores: int | None = None,
     pipeline: str = "full",
 ) -> dict:
     """
@@ -132,7 +128,7 @@ def run_single_pdf(
     detector_batch_size: int,
     cpu_cores: int,
     progress_cb=None,
-) -> Optional[dict]:
+) -> dict | None:
     """Run OCR on a single PDF file.
 
     Args:
@@ -246,7 +242,7 @@ def run_full_pipeline(
     }
 
 
-def main(argv: List[str] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     """Entry point for the command-line tool.
 
     Usage:
@@ -404,7 +400,7 @@ def process_pdf(
 
 def hardware_json() -> dict:
     """Return hardware detection + auto-detected defaults as a dict."""
-    from .hardware import detect_hardware, auto_parallel, auto_batch_size
+    from .hardware import auto_batch_size, auto_parallel, detect_hardware
 
     hw = detect_hardware()
     return {
@@ -419,7 +415,7 @@ def hardware_json() -> dict:
     }
 
 
-def settings_json(settings_file: Path = None) -> dict:
+def settings_json(settings_file: Path | None = None) -> dict:
     """Return the shared settings.yaml defaults as a dict.
 
     Reads the given settings file (default: <repo>/settings.yaml, gitignored)
@@ -431,7 +427,7 @@ def settings_json(settings_file: Path = None) -> dict:
     return cli_settings_json(settings_file)
 
 
-def cli_main(argv: List[str] = None) -> int:
+def cli_main(argv: list[str] | None = None) -> int:
     """CLI entry point for the CLI orchestration.
 
     Modes:

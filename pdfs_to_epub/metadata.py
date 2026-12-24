@@ -30,7 +30,7 @@ def extract_pdf_meta(pdf_path: Path) -> dict:
 
         # Keep only the keys we care about, lowercased
         for key in ("Title", "Author", "Subject", "Creator", "Subject", "Producer"):
-            if key in meta and meta[key]:
+            if meta.get(key):
                 metadata[key.lower()] = meta[key]
     except Exception as e:
         # Metadata extraction is best-effort; log and continue with empty dict
@@ -64,8 +64,7 @@ def front_matter_for(pdf_path: Path, metadata: dict | None = None) -> dict:
     title = metadata.get("title") or stem.replace("_", " ").replace("-", " ") or "Untitled"
     title = _clean_text(title)
     front = {"title": title, "lang": "en"}
-    date = parse_pdf_date(metadata) or date.today().isoformat()
-    front["date"] = date
+    front["date"] = parse_pdf_date(metadata) or date.today().isoformat()
     for key in ("author", "subject", "creator"):
         value = metadata.get(key)
         if value and str(value).strip():
