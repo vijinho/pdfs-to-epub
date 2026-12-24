@@ -126,7 +126,9 @@ When an agent cannot complete the last prompt because of a repeating condition �
 
 See [`DESIGN.md`](DESIGN.md) for the unified design reference covering the implementation. It is written in plain English pseudo-code, not a programming language — read it as prose, not as code.
 
-**Rule:** any change to the GUI (`pdfs-to-epub-gui.py`) must be reflected in `DESIGN.md` in the same change — update the architecture, entry sequence, worker loop, button/state behavior, and error-handling table as needed. A GUI change that leaves `DESIGN.md` stale is not complete.
+**Rule:** any change to the CLI (`pdfs_to_epub/cli.py`, `pdfs-to-epub.sh`, `pdfs_to_epub/pipeline.py`) or the GUI (`pdfs-to-epub-gui.py`, `launch-gui.sh`) must be reflected in `DESIGN.md` in the same change — update the relevant architecture, entry sequence, worker loop, CLI loop, option table, window-pause behavior, settings, and error-handling as needed. A change that leaves `DESIGN.md` stale is not complete.
+
+**Rule:** `DESIGN.md` is English pseudo-code, not real code — no language-specific syntax (no `def`, `try/except`, `=` assignments, `None`, `+=`, or import-style statements). It documents the design, not the implementation. Keep it readable as prose.
 
 ## Project overview
 

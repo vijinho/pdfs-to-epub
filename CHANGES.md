@@ -14,6 +14,10 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - **MINOR** — new features, backward compatible
 - **PATCH** — bug fixes, backward compatible
 
+## Unreleased
+
+- Docs: DESIGN.md rewritten as English pseudo-code; CLI design section updated to current behavior (settings-based window, recursive Markdown layout, dry-run, background EPUB jobs for already-converted files). AGENTS.md: new rules — DESIGN.md must stay pseudo-code, and CLI/GUI changes must update DESIGN.md in the same change.
+
 ## v1.3.0 — tagged v1.3.0 (stable branch) (2026-12-24)
 
 - EPUB: epubcheck errors are non-fatal — once pandoc generates the EPUB, any epubcheck ERROR/FATAL/WARNING is logged as warnings and ignored (never surfaced as a build failure).

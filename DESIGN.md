@@ -46,7 +46,7 @@ PDFs are processed **serially** to keep GPU memory predictable.
 |--------|-----|-----|
 | Output layout | Markdown in `<source>/output/subdir/<base>/<base>.md`; EPUB next to source PDF | Markdown in `<output>/<base>/<base>/<base>.md`; EPUB in `<base>/` subfolder next to source PDF |
 | EPUB job | Background process | Synchronous inside the worker thread |
-| Window pause | Active (`wait_for_window`, sleeps until midnight) | Warning dialog when outside the window (no sleep) |
+| Window pause | Active (`wait_for_window`, sleeps until the window next opens) | Warning dialog when outside the window (no sleep) |
 | Settings persistence | `settings.yaml` (shared with the GUI) | YAML file (`settings.yaml`) |
 | PDF discovery | `find` on a directory | Drag & drop, or folder selection |
 | Error handling | `|| true` tolerant; failures logged | Signals emitted; failures logged |
@@ -129,18 +129,18 @@ compute output_dir = <output_dir>/<subfolder of rel_path>
 compute md_file = output_dir / base / base.md
 compute epub_file = <folder of the PDF> / base.epub
   (or: output_dir / base / base.epub if an explicit output folder is given)
-  # CLI: md_file = output_dir / base / base.md (one base subfolder)
-  # GUI: md_file = output_dir / base / base / base.md (nested twice)
+  # CLI: md_file = output_dir / <rel subfolders> / base / base.md (preserves source subfolders)
+  # GUI: md_file = output_dir / base / base / base.md (flattened, nested twice)
 
-if md_file exists:
-  skip = skip + 1
+if Markdown file exists:
+  skip count += 1
   # CLI: still build the EPUB (in the background); GUI: skip entirely (no EPUB rebuild)
 else:
-  run marker_single (PDF, output_dir)
-  if md_file exists:
-    converted = converted + 1
-    inject_metadata(PDF, md_file)
-    build_epub(md_file, epub_file)
+  run OCR (marker_single) on the PDF, output to the output folder
+  if Markdown file exists:
+    converted count += 1
+    inject PDF metadata into the Markdown
+    build the EPUB
   else:
     log a warning
 ```
@@ -196,7 +196,7 @@ else:
 
 The CLI is a Python console script (`pdfs-to-epub`). It keeps only:
 - **conda activation** (source `conda.sh`, activate `markerpdf`, prepend the env's `bin` to PATH)
-- **window-pausing** (`_wait_for_window`, sleeps until midnight)
+- **window-pausing** (`_wait_for_window`, sleeps until the window next opens)
 - **background EPUB jobs** (`_make_epub_bg`, `python3 -m pdfs_to_epub.epub ... &`)
 
 Everything else — PDF discovery, skip logic, OCR, metadata injection, EPUB path
@@ -214,31 +214,37 @@ thin Bash shim that activates the conda env and calls the console script (or
 | `economy7` | 00:00 – 07:59 |
 | `off` / `none` | no pause (00:00–23:59) |
 
-If the current hour exceeds the window's end hour, the script sleeps until midnight, resets the window counter, and resumes.
+If the current time is outside the window, the script sleeps until the window next opens, then resumes. Two window sources:
+
+- **Named windows** (`--window`, default `off`): `default` (00:00–06:59), `economy7` (00:00–07:59), `off`/`none` (no pause). A named window always starts at midnight, so "outside" means the current hour ≥ the window's end hour and the sleep is until midnight.
+- **Settings window** (`--window off` with `running_hours_enabled` in `settings.yaml`): the window comes from `start_hour`/`stop_hour` (wraps midnight, e.g. 22–06). Inside-window check is `start <= hour < stop` (or the wrap); outside, the sleep is until the window next opens — not necessarily midnight.
 
 **Main processing loop:**
 
 ```
 load .progress.json (key = absolute PDF path)
-for each PDF:
-  wait_for_window(remaining)              # sleep until midnight if outside the window
+resolve source (a single PDF file resolves to its parent folder) and output folder
+compute hardware defaults + settings defaults (precedence: CLI option > env var > settings.yaml > auto-detection)
+for each PDF (sorted, recursive):
+  wait_for_window(remaining)              # sleep until the window next opens if outside it
   skip-if-done:
     if status is "done":
-      skipped += 1; continue              # no EPUB rebuild
+      skipped count += 1; move to next PDF    # no EPUB rebuild
     if status is "pending" or "failed":
-      retry (fall back to md-existence check if untracked)
+      retry (fall back to existence check if untracked)
   else:
-    run marker_single (output_dir)
-    if md_file exists:
-      converted += 1
+    run OCR (marker_single) into the output folder
+    if Markdown file exists:
+      converted count += 1
       set status "done" in .progress.json
-      inject_metadata(PDF, md_file)
-      make_epub(md_file, epub_file, background)
-  on failure: set status "failed" in .progress.json
+      inject PDF metadata
+      build the EPUB (background job — launched for both converted and already-converted files)
+  on failure: set status "failed" in .progress.json, record the reason
+  (--dry-run: print the planned actions per PDF, no OCR/EPUB, and exit without side effects)
 after the loop:
-  wait for background EPUB jobs (tolerating failures)
+  wait for background EPUB jobs (tolerating failures, 3h timeout each)
   if keep_markdown is false: delete intermediary Markdown created this run
-  print summary (or --json: emit JSON summary to stdout, human output suppressed)
+  print summary (or --json: emit JSON summary to stdout, human output suppressed; warnings stay on stderr)
 ```
 
 **Background EPUB jobs** (Python): the CLI launches `python3 -m pdfs_to_epub.epub <md> --output <epub> &` per PDF and waits for them after the loop (tolerating failures).
@@ -251,7 +257,7 @@ pdfs-to-epub [options] <source_dir> [output_dir]
 
 | Option | Environment variable | Default |
 |--------|---------------------|---------|
-| `--window <name>` | `WINDOW_END_HOUR` | `24` (`off`, default), `7` (`default`), `8` (`economy7`) |
+| `--window <name>` | — (no env var; settings-based window via `settings.yaml`) | `off` (default), `default` (00:00–06:59), `economy7` (00:00–07:59) |
 | `--parallel <n>` | `SURYA_INFERENCE_PARALLEL` | auto-detected from VRAM |
 | `--dpi <n>` | `SURYA_OCR_DPI`/`SURYA_LAYOUT_DPI`/`SURYA_DETECTOR_DPI` | 96 |
 | `--detector-batch-size <n>` | `DETECTOR_BATCH_SIZE` | auto-detected from VRAM |
@@ -310,13 +316,13 @@ App starts → MainWindow with:
 **Entry sequence:**
 
 ```
-load_settings() → apply settings to the UI
+load settings → apply settings to the UI
 build MainWindow with the configured theme (dark default) and configured fonts
   (sans = Sora, mono = Intel One Mono; both bundled OFL 1.1)
 loop until the "Convert" button is pressed
   validate that PDFs were added
   resolve the output folder (or use the default from the first PDF's folder)
-  start ConversionWorker(pdf_list, settings)
+  start the conversion worker (PDF list, settings)
   wait for the worker to finish (user can pause/resume between files via the Convert button)
   summary → intermediate Markdown deleted (unless `keep_markdown` is true in settings, default true)
 ```
@@ -329,32 +335,32 @@ for each PDF (indexed):
     if cancelled: break
     wait 0.1 s                        # re-check cancel/pause periodically
   if cancelled: break
-  emit file_started(pdf.name, index+1)
+  emit file_started(filename, index+1)
   base = the PDF's filename without extension
   out_dir = output_dir / base                # the GUI FLATTENS subfolders
   md_file = out_dir / base / "<base>.md"     # nested twice: <output>/<base>/<base>/<base>.md
   epub_file = the PDF's folder / base / "<base>.epub"  # EPUB in a <base> subfolder next to the source PDF
 
-  if md_file exists:
-    skipped += 1   # the GUI skips entirely — no EPUB rebuild (the CLI rebuilds)
+  if Markdown file exists:
+    skipped count += 1   # the GUI skips entirely — no EPUB rebuild (the CLI rebuilds)
   else:
-    t0 = now()
+    t0 = current time
     try:
-      result = marker_single(pdf, output_dir, env)
-    except Exception as e:
-      result = None; reason = str(e)
-    elapsed = now() - t0
-    if result is not None:
-      converted += 1
+      result = run OCR (marker_single) on the PDF
+    on failure:
+      result = none; reason = the error message
+    elapsed = current time - t0
+    if result is not none:
+      converted count += 1
       set status "done"
-      inject_metadata(pdf, md_file)
-      make_epub(md_file, epub_file)  # SYNCHRONOUS in the worker thread
+      inject PDF metadata
+      build the EPUB  # SYNCHRONOUS in the worker thread
     else:
-      failed += 1
-      reason = reason or "OCR failed (marker_single returned no result)"
+      failed count += 1
+      reason = reason or "OCR failed (no result)"
       set status "failed" + record reason
-    emit file_done(pdf.name, success, elapsed)
-    emit failed(pdf.name, reason)  # only on failure
+    emit file_done(filename, success, elapsed)
+    emit failed(filename, reason)  # only on failure
   emit overall_progress(index+1, total)
 emit finished(converted, skipped, failed)
 ```
@@ -405,7 +411,7 @@ emit finished(converted, skipped, failed)
 Settings persist to `settings.yaml` on save and on close. The CLI reads the
 same `settings.yaml` for default values (parallel, DPI, detector batch size,
 output folder, `keep_markdown`, `theme`, `font_sans`, `font_mono`); precedence is
-CLI option > environment variable > `settings.yaml` > auto-detection. The default settings file is `~/.config/pdfs-to-epub/settings.yaml` (repo checkout `settings.yaml` is used as a dev fallback). The GUI does **not** sleep like the CLI — it shows a warning dialog when the current hour is outside the configured window (Start/Stop Hour 00–23); the CLI sleeps until midnight via `wait_for_window`.
+CLI option > environment variable > `settings.yaml` > auto-detection. The default settings file is `~/.config/pdfs-to-epub/settings.yaml` (repo checkout `settings.yaml` is used as a dev fallback). The GUI does **not** sleep like the CLI — it shows a warning dialog when the current hour is outside the configured window (Start/Stop Hour 00–23); the CLI sleeps via `wait_for_window` until the window next opens.
 
 **Drag & drop / file selection:**
 - **Drop zone:** accepts `.pdf` files and folders. Folders are recursively scanned.
