@@ -23,11 +23,6 @@ Each section has an alphabetical abbreviation, and each suggestion within that s
 - [ ] 1. Surface background-EPUB failures in the CLI's `--json` output (`failures` list currently only covers OCR failures; EPUB exit codes are counted in stderr but never reported).
 - [ ] 2. Run epubcheck in CI on a golden sample EPUB so RSC-005/RSC-007 regressions (empty dc:subject, broken image refs) are caught automatically.
 
-## E. Architecture
-
-- [ ] 1. OCR backend abstraction — marker/Surya is hard-wired in `marker.py`, `pipeline.py`, `cli.py`, the GUI, `__init__.py`, and the shims. Make the backend swappable (e.g. a future non-Surya engine) via a new `ocr.py` backend interface.
-  - Steps: (a) `ocr.py`: `OCRBackend` interface + registry + `get_backend(name)` factory, `resolve_backend_name(settings, cli_flag)`. (b) `marker.py` becomes the `MarkerBackend` implementation (env vars, command, progress parsing, output layout, timeout, conda-env lookup); `run_marker_single` kept as a thin alias. (c) `pipeline.py` calls the factory; no marker-specific imports. (d) `settings.py`: `ocr_backend` key (default `marker`, validated). (e) CLI: `--ocr-backend` flag (default None → settings → `marker`); activation/checks backend-conditional. (f) GUI: backend via settings + dropdown in the settings dialog. (g) hermetic tests: factory, unknown name, settings round-trip, dispatch via monkeypatched fake backend. (h) docs: DESIGN.md/README/USER-GUIDE/CHANGES + ROADMAP tick.
-
 ## F. Out of scope (by design)
 
 - [ ] 1. Non-PDF inputs (e.g. DOCX, images) — the pipeline is PDF-only.

@@ -54,7 +54,7 @@ def worker_setup(monkeypatch, tmp_path):
 
     import pdfs_to_epub.pipeline as pipeline
 
-    def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, batch, cores, progress_cb=None):
+    def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, batch, cores, progress_cb=None, backend=None):
         # Simulate OCR producing the markdown file for the PDF
         md = Path(output_dir) / pdf_path.stem / pdf_path.stem / f"{pdf_path.stem}.md"
         md.parent.mkdir(parents=True, exist_ok=True)
@@ -63,9 +63,9 @@ def worker_setup(monkeypatch, tmp_path):
 
     calls = []
 
-    def spy(pdf_path, output_dir, parallel, dpi, batch, cores, progress_cb=None):
+    def spy(pdf_path, output_dir, parallel, dpi, batch, cores, progress_cb=None, backend=None):
         calls.append(pdf_path)
-        return fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, batch, cores, progress_cb)
+        return fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, batch, cores, progress_cb, backend)
 
     monkeypatch.setattr(pipeline, "run_single_pdf", spy)
     # Never shell out to pandoc in tests

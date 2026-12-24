@@ -20,10 +20,20 @@ from .epub import make_epub
 # Local imports
 from .hardware import auto_batch_size, auto_parallel, detect_cpu_cores, detect_vram_mb
 from .json_utils import emit_json
-from .marker import run_marker_single
 from .metadata import extract_pdf_meta, inject_metadata
+from .ocr import get_backend, resolve_backend_name
 
 logger = logging.getLogger(__name__)
+
+
+
+def _backend(backend=None):
+    """Resolve a backend name/instance to an OCRBackend instance."""
+    if backend is None:
+        return get_backend(resolve_backend_name())
+    if isinstance(backend, str):
+        return get_backend(backend)
+    return backend
 
 
 def run_pipeline(
@@ -128,6 +138,7 @@ def run_single_pdf(
     detector_batch_size: int,
     cpu_cores: int,
     progress_cb=None,
+    backend=None,
 ) -> dict | None:
     """Run OCR on a single PDF file.
 
@@ -149,13 +160,13 @@ def run_single_pdf(
 
     logger.info("OCR: %s (DPI=%d, workers=%d, CPU cores=%d)", pdf_path.name, dpi, parallel, cpu_cores)
 
-    result = run_marker_single(
+    result = _backend(backend).run(
         pdf_path,
         mdc_dir,
-        parallel,
-        dpi,
-        detector_batch_size,
-        cpu_cores,
+        parallel=parallel,
+        dpi=dpi,
+        detector_batch_size=detector_batch_size,
+        cpu_cores=cpu_cores,
         keep_alive=True,
         progress_cb=progress_cb,
     )
@@ -176,6 +187,7 @@ def run_full_pipeline(
     detector_batch_size: int,
     cpu_cores: int,
     pipeline: str = "full",
+    backend=None,
 ) -> dict:
     """Run the full pipeline for a single PDF.
 
@@ -203,13 +215,13 @@ def run_full_pipeline(
     # Step 1: OCR
     logger.info("Step 1: OCR with marker_single (DPI=%d, batch=%d)", dpi, detector_batch_size)
 
-    result = run_marker_single(
+    result = _backend(backend).run(
         pdf_path,
         output_dir / base,
-        parallel,
-        dpi,
-        detector_batch_size,
-        cpu_cores,
+        parallel=parallel,
+        dpi=dpi,
+        detector_batch_size=detector_batch_size,
+        cpu_cores=cpu_cores,
         keep_alive=True,
     )
 
@@ -343,6 +355,7 @@ def process_pdf(
     explicit_output: bool,
     dry_run: bool = False,
     verbose: bool = False,
+    backend=None,
 ) -> dict:
     """Run the per-PDF orchestration: skip check, OCR, metadata injection.
 
@@ -377,9 +390,15 @@ def process_pdf(
         result["status"] = "skipped"
         return result
 
-    # OCR via marker_single
-    ocr_result = run_marker_single(
-        pdf, out_dir, parallel, dpi, detector_batch_size, cpu_cores, keep_alive=True
+    # OCR via the selected backend
+    ocr_result = _backend(backend).run(
+        pdf,
+        out_dir,
+        parallel=parallel,
+        dpi=dpi,
+        detector_batch_size=detector_batch_size,
+        cpu_cores=cpu_cores,
+        keep_alive=True,
     )
     if ocr_result is None:
         result["status"] = "failed"

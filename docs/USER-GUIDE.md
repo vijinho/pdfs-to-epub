@@ -42,6 +42,7 @@ Common options:
 | `--output <dir>` | force the Markdown/EPUB output folder |
 | `--parallel N` / `--detector-batch-size N` / `--dpi N` | override auto-detected OCR settings |
 | `--strict-epub` | fail the EPUB job if epubcheck reports ERROR/FATAL |
+| `--ocr-backend <name>` | OCR engine (`marker` default); also set via `ocr_backend` in settings.yaml |
 | `--json` | machine-readable summary to stdout |
 | `--dry-run` | print planned actions, no changes |
 

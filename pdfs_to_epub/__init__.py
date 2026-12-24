@@ -13,6 +13,11 @@ from .marker import (
     marker_single_path,
     run_marker_single,
 )
+from .ocr import (
+    available_backends,
+    get_backend,
+    resolve_backend_name,
+)
 from .settings import (
     SETTINGS_FILE,
     cli_settings_json,
@@ -26,6 +31,7 @@ __all__ = [
     "SETTINGS_FILE",
     "auto_batch_size",
     "auto_parallel",
+    "available_backends",
     "cli_settings_json",
     "default_settings",
     "detect_cpu_cores",
@@ -34,10 +40,12 @@ __all__ = [
     "detect_vram_mb",
     "ensure_marker_single",
     "extract_pdf_meta",
+    "get_backend",
     "inject_metadata",
     "load_settings",
     "make_epub",
     "marker_single_path",
+    "resolve_backend_name",
     "run_marker_single",
     "run_pipeline",
     "save_settings",

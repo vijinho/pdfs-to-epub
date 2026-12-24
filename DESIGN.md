@@ -24,7 +24,7 @@ Read the **Overview** first; the **Appendix** carries the full detail.
 ```
 Start
   → read the command-line arguments (or launch the GUI)
-  → activate the conda environment (if marker_single is not already available)
+  → activate the conda environment (marker backend only — if the engine is not already available)
   → detect the hardware (CPU / RAM / GPU) and fill in sensible defaults
   → check the requirements (print yes/no for each dependency)
   → resolve the source folder and the output folder
@@ -32,7 +32,7 @@ Start
         if the Markdown file already exists:
           skip the OCR (but the CLI still rebuilds the EPUB)
         else:
-          run marker_single          (OCR → Markdown)
+          run the selected OCR backend       (OCR → Markdown)
           inject the PDF metadata    (YAML front matter)
           build the EPUB
   → print a summary
@@ -90,6 +90,24 @@ Detected via: CPU cores and RAM (cgroup v2 `cpu.max` / `memory.max` or v1 `cpu.c
 | `OMP_NUM_THREADS` / `MKL_NUM_THREADS` / `OPENBLAS_NUM_THREADS` | — | all cores |
 
 Explicit CLI options, settings, and existing environment variables take precedence.
+
+### OCR backend abstraction
+
+The pipeline never calls `marker_single` (or any other OCR engine) directly.
+It resolves an `OCRBackend` from the factory in `pdfs_to_epub/ocr.py` and calls
+`backend.run(...)`. Resolution order: CLI `--ocr-backend` flag >
+`settings.yaml` `ocr_backend` key > `marker` (default). Unknown names fail fast
+with a clear error (exit 2).
+
+`ocr.py` exposes the interface (`is_available()`, `run(pdf, output_dir, *,
+parallel, dpi, detector_batch_size, cpu_cores, keep_alive, progress_cb)`),
+a registry (`register_backend` / `get_backend` / `available_backends`), and the
+named factory. Built-in backend: `marker` (`marker.py`, `MarkerBackend`) — owns
+the `SURYA_*`/`DETECTOR_BATCH_SIZE` env vars, the `marker_single` command, `i/n`
+progress parsing, the `<out>/<stem>/<stem>.md` layout, the 1h timeout, and the
+`markerpdf` conda-env lookup. Adding a new engine = one new backend class +
+one `register_backend` call + a settings-validation entry — pipeline/CLI/GUI
+code stays unchanged.
 
 ### Conda / marker_single detection
 
@@ -166,8 +184,8 @@ else:
 
 | Error | Behavior |
 |-------|----------|
-| `marker_single` failure | Tolerated (logged), counted as failed |
-| `marker_single` timeout (1h) | Logged, counted as failed |
+| OCR backend failure | Tolerated (logged), counted as failed |
+| OCR backend timeout (1h) | Logged, counted as failed |
 | `pandoc` failure | Logged as `[EPUB ✗]`, not fatal |
 | `epubcheck` warnings | Logged as warnings, not fatal (`[EPUB ✗]` only with `--strict-epub` + ERROR/FATAL) |
 | Metadata injection failure | Logged as `[WARN]`, not fatal |
@@ -273,6 +291,7 @@ pdfs-to-epub [options] <source_dir> [output_dir]
 | `--verbose` | — | — (extra debug output) |
 | `--version` | — | — (prints version, exits) |
 | `--json` | — | — (emits a machine-readable JSON summary to stdout) |
+| `--ocr-backend <name>` | — | `marker` (settings.yaml `ocr_backend`) |
 
 **Usage:**
 - `pdfs-to-epub samples/ <output_dir>` — convert all PDFs in `samples/`

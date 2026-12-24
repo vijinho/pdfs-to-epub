@@ -1,6 +1,10 @@
-"""OCR pipeline using marker_single (Surya OCR).
+"""Marker/Surya OCR backend.
 
-Handles marker_single command, environment variables, and output parsing.
+Handles the marker_single command, environment variables, output parsing, and
+the <output_dir>/<stem>/<stem>.md layout. This is the reference implementation
+of the OCRBackend interface (see ocr.py); MarkerBackend is registered there as
+"marker". Module-level functions are kept as thin aliases for backwards
+compatibility (pipeline.py, __init__.py, tests import them directly).
 """
 
 import logging
@@ -238,6 +242,39 @@ def run_marker_single(
     else:
         logger.error("Marker output not found: %s", md_file)
         return None
+
+
+
+class MarkerBackend:
+    """OCRBackend implementation wrapping marker_single (Surya OCR)."""
+
+    name = "marker"
+
+    def is_available(self) -> bool:
+        return ensure_marker_single()
+
+    def run(
+        self,
+        pdf_path: Path,
+        output_dir: Path,
+        *,
+        parallel: int,
+        dpi: int,
+        detector_batch_size: int,
+        cpu_cores: int | None = None,
+        keep_alive: bool = True,
+        progress_cb=None,
+    ) -> Path | None:
+        return run_marker_single(
+            pdf_path,
+            output_dir,
+            parallel,
+            dpi,
+            detector_batch_size,
+            cpu_cores,
+            keep_alive,
+            progress_cb,
+        )
 
 
 def process_batch(

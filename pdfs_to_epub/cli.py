@@ -51,7 +51,7 @@ def _version() -> str:
 
 
 def _activate_conda() -> None:
-    """Activate the markerpdf conda env if marker_single is not already in PATH."""
+    """Activate the markerpdf conda env if marker_single is not already in PATH (marker backend only)."""
     if os.environ.get("CONDA_DEFAULT_ENV") == CONDA_ENV:
         return
     if shutil.which("marker_single"):
@@ -198,6 +198,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version", "-V", action="store_true", help="Print the version and exit")
     parser.add_argument("--json", action="store_true", help="Emit a machine-readable JSON summary to stdout")
     parser.add_argument("--strict-epub", action="store_true", help="Fail the EPUB job if epubcheck reports ERROR/FATAL")
+    parser.add_argument("--ocr-backend", default=None, metavar="NAME",
+                        help="OCR backend (default: settings.yaml ocr_backend, else 'marker')")
     args = parser.parse_args(argv)
 
     if args.version:
@@ -208,14 +210,13 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
 
-    _activate_conda()
-
     # When --json, suppress human-readable output (warnings still go to stderr)
     def _print(*a, **kw):
         if not args.json:
             print(*a, **kw)
 
     from .json_utils import emit_json
+    from .ocr import get_backend, resolve_backend_name
     from .pipeline import find_pdfs, hardware_json, process_pdf, settings_json
     from .progress import load_progress, set_status
 
@@ -232,6 +233,17 @@ def main(argv: list[str] | None = None) -> int:
     settings = settings_json(args.settings) if args.settings else settings_json()
     env_parallel = os.environ.get("SURYA_INFERENCE_PARALLEL")
     env_batch = os.environ.get("DETECTOR_BATCH_SIZE")
+
+    backend_name = resolve_backend_name(settings, args.ocr_backend)
+    try:
+        backend = get_backend(backend_name)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 2
+    if backend_name == "marker":
+        _activate_conda()
+    elif not backend.is_available():
+        print(f"WARNING: OCR backend '{backend_name}' is not available — OCR will likely fail.", file=sys.stderr)
 
     parallel = args.parallel or (int(env_parallel) if env_parallel else None) or settings.get("parallel") or hw_parallel
     detector_batch_size = args.detector_batch_size or (int(env_batch) if env_batch else None) or settings.get("detector_batch_size") or hw_batch
@@ -265,6 +277,7 @@ def main(argv: list[str] | None = None) -> int:
 
     _print(f"Hardware:  {cores} CPU cores, {ram} MB RAM, {gpu} ({vram} MB VRAM)")
     _print(f"Threads:   OMP/MKL/OPENBLAS = {cores} (cores: {cores})")
+    _print(f"OCR:       {backend_name}")
     _print(f"Parallel:  {parallel}  |  Detector batch: {detector_batch_size}  |  DPI: {dpi}")
     _print()
     _print(f"Source:  {source}")
@@ -317,6 +330,7 @@ def main(argv: list[str] | None = None) -> int:
             pdf, source, output,
             parallel, dpi, detector_batch_size, cores,
             explicit_output, args.dry_run, args.verbose,
+            backend=backend,
         )
 
         status = result["status"]
@@ -335,7 +349,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 count += 1
                 per_pdf.append({"pdf": rel_path, "status": "pending"})
-                _print(f"  [DRY-RUN] would run marker_single (Surya OCR) on: {rel_path}")
+                _print(f"  [DRY-RUN] would run {backend_name} OCR on: {rel_path}")
                 _print(f"  [DRY-RUN] would inject PDF metadata into {Path(md_file).name}")
                 _print(f"  [DRY-RUN] would generate EPUB: {Path(epub_file).name}")
             continue

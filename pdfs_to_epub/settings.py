@@ -74,6 +74,7 @@ def default_settings() -> dict:
         "log_file": "",
         "keep_markdown": True,
         "strict_epub": False,
+        "ocr_backend": "marker",
         "theme": "dark",
         "font_sans": "",
         "font_mono": "",
@@ -107,6 +108,13 @@ def validate_settings(raw) -> dict:
             return v.strip()
         return default
 
+    def _backend(v, default):
+        from .ocr import available_backends
+        name = (v or "").strip() if isinstance(v, str) else ""
+        if name in available_backends():
+            return name
+        return default
+
     return {
         "running_hours_enabled": _bool(raw.get("running_hours_enabled"), defaults["running_hours_enabled"]),
         "start_hour": _int(raw.get("start_hour"), 0, 23, defaults["start_hour"]),
@@ -119,6 +127,7 @@ def validate_settings(raw) -> dict:
         "log_file": _str(raw.get("log_file"), ""),
         "keep_markdown": _bool(raw.get("keep_markdown"), True),
         "strict_epub": _bool(raw.get("strict_epub"), False),
+        "ocr_backend": _backend(raw.get("ocr_backend"), defaults["ocr_backend"]),
         "theme": raw.get("theme") if raw.get("theme") in ("dark", "light") else "dark",
         "font_sans": _str(raw.get("font_sans"), ""),
         "font_mono": _str(raw.get("font_mono"), ""),
@@ -181,5 +190,6 @@ def cli_settings_json(settings_file=None) -> dict:
         "start_hour": _int(raw.get("start_hour")),
         "stop_hour": _int(raw.get("stop_hour")),
         "output_dir": str(raw.get("output_dir") or "").strip(),
+        "ocr_backend": str(raw.get("ocr_backend") or "").strip() or "marker",
         "keep_markdown": raw.get("keep_markdown", True) if isinstance(raw.get("keep_markdown"), bool) else (str(raw.get("keep_markdown", "true")).strip().lower() not in ("false", "no", "0", "off")),
     }

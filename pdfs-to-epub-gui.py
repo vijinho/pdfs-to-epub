@@ -221,8 +221,11 @@ class ConversionWorker(QThread):
     def run(self) -> None:
         """Run the conversion pipeline using the shared pdfs_to_epub.pipeline module."""
         from pdfs_to_epub.hardware import detect_cpu_cores
+        from pdfs_to_epub.ocr import get_backend, resolve_backend_name
         from pdfs_to_epub.pipeline import run_single_pdf
         from pdfs_to_epub.progress import load_progress, set_status
+
+        backend = get_backend(resolve_backend_name(self.settings, None))
 
         pdfs = [p.resolve() for p in self.pdfs]
         # Counters for the final summary
@@ -273,7 +276,7 @@ class ConversionWorker(QThread):
                 self.file_started.emit(str(pdf), idx)
                 self.log.emit(f"  [START] {pdf.name}")
 
-                # OCR the PDF via the shared pipeline (marker_single)
+                # OCR the PDF via the shared pipeline (selected OCR backend)
                 t0 = time.time()
                 reason = None
                 try:
@@ -282,6 +285,7 @@ class ConversionWorker(QThread):
                         self.settings["parallel"], self.settings["dpi"],
                         self.settings["detector_batch_size"], cpu_cores,
                         progress_cb=lambda frac, p=pdf: self.file_progress.emit(str(p), frac),
+                        backend=backend,
                     )
                 except Exception as e:
                     result = None
@@ -290,7 +294,7 @@ class ConversionWorker(QThread):
 
                 if result is None:
                     failed += 1
-                    reason = reason or "OCR failed (marker_single returned no result)"
+                    reason = reason or f"OCR failed ({backend.name} returned no result)"
                     set_status(self.output_dir, key, "failed", reason)
                     self.log.emit(f"  [FAIL]  {pdf.name}: {reason}")
                     self.file_done.emit(str(pdf), False, elapsed)
@@ -401,6 +405,14 @@ class SettingsDialog(QDialog):
         self.parallel.setRange(1, 64)
         self.parallel.setValue(settings["parallel"])
         form.addRow("Parallel workers:", self.parallel)
+
+        from pdfs_to_epub.ocr import available_backends
+        self.ocr_backend = QComboBox()
+        self.ocr_backend.addItems(available_backends())
+        cur_backend = settings.get("ocr_backend", "marker")
+        idx = self.ocr_backend.findText(cur_backend)
+        self.ocr_backend.setCurrentIndex(max(idx, 0))
+        form.addRow("OCR backend:", self.ocr_backend)
 
         self.batch = QSpinBox()
         self.batch.setRange(1, 256)
@@ -520,6 +532,7 @@ class SettingsDialog(QDialog):
             "save_logs": self.save_logs.isChecked(),
             "log_file": self.log_file_edit.text().strip(),
             "keep_markdown": self.keep_markdown.isChecked(),
+            "ocr_backend": self.ocr_backend.currentText(),
             "font_sans": self.font_sans.currentText(),
             "font_mono": self.font_mono.currentText(),
         }
@@ -891,7 +904,7 @@ class MainWindow(QMainWindow):
             "• EPUBs are saved next to the source PDFs\n"
             "• Markdown files are intermediate and hidden from the user\n"
             "• Settings: window, parallel workers, DPI, batch size, output folder\n\n"
-            "Requires: marker_single (markerpdf conda env), pandoc, python3.\n"
+            "Requires: the selected OCR backend (markerpdf conda env for the marker backend), pandoc, python3.\n"
             "Optional: epubcheck, pypdfium2.")
 
     # ── Conversion ──
@@ -1207,7 +1220,7 @@ class MainWindow(QMainWindow):
 
 
 def _ensure_marker_in_path() -> None:
-    """Prepend the conda env's bin dir to PATH so marker_single is found."""
+    """Prepend the conda env's bin dir to PATH so marker_single is found (marker backend only)."""
     if shutil.which("marker_single"):
         return
     home = Path.home()
@@ -1229,7 +1242,12 @@ def main() -> None:
     theme = settings.get("theme", "dark")
     app.setStyleSheet(build_qss(theme))
 
-    _ensure_marker_in_path()
+    from pdfs_to_epub.ocr import get_backend, resolve_backend_name
+    backend_name = resolve_backend_name(load_settings(), None)
+    if backend_name == "marker":
+        _ensure_marker_in_path()
+    elif not get_backend(backend_name).is_available():
+        print(f"WARNING: OCR backend '{backend_name}' is not available", file=sys.stderr)
     win = MainWindow()
     win.show()
     sys.exit(app.exec())

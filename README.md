@@ -67,7 +67,7 @@ sudo apt-get install epubcheck
 
 Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…), press Convert, and watch progress bars and a log console (hidden by default — click "Show Log"). EPUBs are saved next to the source PDFs (explicit output folder: inside it).
 
-Settings persist to `settings.yaml` (dialog): "Run During Set Hours?" (unchecked by default; Start/Stop Hour rows hidden when unchecked), parallel workers, detector batch size, DPI, output folder, save logs (Log file row appears only when "Save logs:" is checked), keep intermediary markdown (default checked), sans/mono font with live preview, and dark/light theme via the header toggle (`☀ Light` / `🌙 Dark`).
+Settings persist to `settings.yaml` (dialog): "Run During Set Hours?" (unchecked by default; Start/Stop Hour rows hidden when unchecked), parallel workers, detector batch size, DPI, OCR backend, output folder, save logs (Log file row appears only when "Save logs:" is checked), keep intermediary markdown (default checked), sans/mono font with live preview, and dark/light theme via the header toggle (`☀ Light` / `🌙 Dark`).
 
 Per output folder, the GUI re-reads `.progress.json` each run: `done` PDFs are skipped, `failed`/`pending` are retried, untracked PDFs fall back to the Markdown-existence check. Markdown created this run is deleted if "Keep intermediary markdown files" is unchecked (already-converted files are never touched).
 
@@ -106,6 +106,7 @@ auto-detection. The default settings file is `~/.config/pdfs-to-epub/settings.ya
 | `--version` | Print the version and exit | — |
 | `--json` | Emit a machine-readable JSON summary (`total`/`converted`/`skipped`/`failed`/`window_count` + per-PDF status + failures) to stdout; human output suppressed, warnings to stderr | — |
 | `--strict-epub` | Fail the EPUB job if epubcheck reports ERROR/FATAL (also via `strict_epub` in settings.yaml) | off |
+| `--ocr-backend <name>` | OCR engine; default `marker` (also via `ocr_backend` in settings.yaml) | `marker` |
 | `--help` | Show help (including debug info) | — |
 
 ```bash
