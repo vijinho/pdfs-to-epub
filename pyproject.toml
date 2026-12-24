@@ -36,3 +36,6 @@ packages = ["pdfs_to_epub"]
 
 [tool.setuptools.package-data]
 pdfs_to_epub = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

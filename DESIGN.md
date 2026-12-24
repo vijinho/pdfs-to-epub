@@ -429,3 +429,26 @@ This keeps colors consistent across all widgets in either theme.
 | Each log line | Appended to the file |
 
 The log console updates live via signals from the worker; the file is written asynchronously to avoid blocking the UI thread.
+
+### Testing
+
+`pytest tests/` is green before any `pdfs_to_epub/` change commits.
+
+- **Real tests** cover the pure-logic modules: `settings.py` (validation /
+  clamping / fallbacks / round-trip / cli json), `json_utils.py` (load / save /
+  emit), `progress.py` (status filtering, round-trips, invalid-status
+  rejection), `hardware.py` (auto_parallel / auto_batch_size thresholds —
+  the machine-probes are stubs), `metadata.py` (front-matter injection,
+  heading fallback, idempotence, control-char stripping, sidecars),
+  `pipeline.py` pure path/orchestration logic (`find_pdfs` / `md_path_for` /
+  `epub_path_for` / dry-run + already-converted paths).
+- **Stubs** (`pytest.skip("<reason>")` — never a bare `pass`) exist for the
+  GPU/subprocess/machine-dependent functions: `marker.py` OCR orchestration,
+  `epub.py` pandoc invocation, `pipeline.py` `run_pipeline` / `run_single_pdf` /
+  `run_full_pipeline` / `cli_main` / `hardware_json`, `cli.py` main / conda /
+  window-wait / background EPUB / `_version`, `hardware.py` machine probes,
+  `metadata.extract_pdf_meta`, `extract_pdf_meta.py` main.
+- `pyproject.toml` carries `[tool.pytest.ini_options]` (`testpaths = ["tests"]`);
+  `dev` extra holds `pytest>=8.0`.
+- AGENTS.md "Tests" section is the rule: every library function must have at
+  least a stub; pure-logic functions must be real tests.

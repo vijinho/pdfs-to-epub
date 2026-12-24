@@ -1,0 +1,74 @@
+"""Real tests for pdfs_to_epub.settings (validation / load / save / cli json)."""
+
+import pytest
+
+from pdfs_to_epub.settings import (
+    default_settings, validate_settings, load_settings, save_settings,
+    cli_settings_json,
+)
+
+
+def test_default_settings_shape():
+    d = default_settings()
+    for key in ("running_hours_enabled", "start_hour", "stop_hour", "parallel",
+                "dpi", "detector_batch_size", "output_dir", "save_logs",
+                "log_file", "keep_markdown", "theme", "font_sans", "font_mono"):
+        assert key in d
+    assert d["theme"] == "dark"
+    assert d["keep_markdown"] is True
+
+
+def test_validate_settings_coerces_bool_strings():
+    assert validate_settings({"keep_markdown": "no"})["keep_markdown"] is False
+    assert validate_settings({"keep_markdown": "yes"})["keep_markdown"] is True
+    assert validate_settings({"running_hours_enabled": "0"})["running_hours_enabled"] is False
+
+
+def test_validate_settings_out_of_range_falls_back_to_default():
+    # Out-of-range values are replaced by the (auto-detected) default, not clamped
+    assert validate_settings({"parallel": 999})["parallel"] == default_settings()["parallel"]
+    assert validate_settings({"dpi": 5})["dpi"] == 96
+    assert validate_settings({"start_hour": 99})["start_hour"] == 0
+    assert validate_settings({"parallel": 2})["parallel"] == 2  # in-range kept
+
+
+def test_validate_settings_theme_whitelist():
+    assert validate_settings({"theme": "light"})["theme"] == "light"
+    assert validate_settings({"theme": "neon"})["theme"] == "dark"
+
+
+def test_validate_settings_font_strings_kept():
+    assert validate_settings({"font_sans": "  Sora  "})["font_sans"] == "Sora"
+    assert validate_settings({"font_sans": 42})["font_sans"] == ""
+
+
+def test_validate_settings_non_dict_returns_defaults():
+    assert validate_settings([1, 2, 3]) == default_settings()
+
+
+def test_save_and_load_round_trip(tmp_path):
+    f = tmp_path / "settings.yaml"
+    save_settings({"parallel": 8, "dpi": 150, "keep_markdown": False,
+                   "theme": "light", "font_sans": "Sora", "run": 1},
+                  settings_file=f)
+    loaded = load_settings(f)
+    assert loaded["parallel"] == 8
+    assert loaded["dpi"] == 150
+    assert loaded["keep_markdown"] is False
+    assert loaded["theme"] == "light"
+    assert loaded["font_sans"] == "Sora"
+
+
+def test_cli_settings_json_omits_invalid(tmp_path):
+    f = tmp_path / "s.yaml"
+    f.write_text("parallel: not-a-number\nkeep_markdown: false\noutput_dir: /x\n")
+    j = cli_settings_json(f)
+    assert j["parallel"] is None
+    assert j["keep_markdown"] is False
+    assert j["output_dir"] == "/x"
+
+
+def test_cli_settings_json_defaults_when_file_missing(tmp_path):
+    j = cli_settings_json(tmp_path / "missing.yaml")
+    assert j["parallel"] is None
+    assert j["keep_markdown"] is True

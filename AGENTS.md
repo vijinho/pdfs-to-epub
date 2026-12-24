@@ -51,6 +51,28 @@ If unsure, treat it as MINOR (new feature) rather than PATCH.
 - The `sleep` in `wait_for_window` is intentional — do not remove it.
 - `CONDA_DEFAULT_ENV` is read-only (detect the active env).
 
+## Tests
+
+- `pytest tests/` must be green before a commit touches `pdfs_to_epub/`
+  (run with the markerpdf env's python, e.g.
+  `/home/vijay/miniconda3/envs/markerpdf/bin/python -m pytest tests/`).
+- **Every function in the `pdfs_to_epub/` library modules must have a test
+  in `tests/`** — a real test, or a stub, unless it is not possible.
+- **Stubs** are allowed only for functions that genuinely cannot be tested
+  without the GPU/conda/subprocess stack (e.g. `marker.py` OCR orchestration,
+  `epub.py` pandoc invocation, `pipeline.py` orchestration, `cli.py` main,
+  machine-dependent `hardware.py` probes, `extract_pdf_meta.py`). A stub is
+  `pytest.skip("<reason>")` — never a bare `pass`. A stub must name the
+  reason in the skip message.
+- **Everything else gets a real test** — settings validation, JSON helpers,
+  progress round-trips, hardware threshold logic, metadata injection,
+  path computation, dry-run/skip orchestration.
+- Pure-logic functions must also be exercised through the CLI/GUI-adjacent
+  paths (e.g. `process_pdf` dry-run, `process_pdf` already-converted).
+- When a stub becomes possible (e.g. a new machine-independent helper),
+  promote it to a real test in the same change.
+- Do not commit a `tests/` change that leaves the suite red.
+
 ## Stalled / looping agents (repeating condition)
 
 When an agent cannot complete the last prompt because of a repeating condition — the same error recurring, an infinite loop, a command failing the same way on every attempt — it must not silently retry or loop indefinitely. Instead:

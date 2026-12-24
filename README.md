@@ -121,6 +121,19 @@ pdfs-to-epub --parallel 4 --detector-batch-size 32 --dpi 120 /path/to/pdfs
 - PDFs already converted (matching `.md`) are skipped. CLI still rebuilds the EPUB on skip; GUI skips entirely.
 - Intermediary Markdown created this run is deleted when `keep_markdown` is false — CLI and GUI.
 
+## Testing
+
+```bash
+python3 -m pytest tests/    # with the markerpdf conda env active
+```
+
+`tests/` covers the pure-logic library modules (settings, JSON helpers,
+progress tracking, hardware thresholds, metadata injection, path
+computation) with real tests, and stubs (`pytest.skip` with a reason) for
+OCR/subprocess/GPU-bound functions (`marker`, `epub`, pipeline orchestration,
+CLI main, hardware probes, `extract_pdf_meta`). See [AGENTS.md](AGENTS.md)
+("Tests") for the rules — every library function must have at least a stub.
+
 ## Environment variables
 
 Existing values win over auto-detection:

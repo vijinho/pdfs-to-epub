@@ -16,6 +16,14 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- Tests: real tests for the pure-logic library modules (settings,
+  json_utils, progress, hardware auto-detect thresholds, metadata injection,
+  pipeline path computation / dry-run / skip) plus explicit `pytest.skip`
+  stubs with documented reasons for the GPU/subprocess-bound functions
+  (`marker`, `epub`, pipeline orchestration, CLI main, hardware probes,
+  `extract_pdf_meta`). Adds `[tool.pytest.ini_options]` and an AGENTS.md
+  "Tests" rule (every library function must have at least a stub).
+
 - GUI: font selector — variable-width sans (Sora) and fixed-width mono
   (Intel One Mono) families, with fallback to the platform default when a
   family is unavailable. Sora and Intel One Mono TTFs are bundled in
