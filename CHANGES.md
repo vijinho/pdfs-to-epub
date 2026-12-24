@@ -16,6 +16,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- Docs: AGENTS.md streamlined further — merged branch/prefix tables, compacted structure/commands/GUI-headless/deps sections, fixed typo.
+
 - Docs: markdown docs tightened and consolidated — `DESIGN.md` and `ROADMAP.md` moved to `docs/`; README.md, docs/USER-GUIDE.md, AGENTS.md, CONTRIBUTING.md, docs/DESIGN.md made more concise and unambiguous; a single CLI-vs-GUI matrix in DESIGN.md; AGENTS.md gained a docs/*.md update rule and a BUGS.md/CHANGES.md bridge rule; ROADMAP items carry difficulty tags (x/10).
 
 - OCR backend abstraction: `pdfs_to_epub/ocr.py` — `OCRBackend` interface + registry + factory. The pipeline, CLI and GUI resolve the backend once and dispatch through it, so marker/Surya is no longer hard-wired. `marker.py` gained `MarkerBackend` (env vars, command, progress parsing, output layout, timeout, conda-env lookup all owned there); `run_marker_single` kept as a compatible alias. CLI gains `--ocr-backend` (default: settings.yaml `ocr_backend`, else `marker`); GUI gains an OCR backend dropdown in the settings dialog. Unknown backend name fails fast (exit 2). `settings.yaml` supports `ocr_backend` (validated against registered names). Tests: `tests/test_ocr_backend.py` (factory, dispatch via fake backend, settings round-trip).

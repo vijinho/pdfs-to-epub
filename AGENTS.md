@@ -9,7 +9,7 @@ changes.
 
 1. **Before every change:** `git add <files you changed> && git commit -m "checkpoint: before <change>"` — never `git add -A` (sweeps in untracked artifacts).
 2. **After successful verification:** commit on `main` (`feat:`, `fix:`, `docs:`, `chore:`).
-3. **Docs check before committing** — verify every file under `docs/` (`DESIGN.md`, `USER-GUIDE.md`, `ROADMAP.md`) and the top-level docs (`README.md`, `CONTRIBUTING.md`) match the change; update any stale doc in the same commit.
+3. **Docs check before committing** — verify every `docs/*.md` and top-level doc (`README.md`, `CONTRIBUTING.md`) matches the change (see `Design reference` → docs rule); update any stale doc in the same commit.
 4. **Update `CHANGES.md`** — add entries to `## Unreleased` as you work.
 5. **Choose the version** and bump `pyproject.toml`'s `version` in the same commit — `pyproject.toml` is the single source of truth; `CHANGES.md` and the git tag are derived from it.
 6. **At release time:** rename `## Unreleased` in `CHANGES.md` to `## vX.Y.Z — tagged vX.Y.Z (stable branch) (YYYY-MM-DD)`, commit, checkout `stable`, merge `main`, tag `vX.Y.Z`, checkout `main`.
@@ -23,38 +23,19 @@ changes.
 
 If unsure, treat it as MINOR (new feature) rather than PATCH.
 
-### Branch strategy
+### Branch strategy & commit prefixes
 
-| Branch | Purpose |
-|--------|---------|
-| `main` | Working branch — all changes go here |
-| `stable` | Known-good snapshot — only after full verification |
-| `feature` | Optional isolated PR branch |
+Branches: `main` (working) · `stable` (known-good snapshot, updated only after full verification) · `feature` (optional isolated PR branch).
 
-### Commit message prefixes
-
-| Prefix | Use case |
-|--------|----------|
-| `checkpoint:` | Before a multi-step change |
-| `stable:` | Verified release on `stable` branch |
-| `fix:` | Bug fix |
-| `feat:` | New feature |
-| `docs:` | Documentation only |
-| `chore:` | Maintenance (gitignore, structure) |
+Prefixes: `checkpoint:` before a multi-step change · `stable:` verified release · `fix:` bug fix · `feat:` new feature · `docs:` documentation only · `chore:` maintenance.
 
 ## Roadmap difficulty estimates
 
 Every item in `docs/ROADMAP.md` must carry a difficulty tag `(x/10)` immediately after
 the item number — `- [ ] 3. (5/10) <title>`. 10 is most difficult.
 
-- Estimate when adding or editing the item, and update the tag whenever scope
-  changes materially (e.g. a 4/10 becomes 7/10 when a sub-system gets pulled in).
-- Calibrate loosely against the item's blast radius: touches 1 module + a test →
-  1–3; a module + integration points + tests → 4–6; multi-module restructure or
-  cross-platform surface → 7–8; requires a GPU/conda stack or external protocol →
-  8–10.
-- Out-of-scope items (section F) are still tagged — the estimate is informational
-  only, since they are not planned work.
+- Estimate at add time and update on material scope change; calibrate by blast radius: 1 module + test → 1–3; module + integration points + tests → 4–6; multi-module restructure or cross-platform surface → 7–8; GPU/conda stack or external protocol → 8–10.
+- Out-of-scope items (section F) are tagged too — informational only.
 
 ## Conventions
 
@@ -84,10 +65,7 @@ the item number — `- [ ] 3. (5/10) <title>`. 10 is most difficult.
 - **Everything else gets a real test** — settings validation, JSON helpers,
   progress round-trips, hardware threshold logic, metadata injection,
   path computation, dry-run/skip orchestration.
-- The main programs themselves (`cli.main()`, `ConversionWorker`, `run_pipeline`)
-  are tested end-to-end with the OCR subprocess monkeypatched out — keep those
-  tests hermetic (patch `process_pdf` / `run_single_pdf` / `run_full_pipeline` /
-  `_make_epub_bg` / `_activate_conda`, real filesystem, real progress file).
+- The main programs (`cli.main()`, `ConversionWorker`, `run_pipeline`) are tested end-to-end with the OCR subprocess monkeypatched out (`process_pdf` / `run_single_pdf` / `run_full_pipeline` / `_make_epub_bg` / `_activate_conda`), real filesystem, real progress file.
 - Real OCR is NOT automated (needs markerpdf env + GPU); verify manually.
   The `integration` pytest marker is registered but intentionally empty.
 - When a stub becomes possible (e.g. a new machine-independent helper),
@@ -98,10 +76,10 @@ the item number — `- [ ] 3. (5/10) <title>`. 10 is most difficult.
 
 When an agent cannot complete the last prompt because of a repeating condition — the same error recurring, an infinite loop, a command failing the same way on every attempt — it must not silently retry or loop indefinitely. Instead:
 
-1. **Stop the failing action** — do not re-run the same command a third time without a new hypothesis.
-2. **Describe in multiple steps exactly what was being tried** — the exact command/action, the exact error or output, and how many times it was attempted.
-3. **Suggest how the issue might be fixed** — concrete, actionable options (e.g. "check X," "change Y," "the tool is broken, fall back to Z").
-4. **Present the solution and prompt the user** — ask the user to choose one of: **cancel/undo the last prompt**, **attempt the suggested fix**, or **do nothing further**. Do not proceed past this point without the user's answer.
+1. **Stop** the failing action — no same-command retry without a new hypothesis.
+2. **Describe exactly what was tried** — command, error, attempt count.
+3. **Suggest concrete fixes** — check X / change Y / tool broken → fall back.
+4. **Prompt the user** — cancel/undo · attempt the fix · do nothing further; do not proceed without the answer.
 
 ## Bug handling (BUGS.md)
 
@@ -109,7 +87,7 @@ When an agent cannot complete the last prompt because of a repeating condition �
 - The durable record is `CHANGES.md` (bug fix entries) — the local BUGS.md entry is working state, not a release document.
 - Bugs are tracked one entry per bug, unique number (B1, B2, ...), grouped by severity (Critical / High / Medium / Low) and by file.
 - When you find a bug: add it to BUGS.md with the file, symptom, and root cause. Do not fix silently — record it first.
-- When you fix a bug: tick the checkbox (`- [x]`), update the entry with what was done, and add a matching line under `## Unreleased` in CHANGES.md (`fix: ...`). Leave unfixed bugs unchecked.
+- When you fix a bug: tick the checkbox (`- [x]`), update the entry with what was done, and add the matching `fix: ...` line under `## Unreleased` (see Git workflow → step 4). Leave unfixed bugs unchecked.
 - Non-fatal issues (e.g. epubcheck warnings) go under "Not bugs" or as an unchecked Medium entry — do not mark them fixed.
 
 ## Naming conventions
@@ -136,14 +114,14 @@ When an agent cannot complete the last prompt because of a repeating condition �
 - Docstring at the top of every script.
 - Imports: stdlib → third-party → local.
 - `if __name__ == '__main__': main()`.
-- Type hints on function signatures, and docstring examples. `pdfs_to_epub/` functions are mostly typed but lack docstring examples; when adding or touching a `pdfs_to_epub/` function, include a short usage example in the docstring (e.g. `>>> load_settings()`).
+- Type hints on signatures; docstring usage examples (`>>> load_settings()`) for functions in `pdfs_to_epub/`.
 - `try/except` around optional imports (e.g., `pypdfium2`).
 - Never print raw tracebacks to the user.
 - Use `pathlib` when possible.
 
 ## Design reference
 
-See [`docs/DESIGN.md`](docs/DESIGN.md) for the unified design reference covering the implementation. It is written in plain English pseudo-code, not a programming language — read it as prose, not as code.
+See [`docs/DESIGN.md`](docs/DESIGN.md) — the unified design reference, written in plain English pseudo-code (no language syntax: `def`, `try/except`, `=`, `None`, `+=`, import-style statements). Read it as prose, not code.
 
 **Rule:** any change to the CLI (`pdfs_to_epub/cli.py`, `pdfs-to-epub.sh`, `pdfs_to_epub/pipeline.py`) or the GUI (`pdfs-to-epub-gui.py`, `launch-gui.sh`) must be reflected in `docs/DESIGN.md` in the same change — update the relevant architecture, entry sequence, worker loop, CLI loop, option table, window-pause behavior, settings, and error-handling as needed. A change that leaves `docs/DESIGN.md` stale is not complete.
 
@@ -153,8 +131,6 @@ See [`docs/DESIGN.md`](docs/DESIGN.md) for the unified design reference covering
 - roadmap items (new/changed plans, checkboxes, difficulty tags) → `docs/ROADMAP.md`
 
 Docs-only changes (typos, links, rewording) update the docs directly; behavior changes never leave the docs stale. A commit that changes behavior but leaves `docs/*.md` stale is not complete.
-
-**Rule:** `docs/DESIGN.md` is English pseudo-code, not real code — no language-specific syntax (no `def`, `try/except`, `=` assignments, `None`, `+=`, or import-style statements). It documents the design, not the implementation. Keep it readable as prose.
 
 ## Project overview
 
@@ -167,46 +143,36 @@ pdfs-to-epub.sh           # Thin Bash shim — conda activation + console script
 pdfs-to-epub-gui.py       # Desktop GUI (PySide6)
 launch-gui.sh             # Bash wrapper for GUI
 pdfs_to_epub/             # Installable package (pip install .)
-  __init__.py             # Package exports
-  pipeline.py             # Main pipeline orchestration
-  marker.py               # OCR orchestration (marker_single wrapper)
-  epub.py                 # EPUB generation (Pandoc wrapper)
-  metadata.py             # Metadata extraction + YAML front matter injection
-  hardware.py             # Hardware detection (GPU/CPU/RAM)
+  pipeline.py             # Main orchestration (shared by CLI and GUI)
+  marker.py / epub.py     # OCR (marker_single) / EPUB (pandoc) backends
+  metadata.py / hardware.py / settings.py / progress.py / json_utils.py / cli.py
   extract_pdf_meta.py     # Standalone CLI helper: PDF metadata → YAML front matter
-  settings.py             # Shared settings.yaml handling
-  progress.py             # Per-run crash-resume tracking (.progress.json)
-  json_utils.py           # Shared JSON helpers (load_json / save_json / emit_json)
-  cli.py                  # Console script entry point (pdfs-to-epub)
-pyproject.toml            # Package metadata + console script
-samples/
-  *.pdf                   # Sample documents
-output/                   # Markdown + images
+pyproject.toml             # Package metadata + console script
+docs/                     # USER-GUIDE.md, DESIGN.md, ROADMAP.md, images/
+samples/                  # Sample PDFs (gitignored)
+output/                   # Markdown + images (gitignored)
 settings.yaml             # Shared settings (CLI + GUI), gitignored (dev fallback)
-docs/DESIGN.md            # Shared design (plain-English pseudo-code)
 README.md                 # User docs
 CONTRIBUTING.md           # Contribution guidelines
 LICENSE                   # MIT
-.gitignore                # Ignores output/, samples/*.pdf, samples/output/, settings.yaml, BUGS.md, REFACTORING.md, *.log
 ```
+
+(gitignore ignores output/, samples/*.pdf/epub, samples/output/, settings.yaml,
+BUGS.md, REFACTORING.md, __pycache__/, build/, *.egg-info/, dist/.)
 
 ## Commands
 
 | Command | Description |
 |---------|-------------|
-| `pdfs-to-epub <source_dir> [output_dir]` | Run CLI (console script) |
-| `./pdfs-to-epub.sh <source_dir> [output_dir]` | Run CLI (repo checkout) |
-| `pdfs-to-epub --window economy7 <source_dir>` | Use economy7 window |
-| `pdfs-to-epub --help` | Show help |
-| `bash -n pdfs-to-epub.sh` | Syntax check |
-| `pdfs-to-epub samples/ <output>` | Full verification |
-| `./launch-gui.sh` | Run GUI |
-| `QT_QPA_PLATFORM=offscreen ./launch-gui.sh` | GUI smoke test |
+| `bash -n pdfs-to-epub.sh` | Syntax check before committing a shell change |
+| `pdfs-to-epub samples/ output/` | Full verification run (needs OCR env) |
+| `QT_QPA_PLATFORM=offscreen ./launch-gui.sh` | GUI headless smoke test |
+
+Run/usage details live in README.md; GUI details in docs/USER-GUIDE.md.
 
 ## Testing the GUI headless
 
-The GUI is a PySide6 desktop app; it cannot be visually verified in a
-headless environment. Test it this way instead:
+The GUI (PySide6) cannot be visually verified headless — verify construction + logic instead:
 
 ```bash
 QT_QPA_PLATFORM=offscreen python3 - <<'PY'
@@ -222,15 +188,13 @@ print("settings:", g.load_settings())
 PY
 ```
 
-- `QT_QPA_PLATFORM=offscreen` is required — without it, Qt aborts.
-- Import via `importlib.util` (hyphen in the filename prevents `import`).
-- Run `python3 -m py_compile pdfs-to-epub-gui.py` first — a syntax error kills the GUI at startup.
+- `QT_QPA_PLATFORM=offscreen` is required — without it, Qt aborts. Import via `importlib.util` (the hyphen in the filename prevents `import`); `python3 -m py_compile pdfs-to-epub-gui.py` first — a syntax error kills the GUI at startup.
 - Settings round-trip: load → save → load must return identical values.
-- Do not claim the GUI "looks right" from a headless test — only that it constructs and its logic works.
+- Don't claim the GUI "looks right" headless — only that it constructs and its logic works.
 
 ## Dependency rules
 
-- CLI (`pdfs_to_epub/cli.py`, console script `pdfs-to-epub`): conda activation, window-pausing, and background EPUB jobs. All pipeline orchestration lives in `pdfs_to_epub/pipeline.py` (shared with the GUI). Calls `hardware_json()` / `settings_json()` / `find_pdfs()` / `process_pdf()` directly and `python3 -m pdfs_to_epub.epub` for background EPUB jobs. `pdfs-to-epub.sh` is a thin Bash shim.
-- GUI (`pdfs-to-epub-gui.py`): imports `pdfs_to_epub.pipeline`, `pdfs_to_epub.hardware`, `pdfs_to_epub.metadata`, `pdfs_to_epub.epub`; uses `settings.yaml` (gitignored).
-- CLI: reads the same `settings.yaml` for default values (parallel, DPI, detector batch size, output folder); precedence is CLI option > env var > `settings.yaml` > auto-detection. `--settings <path>` selects the settings file (default: `~/.config/pdfs-to-epub/settings.yaml`, repo checkout as dev fallback).
+- CLI (`pdfs_to_epub/cli.py`, console script `pdfs-to-epub`): conda activation, window-pausing, background EPUB jobs. Everything else (discovery, skip logic, OCR, metadata, EPUB paths, summary) lives in `pipeline.py` (shared with the GUI). `pdfs-to-epub.sh` is a thin Bash shim.
+- GUI (`pdfs-to-epub-gui.py`): imports pipeline/hardware/metadata/epub; uses `settings.yaml`.
+- Both read the same `settings.yaml` for defaults; precedence: CLI option > env var > `settings.yaml` > auto-detection. `--settings <path>` selects the file (default `~/.config/pdfs-to-epub/settings.yaml`, repo checkout as dev fallback).
 
