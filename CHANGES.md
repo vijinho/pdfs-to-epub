@@ -14,7 +14,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - **MINOR** — new features, backward compatible
 - **PATCH** — bug fixes, backward compatible
 
-## Unreleased
+## v1.6.0 — tagged v1.6.0 (stable branch) (2026-12-24)
 
 **Duplication consolidation** — new `pdfs_to_epub/cleanup.py` (`delete_intermediate_markdown`: dedupe folders, rmdir empty parents) shared by the CLI and the GUI (was two inline copies); new single `DEFAULTS` dict in `settings.py` as the one source of truth for defaults (`default_settings()` now builds from it via `{**DEFAULTS, parallel: auto…, detector_batch_size: auto…}`); `marker.py`'s `marker_single_path()`/`ensure_marker_single()` delegate to `conda.find_env_bin()`/`conda.ensure_marker_env()` (was its own conda-scan + conda info --base duplication); `cli.py` `_window_bounds()` delegates the settings branch to `window_hours.settings_bounds()` and the `already converted` count to `md_path_for()` (was a re-implemented `<out>/<rel.parent>/<stem>/<stem>.md` inline); `ProgressStore` now loads via the free `load_progress()`/`load_failures()` (was re-implementing the filter); removed stale untracked `build/` and `pdfs_to_epub.egg-info/`. Tests: 224 passed / 23 skipped.
 
