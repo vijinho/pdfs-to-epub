@@ -21,7 +21,7 @@ changes.
 
 Every item in `docs/ROADMAP.md` carries a difficulty tag `(x/10)` after the number — `- [ ] 3. (5/10) <title>`, 10 = hardest. Estimate at add time, update on material scope change (1 module + test → 1–3; module + integration points → 4–6; multi-module restructure → 7–8; GPU/conda stack or external protocol → 8–10). Out-of-scope items (F) are tagged too — informational.
 
-When a commit addresses a roadmap item, tick its box (`- [x]`) in the **same commit**, noting partial scope in the box line (e.g. "CLI report only; --fix pending"). Don't tick a partially-done item without flagging the gap.
+When a commit addresses a roadmap item, **remove the item from `docs/ROADMAP.md` in the same commit** (the done history lives in `CHANGES.md`). Note partial scope in the commit/CHANGES entry instead of the roadmap (e.g. "CLI report only; --fix pending"). Do not tick — remove.
 
 ## Ticking ROADMAP checkboxes
 
