@@ -1,4 +1,4 @@
-# DESIGN.md — pdfs-to-epub pipeline
+# DESIGN — pdfs-to-epub pipeline
 
 **Author:** Vijay Mahrra — [https://github.com/vijinho](https://github.com/vijinho) — vijay@yoyo.org
 
@@ -44,17 +44,16 @@ PDFs are processed **serially** to keep GPU memory predictable.
 
 | Aspect | CLI | GUI |
 |--------|-----|-----|
-| Output layout | Markdown in `<output>/<subdir>/<base>/<base>.md` (or `<source>/output/...` by default); EPUB next to Markdown (explicit output) or next to source PDF (default) | Markdown in `<output>/<base>/<base>/<base>.md` (flattened); EPUB next to source PDF (explicit output: the output folder) |
-| EPUB job | Background process | Synchronous inside the worker thread |
-| Window pause | Active (`wait_for_window`, sleeps until the window next opens) | Warning dialog when outside the window (no sleep) |
-| Settings persistence | `settings.yaml` (shared with the GUI) | YAML file (`settings.yaml`) |
-| PDF discovery | `find` on a directory | Drag & drop, or folder selection |
+| Output layout | Markdown `<output>/<subdir>/<base>/<base>.md` (or `<source>/output/...` default); EPUB next to Markdown (explicit output) or next to source PDF (default) | Markdown `<output>/<base>/<base>/<base>.md` (flattened); EPUB next to source PDF (explicit output: the output folder) |
+| EPUB job | Background process | Background process (worker thread) |
+| Window pause | `wait_for_window` sleeps until the window next opens | Warning dialog (no sleep) |
+| Crash-resume | `.progress.json` per output folder | Same file, same rule |
+| Settings | Shared `settings.yaml` (CLI reads for defaults; GUI edits + persists) | `settings.yaml` |
+| PDF discovery | Directory scan (recursive, sorted) | Drag & drop / folder selection |
 | Error handling | `|| true` tolerant; failures logged | Signals emitted; failures logged |
-| Intermediate files | Deleted if `keep_markdown: false` (created this run only); otherwise kept | Same — settings checkbox (`keep_markdown`), default keep (✅) |
-| File list | N/A | List widget with extended selection |
-| Pause/Resume | N/A | Convert button toggles pause/resume (between files) |
-| Crash-resume | `.progress.json` per output folder | `.progress.json` per output folder |
-| JSON output | `--json` flag → machine-readable summary | N/A |
+| Intermediate files | `keep_markdown: false` deletes this run's Markdown | Same (checkbox, default keep ✅) |
+| File list / pause-resume | N/A | List widget (extended selection); Convert button toggles pause/resume (between files) |
+| JSON output | `--json` → machine-readable summary | N/A |
 
 ---
 
@@ -195,40 +194,34 @@ else:
 
 ### Output layout
 
+CLI (preserves source subfolders):
+
 ```
-<source_dir>/
-  book.pdf
-  subdir/book2.pdf
+<source_dir>/book.pdf
+<source_dir>/subdir/book2.pdf
 
 <!-- explicit output -->
-<output_dir>/
-  subdir/book/book.md
-  subdir/book/book.epub
-  subdir/book/_page_0_Picture_3.jpeg
-  ...
+<output_dir>/subdir/book/book.md
+<output_dir>/subdir/book/book.epub
+<output_dir>/subdir/book/_page_0_Picture_3.jpeg
 
-<!-- default (no explicit output) -->
-<source_dir>/book.epub          (next to source PDF)
-<source_dir>/output/book/book.md (intermediate, never shown to user)
-
-<!-- GUI (flattened, no subfolder preservation) -->
-<output_dir>/book/book/book.md  (intermediate)
-<source_dir>/book.epub           (next to source PDF; explicit output: <output_dir>/book/book.epub)
+<!-- default -->
+<source_dir>/book.epub           (next to source PDF)
+<source_dir>/output/book/book.md (intermediate)
 ```
+
+GUI (flattened — no subfolder preservation): `<output_dir>/<base>/<base>/<base>.md`; EPUB next to source PDF (explicit output: `<output_dir>/<base>/<base>.epub`).
 
 ### CLI-specific design (`pdfs_to_epub/cli.py`)
 
-The CLI is a Python console script (`pdfs-to-epub`). It keeps only:
+The CLI is a Python console script (`pdfs-to-epub`). It owns only:
 - **conda activation** (source `conda.sh`, activate `markerpdf`, prepend the env's `bin` to PATH)
 - **window-pausing** (`_wait_for_window`, sleeps until the window next opens)
 - **background EPUB jobs** (`_make_epub_bg`, `python3 -m pdfs_to_epub.epub ... &`)
 
 Everything else — PDF discovery, skip logic, OCR, metadata injection, EPUB path
-computation, hardware auto-detection, and the summary — lives in `pdfs_to_epub/pipeline.py`
-(shared with the GUI). The CLI calls `hardware_json()`, `settings_json()`, `find_pdfs()`,
-and `process_pdf()` directly (no subprocess JSON round-trips). `pdfs-to-epub.sh` is a
-thin Bash shim that activates the conda env and calls the console script (or
-`python3 -m pdfs_to_epub.cli` as a fallback).
+computation, hardware auto-detection, summary — lives in `pdfs_to_epub/pipeline.py`
+(shared with the GUI). `pdfs-to-epub.sh` is a thin Bash shim: conda activation + console script call (or `python3 -m pdfs_to_epub.cli` as fallback).
 
 **Window mapping:**
 
@@ -317,26 +310,20 @@ Run with: `python3 pdfs-to-epub-gui.py` (or via `launch-gui.sh`).
 **Architecture:**
 
 ```
-App starts → MainWindow with:
-  - header (title, theme toggle button, Settings button, Help button)
-  - hardware info bar (fonts applied via QApplication.setFont; explicit-font
-    widgets swap family only — title 20pt bold, drop label 13pt bold, Convert 12pt bold)
-  - droppable zone (drag & drop)
-  - file list (a list widget with extended selection; items color-coded by
-    status: muted = queued, amber = active, green = done, red = failed)
-  - controls (Add PDFs, Add Folder, Remove, Clear, Convert/Pause/Resume,
-    Cancel, Re-queue Failed, Show Log)
-  - overall progress bar + ETA label (rolling average of the last 5 file
-    durations × remaining files; "ETA: —" when no timing data yet)
-  - current-file label + per-file progress bar
-  - Failed listing (shows only when non-empty; one entry per failed file with a
-    short reason) + Re-queue Failed button (adds selected failed files — or all
-    of them if no selection — back to the queue; status reset to pending)
-  - log console (a text area, hideable)
-  → start ConversionWorker (a background thread)
-      → emits signals to the UI (log, per-file progress, status)
-      → completes → waits for background EPUB jobs → summary line in the log;
-        intermediate Markdown deleted unless keep_markdown is set
+App starts → MainWindow:
+  header (title, theme toggle, Settings, Help)
+  hardware info bar (QApplication.setFont; explicit-font widgets swap family only — title 20pt bold, drop label 13pt bold, Convert 12pt bold)
+  drop zone (drag & drop, folders scanned recursively)
+  file list (extended selection; color-coded: muted=queued, amber=active, green=done, red=failed)
+  controls (Add PDFs, Add Folder, Remove, Clear, Convert/Pause/Resume, Cancel, Re-queue Failed, Show Log)
+  overall progress bar + ETA (rolling avg of last 5 durations × remaining; "ETA: —" with no timing yet)
+  current-file label + per-file progress bar
+  Failed listing (one entry per failed file + reason; Re-queue Failed resets to pending)
+  log console (hideable)
+  → ConversionWorker (background thread):
+      signal emissions (log, per-file progress, status)
+      completes → waits for background EPUB jobs → summary line;
+      intermediate Markdown deleted unless keep_markdown is set
 ```
 
 **Entry sequence:**

@@ -7,12 +7,12 @@ changes.
 
 ## Git workflow
 
-1. **Before every change:** `git add <files you changed> && git commit -m "checkpoint: before <change>"` — never `git add -A`, which sweeps in untracked sample artifacts.
-2. **After successful verification:** commit on `main` with an appropriate prefix (`feat:`, `fix:`, `docs:`, `chore:`).
-3. **Docs check before committing** — verify `DESIGN.md`, `README.md`, `docs/USER-GUIDE.md`, `CONTRIBUTING.md`, and `ROADMAP.md` match the change (behavior, commands, options, paths, defaults). Update any stale doc in the same commit; a commit that leaves docs stale is not complete.
-4. **Update `CHANGES.md`** — add entries to the `## Unreleased` section as you work.
-5. **Choose the version** (see below) and bump `pyproject.toml`'s `version` in the same commit — `pyproject.toml` is the single source of truth; `CHANGES.md` and the git tag are derived from it.
-6. **At release time:** rename the `## Unreleased` section in `CHANGES.md` to `## vX.Y.Z — tagged vX.Y.Z (stable branch) (YYYY-MM-DD)`, commit, then checkout `stable`, merge `main`, tag `vX.Y.Z`, and checkout `main`.
+1. **Before every change:** `git add <files you changed> && git commit -m "checkpoint: before <change>"` — never `git add -A` (sweeps in untracked artifacts).
+2. **After successful verification:** commit on `main` (`feat:`, `fix:`, `docs:`, `chore:`).
+3. **Docs check before committing** — verify every file under `docs/` (`DESIGN.md`, `USER-GUIDE.md`, `ROADMAP.md`) and the top-level docs (`README.md`, `CONTRIBUTING.md`) match the change; update any stale doc in the same commit.
+4. **Update `CHANGES.md`** — add entries to `## Unreleased` as you work.
+5. **Choose the version** and bump `pyproject.toml`'s `version` in the same commit — `pyproject.toml` is the single source of truth; `CHANGES.md` and the git tag are derived from it.
+6. **At release time:** rename `## Unreleased` in `CHANGES.md` to `## vX.Y.Z — tagged vX.Y.Z (stable branch) (YYYY-MM-DD)`, commit, checkout `stable`, merge `main`, tag `vX.Y.Z`, checkout `main`.
 7. **Rollback** if broken: `git checkout stable`.
 
 ### Choosing the version
@@ -41,6 +41,20 @@ If unsure, treat it as MINOR (new feature) rather than PATCH.
 | `feat:` | New feature |
 | `docs:` | Documentation only |
 | `chore:` | Maintenance (gitignore, structure) |
+
+## Roadmap difficulty estimates
+
+Every item in `docs/ROADMAP.md` must carry a difficulty tag `(x/10)` immediately after
+the item number — `- [ ] 3. (5/10) <title>`. 10 is most difficult.
+
+- Estimate when adding or editing the item, and update the tag whenever scope
+  changes materially (e.g. a 4/10 becomes 7/10 when a sub-system gets pulled in).
+- Calibrate loosely against the item's blast radius: touches 1 module + a test →
+  1–3; a module + integration points + tests → 4–6; multi-module restructure or
+  cross-platform surface → 7–8; requires a GPU/conda stack or external protocol →
+  8–10.
+- Out-of-scope items (section F) are still tagged — the estimate is informational
+  only, since they are not planned work.
 
 ## Conventions
 
@@ -91,9 +105,11 @@ When an agent cannot complete the last prompt because of a repeating condition �
 
 ## Bug handling (BUGS.md)
 
-- `BUGS.md` is local-only (gitignored). Bugs are tracked one entry per bug, unique number (B1, B2, ...), grouped by severity (Critical / High / Medium / Low) and by file.
+- `BUGS.md` is local-only (gitignored). Do not commit it — `.gitignore` covers it, and `git add BUGS.md` stays inert. `git add -f BUGS.md` is the deliberate, reviewable escape hatch for sharing a bug list with other contributors; never use it by accident.
+- The durable record is `CHANGES.md` (bug fix entries) — the local BUGS.md entry is working state, not a release document.
+- Bugs are tracked one entry per bug, unique number (B1, B2, ...), grouped by severity (Critical / High / Medium / Low) and by file.
 - When you find a bug: add it to BUGS.md with the file, symptom, and root cause. Do not fix silently — record it first.
-- When you fix a bug: tick the checkbox (`- [x]`) and update the entry with what was done. Leave unfixed bugs unchecked.
+- When you fix a bug: tick the checkbox (`- [x]`), update the entry with what was done, and add a matching line under `## Unreleased` in CHANGES.md (`fix: ...`). Leave unfixed bugs unchecked.
 - Non-fatal issues (e.g. epubcheck warnings) go under "Not bugs" or as an unchecked Medium entry — do not mark them fixed.
 
 ## Naming conventions
@@ -127,11 +143,18 @@ When an agent cannot complete the last prompt because of a repeating condition �
 
 ## Design reference
 
-See [`DESIGN.md`](DESIGN.md) for the unified design reference covering the implementation. It is written in plain English pseudo-code, not a programming language — read it as prose, not as code.
+See [`docs/DESIGN.md`](docs/DESIGN.md) for the unified design reference covering the implementation. It is written in plain English pseudo-code, not a programming language — read it as prose, not as code.
 
-**Rule:** any change to the CLI (`pdfs_to_epub/cli.py`, `pdfs-to-epub.sh`, `pdfs_to_epub/pipeline.py`) or the GUI (`pdfs-to-epub-gui.py`, `launch-gui.sh`) must be reflected in `DESIGN.md` in the same change — update the relevant architecture, entry sequence, worker loop, CLI loop, option table, window-pause behavior, settings, and error-handling as needed. A change that leaves `DESIGN.md` stale is not complete.
+**Rule:** any change to the CLI (`pdfs_to_epub/cli.py`, `pdfs-to-epub.sh`, `pdfs_to_epub/pipeline.py`) or the GUI (`pdfs-to-epub-gui.py`, `launch-gui.sh`) must be reflected in `docs/DESIGN.md` in the same change — update the relevant architecture, entry sequence, worker loop, CLI loop, option table, window-pause behavior, settings, and error-handling as needed. A change that leaves `docs/DESIGN.md` stale is not complete.
 
-**Rule:** `DESIGN.md` is English pseudo-code, not real code — no language-specific syntax (no `def`, `try/except`, `=` assignments, `None`, `+=`, or import-style statements). It documents the design, not the implementation. Keep it readable as prose.
+**Rule:** any change to user-visible behavior (commands, options, flags, paths, defaults, output layout, window behavior, settings) must update the matching `docs/*.md` in the same commit:
+- user-facing behavior (CLI/GUI usage, FAQ, log formats) → `docs/USER-GUIDE.md`
+- design/architecture (pipeline stages, data flow, settings model) → `docs/DESIGN.md`
+- roadmap items (new/changed plans, checkboxes, difficulty tags) → `docs/ROADMAP.md`
+
+Docs-only changes (typos, links, rewording) update the docs directly; behavior changes never leave the docs stale. A commit that changes behavior but leaves `docs/*.md` stale is not complete.
+
+**Rule:** `docs/DESIGN.md` is English pseudo-code, not real code — no language-specific syntax (no `def`, `try/except`, `=` assignments, `None`, `+=`, or import-style statements). It documents the design, not the implementation. Keep it readable as prose.
 
 ## Project overview
 
@@ -160,7 +183,7 @@ samples/
   *.pdf                   # Sample documents
 output/                   # Markdown + images
 settings.yaml             # Shared settings (CLI + GUI), gitignored (dev fallback)
-DESIGN.md                 # Shared design (plain-English pseudo-code)
+docs/DESIGN.md            # Shared design (plain-English pseudo-code)
 README.md                 # User docs
 CONTRIBUTING.md           # Contribution guidelines
 LICENSE                   # MIT
@@ -193,24 +216,17 @@ g = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(g)
 from PySide6.QtWidgets import QApplication
 app = QApplication([])
-w = g.MainWindow()
-w.show()
+w = g.MainWindow(); w.show()
 print("GUI_INSTANTIATED_OK")
 print("settings:", g.load_settings())
-print("cpu:", g.detect_cpu_cores(), "ram_mb:", g.detect_ram_mb(), "vram:", g.detect_vram_mb())
 PY
 ```
 
-- `QT_QPA_PLATFORM=offscreen` is required — without it, Qt aborts with no
-  display.
-- `pdfs-to-epub-gui.py` has a hyphen, so import it via `importlib.util`,
-  not `import pdfs-to-epub-gui`.
-- Also run `python3 -m py_compile pdfs-to-epub-gui.py` first — a syntax
-  error (e.g. a stray `break`) kills the GUI at startup.
-- Settings round-trip: `g.load_settings()` -> `g.save_settings(s)` ->
-  `g.load_settings()` must return identical values.
-- Do not claim the GUI "looks right" from a headless test — only that it
-  constructs and its logic works.
+- `QT_QPA_PLATFORM=offscreen` is required — without it, Qt aborts.
+- Import via `importlib.util` (hyphen in the filename prevents `import`).
+- Run `python3 -m py_compile pdfs-to-epub-gui.py` first — a syntax error kills the GUI at startup.
+- Settings round-trip: load → save → load must return identical values.
+- Do not claim the GUI "looks right" from a headless test — only that it constructs and its logic works.
 
 ## Dependency rules
 

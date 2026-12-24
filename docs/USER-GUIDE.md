@@ -8,9 +8,7 @@ Convert a folder of PDFs into metadata-carrying EPUB3 books, fully automated.
 pdfs-to-epub /path/to/pdfs
 ```
 
-This OCR-converts every PDF (sorted, recursive), injects the PDF's metadata as
-YAML front matter, and builds an EPUB. The Markdown is an intermediate file;
-the EPUB is the deliverable.
+This OCR-converts every PDF (sorted, recursive), injects PDF metadata as YAML front matter, and builds an EPUB. Markdown is the intermediate; the EPUB is the deliverable.
 
 - With an explicit output folder: `pdfs-to-epub /path/to/pdfs ./output`
 - A single PDF: `pdfs-to-epub book.pdf`
@@ -23,15 +21,9 @@ the EPUB is the deliverable.
 pdfs-to-epub samples/ output/
 ```
 
-Files are processed **serially** (OCR is GPU-bound; speed is traded for quality).
-Re-running later resumes: PDFs already `done` are skipped, `failed`/`pending`
-are retried, untracked PDFs fall back to the Markdown-existence check. A
-`.progress.json` in the output folder records the status.
+Files are processed **serially** (OCR is GPU-bound; speed is traded for quality). On re-run, `.progress.json` in the output folder decides: `done` skipped, `failed`/`pending` retried, untracked PDFs fall back to the Markdown-existence check.
 
-Defaults come from `settings.yaml` (the same file the GUI uses). Precedence:
-CLI option > environment variable > `settings.yaml` > auto-detection. The
-default settings file is `~/.config/pdfs-to-epub/settings.yaml` (repo checkout
-`settings.yaml` as dev fallback).
+Defaults come from `settings.yaml` (same file the GUI uses). Precedence: CLI option > environment variable > `settings.yaml` > auto-detection. Default file: `~/.config/pdfs-to-epub/settings.yaml` (repo `settings.yaml` as dev fallback).
 
 Common options:
 
@@ -46,10 +38,7 @@ Common options:
 | `--json` | machine-readable summary to stdout |
 | `--dry-run` | print planned actions, no changes |
 
-Named windows always start at midnight. A settings-based window
-(`--window off` + `running_hours_enabled` in settings.yaml, or the GUI toggle)
-can start/stop mid-day and wraps midnight (e.g. 22–06); the CLI sleeps until
-the window next opens.
+Named windows always start at midnight. A settings-based window (`--window off` + `running_hours_enabled` in settings.yaml, or the GUI toggle) can start/stop mid-day and wraps midnight (e.g. 22–06); the CLI sleeps until the window next opens.
 
 ## Desktop GUI
 
@@ -58,8 +47,7 @@ the window next opens.
 ```
 
 1. Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…).
-2. Press **Convert** — the button toggles ▶ Convert / Processing… / ▶ Resume /
-   Cancel. Pause is between files only; Cancel stops immediately.
+2. Press **Convert** — toggles ▶ Convert / Processing… / ▶ Resume / Cancel. Pause is between files only; Cancel stops immediately.
 3. Watch the overall bar + ETA (rolling average of the last 5 files) and the
    per-file bar. The Failed listing shows each failure with its reason;
    **Re-queue Failed** returns the selected (or all) failed files to the queue.
