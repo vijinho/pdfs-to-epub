@@ -50,7 +50,7 @@ PDFs are processed **serially** to keep GPU memory predictable.
 | Settings persistence | `settings.yaml` (shared with the GUI) | YAML file (`settings.yaml`) |
 | PDF discovery | `find` on a directory | Drag & drop, or folder selection |
 | Error handling | `|| true` tolerant; failures logged | Signals emitted; failures logged |
-| Intermediate files | Kept by default (`keep_markdown: true`); deletable via the settings checkbox | Same — settings checkbox (`keep_markdown`), default keep |
+| Intermediate files | Deleted if `keep_markdown: false` (created this run only); otherwise kept | Same — settings checkbox (`keep_markdown`), default keep (✅) |
 | File list | N/A | List widget with extended selection |
 | Pause/Resume | N/A | Convert button toggles pause/resume (between files) |
 | Crash-resume | `.progress.json` per output folder | `.progress.json` per output folder |
@@ -219,18 +219,26 @@ If the current hour exceeds the window's end hour, the script sleeps until midni
 **Main processing loop:**
 
 ```
+load .progress.json (key = absolute PDF path)
 for each PDF:
   wait_for_window(remaining)              # sleep until midnight if outside the window
-  if md_file exists:
-    skipped += 1
-    make_epub(md_file, epub_file, background)  # runs outside this process
-    continue
+  skip-if-done:
+    if status is "done":
+      skipped += 1; continue              # no EPUB rebuild
+    if status is "pending" or "failed":
+      retry (fall back to md-existence check if untracked)
   else:
     run marker_single (output_dir)
     if md_file exists:
       converted += 1
+      set status "done" in .progress.json
       inject_metadata(PDF, md_file)
       make_epub(md_file, epub_file, background)
+  on failure: set status "failed" in .progress.json
+after the loop:
+  wait for background EPUB jobs (tolerating failures)
+  if keep_markdown is false: delete intermediary Markdown created this run
+  print summary (or --json: emit JSON summary to stdout, human output suppressed)
 ```
 
 **Background EPUB jobs** (Python): the CLI launches `python3 -m pdfs_to_epub.epub <md> --output <epub> &` per PDF and waits for them after the loop (tolerating failures).
@@ -252,6 +260,7 @@ pdfs-to-epub [options] <source_dir> [output_dir]
 | `--dry-run` | — | — (prints planned actions, no changes) |
 | `--verbose` | — | — (extra debug output) |
 | `--version` | — | — (prints version, exits) |
+| `--json` | — | — (emits a machine-readable JSON summary to stdout) |
 
 **Usage:**
 - `pdfs-to-epub samples/ <output_dir>` — convert all PDFs in `samples/`
@@ -279,7 +288,8 @@ Run with: `python3 pdfs-to-epub-gui.py` (or via `launch-gui.sh`).
 ```
 App starts → MainWindow with:
   - header (title, theme toggle button, Settings button, Help button)
-  - hardware info bar
+  - hardware info bar (fonts applied via QApplication.setFont; explicit-font
+    widgets swap family only — title 20pt bold, drop label 13pt bold, Convert 12pt bold)
   - droppable zone (drag & drop)
   - file list (a list widget with extended selection)
   - controls (Add PDFs, Add Folder, Remove, Clear, Convert/Pause/Resume, Cancel)
@@ -294,7 +304,8 @@ App starts → MainWindow with:
 
 ```
 load_settings() → apply settings to the UI
-build MainWindow with the configured theme (dark default)
+build MainWindow with the configured theme (dark default) and configured fonts
+  (sans = Sora, mono = Intel One Mono; both bundled OFL 1.1)
 loop until the "Convert" button is pressed
   validate that PDFs were added
   resolve the output folder (or use the default from the first PDF's folder)
@@ -364,10 +375,13 @@ emit finished(converted, skipped, failed)
 | Save logs | checkbox | ❌ |
 | Log file | text field + Browse… button | `<source>/pdfs-to-epub.log` |
 | Keep intermediary markdown | checkbox | ✅ |
+| Sans font | combo (system + bundled) + preview label | `Sora` |
+| Mono font | combo (system + bundled) + preview label | `Intel One Mono` |
 
 Settings persist to `settings.yaml` on save and on close. The CLI reads the
 same `settings.yaml` for default values (parallel, DPI, detector batch size,
-output folder); precedence is CLI option > environment variable > `settings.yaml` > auto-detection. The default settings file is `~/.config/pdfs-to-epub/settings.yaml` (repo checkout `settings.yaml` is used as a dev fallback). The GUI does **not** sleep like the CLI — it shows a warning dialog when the current hour is outside the configured window (Start/Stop Hour 00–23); the CLI sleeps until midnight via `wait_for_window`.
+output folder, `keep_markdown`, `theme`, `font_sans`, `font_mono`); precedence is
+CLI option > environment variable > `settings.yaml` > auto-detection. The default settings file is `~/.config/pdfs-to-epub/settings.yaml` (repo checkout `settings.yaml` is used as a dev fallback). The GUI does **not** sleep like the CLI — it shows a warning dialog when the current hour is outside the configured window (Start/Stop Hour 00–23); the CLI sleeps until midnight via `wait_for_window`.
 
 **Drag & drop / file selection:**
 - **Drop zone:** accepts `.pdf` files and folders. Folders are recursively scanned.
