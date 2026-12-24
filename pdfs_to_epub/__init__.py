@@ -9,6 +9,9 @@ def __getattr__(name):
     if name == "make_epub":
         from . import epub
         return epub.make_epub
+    if name in ("extract_pdf_meta", "inject_metadata"):
+        from . import metadata
+        return getattr(metadata, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 from .hardware import (
@@ -24,7 +27,6 @@ from .marker import (
     ensure_marker_single,
     run_marker_single,
 )
-from .metadata import extract_pdf_meta, inject_metadata
 from .settings import SETTINGS_FILE, default_settings, validate_settings, load_settings, save_settings, cli_settings_json
 
 __all__ = [

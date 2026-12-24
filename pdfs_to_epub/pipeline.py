@@ -518,7 +518,7 @@ def cli_main(argv: List[str] = None) -> int:
             args.explicit_output, args.dry_run, args.verbose,
         )
         emit_json(result)
-        return 0
+        return 1 if result.get("status") == "failed" else 0
 
     parser.print_help()
     return 2

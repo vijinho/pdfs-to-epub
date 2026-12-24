@@ -156,10 +156,20 @@ def cli_settings_json(settings_file=None) -> dict:
         except Exception:
             return None
 
+    def _bool(v, default=False):
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, str):
+            return v.strip().lower() in ("true", "yes", "1", "on")
+        return default
+
     return {
         "parallel": _int(raw.get("parallel")),
         "dpi": _int(raw.get("dpi")),
         "detector_batch_size": _int(raw.get("detector_batch_size")),
+        "running_hours_enabled": _bool(raw.get("running_hours_enabled"), False),
+        "start_hour": _int(raw.get("start_hour")),
+        "stop_hour": _int(raw.get("stop_hour")),
         "output_dir": str(raw.get("output_dir") or "").strip(),
         "keep_markdown": raw.get("keep_markdown", True) if isinstance(raw.get("keep_markdown"), bool) else (str(raw.get("keep_markdown", "true")).strip().lower() not in ("false", "no", "0", "off")),
     }

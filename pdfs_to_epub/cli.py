@@ -101,19 +101,64 @@ def _activate_conda() -> None:
         print(f"         Activate the env manually: conda activate {CONDA_ENV}", file=sys.stderr)
 
 
-def _wait_for_window(window_end_hour: int, dry_run: bool, count: int, total: int, skipped: int) -> None:
-    """Sleep until midnight if the current hour is outside the processing window."""
+def _window_bounds(args_window: str, settings: dict) -> tuple[str, int, int | None]:
+    """Return (name, window_end_hour, settings_start_hour).
+
+    When --window is left at its default ("off") and settings enable
+    running_hours, honor settings.start_hour/stop_hour instead of no window.
+    """
+    if args_window != "off":
+        return args_window, WINDOWS[args_window], None
+    if settings.get("running_hours_enabled"):
+        start = settings.get("start_hour")
+        stop = settings.get("stop_hour")
+        return "settings", int(stop) if stop is not None else 8, int(start) if start is not None else 0
+    return args_window, WINDOWS[args_window], None
+
+
+def _wait_for_window(window_end_hour: int, dry_run: bool, count: int, total: int, skipped: int,
+                     start_hour: int | None = None) -> None:
+    """Sleep until the processing window opens if the current time is outside it."""
     if dry_run:
         return
     now = datetime.now()
-    if now.hour >= window_end_hour:
-        seconds_since_midnight = now.hour * 3600 + now.minute * 60 + now.second
-        wait_secs = 86400 - seconds_since_midnight
-        remaining = total - count - skipped
-        print(f"  [PAUSE] Converted {count} file(s) this window.")
-        print(f"          {remaining} PDF(s) remaining in queue.")
+    in_window = True
+    if start_hour is None:
+        # Midnight-start window: 00:00–(end-1):59
+        in_window = now.hour < window_end_hour
+        wait_secs = None
+        if not in_window:
+            seconds_since_midnight = now.hour * 3600 + now.minute * 60 + now.second
+            wait_secs = 86400 - seconds_since_midnight
+    else:
+        # Settings window: start..stop, wrapping midnight (e.g. 22–6)
+        start = start_hour
+        stop = window_end_hour
+        if start == stop:
+            in_window = True
+        elif start < stop:
+            in_window = start <= now.hour < stop
+        else:
+            in_window = now.hour >= start or now.hour < stop
+        wait_secs = None
+        if not in_window:
+            # Time until the window next opens
+            if now.hour < start:
+                wait_secs = (start - now.hour) * 3600 - now.minute * 60 - now.second
+            else:
+                wait_secs = (start - now.hour) % 24 * 3600 - now.minute * 60 - now.second
+                if wait_secs < 0:
+                    wait_secs += 86400
+    if in_window:
+        return
+    remaining = total - count - skipped
+    print(f"  [PAUSE] Converted {count} file(s) this window.")
+    print(f"          {remaining} PDF(s) remaining in queue.")
+    if start_hour is None:
         print(f"          Outside processing window (00:00–{window_end_hour - 1:02d}:59). Sleeping {wait_secs // 3600}h {(wait_secs % 3600) // 60}m…")
-        time.sleep(wait_secs)
+    else:
+        print(f"          Outside processing window ({start_hour:02d}:00–{window_end_hour:02d}:00). Sleeping {wait_secs // 3600}h {(wait_secs % 3600) // 60}m…")
+    time.sleep(wait_secs)
 
 
 def _make_epub_bg(md_file: Path, epub_file: Path) -> subprocess.Popen:
@@ -213,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
         output.mkdir(parents=True, exist_ok=True)
 
     explicit_output = bool(args.output_dir or args.output or settings.get("output_dir"))
-    window_end_hour = WINDOWS[args.window]
+    window_name, window_end_hour, settings_start = _window_bounds(args.window, settings)
 
     _print(f"Hardware:  {cores} CPU cores, {ram} MB RAM, {gpu} ({vram} MB VRAM)")
     _print(f"Threads:   OMP/MKL/OPENBLAS = {cores} (cores: {cores})")
@@ -223,7 +268,10 @@ def main(argv: list[str] | None = None) -> int:
     _print(f"Output:  {output}")
     if not explicit_output:
         _print("EPUBs:   same folder as source PDF (default)")
-    _print(f"Window:  {args.window} (00:00–{window_end_hour - 1:02d}:59)")
+    if settings_start is None:
+        _print(f"Window:  {window_name} (00:00–{window_end_hour - 1:02d}:59)")
+    else:
+        _print(f"Window:  settings ({settings_start:02d}:00–{window_end_hour:02d}:00)")
     _print()
 
     # Main processing loop
@@ -248,7 +296,7 @@ def main(argv: list[str] | None = None) -> int:
     generated_markdowns: list[Path] = []
 
     for pdf in pdfs:
-        _wait_for_window(window_end_hour, args.dry_run, window_count, total, skipped)
+        _wait_for_window(window_end_hour, args.dry_run, window_count, total, skipped, settings_start)
 
         # Resume: skip PDFs marked done; retry pending/failed;
         # fall back to the Markdown-existence check for untracked PDFs

@@ -1,5 +1,6 @@
 """EPUB generation using Pandoc."""
 
+import re
 import subprocess
 import logging
 import shutil
@@ -8,6 +9,66 @@ from pathlib import Path
 
 
 logger = logging.getLogger(__name__)
+
+
+def sanitize_markdown(md_file: Path) -> bool:
+    """Strip OCR-output constructs that Pandoc turns into epubcheck errors.
+
+    Known-bad constructs (verified against a live OCR'd manual):
+      - Empty page-anchor spans (`<span id="page-N-M"></span>` / self-closing):
+        Pandoc embeds them in TOC anchors, producing spans with no text (RSC-005).
+      - Images with an empty src (`![alt]()`): Pandoc emits `<img src="../">`,
+        which epubcheck rejects as an unresolvable resource (RSC-007). The alt
+        text is kept as italic text so nothing is lost.
+
+    Returns True if the file was modified.
+    """
+    try:
+        original = md_file.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return False
+
+    def _empty_img(m):
+        alt = m.group(1).strip()
+        return f"*{alt}*" if alt else ""
+
+    text = original
+
+    # Front matter written before the inject_metadata fix may carry empty
+    # subject/author/creator values (RSC-005). Drop empty scalar keys.
+    text = re.sub(r'\A(---\n)(.*?)(---\n)', lambda m: m.group(1) + re.sub(r'^(?:subject|author|creator):\s*(?:""|\'\'|)\s*\n', '', m.group(2), flags=re.M) + m.group(3), text, flags=re.S)
+
+    # Images with empty src: pandoc emits src="../" (RSC-007). Keep the alt text.
+    text = re.sub(r'!\[([^\]]*)\]\(\s*\)', _empty_img, text)
+
+    # Page-anchor spans inside headings: pandoc embeds them in TOC anchors,
+    # producing spans with no text (RSC-005). Move them to a standalone
+    # HTML-block line before the heading; they still define the fragment id.
+    out = []
+    for line in text.splitlines():
+        m = re.match(r'^(\s*#{1,6}\s*)(.*)$', line)
+        if m:
+            hashes, rest = m.groups()
+            ids = re.findall(r'<span id="(page-[^"]+)"', rest)
+            if ids:
+                rest = re.sub(r'<span id="page-[^"]+"(?:\s*/>|>\s*</span>)', '', rest).strip()
+                span_line = "".join(f'<span id="{i}"></span>' for i in ids)
+                if out and out[-1].strip():
+                    out.append("")
+                out.append(span_line)
+                out.append("")
+                out.append(f"{hashes}{rest}")
+                continue
+        out.append(line)
+    text = "\n".join(out)
+    if original.endswith("\n") and not text.endswith("\n"):
+        text += "\n"
+
+    if text == original:
+        return False
+    md_file.write_text(text, encoding="utf-8")
+    logger.info("Sanitized markdown (%s)", md_file.name)
+    return True
 
 
 def make_epub(
@@ -36,6 +97,8 @@ def make_epub(
         logger.info(f"[EPUB SKIP] {epub_file.name}")
         messages.append(f"[EPUB SKIP] {epub_file.name}")
         return True, messages
+
+    sanitize_markdown(md_file)
 
     # Build pandoc command
     cmd = [
@@ -114,12 +177,12 @@ def make_epub(
             for line in (result.stdout + result.stderr).splitlines():
                 upper = line.upper()
                 if upper.startswith("ERROR") or upper.startswith("FATAL"):
-                    logger.warning(f"epubcheck error: {line}")
+                    logger.error(f"epubcheck error: {line}")
                     messages.append(f"  [EPUB ⚠] epubcheck error: {line}")
                 elif upper.startswith("WARNING"):
                     logger.debug(f"epubcheck warning: {line}")
             if result.returncode != 0:
-                logger.warning(f"epubcheck reported errors for {epub_file.name}")
+                logger.error(f"epubcheck reported errors for {epub_file.name}")
         except Exception as e:
             logger.debug(f"epubcheck failed: {e}")
 

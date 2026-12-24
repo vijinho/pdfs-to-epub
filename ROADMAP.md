@@ -2,31 +2,34 @@
 
 Ideas for improving the project further, ordered roughly by impact. None of these are committed or promised; they are suggestions to evaluate.
 
-Each section is numbered, and each suggestion is numbered in order with a checkbox — tick the box when the change is actually made.
+Each section has an alphabetical abbreviation, and each suggestion within that section is numbered in order with a checkbox — tick the box when the change is actually made. The improvements would be referred to as A1 and B2 for example.
 
-## 1. Testing & quality
+[toc]
 
-- [ ] 1. Add a test suite. There are no tests today (only the headless GUI smoke test in AGENTS.md). Add `pytest` unit tests for `lib/hardware.py` (auto-parallel / auto-batch thresholds), `lib/metadata.py` (front-matter injection, control-character stripping), `lib/epub.py` (pandoc command building), and `lib/pipeline.py` (skip/converted/failed counting). Then wire `pytest` into CI.
-- [ ] 2. Add CI. A GitHub Actions workflow running `bash -n pdfs-to-epub.sh`, `python3 -m py_compile` on all Python files, `pytest`, and a headless GUI smoke test on every push/PR.
-- [ ] 3. Linting/formatting. Add `ruff` (or `flake8` + `black`) for Python and `shellcheck` for the bash scripts, and enforce them in CI.
+## A. Testing & quality
 
-## 3. Features
+- [ ] 1. Linting/formatting. Add `ruff` (or `flake8` + `black`) for Python and `shellcheck` for the bash scripts, and enforce them in CI.
 
-- [ ] 11. GUI: per-file progress. The GUI shows overall progress; a per-file progress indicator (and a "failed files" list) would help long batches.
-- [ ] 12. GUI: drag & drop folders with subfolder preservation. The GUI flattens subfolders; an option to preserve them (like the CLI) would close the gap.
+## B. Features
 
-## 4. Robustness
+- [ ] 1. GUI: per-file progress. The GUI shows overall progress; a per-file progress indicator (and a "failed files" list) would help long batches.
+- [ ] 2. GUI: drag & drop folders with subfolder preservation. The GUI flattens subfolders; an option to preserve them (like the CLI) would close the gap.
 
-## 5. Documentation & UX
+## C. Robustness
 
-- [ ] 20. User guide. A `docs/USER-GUIDE.md` with step-by-step examples (batch conversion, GUI usage, troubleshooting) would help non-technical users.
-- [ ] 21. FAQ / troubleshooting. Common issues (conda not found, marker_single missing, epubcheck warnings) with fixes.
+- [ ] 1. Run epubcheck in CI on a golden sample EPUB so RSC-005/RSC-007 regressions (empty dc:subject, broken image refs) are caught automatically.
+- [ ] 2. Fail the CLI/GUI loudly when epubcheck errors are reported (opt-in `--strict-epub`), instead of silently tolerating them.
+- [x] 3. Make `pipeline --pdf` exit non-zero when the per-PDF OCR fails, so automation can detect failures.
+- [x] 4. Reinstall/refresh the package metadata (or stamp version from pyproject at build time) so `--version` matches the declared version.
 
-## 6. Maintenance
+## D. Documentation & UX
 
+- [ ] 1. User guide. A `docs/USER-GUIDE.md` with step-by-step examples (batch conversion, GUI usage, troubleshooting) would help non-technical users.
+- [ ] 2. FAQ / troubleshooting. Common issues (conda not found, marker_single missing, epubcheck warnings) with fixes.
 
-## 7. Out of scope (by design)
+## E. Maintenance
 
-- [ ] 25. Non-PDF inputs (e.g. DOCX, images) — the pipeline is PDF-only.
-- [ ] 26. Non-EPUB3 output formats — EPUB3 is the only deliverable.
-- [ ] 27. GUI on non-Linux platforms — the dark theme and conda detection are  Linux-specific.
+## F. Out of scope (by design)
+
+- [ ] 1. Non-PDF inputs (e.g. DOCX, images) — the pipeline is PDF-only.
+- [ ] 2. Non-EPUB3 output formats — EPUB3 is the only deliverable.

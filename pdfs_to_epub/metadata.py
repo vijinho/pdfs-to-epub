@@ -65,12 +65,15 @@ def inject_metadata(md_file: Path, metadata: dict) -> None:
     title = metadata.get("title") or _first_heading(md_file) or md_file.stem or "Untitled"
     front_matter = {
         "title": title,
-        "author": metadata.get("author", ""),
-        "subject": metadata.get("subject", ""),
-        "creator": metadata.get("creator", ""),
         "lang": "en",
         "date": date.today().isoformat(),
     }
+    # Only emit fields with non-empty values — empty subject/author/creator
+    # produce dc:subject elements that epubcheck rejects (RSC-005).
+    for key in ("author", "subject", "creator"):
+        value = metadata.get(key)
+        if value and str(value).strip():
+            front_matter[key] = value
     header = "---\n" + yaml.safe_dump(front_matter, allow_unicode=True) + "---\n\n"
 
     # Sidecar files next to the Markdown (kept for compatibility)
