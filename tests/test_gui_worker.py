@@ -112,3 +112,55 @@ def test_worker_records_failure(worker_setup, monkeypatch):
     assert finished == [(0, 0, 1)]
     from pdfs_to_epub.progress import load_progress
     assert load_progress(out_dir) == {str(pdf.resolve()): "failed"}
+
+
+def test_worker_emits_file_done_with_elapsed(worker_setup):
+    worker, calls, pdf, out_dir = worker_setup
+    done = []
+    worker.file_done.connect(lambda p, ok, elapsed: done.append((p, ok, elapsed)))
+    worker.run()
+    assert len(done) == 1
+    path, ok, elapsed = done[0]
+    assert ok is True
+    assert isinstance(elapsed, float) and elapsed >= 0
+    assert path == str(pdf.resolve())
+
+
+def test_worker_emits_failed_signal_with_reason(worker_setup, monkeypatch):
+    import pdfs_to_epub.pipeline as pipeline
+    monkeypatch.setattr(pipeline, "run_single_pdf", lambda *a, **k: None)
+    worker, calls, pdf, out_dir = worker_setup
+    failed = []
+    worker.failed.connect(lambda p, reason: failed.append((p, reason)))
+    worker.run()
+    assert len(failed) == 1
+    path, reason = failed[0]
+    assert path == str(pdf.resolve())
+    assert reason
+
+
+def test_worker_captures_exception_as_reason(worker_setup, monkeypatch):
+    import pdfs_to_epub.pipeline as pipeline
+
+    def boom(*a, **k):
+        raise RuntimeError("marker exploded")
+
+    monkeypatch.setattr(pipeline, "run_single_pdf", boom)
+    worker, calls, pdf, out_dir = worker_setup
+    failed = []
+    worker.failed.connect(lambda p, reason: failed.append((p, reason)))
+    worker.run()
+    assert len(failed) == 1
+    assert "marker exploded" in failed[0][1]
+    from pdfs_to_epub.progress import load_failures, load_progress
+    key = str(pdf.resolve())
+    assert load_progress(out_dir) == {key: "failed"}
+    assert load_failures(out_dir) == {key: "marker exploded"}
+
+
+def test_worker_file_done_elapsed_recorded(worker_setup):
+    worker, calls, pdf, out_dir = worker_setup
+    done = []
+    worker.file_done.connect(lambda p, ok, elapsed: done.append((p, ok, elapsed)))
+    worker.run()
+    assert done and done[0][0] == str(pdf.resolve())

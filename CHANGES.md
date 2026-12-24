@@ -16,6 +16,17 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- GUI: estimated time remaining — the worker timestamps each file (`file_done` signal); the GUI keeps the last 5 durations and shows a rolling-average ETA next to the overall bar (`ETA: ~N min (~Xs/file)`), plus muted/amber/green/red per-file color coding.
+- GUI: failed-files listing — worker captures errors from `run_single_pdf` and emits `failed(path, reason)`; `progress.py` records a `failures` map (path → reason) in `.progress.json`; the GUI shows a "Failed (n)" list with reasons and a "Re-queue Failed" button that resets selected (or all) failed files to pending for retry.
+- GUI: ETA/failed-files work wired to tests — `tests/test_progress.py` (failures map round-trip) and `tests/test_gui_worker.py` (elapsed timing, failed signal, exception capture).
+
+- Bugs: `inject_metadata` omits empty `author`/`subject`/`creator` front-matter keys (empty `dc:subject` made every OCR'd EPUB fail epubcheck RSC-005).
+- Bugs: `pipeline --pdf` now exits 1 when the per-PDF OCR fails (was always 0).
+- Bugs: `python3 -m pdfs_to_epub.metadata` no longer emits a RuntimeWarning — `metadata` import made lazy in `__init__.py`.
+- Bugs: `make_epub` now calls `sanitize_markdown` — collapses empty-src images (`![alt]()`) into italic alt text, moves empty page-anchor spans out of headings into standalone HTML blocks, strips empty `subject`/`author`/`creator` front-matter keys. Real OCR'd manual rebuilt: epubcheck 0 errors.
+- Bugs: installed package metadata was stale (1.2.0 vs pyproject 1.3.0) — reinstalled as editable, `--version` now reports 1.3.0.
+- CLI: now honors `running_hours_enabled`/`start_hour`/`stop_hour` from settings.yaml (wrap-midnight aware) when `--window` is left at default; `cli_settings_json` exports the hours keys.
+
 - Tests: main-program integration tests — CLI `main()` (dry-run JSON summary,
   converted/failed/skipped, keep_markdown, progress file), GUI `ConversionWorker`
   (skip/done/failed, signals, resume), `run_pipeline` counting — with the OCR

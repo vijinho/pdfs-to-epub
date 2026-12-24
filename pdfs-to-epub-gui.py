@@ -24,11 +24,12 @@ import os
 import shutil
 import sys
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, Signal
-from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtCore import Qt, QThread, Signal, QTimer
+from PySide6.QtGui import QFont, QFontDatabase, QColor
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QLineEdit, QComboBox, QSpinBox,
@@ -165,7 +166,8 @@ class ConversionWorker(QThread):
     # Signals emitted to the UI thread (cross-thread safe via Qt)
     log = Signal(str)
     file_started = Signal(str, int)      # absolute path, index
-    file_done = Signal(str, bool)        # absolute path, success
+    file_done = Signal(str, bool, float) # absolute path, success, elapsed seconds
+    failed = Signal(str, str)            # absolute path, reason
     markdown_created = Signal(str)       # absolute path of generated .md
     overall_progress = Signal(int, int)  # done, total
     finished = Signal(int, int, int)     # converted, skipped, failed
@@ -246,23 +248,32 @@ class ConversionWorker(QThread):
                 self.log.emit(f"  [START] {pdf.name}")
 
                 # OCR the PDF via the shared pipeline (marker_single)
-                result = run_single_pdf(
-                    pdf, self.output_dir,
-                    self.settings["parallel"], self.settings["dpi"],
-                    self.settings["detector_batch_size"], cpu_cores,
-                )
+                t0 = time.time()
+                reason = None
+                try:
+                    result = run_single_pdf(
+                        pdf, self.output_dir,
+                        self.settings["parallel"], self.settings["dpi"],
+                        self.settings["detector_batch_size"], cpu_cores,
+                    )
+                except Exception as e:
+                    result = None
+                    reason = str(e)
+                elapsed = time.time() - t0
 
                 if result is None:
                     failed += 1
-                    set_status(self.output_dir, key, "failed")
-                    self.log.emit(f"  [FAIL]  {pdf.name}")
-                    self.file_done.emit(str(pdf), False)
+                    reason = reason or "OCR failed (marker_single returned no result)"
+                    set_status(self.output_dir, key, "failed", reason)
+                    self.log.emit(f"  [FAIL]  {pdf.name}: {reason}")
+                    self.file_done.emit(str(pdf), False, elapsed)
+                    self.failed.emit(str(pdf), reason)
                     self.overall_progress.emit(idx, total)
                     continue
 
                 converted += 1
-                self.log.emit(f"  [DONE] {pdf.name}")
-                self.file_done.emit(str(pdf), True)
+                self.log.emit(f"  [DONE] {pdf.name} ({elapsed:.1f}s)")
+                self.file_done.emit(str(pdf), True, elapsed)
 
                 # Use the actual output path from the pipeline if available
                 actual_md = Path(result.get("path")) if result and result.get("path") else md_file
@@ -521,6 +532,9 @@ class MainWindow(QMainWindow):
         self.worker: ConversionWorker | None = None
         self.theme = self.settings.get("theme", "dark")
         self._theme_widgets: list[tuple] = []  # (widget, style_fn) for theme re-apply
+        self._durations: list[float] = []
+        self._total = 0
+        self._queue_out: Path | None = None
 
         self._build_ui()
         self._refresh_convert_button()
@@ -615,6 +629,10 @@ class MainWindow(QMainWindow):
         self.btn_toggle_log.setFixedWidth(110)
         self.btn_toggle_log.clicked.connect(self._toggle_log)
         btn_row.addWidget(self.btn_toggle_log)
+        self.btn_requeue = QPushButton("Re-queue Failed")
+        self.btn_requeue.setEnabled(False)
+        self.btn_requeue.clicked.connect(self._requeue_failed)
+        btn_row.addWidget(self.btn_requeue)
         root.addLayout(btn_row)
 
         # File list + per-file progress
@@ -632,7 +650,12 @@ class MainWindow(QMainWindow):
         self.overall_bar.setValue(0)
         self.overall_bar.setFormat("Overall: %p% (%v / %m)")
         self.overall_bar.setMinimumHeight(22)
-        root.addWidget(self.overall_bar)
+        bar_row = QHBoxLayout()
+        bar_row.addWidget(self.overall_bar, stretch=1)
+        self.eta_label = QLabel("ETA: —")
+        self._register_theme_widget(self.eta_label, lambda: f"color: {theme_colors(self.theme)['muted']}; font-size: 11px;")
+        bar_row.addWidget(self.eta_label)
+        root.addLayout(bar_row)
 
         # Current file progress
         self.current_label = QLabel("No file selected")
@@ -644,6 +667,16 @@ class MainWindow(QMainWindow):
         self.current_bar.setValue(0)
         self.current_bar.setMinimumHeight(14)
         root.addWidget(self.current_bar)
+
+        # Failed-files listing
+        self.failed_group = QGroupBox("Failed")
+        failed_layout = QVBoxLayout(self.failed_group)
+        self.failed_list = QListWidget()
+        self.failed_list.setMaximumHeight(140)
+        self.failed_list.setSelectionMode(QListWidget.ExtendedSelection)
+        failed_layout.addWidget(self.failed_list)
+        self.failed_group.setVisible(False)
+        root.addWidget(self.failed_group)
 
         # Log console
         log_group = QGroupBox("Log")
@@ -690,6 +723,7 @@ class MainWindow(QMainWindow):
             return
         self.pdfs.append(pdf)
         item = QListWidgetItem(str(pdf))
+        item.setForeground(QColor(theme_colors(self.theme)["muted"]))
         self.file_list.addItem(item)
         self._refresh_convert_button()
 
@@ -728,6 +762,9 @@ class MainWindow(QMainWindow):
         self.current_bar.setValue(0)
         self.current_label.setText("No file selected")
         self.status.showMessage("Idle")
+        self.failed_list.clear()
+        self._refresh_failed_ui()
+        self.eta_label.setText("ETA: —")
         self._refresh_convert_button()
 
     def _register_theme_widget(self, widget, style_fn) -> None:
@@ -873,6 +910,23 @@ class MainWindow(QMainWindow):
         self._log(f"Starting conversion of {len(self.pdfs)} PDF(s) → EPUB")
         self._log(f"Output folder: {out}")
 
+        # Reset timing/failed tracking and populate the Failed list from progress file
+        self._durations = []
+        self._total = len(self.pdfs)
+        self._queue_out = out
+        self.failed_list.clear()
+        self.eta_label.setText("ETA: —")
+        self.current_label.setText("No file selected")
+        from pdfs_to_epub.progress import load_failures, load_progress
+        failures = load_failures(out)
+        statuses = load_progress(out)
+        for pdf in self.pdfs:
+            key = str(pdf.resolve())
+            if statuses.get(key) == "failed":
+                self._add_failed_item(key, failures.get(key, "OCR failed"))
+        for i in range(self.file_list.count()):
+            self._set_item_color(self.file_list.item(i).text(), theme_colors(self.theme)["muted"])
+
         # Create the worker and wire up its signals
         self._generated_markdowns: list[Path] = []
         self._log_file_path = self._compute_log_file_path()
@@ -880,6 +934,7 @@ class MainWindow(QMainWindow):
         self.worker.log.connect(self._log)
         self.worker.file_started.connect(self._on_file_started)
         self.worker.file_done.connect(self._on_file_done)
+        self.worker.failed.connect(self._on_failed)
         self.worker.markdown_created.connect(self._on_markdown_created)
         self.worker.overall_progress.connect(self._on_progress)
         self.worker.finished.connect(self._on_finished)
@@ -908,22 +963,102 @@ class MainWindow(QMainWindow):
             self.worker.cancel()
             self._log("Cancellation requested…")
 
+    def _set_item_color(self, path: str, color: str) -> None:
+        """Color a queue-list item by status (muted/active/done/failed)."""
+        for i in range(self.file_list.count()):
+            item = self.file_list.item(i)
+            if item.text() == path:
+                item.setForeground(QColor(color))
+
+    def _fmt_eta(self, seconds: float) -> str:
+        if seconds < 60:
+            return f"~{seconds:.0f}s"
+        if seconds < 3600:
+            return f"~{seconds / 60:.1f} min"
+        return f"~{seconds / 3600:.1f} h"
+
+    def _update_eta(self, done: int, total: int) -> None:
+        """Update the ETA label using a rolling average of recent file durations."""
+        remaining = max(0, total - done)
+        if remaining == 0:
+            self.eta_label.setText("ETA: —")
+            return
+        recent = self._durations[-5:]
+        if not recent:
+            self.eta_label.setText("ETA: —")
+            return
+        avg = sum(recent) / len(recent)
+        self.eta_label.setText(f"ETA: {self._fmt_eta(avg * remaining)} (~{avg:.0f}s/file)")
+
     def _on_file_started(self, path: str, idx: int) -> None:
         """Update the per-file progress label/bar when a file starts."""
         self.current_label.setText(f"[{idx}] {path}")
         self.current_bar.setValue(0)
+        self._set_item_color(path, "#ffd54f")  # active = amber
 
-    def _on_file_done(self, path: str, ok: bool) -> None:
-        """Set the per-file bar to 100% on success, 0% on failure."""
+    def _on_file_done(self, path: str, ok: bool, elapsed: float) -> None:
+        """Record timing and color the item; per-file bar reflects success."""
+        self._durations.append(elapsed)
         self.current_bar.setValue(100 if ok else 0)
+        self._set_item_color(path, "#4caf50" if ok else "#ef5350")  # green / red
+        self._update_eta(self.overall_bar.value(), self._total)
+
+    def _on_failed(self, path: str, reason: str) -> None:
+        """Add the failed file to the Failed listing and enable Re-queue."""
+        self._add_failed_item(path, reason)
+
+    def _add_failed_item(self, path: str, reason: str) -> None:
+        """Append (or refresh) a failed entry in the Failed listing."""
+        key = str(Path(path).resolve())
+        for i in range(self.failed_list.count()):
+            item = self.failed_list.item(i)
+            if item.data(Qt.UserRole) == key:
+                item.setText(f"{Path(key).name} — {reason}")
+                return
+        item = QListWidgetItem(f"{Path(key).name} — {reason}")
+        item.setData(Qt.UserRole, key)
+        item.setForeground(QColor("#ef5350"))
+        self.failed_list.addItem(item)
+        self._refresh_failed_ui()
+
+    def _refresh_failed_ui(self) -> None:
+        """Show/hide the Failed group and enable Re-queue per selection/content."""
+        n = self.failed_list.count()
+        self.failed_group.setVisible(n > 0)
+        self.failed_group.setTitle(f"Failed ({n})" if n else "Failed")
+        self.btn_requeue.setEnabled(n > 0)
+
+    def _requeue_failed(self) -> None:
+        """Move selected failed files back to the queue (status -> pending)."""
+        selected = self.failed_list.selectedItems()
+        if not selected:
+            selected = [self.failed_list.item(i) for i in range(self.failed_list.count())]
+        if not selected:
+            return
+        out = self._queue_out
+        from pdfs_to_epub.progress import set_status
+        for item in selected:
+            path = Path(item.data(Qt.UserRole))
+            key = str(path)
+            if out is not None:
+                set_status(out, key, "pending")
+            if path not in self.pdfs:
+                self.pdfs.append(path)
+                self.file_list.addItem(QListWidgetItem(str(path)))
+                self.file_list.item(self.file_list.count() - 1).setForeground(QColor(theme_colors(self.theme)["muted"]))
+            self.failed_list.takeItem(self.failed_list.row(item))
+        self._refresh_failed_ui()
+        self._refresh_convert_button()
+        self._log(f"Re-queued {len(selected)} failed file(s).")
 
     def _on_markdown_created(self, md_path: str) -> None:
         """Record a generated Markdown file for later cleanup."""
         self._generated_markdowns.append(Path(md_path))
 
     def _on_progress(self, done: int, total: int) -> None:
-        """Update the overall progress bar."""
+        """Update the overall progress bar and ETA."""
         self.overall_bar.setValue(done)
+        self._update_eta(done, total)
 
     def _on_finished(self, converted: int, skipped: int, failed: int) -> None:
         """Re-enable Convert, report the outcome, and ask about keeping Markdown."""
@@ -937,6 +1072,7 @@ class MainWindow(QMainWindow):
             self._log(f"Cancelled: {converted} converted, {skipped} skipped, {failed} failed")
             return
         self.current_label.setText("Done")
+        self.eta_label.setText("ETA: —")
         self.status.showMessage(f"Done — {converted} converted, {skipped} skipped, {failed} failed")
         self._log(f"Finished: {converted} converted, {skipped} skipped, {failed} failed")
         self._apply_keep_markdown()

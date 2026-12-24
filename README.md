@@ -141,9 +141,8 @@ fixture. Verify real conversions manually via `--dry-run --json` plus an
 actual run on a small sample.
 
 The stubs (`pytest.skip` with a reason) cover the pure-OCR/subprocess/GPU-bound
-helpers (`marker`, `epub`, pipeline orchestration, CLI main internals, hardware
-probes, `extract_pdf_meta`) (`marker`, `epub`, pipeline orchestration,
-CLI main, hardware probes, `extract_pdf_meta`). See [AGENTS.md](AGENTS.md)
+helpers (`marker`, `epub`, pipeline orchestration, CLI main, hardware probes,
+`extract_pdf_meta`). See [AGENTS.md](AGENTS.md)
 ("Tests") for the rules — every library function must have at least a stub.
 
 ## Environment variables
@@ -189,7 +188,7 @@ README.md            User docs
 AGENTS.md            Guidance for coding agents
 CONTRIBUTING.md      Contribution guidelines
 LICENSE              MIT
-.gitignore           Ignores output/, samples/*.pdf, *.log
+.gitignore           Ignores output/, samples/*.pdf, samples/output/, settings.yaml, BUGS.md, REFACTORING.md, build/, *.egg-info/, dist/, *.log
 ```
 
 ## Git workflow

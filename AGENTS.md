@@ -159,7 +159,7 @@ DESIGN.md                 # Shared design (plain-English pseudo-code)
 README.md                 # User docs
 CONTRIBUTING.md           # Contribution guidelines
 LICENSE                   # MIT
-.gitignore                # Ignores output/, samples/, *.log
+.gitignore                # Ignores output/, samples/*.pdf, samples/output/, settings.yaml, BUGS.md, REFACTORING.md, *.log
 ```
 
 ## Commands

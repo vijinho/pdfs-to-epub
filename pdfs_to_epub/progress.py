@@ -28,14 +28,43 @@ def load_progress(output_dir: Path) -> dict:
 
 
 def save_progress(output_dir: Path, pdfs: dict) -> None:
-    """Save the .progress.json file."""
-    save_json(Path(output_dir) / PROGRESS_FILE, {"pdfs": pdfs})
+    """Save the .progress.json file, preserving failure reasons."""
+    data = load_json(Path(output_dir) / PROGRESS_FILE, default=None)
+    failures = data.get("failures", {}) if isinstance(data, dict) else {}
+    save_json(Path(output_dir) / PROGRESS_FILE, {"pdfs": pdfs, "failures": failures})
 
 
-def set_status(output_dir: Path, key: str, status: str) -> None:
-    """Update one PDF's status and save."""
+def set_status(output_dir: Path, key: str, status: str, reason: str | None = None) -> None:
+    """Update one PDF's status and save.
+
+    A failed status records a short reason in the same file (under "failures");
+    any other status clears a recorded reason.
+    """
     if status not in VALID_STATUSES:
         return
     pdfs = load_progress(output_dir)
     pdfs[key] = status
     save_progress(output_dir, pdfs)
+    failures = load_failures(output_dir)
+    if status == "failed" and reason:
+        failures[key] = reason
+    else:
+        failures.pop(key, None)
+    save_failures(output_dir, failures)
+
+
+def load_failures(output_dir: Path) -> dict:
+    """Load failure reasons from .progress.json ({key: reason})."""
+    data = load_json(Path(output_dir) / PROGRESS_FILE, default=None)
+    if isinstance(data, dict) and isinstance(data.get("failures"), dict):
+        return {k: str(v) for k, v in data["failures"].items() if isinstance(v, str)}
+    return {}
+
+
+def save_failures(output_dir: Path, failures: dict) -> None:
+    """Persist failure reasons (keeps the pdfs status dict intact)."""
+    data = load_json(Path(output_dir) / PROGRESS_FILE, default=None)
+    if not isinstance(data, dict) or not isinstance(data.get("pdfs"), dict):
+        data = {"pdfs": load_progress(output_dir), "failures": {}}
+    data["failures"] = failures
+    save_json(Path(output_dir) / PROGRESS_FILE, data)

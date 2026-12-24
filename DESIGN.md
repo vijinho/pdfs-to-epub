@@ -291,9 +291,16 @@ App starts → MainWindow with:
   - hardware info bar (fonts applied via QApplication.setFont; explicit-font
     widgets swap family only — title 20pt bold, drop label 13pt bold, Convert 12pt bold)
   - droppable zone (drag & drop)
-  - file list (a list widget with extended selection)
-  - controls (Add PDFs, Add Folder, Remove, Clear, Convert/Pause/Resume, Cancel)
-  - progress bar
+  - file list (a list widget with extended selection; items color-coded by
+    status: muted = queued, amber = active, green = done, red = failed)
+  - controls (Add PDFs, Add Folder, Remove, Clear, Convert/Pause/Resume,
+    Cancel, Re-queue Failed, Show Log)
+  - overall progress bar + ETA label (rolling average of the last 5 file
+    durations × remaining files; "ETA: —" when no timing data yet)
+  - current-file label + per-file progress bar
+  - Failed listing (shows only when non-empty; one entry per failed file with a
+    short reason) + Re-queue Failed button (adds selected failed files — or all
+    of them if no selection — back to the queue; status reset to pending)
   - log console (a text area, hideable)
   → start ConversionWorker (a background thread)
       → emits signals to the UI (log, progress, status)
@@ -331,13 +338,23 @@ for each PDF (indexed):
   if md_file exists:
     skipped += 1   # the GUI skips entirely — no EPUB rebuild (the CLI rebuilds)
   else:
-    run marker_single(pdf, output_dir, env)
-    if md_file exists:
+    t0 = now()
+    try:
+      result = marker_single(pdf, output_dir, env)
+    except Exception as e:
+      result = None; reason = str(e)
+    elapsed = now() - t0
+    if result is not None:
       converted += 1
+      set status "done"
       inject_metadata(pdf, md_file)
       make_epub(md_file, epub_file)  # SYNCHRONOUS in the worker thread
     else:
       failed += 1
+      reason = reason or "OCR failed (marker_single returned no result)"
+      set status "failed" + record reason
+    emit file_done(pdf.name, success, elapsed)
+    emit failed(pdf.name, reason)  # only on failure
   emit overall_progress(index+1, total)
 emit finished(converted, skipped, failed)
 ```
@@ -347,6 +364,11 @@ emit finished(converted, skipped, failed)
 - Pause is between files only: the current file runs to completion, then the worker waits (re-checking cancel every 0.1 s) until resumed. Cancel still works during pause.
 - The worker holds a `_pause` event; the UI sets/clears it via `pause()` / `resume()`.
 
+**Progress tracking / ETA / failures:**
+- The worker records per-file elapsed seconds and emits `file_done(path, ok, elapsed)`; the GUI keeps the last 5 durations and computes remaining time as `avg × remaining` (shown in the ETA label next to the overall bar). With no completed file yet the label shows "ETA: —".
+- Per-file items in the queue list are color-coded (queued muted, active amber, done green, failed red).
+- Failed files are shown in a separate Failed listing with their reason; "Re-queue Failed" resets their status to `pending` in `.progress.json` and returns them to the queue (the worker retries pending/failed files).
+
 **JSON output (`--json`):**
 - The CLI's `--json` flag emits a single machine-readable summary to stdout: `{"total", "converted", "skipped", "failed", "window_count", "per_pdf": [{"pdf", "status"}], "failures": [{"pdf", "error"}]}`.
 - Human-readable output is suppressed when `--json` is set; warnings and conda activation messages go to stderr, keeping stdout clean for `jq`.
@@ -354,7 +376,9 @@ emit finished(converted, skipped, failed)
 
 **Crash-resume (`.progress.json`):**
 - A `.progress.json` file in the output folder records each PDF's status: `pending` / `done` / `failed`.
+- Failures also record a short reason string in a `failures` map (key = absolute PDF path); setting any other status clears the reason. Keys whose status is invalid are ignored on load.
 - Key = absolute PDF path. The file is loaded at the start of a run and updated after each PDF.
+- The GUI pre-populates its Failed listing from the `failures` map at the start of each run, so stale failures from previous runs are visible (and re-queueable) immediately.
 - Resume logic (GUI and CLI): PDFs marked `done` are skipped entirely; PDFs marked `failed` or `pending` are retried; PDFs with no status fall back to the Markdown-existence check (current behavior) — if the Markdown exists, the PDF is treated as done and marked `done`.
 - GUI: status is set to `done` after OCR + metadata + EPUB (synchronous). CLI: status is set to `done` after OCR + metadata (EPUB job launched in background) — EPUB failure is not tracked by the progress file.
 - The progress file is per output folder, not per run — a fresh run in the same output folder resumes from the same file.
