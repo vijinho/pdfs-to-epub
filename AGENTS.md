@@ -37,6 +37,13 @@ the item number — `- [ ] 3. (5/10) <title>`. 10 is most difficult.
 - Estimate at add time and update on material scope change; calibrate by blast radius: 1 module + test → 1–3; module + integration points + tests → 4–6; multi-module restructure or cross-platform surface → 7–8; GPU/conda stack or external protocol → 8–10.
 - Out-of-scope items (section F) are tagged too — informational only.
 
+## Ticking ROADMAP checkboxes
+
+When a commit addresses a `docs/ROADMAP.md` item, tick its box (`- [x]`) in the **same
+commit**, noting any partial scope in the checkbox line (e.g. "CLI report only; --fix
+pending"). Do not leave an implemented item unchecked, and do not tick an item only
+partially done without flagging the gap in the box line.
+
 ## Conventions
 
 - Parallel processing. `--parallel` is the inference-worker count inside marker_single (Surya), not cross-PDF parallelism. PDFs are processed serially by design: OCR is GPU-bound and Surya already parallelizes within a PDF, so running multiple PDFs concurrently would oversubscribe the GPU. Do not add a cross-PDF `--parallel` flag; if cross-PDF parallelism is ever needed, add a separate `--jobs` flag.
