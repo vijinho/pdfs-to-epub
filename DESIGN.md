@@ -153,11 +153,12 @@ else:
 - Reads the PDF's metadata via the PDF library.
 - Constructs a YAML front matter: `title`, `author`, `subject`, `creator`, `date`, `lang: en`.
 - Prepends the YAML to the Markdown file if it is not already present.
-- Falls back to a filename-based title if the metadata is missing.
+- Title falls back: PDF metadata title → first Markdown heading → filename stem → "Untitled".
 
 **EPUB generation** (pandoc):
 - Options: read Markdown as GitHub-flavored Markdown, write EPUB3, with a table of contents (depth 2) and one chapter per top-level heading.
-- Optional `epubcheck` validation reports warnings as `[EPUB ⚠]`.
+- Optional `epubcheck` validation: findings are logged as warnings (`epubcheck: <line>`), never fatal; with `--strict-epub`, ERROR/FATAL lines make the job fail and are surfaced as `[EPUB ✗]`.
+- Transient pandoc failures are retried (3 attempts, exponential backoff 5s → 10s); deterministic failures (missing pandoc, timeout) are not retried.
 - Errors are logged but do not abort the entire pipeline.
 - `--strict-epub` (CLI flag / `strict_epub` setting) makes epubcheck ERROR/FATAL lines fail the EPUB job instead.
 
@@ -168,7 +169,7 @@ else:
 | `marker_single` failure | Tolerated (logged), counted as failed |
 | `marker_single` timeout (1h) | Logged, counted as failed |
 | `pandoc` failure | Logged as `[EPUB ✗]`, not fatal |
-| `epubcheck` warnings | Logged as `[EPUB ⚠]`, not fatal |
+| `epubcheck` warnings | Logged as warnings, not fatal (`[EPUB ✗]` only with `--strict-epub` + ERROR/FATAL) |
 | Metadata injection failure | Logged as `[WARN]`, not fatal |
 | Cancelled during run | Worker emits `finished`, conversion stops |
 | No PDFs added | Warning dialog, no conversion started |
@@ -252,7 +253,7 @@ after the loop:
   print summary (or --json: emit JSON summary to stdout, human output suppressed; warnings stay on stderr)
 ```
 
-**Background EPUB jobs** (both CLI and GUI): each PDF that converted launches `python3 -m pdfs_to_epub.epub <md> --output <epub>` as a subprocess (with `--strict-epub` when the strict setting/flag is on). The worker waits for the jobs after the loop (tolerating failures) and logs each `[EPUB ✓]` / `[EPUB ✗]`.
+**Background EPUB jobs** (both CLI and GUI): each PDF that converted launches `python3 -m pdfs_to_epub.epub <md> --output <epub>` as a subprocess (with `--strict-epub` when the strict setting/flag is on). The worker waits for the jobs after the loop (tolerating failures) and logs each `[EPUB ✓]` / `[EPUB ✗]`. Each job has a 3h wait timeout; a timed-out job is killed and counted as failed.
 
 **Command-line interface:**
 
