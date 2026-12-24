@@ -21,7 +21,6 @@ Usage:
 from __future__ import annotations
 
 import shutil
-import subprocess
 import sys
 import threading
 import time
@@ -56,6 +55,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from pdfs_to_epub.epub_jobs import EpubJobTracker, make_epub_job
 from pdfs_to_epub.eta import eta_seconds, format_eta, rolling_avg
 from pdfs_to_epub.hardware import (
     detect_cpu_cores,
@@ -65,6 +65,7 @@ from pdfs_to_epub.hardware import (
 )
 from pdfs_to_epub.metadata import extract_pdf_meta, inject_metadata
 from pdfs_to_epub.settings import load_settings, save_settings
+from pdfs_to_epub.window_hours import in_window
 
 CONDA_ENV = "markerpdf"
 
@@ -203,7 +204,7 @@ class ConversionWorker(QThread):
         self.settings = settings
         self._cancel = threading.Event()
         self._pause = threading.Event()
-        self._epub_procs: list = []
+        self._epub_jobs = EpubJobTracker()
 
     def _source_dir(self):
         """Common ancestor of all dragged PDFs — the source root for the preserved layout."""
@@ -387,27 +388,19 @@ class ConversionWorker(QThread):
             return
         self.log.emit(f"  Building EPUB: {epub_file.name}")
         epub_file.parent.mkdir(parents=True, exist_ok=True)
-        cmd = [sys.executable, "-m", "pdfs_to_epub.epub", str(md_file), "--output", str(epub_file)]
-        if self.settings.get("strict_epub"):
-            cmd.append("--strict-epub")
         try:
-            proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            self._epub_procs.append((proc, epub_file))
+            proc = make_epub_job(md_file, epub_file, bool(self.settings.get("strict_epub")))
+            self._epub_jobs.add(proc, epub_file)
         except Exception as e:
             self.log.emit(f"  [EPUB ✗] {epub_file.name}: {e}")
 
     def _wait_for_epub_jobs(self) -> None:
         """Wait for background EPUB jobs (tolerating failures) and log the outcome."""
-        for proc, epub_file in list(self._epub_procs):
-            self._epub_procs.remove((proc, epub_file))
-            try:
-                proc.wait(timeout=3 * 3600)
-                if proc.returncode != 0:
-                    self.log.emit(f"  [EPUB ✗] {epub_file.name}")
-                else:
-                    self.log.emit(f"  [EPUB ✓] {epub_file.name}")
-            except Exception:
+        for epub_file, rc in self._epub_jobs.wait_all():
+            if rc != 0:
                 self.log.emit(f"  [EPUB ✗] {epub_file.name}")
+            else:
+                self.log.emit(f"  [EPUB ✓] {epub_file.name}")
 
 
 # ─── Settings dialog ──────────────────────────────────────────────────────────
@@ -977,17 +970,11 @@ class MainWindow(QMainWindow):
 
         # Enforce running-hours window
         if self.settings.get("running_hours_enabled"):
-            # Wrap midnight windows (e.g. 22–6) are handled
+            # Wrap midnight windows (e.g. 22–6) are handled by the shared predicate
             start = self.settings.get("start_hour", 0)
             stop = self.settings.get("stop_hour", 8)
             now = datetime.now().hour
-            if start == stop:
-                in_window = True
-            elif start < stop:
-                in_window = start <= now < stop
-            else:  # wraps midnight, e.g. 22–6
-                in_window = now >= start or now < stop
-            if not in_window:
+            if not in_window(start, stop, datetime.now()):
                 QMessageBox.warning(
                     self, "Outside running hours",
                     f"Conversion is only allowed between {start:02d}:00 and {stop:02d}:00.\n"
@@ -1264,10 +1251,10 @@ class MainWindow(QMainWindow):
 
 
 def _ensure_marker_in_path() -> None:
-    """Prepend the conda env's bin dir to PATH so marker_single is found (marker backend only)."""
-    from pdfs_to_epub.conda import activate_conda_env
+    """Activate the marker conda env so marker_single is found (marker backend only)."""
+    from pdfs_to_epub.conda import ensure_marker_env
 
-    activate_conda_env(CONDA_ENV)
+    ensure_marker_env(CONDA_ENV)
 
 
 def main() -> None:

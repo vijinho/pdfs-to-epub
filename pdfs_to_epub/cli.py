@@ -22,6 +22,9 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from .epub_jobs import EpubJobTracker, make_epub_job
+from .window_hours import in_window, seconds_until_open
+
 logger = logging.getLogger(__name__)
 
 CONDA_ENV = "markerpdf"
@@ -56,14 +59,14 @@ def _version() -> str:
 
 def _activate_conda() -> None:
     """Activate the markerpdf conda env if marker_single is not already in PATH (marker backend only)."""
-    from .conda import activate_conda_env
+    from .conda import ensure_marker_env
 
     if os.environ.get("CONDA_DEFAULT_ENV") == CONDA_ENV:
         return
     if shutil.which("marker_single"):
         return
     print(f"Not in conda env '{CONDA_ENV}' — attempting to activate…", file=sys.stderr)
-    if activate_conda_env(CONDA_ENV):
+    if ensure_marker_env():
         print(f"Activated conda env '{CONDA_ENV}'.", file=sys.stderr)
     else:
         print("WARNING: could not activate conda env — continuing anyway.", file=sys.stderr)
@@ -155,35 +158,12 @@ def _wait_for_window(window_end_hour: int, dry_run: bool, count: int, total: int
     """Sleep until the processing window opens if the current time is outside it."""
     if dry_run:
         return
+    start = start_hour if start_hour is not None else 0
     now = datetime.now()
-    in_window = True
-    if start_hour is None:
-        # Midnight-start window: 00:00–(end-1):59
-        in_window = now.hour < window_end_hour
-        wait_secs = None
-        if not in_window:
-            seconds_since_midnight = now.hour * 3600 + now.minute * 60 + now.second
-            wait_secs = 86400 - seconds_since_midnight
-    else:
-        # Settings window: start..stop, wrapping midnight (e.g. 22–6)
-        start = start_hour
-        stop = window_end_hour
-        if start == stop:
-            in_window = True
-        elif start < stop:
-            in_window = start <= now.hour < stop
-        else:
-            in_window = now.hour >= start or now.hour < stop
-        wait_secs = None
-        if not in_window:
-            # Time until the window next opens
-            if now.hour < start:
-                wait_secs = (start - now.hour) * 3600 - now.minute * 60 - now.second
-            else:
-                wait_secs = (start - now.hour) % 24 * 3600 - now.minute * 60 - now.second
-                if wait_secs < 0:
-                    wait_secs += 86400
-    if in_window:
+    if in_window(start, window_end_hour, now):
+        return
+    wait_secs: int | None = seconds_until_open(start, window_end_hour, now)
+    if wait_secs is None:  # unreachable in practice — guard, keep never-None
         return
     remaining = total - count - skipped
     print(f"  [PAUSE] Converted {count} file(s) this window.")
@@ -218,15 +198,8 @@ def _interruptible_sleep(wait_secs: int) -> None:
 
 
 def _make_epub_bg(md_file: Path, epub_file: Path, strict_epub: bool = False) -> subprocess.Popen:
-    """Launch a background EPUB job (non-blocking)."""
-    cmd = [sys.executable, "-m", "pdfs_to_epub.epub", str(md_file), "--output", str(epub_file)]
-    if strict_epub:
-        cmd.append("--strict-epub")
-    return subprocess.Popen(
-        cmd,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    """Launch a background EPUB job (non-blocking) — shared epub_jobs (D3)."""
+    return make_epub_job(md_file, epub_file, strict_epub)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -456,7 +429,7 @@ def main(argv: list[str] | None = None) -> int:
     skipped = 0
     window_count = 0
     total_converted = 0
-    epub_procs: list[tuple[subprocess.Popen, str]] = []
+    epub_tracker = EpubJobTracker(kill_on_timeout=True)
     per_pdf: list[dict] = []
     failures: list[dict] = []
     generated_markdowns: list[Path] = []
@@ -512,7 +485,7 @@ def main(argv: list[str] | None = None) -> int:
             set_status(output, key, "done")
             per_pdf.append({"pdf": rel_path, "status": "skipped"})
             _print(f"  [SKIPPED] {rel_path}")
-            epub_procs.append((_make_epub_bg(Path(md_file), Path(epub_file), strict_epub), rel_path))
+            epub_tracker.add(_make_epub_bg(Path(md_file), Path(epub_file), strict_epub), rel_path)
             continue
 
         if status == "failed":
@@ -529,7 +502,7 @@ def main(argv: list[str] | None = None) -> int:
         set_status(output, key, "done")
         per_pdf.append({"pdf": rel_path, "status": "converted"})
         _print(f"  [CONVERT] {rel_path}")
-        epub_procs.append((_make_epub_bg(Path(md_file), Path(epub_file), strict_epub), rel_path))
+        epub_tracker.add(_make_epub_bg(Path(md_file), Path(epub_file), strict_epub), rel_path)
         generated_markdowns.append(Path(md_file))
 
     # Wait for background EPUB jobs
@@ -541,13 +514,7 @@ def main(argv: list[str] | None = None) -> int:
         _print("Dry run — no EPUB generation.")
     else:
         _print("Waiting for EPUB generation (up to 3 hours)…")
-        for proc, rel in epub_procs:
-            try:
-                proc.wait(timeout=3 * 3600)
-                rc = proc.returncode
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                rc = -1
+        for rel, rc in epub_tracker.wait_all():
             if rc != 0:
                 epub_failures += 1
                 failures.append({"pdf": rel, "error": f"epub failed (exit {rc})"})

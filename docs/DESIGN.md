@@ -236,9 +236,15 @@ GUI (flattened — no subfolder preservation): `<output_dir>/<base>/<base>/<base
 ### CLI-specific design (`pdfs_to_epub/cli.py`)
 
 The CLI is a Python console script (`pdfs-to-epub`). It owns only:
-- **conda activation** (source `conda.sh`, activate `markerpdf`, prepend the env's `bin` to PATH)
-- **window-pausing** (`_wait_for_window`, sleeps until the window next opens)
-- **background EPUB jobs** (`_make_epub_bg`, `python3 -m pdfs_to_epub.epub ... &`)
+- **conda activation** (delegates to `conda.ensure_marker_env()`)
+- **window-pausing** (`_wait_for_window` — uses `window_hours.in_window()` / `seconds_until_open()`, then sleeps via `_interruptible_sleep`)
+- **background EPUB jobs** (`_make_epub_bg` → `epub_jobs.make_epub_job()`, `EpubJobTracker` waits them at the end)
+
+The window math, the job spawn/tracker, and the activation facade are shared
+modules (CLI and GUI both delegate — orchestration-only extraction, D3):
+`window_hours.py`, `epub_jobs.py`, `conda.py`. The GUI shell stays PySide6
+(QThread signals, pause/resume, progress file, failed listing) and calls the
+same shared helpers.
 
 Everything else — PDF discovery, skip logic, OCR, metadata injection, EPUB path
 computation, hardware auto-detection, summary — lives in `pdfs_to_epub/pipeline.py`
@@ -256,6 +262,8 @@ If the current time is outside the window, the script sleeps until the window ne
 
 - **Named windows** (`--window`, default `off`): `default` (00:00–06:59), `economy7` (00:00–07:59), `off`/`none` (no pause). A named window always starts at midnight, so "outside" means the current hour ≥ the window's end hour and the sleep is until midnight.
 - **Settings window** (`--window off` with `running_hours_enabled` in `settings.yaml`): the window comes from `start_hour`/`stop_hour` (wraps midnight, e.g. 22–06). Inside-window check is `start <= hour < stop` (or the wrap); outside, the sleep is until the window next opens — not necessarily midnight.
+
+The inside/outside predicate and the wait-until-open math live in `pdfs_to_epub/window_hours.py` (`in_window()`, `seconds_until_open()`, `settings_bounds()`) — shared by CLI and GUI.
 
 **Main processing loop:**
 
@@ -285,7 +293,7 @@ after the loop:
   print summary (or --json: emit JSON summary to stdout, human output suppressed; warnings stay on stderr)
 ```
 
-**Background EPUB jobs** (both CLI and GUI): each PDF that converted launches `python3 -m pdfs_to_epub.epub <md> --output <epub>` as a subprocess (with `--strict-epub` when the strict setting/flag is on). The worker waits for the jobs after the loop (tolerating failures) and logs each `[EPUB ✓]` / `[EPUB ✗]`. Each job has a 3h wait timeout; a timed-out job is killed and counted as failed.
+**Background EPUB jobs** (both CLI and GUI): each PDF that converted launches `python3 -m pdfs_to_epub.epub <md> --output <epub>` as a subprocess (with `--strict-epub` when the strict setting/flag is on) via the shared `epub_jobs.make_epub_job()` spawn. The worker waits for the jobs after the loop via `epub_jobs.EpubJobTracker.wait_all()` (tolerating failures, 3h timeout each — the CLI kills a timed-out job, the GUI leaves it, matching its old behavior) and logs each `[EPUB ✓]` / `[EPUB ✗]`.
 
 **Command-line interface:**
 
@@ -390,8 +398,8 @@ for each PDF (indexed):
       converted count += 1
       set status "done"
       inject PDF metadata
-      build the EPUB  # background subprocess (python3 -m pdfs_to_epub.epub),
-                      # waited for after the loop, like the CLI
+      build the EPUB  # shared epub_jobs.make_epub_job() (python3 -m pdfs_to_epub.epub),
+                      # waited for after the loop via EpubJobTracker, like the CLI
     else:
       failed count += 1
       reason = reason or "OCR failed (no result)"
@@ -515,7 +523,7 @@ The log console updates live via signals from the worker; the file is written as
   GPU/subprocess/machine-dependent functions: `marker.py` OCR orchestration,
   `epub.py` pandoc invocation, `pipeline.py` `run_pipeline` / `run_single_pdf` /
   `run_full_pipeline` / `cli_main` / `hardware_json`, `cli.py` main / conda /
-  window-wait / background EPUB / `_version`, `hardware.py` machine probes,
+  window-wait / background EPUB / `_version`, `window_hours.py` / `epub_jobs.py` / `conda.ensure_marker_env` shared facade, `hardware.py` machine probes,
   `metadata.extract_pdf_meta`, `extract_pdf_meta.py` main.
 - `pyproject.toml` carries `[tool.pytest.ini_options]` (`testpaths = ["tests"]`);
   `dev` extra holds `pytest>=8.0`.
