@@ -14,7 +14,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - **MINOR** — new features, backward compatible
 - **PATCH** — bug fixes, backward compatible
 
-## Unreleased
+## v1.3.0 — tagged v1.3.0 (stable branch) (2026-12-24)
 
 - EPUB: epubcheck errors are non-fatal — once pandoc generates the EPUB, any epubcheck ERROR/FATAL/WARNING is logged as warnings and ignored (never surfaced as a build failure).
 
