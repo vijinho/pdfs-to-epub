@@ -19,7 +19,6 @@ Separation from `docs/ROADMAP.md`: BUGS.md = confirmed defects (one per bug, sev
 
 ## D. Low
 
-- [ ] B21 (2/10). ETA uses stale overall progress — `pdfs-to-epub-gui.py` (~line 1090): `_on_file_done` passes `overall_bar.value()` (stale; bar updates in `overall_progress` after file_done). Carry done-count through the signal. Decision (2026-12-24): carry done-count through file_done signal; compute ETA from it.
 - [ ] B22 (3/10). `.bat` launcher uses cwd-relative path + generic `python` — `launch-gui.bat` (~line 9): `python pdfs-to-epub-gui.py` only works when cwd is the script dir; `python` may not be on PATH. Use `%~dp0` and resolve the env's python. Decision (2026-12-24): %~dp0 prefix + resolve env python (py launcher or markerpdf env).
 
 ## E. Not bugs (by design / out of scope)

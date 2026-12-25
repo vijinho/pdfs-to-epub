@@ -190,7 +190,7 @@ class ConversionWorker(QThread):
     # Signals emitted to the UI thread (cross-thread safe via Qt)
     log = Signal(str)
     file_started = Signal(str, int)      # absolute path, index
-    file_done = Signal(str, bool, float) # absolute path, success, elapsed seconds
+    file_done = Signal(str, bool, float, int) # absolute path, success, elapsed seconds, done count
     file_progress = Signal(str, float)   # absolute path, progress fraction 0..1
     failed = Signal(str, str)            # absolute path, reason
     markdown_created = Signal(str)       # absolute path of generated .md
@@ -334,14 +334,14 @@ class ConversionWorker(QThread):
                     reason = reason or f"OCR failed ({backend.name} returned no result)"
                     set_status(self.output_dir, key, "failed", reason)
                     self.log.emit(f"  [FAIL]  {pdf.name}: {reason}")
-                    self.file_done.emit(str(pdf), False, elapsed)
+                    self.file_done.emit(str(pdf), False, elapsed, idx)
                     self.failed.emit(str(pdf), reason)
                     self.overall_progress.emit(idx, total)
                     continue
 
                 converted += 1
                 self.log.emit(f"  [DONE] {pdf.name} ({elapsed:.1f}s)")
-                self.file_done.emit(str(pdf), True, elapsed)
+                self.file_done.emit(str(pdf), True, elapsed, idx)
 
                 # Use the actual output path from the pipeline if available
                 actual_md = Path(result.get("path")) if result and result.get("path") else md_file
@@ -1099,12 +1099,12 @@ class MainWindow(QMainWindow):
         self.current_bar.setValue(0)
         self._set_item_color(path, "#ffd54f")  # active = amber
 
-    def _on_file_done(self, path: str, ok: bool, elapsed: float) -> None:
+    def _on_file_done(self, path: str, ok: bool, elapsed: float, done: int) -> None:
         """Record timing and color the item; per-file bar reflects success."""
         self._durations.append(elapsed)
         self.current_bar.setValue(100 if ok else 0)
         self._set_item_color(path, "#4caf50" if ok else "#ef5350")  # green / red
-        self._update_eta(self.overall_bar.value(), self._total)
+        self._update_eta(done, self._total)
 
     def _on_file_progress(self, path: str, fraction: float) -> None:
         """Update the per-file progress bar from the OCR progress signal."""
