@@ -13,7 +13,6 @@ Separation from `docs/ROADMAP.md`: BUGS.md = confirmed defects (one per bug, sev
 
 ## B. High
 
-- [ ] B3 (3/10). `extract_pdf_meta` drops CreationDate/ModDate — `metadata.py` (~line 32) keeps only Title/Author/Subject/Creator/Producer, so `parse_pdf_date` never matches and `front_matter_for`'s date fallback always stamps today. Decision (2026-12-24): keep all keys in extract_pdf_meta; filter at front_matter_for.
 - [ ] B4 (2/10). `run_marker_single` ignores conda fallback path — `marker.py` (~line 122): `shutil.which("marker_single")` only; ignores `marker_single_path()` and `find_env_bin()`, returns None + misleading "not found" despite env being active. Decision (2026-12-24): use marker_single_path() everywhere (run_marker_single + CLI entry).
 - [ ] B5 (2/10). `process_batch` drops PDFs — `marker.py` (~line 274): `per_worker = len(files) // workers`; chunks taken as `[i*per_worker:(i+1)*per_worker]` for `range(workers)` — with 5 PDFs / 3 workers → only 3 files processed, rest silently skipped. Decision (2026-12-24): math.ceil per_worker + bounds-check per chunk.
 - [ ] B6 (3/10). GUI sets status `done` before EPUB build completes — `pdfs-to-epub-gui.py` (~line 355): `set_status(…, "done")` right after `_make_epub()` launches the background job, before `_wait_for_epub_jobs()`. A failed EPUB build is persisted as done and skipped on the next run. Move done-status into/after `_wait_for_epub_jobs()`. Decision (2026-12-24): set done after `_wait_for_epub_jobs()` returns (rc-aware).

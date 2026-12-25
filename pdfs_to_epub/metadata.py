@@ -28,10 +28,10 @@ def extract_pdf_meta(pdf_path: Path) -> dict:
         meta = doc.get_metadata_dict() or {}
         doc.close()
 
-        # Keep only the keys we care about, lowercased
-        for key in ("Title", "Author", "Subject", "Creator", "Subject", "Producer"):
-            if meta.get(key):
-                metadata[key.lower()] = meta[key]
+        # Keep every key we read, lowercased — date parsing needs creationdate/moddate
+        for key, value in meta.items():
+            if value:
+                metadata[str(key).lower()] = value
     except Exception as e:
         # Metadata extraction is best-effort; log and continue with empty dict
         logger.warning("Could not extract metadata from %s: %s", pdf_path, e)
