@@ -30,11 +30,9 @@ Common options:
 | Option | Effect |
 |--------|--------|
 | `--window off` | no pause (default) |
-| `--window default` / `economy7` | only run 00:00–06:59 / 00:00–07:59, then sleep until midnight |
-| `--output <dir>` | force the Markdown/EPUB output folder |
-| `--parallel N` / `--detector-batch-size N` / `--dpi N` | override auto-detected OCR settings |
+| `--window default` | only run 00:00–06:59, then sleep until midnight |
+| `--parallel N` / `--dpi N` | override auto-detected OCR settings |
 | `--strict-epub` | fail the EPUB job if epubcheck reports ERROR/FATAL |
-| `--ocr-backend <name>` | OCR engine (`marker` default); also set via `ocr_backend` in settings.yaml |
 | `--json` | machine-readable summary to stdout |
 | `--dry-run` | print planned actions, no changes |
 
@@ -53,15 +51,15 @@ Named windows always start at midnight. A settings-based window (`--window off` 
    **Re-queue Failed** returns the selected (or all) failed files to the queue.
 
 Settings dialog: run-during-hours toggle + Start/Stop hours, parallel workers,
-detector batch size, DPI, output folder, save logs, keep intermediary Markdown
+DPI, output folder, save logs, keep intermediary Markdown
 (default on), sans/mono fonts, dark/light theme. Settings persist to
 `settings.yaml`.
 
 ## Troubleshooting (FAQ)
 
-**"marker_single not found / OCR will likely fail"**
-Activate the conda env (`conda activate markerpdf`) or install
-`marker-pdf`. The CLI activates the env automatically if it can find it; if
+**"surya_ocr not found / OCR will likely fail"**
+Activate the conda env (`conda activate surya`) or install
+`surya-ocr`. The CLI activates the env automatically if it can find it; if
 activation fails it warns and continues.
 
 **No EPUB produced / `[EPUB ✗]`**
@@ -86,8 +84,11 @@ raised as failures, unless `--strict-epub` is set.
 **Markdown deleted after a run**
 Intermediary Markdown created this run is deleted when
 `keep_markdown` is false (settings checkbox / CLI `settings.yaml`). Files
-already converted are never touched. Uncheck the box (or set
-`keep_markdown: true`) to keep them.
+already converted are never touched, and only the `.md` files are removed —
+never the emptied-folder sweep — so EPUBs/covers in the same `<stem>` folder
+survive. Uncheck the box (or set `keep_markdown: true`) to keep them.
+The EPUB build runs on a temp copy of the Markdown, so a failed or killed
+build never rewrites the source `.md`.
 
 **Resume after a failure — the failed file is marked "failed" forever**
 Re-queue it: in the GUI press "Re-queue Failed"; in the CLI, delete the failure

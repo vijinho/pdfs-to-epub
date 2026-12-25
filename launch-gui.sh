@@ -1,56 +1,51 @@
 #!/usr/bin/env bash
 # launch-gui.sh — Wrapper to launch the PDF → EPUB desktop GUI.
 #
-# Activates the "markerpdf" conda env (if present) so marker_single is on PATH,
-# then execs the env's python (falling back to python3) against the GUI.
+# Auto-detects the environment and fixes what it can (creates the conda
+# env, installs python deps). Flags: --check (only report), --no-install
+# (report only, never install), --no-auto (same as --no-install for the GUI).
 #
 # Usage:
-#   ./launch-gui.sh
+#   ./launch-gui.sh [--check | --no-install] [-- <gui args>]
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONDA_ENV="markerpdf"
 
-# Locate conda.sh
-CONDA_SH=""
-for candidate in \
-    "$HOME/miniconda3/etc/profile.d/conda.sh" \
-    "$HOME/anaconda3/etc/profile.d/conda.sh" \
-    "$HOME/miniforge3/etc/profile.d/conda.sh" \
-    "$HOME/mambaforge/etc/profile.d/conda.sh" \
-    "$HOME/.conda/etc/profile.d/conda.sh"; do
-    if [[ -f "$candidate" ]]; then
-        CONDA_SH="$candidate"
-        break
-    fi
+# Split our flags from GUI args
+ENFORCE_ARGS=()
+GUI_ARGS=()
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --check|--no-install|--no-auto) ENFORCE_ARGS+=("$1"); shift ;;
+        --) shift; GUI_ARGS=("$@"); break ;;
+        *) GUI_ARGS=("$@"); break ;;
+    esac
 done
 
-if [[ -z "$CONDA_SH" ]] && command -v conda &>/dev/null; then
-    CONDA_SH="$(conda info --base 2>/dev/null)/etc/profile.d/conda.sh"
+if [[ "${#ENFORCE_ARGS[@]}" -gt 0 ]]; then
+    case " ${ENFORCE_ARGS[*]} " in
+        *--no-auto*) ENFORCE_ARGS=("${ENFORCE_ARGS[@]/--no-auto/--no-install}") ;;
+    esac
 fi
 
-# Resolve the env's python (explicit); fall back to python3 after activation.
-ENV_PY=""
-if [[ -n "$CONDA_SH" && -f "$CONDA_SH" ]]; then
-    # shellcheck disable=SC1090
-    source "$CONDA_SH"
-    if conda activate "$CONDA_ENV" 2>/dev/null; then
-        echo "Activated conda env '$CONDA_ENV'."
-        # Resolve the env's python from CONDA_PREFIX
-        if [[ -n "${CONDA_PREFIX:-}" && -x "$CONDA_PREFIX/bin/python3" ]]; then
-            ENV_PY="$CONDA_PREFIX/bin/python3"
-        fi
-    else
-        echo "WARNING: could not activate conda env '$CONDA_ENV' — continuing anyway." >&2
-    fi
-else
-    echo "WARNING: conda not found — continuing anyway." >&2
+for a in "${ENFORCE_ARGS[@]}"; do
+    case "$a" in
+        --check|--no-install|--no-auto)
+            exec bash "$SCRIPT_DIR/scripts/ensure-env.sh" "${ENFORCE_ARGS[@]}"
+            ;;
+    esac
+done
+
+if ! ENV_PY="$(bash "$SCRIPT_DIR/scripts/ensure-env.sh" "${ENFORCE_ARGS[@]}")"; then
+    echo "Environment check failed — GUI not launched. Run './launch-gui.sh --no-install' for guidance." >&2
+    exit 1
 fi
 
-if ! command -v marker_single &>/dev/null; then
-    echo "WARNING: marker_single not found in PATH — OCR will likely fail." >&2
-    echo "         Activate the env manually: conda activate $CONDA_ENV" >&2
+if [[ -z "$ENV_PY" ]]; then
+    echo "Environment check failed — GUI not launched." >&2
+    exit 1
 fi
 
-exec "${ENV_PY:-python3}" "$SCRIPT_DIR/pdfs-to-epub-gui.py" "$@"
+export CONDA_ENV=surya
+exec "$ENV_PY" "$SCRIPT_DIR/pdfs-to-epub-gui.py" "${GUI_ARGS[@]}"

@@ -52,7 +52,7 @@ def parse_pdf_date(meta: dict) -> str:
     return ""
 
 
-def front_matter_for(pdf_path: Path, metadata: dict | None = None) -> dict:
+def front_matter_for(pdf_path: Path, metadata: dict | None = None, lang: str = "en") -> dict:
     """Build the YAML front-matter dict for a PDF (shared by inject_metadata
     and the standalone extract_pdf_meta helper).
 
@@ -65,7 +65,7 @@ def front_matter_for(pdf_path: Path, metadata: dict | None = None) -> dict:
     stem = pdf_path.stem
     title = metadata.get("title") or stem.replace("_", " ").replace("-", " ") or "Untitled"
     title = _clean_text(title)
-    front = {"title": title, "lang": "en"}
+    front = {"title": title, "lang": lang or "en"}
     front["date"] = parse_pdf_date(metadata) or date.today().isoformat()
     for key in ("author", "subject", "creator"):
         value = metadata.get(key)
@@ -91,7 +91,7 @@ def _first_heading(md_file: Path) -> str:
     return ""
 
 
-def inject_metadata(md_file: Path, metadata: dict) -> None:
+def inject_metadata(md_file: Path, metadata: dict, lang: str = "en") -> None:
     """Write YAML front matter to the Markdown file.
 
     Title fallback chain: PDF metadata title → first heading in the Markdown
@@ -103,7 +103,7 @@ def inject_metadata(md_file: Path, metadata: dict) -> None:
     """
     # Build the front matter dict via the shared path — one date path, one field filter.
     # Title fallback: metadata title → first heading → filename stem → "Untitled".
-    front_matter = front_matter_for(md_file, metadata)
+    front_matter = front_matter_for(md_file, metadata, lang=lang)
     if not metadata.get("title"):
         heading = _first_heading(md_file)
         if heading:

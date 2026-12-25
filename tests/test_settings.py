@@ -11,9 +11,10 @@ from pdfs_to_epub.settings import (
 
 
 def test_default_settings_shape():
+    """Tests default settings shape."""
     d = default_settings()
     for key in ("running_hours_enabled", "start_hour", "stop_hour", "parallel",
-                "dpi", "detector_batch_size", "output_dir", "save_logs",
+                "dpi", "output_dir", "save_logs",
                 "log_file", "keep_markdown", "theme", "font_sans", "font_mono"):
         assert key in d
     assert d["theme"] == "dark"
@@ -21,6 +22,7 @@ def test_default_settings_shape():
 
 
 def test_validate_settings_coerces_bool_strings():
+    """Tests validate settings coerces bool strings."""
     assert validate_settings({"keep_markdown": "no"})["keep_markdown"] is False
     assert validate_settings({"keep_markdown": "yes"})["keep_markdown"] is True
     assert validate_settings({"running_hours_enabled": "0"})["running_hours_enabled"] is False
@@ -28,6 +30,7 @@ def test_validate_settings_coerces_bool_strings():
 
 def test_validate_settings_out_of_range_falls_back_to_default():
     # Out-of-range values are replaced by the (auto-detected) default, not clamped
+    """Tests validate settings out of range falls back to default."""
     assert validate_settings({"parallel": 999})["parallel"] == default_settings()["parallel"]
     assert validate_settings({"dpi": 5})["dpi"] == 96
     assert validate_settings({"start_hour": 99})["start_hour"] == 0
@@ -35,20 +38,24 @@ def test_validate_settings_out_of_range_falls_back_to_default():
 
 
 def test_validate_settings_theme_whitelist():
+    """Tests validate settings theme whitelist."""
     assert validate_settings({"theme": "light"})["theme"] == "light"
     assert validate_settings({"theme": "neon"})["theme"] == "dark"
 
 
 def test_validate_settings_font_strings_kept():
+    """Tests validate settings font strings kept."""
     assert validate_settings({"font_sans": "  Sora  "})["font_sans"] == "Sora"
     assert validate_settings({"font_sans": 42})["font_sans"] == ""
 
 
 def test_validate_settings_non_dict_returns_defaults():
+    """Tests validate settings non dict returns defaults."""
     assert validate_settings([1, 2, 3]) == default_settings()
 
 
 def test_save_and_load_round_trip(tmp_path):
+    """Tests save and load round trip."""
     f = tmp_path / "settings.yaml"
     save_settings({"parallel": 8, "dpi": 150, "keep_markdown": False,
                    "theme": "light", "font_sans": "Sora", "run": 1},
@@ -62,6 +69,7 @@ def test_save_and_load_round_trip(tmp_path):
 
 
 def test_cli_settings_json_omits_invalid(tmp_path):
+    """Tests cli settings json omits invalid."""
     f = tmp_path / "s.yaml"
     f.write_text("parallel: not-a-number\nkeep_markdown: false\noutput_dir: /x\n")
     j = cli_settings_json(f)
@@ -71,16 +79,19 @@ def test_cli_settings_json_omits_invalid(tmp_path):
 
 
 def test_cli_settings_json_defaults_when_file_missing(tmp_path):
+    """Tests cli settings json defaults when file missing."""
     j = cli_settings_json(tmp_path / "missing.yaml")
     assert j["parallel"] is None
     assert j["keep_markdown"] is True
 
 
 def test_preserve_folders_defaults_false():
+    """Tests preserve folders defaults false."""
     assert default_settings()["preserve_folders"] is False
 
 
 def test_preserve_folders_validated():
+    """Tests preserve folders validated."""
     assert validate_settings({"preserve_folders": "yes"})["preserve_folders"] is True
     assert validate_settings({"preserve_folders": "bogus"})["preserve_folders"] is False
     assert validate_settings({"preserve_folders": True})["preserve_folders"] is True

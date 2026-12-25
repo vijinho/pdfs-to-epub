@@ -1,7 +1,7 @@
 """pdfs-to-epub CLI — Convert PDFs to Markdown + EPUB3 books.
 
 Thin orchestration layer over pdfs_to_epub.pipeline:
-  - conda activation (if marker_single is not already available)
+  - conda activation (if surya_ocr is not already available)
   - window-pausing (sleep until midnight when outside the processing window)
   - background EPUB jobs (non-blocking, waited at the end)
 
@@ -22,17 +22,17 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from .cover import cover_image
 from .epub_jobs import EpubJobTracker, make_epub_job
 from .window_hours import in_window, seconds_until_open, settings_bounds
 
 logger = logging.getLogger(__name__)
 
-CONDA_ENV = "markerpdf"
+CONDA_ENV = "surya"
 
 # Window name → end hour (exclusive). All windows start at midnight.
 WINDOWS = {
     "default": 7,    # 00:00–06:59
-    "economy7": 8,   # 00:00–07:59
     "off": 24,       # no pause
     "none": 24,
 }
@@ -58,22 +58,22 @@ def _version() -> str:
 
 
 def _activate_conda() -> None:
-    """Activate the markerpdf conda env if marker_single is not already in PATH (marker backend only)."""
-    from .conda import ensure_marker_env
-    from .marker import marker_single_path
+    """Activate the surya conda env if surya_ocr is not already in PATH (surya backend only)."""
+    from .conda import ensure_surya_env
+    from .surya_worker import surya_ocr_path
 
     if os.environ.get("CONDA_DEFAULT_ENV") == CONDA_ENV:
         return
-    if marker_single_path():
+    if surya_ocr_path():
         return
     print(f"Not in conda env '{CONDA_ENV}' — attempting to activate…", file=sys.stderr)
-    if ensure_marker_env():
+    if ensure_surya_env():
         print(f"Activated conda env '{CONDA_ENV}'.", file=sys.stderr)
     else:
         print("WARNING: could not activate conda env — continuing anyway.", file=sys.stderr)
         print(f"         Activate the env manually: conda activate {CONDA_ENV}", file=sys.stderr)
-    if not marker_single_path():
-        print("WARNING: marker_single not found — OCR will likely fail.", file=sys.stderr)
+    if not surya_ocr_path():
+        print("WARNING: surya_ocr not found — OCR will likely fail.", file=sys.stderr)
 
 
 
@@ -98,17 +98,17 @@ def _setup_report() -> dict:
         tools.append({"tool": name, "required": required, "status": "ok" if path else "missing",
                       "path": path, "hint": hint})
 
-    def _check_marker():
-        """Record marker_single's presence via the conda-env resolution."""
-        from .marker import marker_single_path
-        path = marker_single_path()
-        tools.append({"tool": "marker_single", "required": True,
+    def _check_surya():
+        """Record surya_ocr's presence via the conda-env resolution."""
+        from .surya_worker import surya_ocr_path
+        path = surya_ocr_path()
+        tools.append({"tool": "surya_ocr", "required": True,
                       "status": "ok" if path else "missing",
                       "path": path,
-                      "hint": "conda activate markerpdf  (conda create -y -n markerpdf python=3.11 && pip install marker-pdf torch)"})
+                      "hint": "conda activate surya  (conda create -y -n surya python=3.12 && pip install surya-ocr)"})
 
     _check("python3", True, "Install Python 3.10+", "python3")
-    _check_marker()
+    _check_surya()
     _check("pandoc", True, "sudo apt-get install pandoc (or brew/choco/pkg)")
     _check("epubcheck", False, "Optional EPUB validation")
     _check("conda", False, "Install miniconda/mambaforge")
@@ -117,11 +117,7 @@ def _setup_report() -> dict:
         tools.append({"tool": "pypdfium2", "required": False, "status": "ok", "path": None, "hint": ""})
     except ImportError:
         tools.append({"tool": "pypdfium2", "required": False, "status": "missing", "path": None, "hint": "pip install pypdfium2"})
-    try:
-        import torch  # noqa: F401
-        tools.append({"tool": "torch", "required": False, "status": "ok", "path": None, "hint": ""})
-    except ImportError:
-        tools.append({"tool": "torch", "required": False, "status": "missing", "path": None, "hint": "pip install torch"})
+    _check("llama-server", False, "Install llama.cpp (ROCm) — see SURYA-UPGRADE.md Step 2")
 
     return {
         "platform": detect_platform(),
@@ -205,31 +201,28 @@ def _interruptible_sleep(wait_secs: int) -> None:
         signal.signal(signal.SIGTERM, old_term)
 
 
-def _make_epub_bg(md_file: Path, epub_file: Path, strict_epub: bool = False) -> subprocess.Popen:
+def _make_epub_bg(md_file: Path, epub_file: Path, strict_epub: bool = False,
+                  cover: Path | None = None) -> subprocess.Popen:
     """Launch a background EPUB job (non-blocking) — shared epub_jobs (D3)."""
-    return make_epub_job(md_file, epub_file, strict_epub)
+    return make_epub_job(md_file, epub_file, strict_epub, cover=cover)
 
 
 def main(argv: list[str] | None = None) -> int:
     """Entry point: parse args, run the pipeline, report results (exit 0/1/2)."""
     parser = argparse.ArgumentParser(
         description="Convert PDFs to Markdown + EPUB3 books.",
-        epilog="Example: pdfs-to-epub --window economy7 /path/to/pdfs ./output",
+        epilog="Example: pdfs-to-epub --window default /path/to/pdfs ./output",
     )
     parser.add_argument("source_dir", type=Path, nargs="?", default=None,
                         help="Folder containing the PDFs (or a single PDF file)")
     parser.add_argument("output_dir", type=Path, nargs="?", default=None,
                         help="Folder for Markdown files (default: <source>/output)")
     parser.add_argument("--window", choices=sorted(WINDOWS), default="off",
-                        help="Processing window: off (no pause, default), default (00:00–06:59), economy7 (00:00–07:59)")
+                        help="Processing window: off (no pause, default), default (00:00–06:59)")
     parser.add_argument("--parallel", type=int, default=None,
                         help="SURYA_INFERENCE_PARALLEL (default: auto-detected)")
     parser.add_argument("--dpi", type=int, default=None,
-                        help="SURYA OCR/LAYOUT/DETECTOR DPI (default: 96)")
-    parser.add_argument("--detector-batch-size", type=int, default=None,
-                        help="DETECTOR_BATCH_SIZE (default: auto-detected)")
-    parser.add_argument("--output", type=Path, default=None,
-                        help="Output directory for Markdown files (default: <source>/output)")
+                        help="IMAGE_DPI_HIGHRES (default: 96)")
     parser.add_argument("--settings", type=Path, default=None,
                         help="Path to settings.yaml (default: ~/.config/pdfs-to-epub/settings.yaml)")
     parser.add_argument("--dry-run", action="store_true", help="Print what would be done without doing it")
@@ -237,8 +230,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version", "-V", action="store_true", help="Print the version and exit")
     parser.add_argument("--json", action="store_true", help="Emit a machine-readable JSON summary to stdout")
     parser.add_argument("--strict-epub", action="store_true", help="Fail the EPUB job if epubcheck reports ERROR/FATAL")
-    parser.add_argument("--ocr-backend", default=None, metavar="NAME",
-                        help="OCR backend (default: settings.yaml ocr_backend, else 'marker')")
+    parser.add_argument("--lang", default=None, metavar="BCP47", help="EPUB language tag (default: en; settings lang key)")
+    parser.add_argument("--calibre", action="store_true", help="Push finished EPUBs into the Calibre library")
     parser.add_argument("--setup", action="store_true", help="Check + report environment and exit")
     parser.add_argument("--snapshot", action="store_true",
                         help="Record the current environment into the lockfile and exit")
@@ -339,9 +332,13 @@ def main(argv: list[str] | None = None) -> int:
     from .progress import load_progress, set_status
     from .settings import resolve_context
 
-    # Resolve source directory (must exist before the facade can resolve the output)
+    # Resolve source directory (must exist before the facade can resolve the output).
+    # A single PDF file → keep it as the only target; its parent folder is the
+    # source context for output/relative-path resolution.
     source = args.source_dir
+    single_pdf = None
     if source.is_file():
+        single_pdf = source.resolve()
         source = source.parent
     source = source.resolve()
     if not source.exists():
@@ -352,7 +349,6 @@ def main(argv: list[str] | None = None) -> int:
     # via the shared facade — one place resolves settings, backend, hardware,
     # and the validated output dir for the CLI, pipeline, and GUI.
     env_parallel = os.environ.get("SURYA_INFERENCE_PARALLEL")
-    env_batch = os.environ.get("DETECTOR_BATCH_SIZE")
     overrides: dict = {}
     if args.parallel is not None:
         overrides["parallel"] = args.parallel
@@ -361,23 +357,18 @@ def main(argv: list[str] | None = None) -> int:
             overrides["parallel"] = int(env_parallel)
         except ValueError:
             print(f"Warning: ignoring invalid SURYA_INFERENCE_PARALLEL={env_parallel!r} — using auto", file=sys.stderr)
-    if args.detector_batch_size is not None:
-        overrides["detector_batch_size"] = args.detector_batch_size
-    elif env_batch:
-        try:
-            overrides["detector_batch_size"] = int(env_batch)
-        except ValueError:
-            print(f"Warning: ignoring invalid DETECTOR_BATCH_SIZE={env_batch!r} — using auto", file=sys.stderr)
     if args.dpi is not None:
         overrides["dpi"] = args.dpi
-    if args.ocr_backend:
-        overrides["ocr_backend"] = args.ocr_backend
     if args.strict_epub:
         overrides["strict_epub"] = True
+    if args.lang:
+        overrides["lang"] = args.lang
+    if args.calibre:
+        overrides["calibre"] = True
 
     try:
         ctx = resolve_context(
-            source, args.output_dir or args.output,
+            source, args.output_dir,
             settings_file=args.settings, overrides=overrides,
         )
     except ValueError as e:
@@ -389,7 +380,7 @@ def main(argv: list[str] | None = None) -> int:
     settings = ctx["settings"]
     backend = ctx["backend"]
     backend_name = ctx["backend_name"]
-    if backend_name == "marker":
+    if backend_name == "surya":
         _activate_conda()
     elif not backend.is_available():
         print(f"WARNING: OCR backend '{backend_name}' is not available — OCR will likely fail.", file=sys.stderr)
@@ -399,10 +390,11 @@ def main(argv: list[str] | None = None) -> int:
     vram = ctx["vram_mb"]
     gpu = ctx["gpu_name"]
     parallel = ctx["parallel"]
-    detector_batch_size = ctx["detector_batch_size"]
     dpi = ctx["dpi"]
     keep_markdown = ctx["keep_markdown"]
     strict_epub = ctx["strict_epub"]
+    lang = ctx.get("lang") or "en"
+    calibre = bool(ctx.get("calibre"))
     output = ctx["output_dir"]
     explicit_output = ctx["explicit_output"]
 
@@ -418,7 +410,7 @@ def main(argv: list[str] | None = None) -> int:
     _print(f"Hardware:  {cores} CPU cores, {ram} MB RAM, {gpu} ({vram} MB VRAM)")
     _print(f"Threads:   OMP/MKL/OPENBLAS = {cores} (cores: {cores})")
     _print(f"OCR:       {backend_name}")
-    _print(f"Parallel:  {parallel}  |  Detector batch: {detector_batch_size}  |  DPI: {dpi}")
+    _print(f"Parallel:  {parallel}  |  DPI: {dpi}")
     _print()
     _print(f"Source:  {source}")
     _print(f"Output:  {output}")
@@ -432,6 +424,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # Main processing loop
     pdfs = find_pdfs(source)
+    if single_pdf is not None:
+        pdfs = [p for p in pdfs if p == single_pdf]
     total = len(pdfs)
     progress = load_progress(output)
     already = sum(1 for p in pdfs if md_path_for(output, source, p).exists())
@@ -447,6 +441,7 @@ def main(argv: list[str] | None = None) -> int:
     window_count = 0
     total_converted = 0
     epub_tracker = EpubJobTracker(kill_on_timeout=True)
+    tracked_epubs: dict[str, Path] = {}
     per_pdf: list[dict] = []
     failures: list[dict] = []
     generated_markdowns: list[Path] = []
@@ -461,19 +456,23 @@ def main(argv: list[str] | None = None) -> int:
         # fall back to the Markdown-existence check for untracked PDFs
         key = str(pdf)
         status = progress.get(key)
-        if status == "done":
+        if status == "done" and md_path_for(output, source, pdf).exists():
             skipped += 1
             per_pdf.append({"pdf": str(pdf.relative_to(source)), "status": "skipped"})
             _print()
             _print("━" * 64)
             _print(f"  [SKIPPED] {pdf.relative_to(source)} (already done)")
             continue
+        # Done-marked but the deliverable is gone (stale progress file) — fall
+        # through and re-run; process_pdf re-checks Markdown existence too.
 
+        set_status(output, key, "pending")
         result = process_pdf(
             pdf, source, output,
-            parallel, dpi, detector_batch_size, cores,
+            parallel, dpi, cores,
             explicit_output, args.dry_run, args.verbose,
             backend=backend,
+            lang=lang,
         )
 
         status = result["status"]
@@ -502,7 +501,7 @@ def main(argv: list[str] | None = None) -> int:
             set_status(output, key, "done")
             per_pdf.append({"pdf": rel_path, "status": "skipped"})
             _print(f"  [SKIPPED] {rel_path}")
-            epub_tracker.add(_make_epub_bg(Path(md_file), Path(epub_file), strict_epub), rel_path)
+            tracked_epubs[rel_path] = Path(epub_file)
             continue
 
         if status == "failed":
@@ -519,7 +518,8 @@ def main(argv: list[str] | None = None) -> int:
         set_status(output, key, "done")
         per_pdf.append({"pdf": rel_path, "status": "converted"})
         _print(f"  [CONVERT] {rel_path}")
-        epub_tracker.add(_make_epub_bg(Path(md_file), Path(epub_file), strict_epub), rel_path)
+        epub_tracker.add(_make_epub_bg(Path(md_file), Path(epub_file), strict_epub, cover=cover_image(pdf, Path(md_file).parent)), rel_path)
+        tracked_epubs[rel_path] = Path(epub_file)
         generated_markdowns.append(Path(md_file))
 
     # Wait for background EPUB jobs
@@ -531,12 +531,26 @@ def main(argv: list[str] | None = None) -> int:
         _print("Dry run — no EPUB generation.")
     else:
         _print("Waiting for EPUB generation (up to 3 hours)…")
-        for rel, rc in epub_tracker.wait_all():
+        epub_tracker_results = epub_tracker.wait_all()
+        for rel, rc in epub_tracker_results:
             if rc != 0:
                 epub_failures += 1
                 failures.append({"pdf": rel, "error": f"epub failed (exit {rc})"})
         if epub_failures:
             print(f"WARNING: {epub_failures} EPUB job(s) failed.", file=sys.stderr)
+
+        # C3: push finished EPUBs into the Calibre library
+        if calibre and not args.dry_run:
+            from .calibre import push_to_library
+            pushed = 0
+            for rel, rc in epub_tracker_results:
+                if rc != 0:
+                    continue
+                epub_path = tracked_epubs.get(rel)
+                if epub_path and push_to_library(epub_path):
+                    pushed += 1
+            if pushed:
+                _print(f"   Calibre:           pushed {pushed} EPUB(s) into library")
 
     # Delete intermediary Markdown for files created this run, unless kept
     if not keep_markdown and not args.dry_run and generated_markdowns:

@@ -1,6 +1,6 @@
 """End-to-end tests for the GUI's ConversionWorker — without OCR.
 
-The worker is a QThread that calls run_single_pdf (which invokes marker_single
+The worker is a QThread that calls run_single_pdf (which invokes surya_ocr
 via subprocess); monkeypatching that one function exercises the worker's full
 loop: progress-file resume, skip/done/failed bookkeeping, signals, and the
 keep_markdown flow — everything except the actual OCR subprocess.
@@ -15,6 +15,7 @@ gui = load_gui_module()
 
 
 def app():
+    """Test helper: app."""
     return qapp()
 
 
@@ -28,21 +29,22 @@ def worker_setup(monkeypatch, tmp_path):
 
     out_dir = tmp_path / "out"
     out_dir.mkdir()
-    settings = {"parallel": 1, "dpi": 96, "detector_batch_size": 1,
-                "keep_markdown": True, "theme": "dark"}
+    settings = {"parallel": 1, "dpi": 96,                 "keep_markdown": True, "theme": "dark"}
 
     import pdfs_to_epub.pipeline as pipeline
 
-    def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, batch, cores, progress_cb=None, backend=None):
+    def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en"):
         # Simulate OCR producing the markdown file for the PDF
+        """Test helper: fake_run_single_pdf."""
         md = write_md(output_dir, pdf_path.stem, "# OCR\n")
         return {"success": True, "path": str(md)}
 
     calls = []
 
-    def spy(pdf_path, output_dir, parallel, dpi, batch, cores, progress_cb=None, backend=None):
+    def spy(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en"):
+        """Test helper: spy."""
         calls.append(pdf_path)
-        return fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, batch, cores, progress_cb, backend)
+        return fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, cores, progress_cb, backend, lang)
 
     monkeypatch.setattr(pipeline, "run_single_pdf", spy)
     # Never shell out to pandoc in tests
@@ -53,6 +55,7 @@ def worker_setup(monkeypatch, tmp_path):
 
 
 def test_worker_converts_and_records_done(worker_setup):
+    """Tests worker converts and records done."""
     worker, calls, pdf, out_dir = worker_setup
     finished = []
     worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
@@ -66,7 +69,9 @@ def test_worker_converts_and_records_done(worker_setup):
 
 
 def test_worker_skips_done_pdf(worker_setup):
+    """Tests worker skips done pdf."""
     worker, calls, pdf, out_dir = worker_setup
+    write_md(out_dir, pdf.stem, "# done\n")  # deliverable must exist for a true skip
     from pdfs_to_epub.progress import set_status
     set_status(out_dir, str(pdf.resolve()), "done")
 
@@ -78,7 +83,22 @@ def test_worker_skips_done_pdf(worker_setup):
     assert calls == []  # OCR never invoked
 
 
+def test_worker_reruns_stale_done_pdf(worker_setup):
+    """A stale "done" (deliverable gone) must not skip the file."""
+    worker, calls, pdf, out_dir = worker_setup
+    from pdfs_to_epub.progress import set_status
+    set_status(out_dir, str(pdf.resolve()), "done")
+
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+    worker.run()
+
+    assert finished == [(1, 0, 0)]  # re-converted
+    assert len(calls) == 1
+
+
 def test_worker_records_failure(worker_setup, monkeypatch):
+    """Tests worker records failure."""
     import pdfs_to_epub.pipeline as pipeline
     monkeypatch.setattr(pipeline, "run_single_pdf", lambda *a, **k: None)  # OCR fails
     worker, calls, pdf, out_dir = worker_setup
@@ -92,6 +112,7 @@ def test_worker_records_failure(worker_setup, monkeypatch):
 
 
 def test_worker_emits_file_done_with_elapsed(worker_setup):
+    """Tests worker emits file done with elapsed."""
     worker, calls, pdf, out_dir = worker_setup
     done = []
     worker.file_done.connect(lambda p, ok, elapsed: done.append((p, ok, elapsed)))
@@ -104,6 +125,7 @@ def test_worker_emits_file_done_with_elapsed(worker_setup):
 
 
 def test_worker_emits_failed_signal_with_reason(worker_setup, monkeypatch):
+    """Tests worker emits failed signal with reason."""
     import pdfs_to_epub.pipeline as pipeline
     monkeypatch.setattr(pipeline, "run_single_pdf", lambda *a, **k: None)
     worker, calls, pdf, out_dir = worker_setup
@@ -117,10 +139,12 @@ def test_worker_emits_failed_signal_with_reason(worker_setup, monkeypatch):
 
 
 def test_worker_captures_exception_as_reason(worker_setup, monkeypatch):
+    """Tests worker captures exception as reason."""
     import pdfs_to_epub.pipeline as pipeline
 
     def boom(*a, **k):
-        raise RuntimeError("marker exploded")
+        """Test helper: boom."""
+        raise RuntimeError("surya exploded")
 
     monkeypatch.setattr(pipeline, "run_single_pdf", boom)
     worker, calls, pdf, out_dir = worker_setup
@@ -128,19 +152,11 @@ def test_worker_captures_exception_as_reason(worker_setup, monkeypatch):
     worker.failed.connect(lambda p, reason: failed.append((p, reason)))
     worker.run()
     assert len(failed) == 1
-    assert "marker exploded" in failed[0][1]
+    assert "surya exploded" in failed[0][1]
     from pdfs_to_epub.progress import load_failures, load_progress
     key = str(pdf.resolve())
     assert load_progress(out_dir) == {key: "failed"}
-    assert load_failures(out_dir) == {key: "marker exploded"}
-
-
-def test_worker_file_done_elapsed_recorded(worker_setup):
-    worker, calls, pdf, out_dir = worker_setup
-    done = []
-    worker.file_done.connect(lambda p, ok, elapsed: done.append((p, ok, elapsed)))
-    worker.run()
-    assert done and done[0][0] == str(pdf.resolve())
+    assert load_failures(out_dir) == {key: "surya exploded"}
 
 
 def test_worker_preserve_folders_layout(monkeypatch, tmp_path):
@@ -155,11 +171,11 @@ def test_worker_preserve_folders_layout(monkeypatch, tmp_path):
     pdf_b = touch_pdf(src / "other" / "x.pdf")
     out_dir = tmp_path / "out"
     out_dir.mkdir()
-    settings = {"parallel": 1, "dpi": 96, "detector_batch_size": 1,
-                "keep_markdown": True, "preserve_folders": True, "theme": "dark"}
+    settings = {"parallel": 1, "dpi": 96,                 "keep_markdown": True, "preserve_folders": True, "theme": "dark"}
     calls = []
 
-    def spy(pdf_path, output_dir, parallel, dpi, batch, cores, progress_cb=None, backend=None):
+    def spy(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en"):
+        """Test helper: spy."""
         calls.append((Path(output_dir), pdf_path.stem))
         md = write_md(output_dir, pdf_path.stem, "# OCR\n")
         return {"success": True, "path": str(md)}

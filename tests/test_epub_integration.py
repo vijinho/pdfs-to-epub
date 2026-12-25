@@ -19,6 +19,7 @@ pytestmark = [
 
 
 def test_sanitize_then_make_epub_golden(tmp_path):
+    """Tests sanitize then make epub golden."""
     md = tmp_path / "book.md"
     md.write_text(
         "---\ntitle: Golden Test\nsubject: ''\n---\n\n"
@@ -66,3 +67,21 @@ def test_golden_fixture_epubcheck(tmp_path):
     for line in combined.splitlines():
         assert not re.search(r"\b(ERROR|FATAL)\b", line), f"epubcheck: {line}"
     assert "No errors" in combined or "0 errors" in combined
+
+
+def test_epub33_accessibility_metadata(tmp_path):
+    """C2: OPF carries EPUB 3.3 accessibility metadata (accessMode, features, hazard)."""
+    import zipfile
+
+    md = tmp_path / "book.md"
+    md.write_text("---\ntitle: Acessibility Test\n---\n\n# Chapter 1\n\nBody text.\n")
+    epub = tmp_path / "book.epub"
+    ok, messages = make_epub(md, epub, use_resource_path=True)
+    assert ok, messages
+    with zipfile.ZipFile(epub) as z:
+        opf = next(n for n in z.namelist() if n.endswith(".opf"))
+        content = z.read(opf).decode()
+    for expected in ("schema:accessMode", "schema:accessibilityFeature",
+                     "schema:accessibilityHazard", "dc:title", "dc:language",
+                     "dcterms:modified"):
+        assert expected in content, f"missing {expected} in OPF"

@@ -2,7 +2,23 @@
 
 Basic workflow for getting a change accepted.
 
-**Author:** Vijay Mahrra — [https://github.com/vijinho](https://github.com/vijinho) — vijay@yoyo.org
+## Local setup
+
+Requires Python 3.10+.
+
+```bash
+python -m venv .venv
+.venv/bin/pip install -e .
+.venv/bin/pip install pytest ruff
+```
+
+Run the hermetic test suite (no GPU, no conda env needed):
+
+```bash
+.venv/bin/python -m pytest tests/
+```
+
+Full test layout: [docs/testing.md](docs/testing.md).
 
 ## Reporting issues
 
@@ -11,39 +27,34 @@ Open an issue before starting large changes so the approach can be agreed. Inclu
 ## Workflow
 
 1. Fork and branch from `main`.
-2. Make small, atomic commits (one logical step each).
-3. Use the commit prefixes in `AGENTS.md` (`checkpoint:`, `stable:`, `fix:`, `feat:`, `docs:`, `chore:`).
-4. Verify before submitting: `ruff check .`, `pytest tests/`, `bash -n pdfs-to-epub.sh`, `python3 -m py_compile pdfs-to-epub-gui.py pdfs_to_epub/extract_pdf_meta.py`, and a successful conversion run (`[EPUB ✓]`).
+2. Make small, atomic commits (one logical step each). Never `git add -A` — stage only the files you changed.
+3. Use the commit prefixes in `AGENTS.md` (`checkpoint:`, `stable:`, `fix:`, `feat:`, `docs:`, `chore:`): `checkpoint:` marks a safe point before a change; `stable:` marks a verified, released state; everything else is conventional (`fix:`/`feat:`/`docs:`/`chore:`).
+4. Verify before submitting:
+
+   ```bash
+   ruff check .
+   pytest tests/
+   bash -n pdfs-to-epub.sh
+   python3 -m py_compile pdfs-to-epub-gui.py pdfs_to_epub/extract_pdf_meta.py
+   ```
+
+   plus a successful conversion run (`[EPUB ✓]`).
 5. Open a PR against `main`; keep generated files (`output/`, `samples/*.pdf`) out of commits.
+
+## Review expectation
+
+A maintainer will respond within a few working days. If a PR sits silent for longer, nudge the thread once.
 
 ## Style
 
 - Keep changes minimal and focused; don't reformat unrelated code.
 - No secrets, tokens, or personal paths in commits.
-- Update `README.md`, `CHANGES.md`, `docs/DESIGN.md` when behavior changes.
-
-## Releases
-
-Branch strategy: `main` (working + released) · `feature` (optional isolated PR branch).
-
-Choosing the version:
-
-- **MAJOR** — breaking changes (incompatible CLI/GUI/pipeline behavior)
-- **MINOR** — new features, backward compatible
-- **PATCH** — bug fixes, backward compatible
-
-If unsure, treat it as MINOR (new feature) rather than PATCH.
-
-`pyproject.toml` is the single source of truth for the version; `CHANGES.md` and the git tag are derived from it.
-
-**Pre-release checklist (D7):**
-
-1. Verify clean `git status` (no stale tracked artifacts) and full test suite (`pytest tests/`).
-2. Bump `pyproject.toml`'s `version` in the same commit as the release changes.
-3. Rename `## Unreleased` in `CHANGES.md` to `## vX.Y.Z — tagged vX.Y.Z (main) (YYYY-MM-DD)`; commit.
-4. Tag on `main`: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-5. Rollback if broken: `git checkout vX.Y.Z` (or reset `main` to the previous tag).
+- Update `README.md`, `CHANGELOG.md`, `docs/design.md` when behavior changes.
 
 ## Code of conduct
 
-Be respectful and constructive; resolve disagreements in the issue/PR thread, not in person.
+See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+## Releases
+
+Maintainer-facing release process (versioning strategy, pre-release checklist, tagging) lives in [docs/releases.md](docs/releases.md).

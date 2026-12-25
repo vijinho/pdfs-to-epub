@@ -7,11 +7,11 @@ Uses the shared lib/pipeline.py for all conversion logic:
   OCR → Markdown → Metadata → EPUB3.
 
 The GUI is a thin UI wrapper that delegates to lib/pipeline.py:
-  - OCR: runs marker_single (Surya) with configurable parallelism/DPI
+  - OCR: runs surya_ocr (Surya 2.5) with configurable parallelism/DPI
   - Metadata: extracts PDF metadata and injects YAML front matter
   - EPUB: converts Markdown to EPUB3 via Pandoc
 
-Configuration (DPI, parallel workers, batch size) can be adjusted
+Configuration (DPI, parallel workers) can be adjusted
 via the GUI Settings dialog, which writes a YAML config file.
 
 Usage:
@@ -55,6 +55,7 @@ from PySide6.QtWidgets import (
 )
 
 from pdfs_to_epub.cleanup import delete_intermediate_markdown
+from pdfs_to_epub.cover import cover_image
 from pdfs_to_epub.epub_jobs import EpubJobTracker, make_epub_job
 from pdfs_to_epub.eta import eta_seconds, format_eta, rolling_avg
 from pdfs_to_epub.hardware import (
@@ -67,7 +68,7 @@ from pdfs_to_epub.metadata import extract_pdf_meta, inject_metadata
 from pdfs_to_epub.settings import load_settings, save_settings
 from pdfs_to_epub.window_hours import in_window
 
-CONDA_ENV = "markerpdf"
+CONDA_ENV = "surya"
 
 # ─── Themes ───────────────────────────────────────────────────────────────────
 
@@ -258,7 +259,7 @@ class ConversionWorker(QThread):
         from pdfs_to_epub.pipeline import run_single_pdf
         from pdfs_to_epub.progress import load_progress, set_status
 
-        backend = get_backend(resolve_backend_name(self.settings, None))
+        backend = get_backend(resolve_backend_name(self.settings))
 
         pdfs = [p.resolve() for p in self.pdfs]
         # Counters for the final summary
@@ -292,11 +293,12 @@ class ConversionWorker(QThread):
                 # fall back to the Markdown-existence check for untracked PDFs
                 key = str(pdf)
                 status = progress.get(key)
-                if status == "done":
+                if status == "done" and self._md_path_for(pdf).exists():
                     skipped += 1
                     self.log.emit(f"  [SKIP] {pdf.name} (already done)")
                     self.overall_progress.emit(idx, total)
                     continue
+                # Done-marked but the deliverable is gone (stale progress file) — fall through and re-run.
 
                 md_file = self._md_path_for(pdf)
                 if md_file.exists():
@@ -307,6 +309,7 @@ class ConversionWorker(QThread):
                     self.overall_progress.emit(idx, total)
                     continue
 
+                set_status(self.output_dir, key, "pending")
                 self.file_started.emit(str(pdf), idx)
                 self.log.emit(f"  [START] {pdf.name}")
 
@@ -317,9 +320,10 @@ class ConversionWorker(QThread):
                     result = run_single_pdf(
                         pdf, self._ocr_out_dir(pdf),
                         self.settings["parallel"], self.settings["dpi"],
-                        self.settings["detector_batch_size"], cpu_cores,
+                        cpu_cores,
                         progress_cb=lambda frac, p=pdf: self.file_progress.emit(str(p), frac),
                         backend=backend,
+                        lang=self.settings.get("lang", "en") or "en",
                     )
                 except Exception as e:
                     result = None
@@ -349,7 +353,7 @@ class ConversionWorker(QThread):
                 self.markdown_created.emit(str(md_file))
 
                 epub_file = self._epub_path_for(pdf)
-                self._make_epub(md_file, epub_file)
+                self._make_epub(pdf, md_file, epub_file)
                 pending_done.append((key, epub_file))
 
                 self.overall_progress.emit(idx, total)
@@ -366,6 +370,10 @@ class ConversionWorker(QThread):
 
         except Exception as e:
             self.log.emit(f"Conversion error: {e}")
+            try:
+                self._epub_jobs.kill_all()
+            except Exception:
+                pass
             self.finished.emit(converted, skipped, failed)
 
     def _epub_path_for(self, pdf: Path) -> Path:
@@ -383,12 +391,12 @@ class ConversionWorker(QThread):
         """Inject PDF metadata as YAML front-matter into the Markdown file."""
         try:
             metadata = extract_pdf_meta(pdf)
-            inject_metadata(md_file, metadata)
+            inject_metadata(md_file, metadata, lang=self.settings.get("lang", "en") or "en")
             self.log.emit("  metadata injected")
         except Exception as e:
             self.log.emit(f"  [WARN] metadata injection failed: {e}")
 
-    def _make_epub(self, md_file: Path, epub_file: Path) -> None:
+    def _make_epub(self, pdf: Path, md_file: Path, epub_file: Path) -> None:
         """Launch the EPUB build as a background subprocess (like the CLI)."""
         if epub_file.exists():
             self.log.emit(f"  [EPUB SKIP] {epub_file.name}")
@@ -396,7 +404,7 @@ class ConversionWorker(QThread):
         self.log.emit(f"  Building EPUB: {epub_file.name}")
         epub_file.parent.mkdir(parents=True, exist_ok=True)
         try:
-            proc = make_epub_job(md_file, epub_file, bool(self.settings.get("strict_epub")))
+            proc = make_epub_job(md_file, epub_file, bool(self.settings.get("strict_epub")), cover=cover_image(pdf, md_file.parent))
             self._epub_jobs.add(proc, epub_file)
         except Exception as e:
             self.log.emit(f"  [EPUB ✗] {epub_file.name}: {e}")
@@ -455,15 +463,14 @@ class SettingsDialog(QDialog):
         from pdfs_to_epub.ocr import available_backends
         self.ocr_backend = QComboBox()
         self.ocr_backend.addItems(available_backends())
-        cur_backend = settings.get("ocr_backend", "marker")
+        cur_backend = settings.get("ocr_backend", "surya")
         idx = self.ocr_backend.findText(cur_backend)
         self.ocr_backend.setCurrentIndex(max(idx, 0))
         form.addRow("OCR backend:", self.ocr_backend)
 
-        self.batch = QSpinBox()
-        self.batch.setRange(1, 256)
-        self.batch.setValue(settings["detector_batch_size"])
-        form.addRow("Detector batch size:", self.batch)
+        self.lang = QLineEdit(settings.get("lang", "en") or "en")
+        self.lang.setPlaceholderText("e.g. en, fr, de")
+        form.addRow("Language:", self.lang)
 
         self.dpi = QComboBox()
         self.dpi.addItems(["50", "64", "96", "128", "150", "200", "300", "400", "500", "600", "1200"])
@@ -577,13 +584,13 @@ class SettingsDialog(QDialog):
             "stop_hour": int(self.stop_hour_combo.currentText()),
             "parallel": self.parallel.value(),
             "dpi": int(self.dpi.currentText()),
-            "detector_batch_size": self.batch.value(),
             "output_dir": self.output_edit.text().strip(),
             "save_logs": self.save_logs.isChecked(),
             "log_file": self.log_file_edit.text().strip(),
             "keep_markdown": self.keep_markdown.isChecked(),
             "preserve_folders": self.preserve_folders.isChecked(),
             "ocr_backend": self.ocr_backend.currentText(),
+            "lang": self.lang.text().strip() or "en",
             "font_sans": self.font_sans.currentText(),
             "font_mono": self.font_mono.currentText(),
         }
@@ -821,13 +828,13 @@ class MainWindow(QMainWindow):
 
     def _add_paths(self, paths: list[Path]) -> None:
         # Add PDFs from dragged paths (files or folders, recursive)
+        from pdfs_to_epub.pipeline import find_pdfs
         for p in paths:
             if p.is_file() and p.suffix.lower() == ".pdf":
                 self._add_pdf(p)
             elif p.is_dir():
-                for pdf in sorted(p.rglob("*")):
-                    if pdf.is_file() and pdf.suffix.lower() == ".pdf":
-                        self._add_pdf(pdf)
+                for pdf in find_pdfs(p):
+                    self._add_pdf(pdf)
 
     def _add_pdf(self, pdf: Path) -> None:
         # Add a PDF to the list (deduplicated)
@@ -850,9 +857,9 @@ class MainWindow(QMainWindow):
         """Pick a folder and add every PDF inside it (recursive)."""
         folder = QFileDialog.getExistingDirectory(self, "Select folder containing PDFs")
         if folder:
-            for pdf in sorted(Path(folder).rglob("*")):
-                if pdf.is_file() and pdf.suffix.lower() == ".pdf":
-                    self._add_pdf(pdf)
+            from pdfs_to_epub.pipeline import find_pdfs
+            for pdf in find_pdfs(Path(folder)):
+                self._add_pdf(pdf)
 
     def _remove_selected(self) -> None:
         selected = self.file_list.selectedItems()
@@ -904,7 +911,13 @@ class MainWindow(QMainWindow):
         self.drop_zone._restyle()
 
     def _apply_fonts(self) -> None:
-        """Apply the configured sans/mono families to the app and all explicit-font widgets."""
+        """Apply the configured sans/mono families to the app and every widget.
+
+        QApplication.setFont only re-styles widgets created after it — widgets
+        constructed earlier keep their explicit family (e.g. "Sans"). So walk
+        the widget tree and re-set every widget's family (mono for the log
+        view), preserving size/weight/italic.
+        """
         sans = resolve_font(self.settings.get("font_sans"), default_sans())
         mono = resolve_font(self.settings.get("font_mono"), default_mono())
         self.settings["font_sans"] = sans
@@ -916,6 +929,11 @@ class MainWindow(QMainWindow):
         self.drop_label.setFont(QFont(sans, 13, QFont.Bold))
         self.btn_convert.setFont(QFont(sans, 12, QFont.Bold))
         self.log_view.setFont(QFont(mono, 9))
+        for w in self.findChildren(QWidget):
+            if w is self.log_view:
+                continue  # mono, set explicitly above
+            f = w.font()
+            w.setFont(QFont(sans, f.pointSize() if f.pointSize() > 0 else 10, f.weight(), f.italic()))
 
     def _toggle_theme(self) -> None:
         """Switch dark/light, persist, and re-apply immediately."""
@@ -943,7 +961,7 @@ class MainWindow(QMainWindow):
             self.settings.update(dlg.values())
             self._apply_fonts()
             save_settings(self.settings)
-            self._log(f"Settings updated: running_hours={self.settings['running_hours_enabled']} ({self.settings['start_hour']:02d}–{self.settings['stop_hour']:02d}), dpi={self.settings['dpi']}, parallel={self.settings['parallel']}, batch={self.settings['detector_batch_size']}")
+            self._log(f"Settings updated: running_hours={self.settings['running_hours_enabled']} ({self.settings['start_hour']:02d}–{self.settings['stop_hour']:02d}), dpi={self.settings['dpi']}, parallel={self.settings['parallel']}")
 
     def _show_help(self) -> None:
         """Show the help dialog."""
@@ -954,8 +972,8 @@ class MainWindow(QMainWindow):
             "• Press Convert to OCR each PDF and build an EPUB\n"
             "• EPUBs are saved next to the source PDFs\n"
             "• Markdown files are intermediate and hidden from the user\n"
-            "• Settings: window, parallel workers, DPI, batch size, output folder\n\n"
-            "Requires: the selected OCR backend (markerpdf conda env for the marker backend), pandoc, python3.\n"
+            "• Settings: window, parallel workers, DPI, output folder\n\n"
+            "Requires: the selected OCR backend (surya conda env for the surya backend), pandoc, python3.\n"
             "Optional: epubcheck, pypdfium2.")
 
     # ── Conversion ──
@@ -998,8 +1016,9 @@ class MainWindow(QMainWindow):
                 return
 
         # Resolve output dir via the shared facade (D11: one resolution entry)
+        from pdfs_to_epub.pipeline import common_ancestor
         from pdfs_to_epub.settings import resolve_context
-        source = self.pdfs[0].parent.resolve()
+        source = common_ancestor(self.pdfs)
         try:
             ctx = resolve_context(source, None, settings=self.settings)
         except ValueError as e:
@@ -1217,12 +1236,17 @@ class MainWindow(QMainWindow):
         """Save settings, cancel the worker, then close."""
         # Save settings, cancel the worker, then close
         save_settings(self.settings)
-        if self.worker and self.worker.isRunning():
-            self.worker.cancel()
-            if not self.worker.wait(2000):
-                # OCR subprocess still running; detach so the QThread is not
-                # destroyed while it runs (avoids abort at process exit).
-                self.worker.setParent(None)
+        if self.worker:
+            if self.worker.isRunning():
+                self.worker.cancel()
+                if not self.worker.wait(2000):
+                    # OCR subprocess still running; detach so the QThread is not
+                    # destroyed while it runs (avoids abort at process exit).
+                    self.worker.setParent(None)
+            try:
+                self.worker._epub_jobs.kill_all()
+            except Exception:
+                pass
         super().closeEvent(event)
 
     def _log(self, msg: str) -> None:
@@ -1254,18 +1278,18 @@ class MainWindow(QMainWindow):
             self.log_view.append(f"[{datetime.now().strftime('%H:%M:%S')}] [WARN] could not write log file: {e}")
 
 
-def _ensure_marker_in_path() -> None:
-    """Activate the marker conda env so marker_single is found (marker backend only)."""
-    from pdfs_to_epub.conda import ensure_marker_env
+def _ensure_surya_in_path() -> None:
+    """Activate the surya conda env so surya_ocr is found (surya backend only)."""
+    from pdfs_to_epub.conda import ensure_surya_env
 
-    ensure_marker_env(CONDA_ENV)
+    ensure_surya_env(CONDA_ENV)
 
 
 def main() -> None:
     # Create the QApplication and apply the configured theme
     app = QApplication(sys.argv)
     app.setApplicationName("PDFs to EPUB")
-    app.setOrganizationName("markerpdf")
+    app.setOrganizationName("surya")
 
     load_bundled_fonts()
     settings = load_settings()
@@ -1273,9 +1297,9 @@ def main() -> None:
     app.setStyleSheet(build_qss(theme))
 
     from pdfs_to_epub.ocr import get_backend, resolve_backend_name
-    backend_name = resolve_backend_name(load_settings(), None)
-    if backend_name == "marker":
-        _ensure_marker_in_path()
+    backend_name = resolve_backend_name(load_settings())
+    if backend_name == "surya":
+        _ensure_surya_in_path()
     elif not get_backend(backend_name).is_available():
         print(f"WARNING: OCR backend '{backend_name}' is not available", file=sys.stderr)
     win = MainWindow()

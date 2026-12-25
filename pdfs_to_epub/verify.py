@@ -1,7 +1,7 @@
 """Environment verification (B4): snapshot a pinned lockfile, diff live, print restore commands.
 
 The lockfile is a committed YAML snapshot of the last verified-working environment:
-python, conda env, marker-pdf, pypdfium2, torch, pandoc, epubcheck and the GPU probe.
+python, conda env, surya-ocr, pypdfium2, pandoc, epubcheck and the GPU probe.
 The three commands:
 
     pdfs-to-epub --snapshot          record the current env into environment.lock
@@ -31,9 +31,9 @@ LOCKFILE_NAME = "environment.lock"
 LOCK_VERSION = 1
 
 #: Tools treated as required: a drift here is exit 1.
-REQUIRED_KEYS = ("python", "marker_pdf", "pypdfium2", "pandoc")
+REQUIRED_KEYS = ("python", "surya_ocr", "pypdfium2", "pandoc")
 #: Tools treated as optional: a drift here is exit 2 (partial).
-OPTIONAL_KEYS = ("conda_env", "torch", "epubcheck", "gpu")
+OPTIONAL_KEYS = ("conda_env", "epubcheck", "gpu")
 
 PLATFORM_RESTORE = {
     "linux": "apt-get install pandoc  (or: brew install pandoc; choco install pandoc)",
@@ -91,18 +91,9 @@ def _epubcheck_version(path: str | None) -> str | None:
 def probe_environment() -> dict:
     """Probe the live environment; every probe is best-effort (None on failure)."""
     python_path = sys.executable
-    marker_path = _which("marker_single")
+    surya_path = _which("surya_ocr")
     pandoc_path = _which("pandoc")
     epubcheck_path = _which("epubcheck")
-
-    torch_version = _pkg_version("torch")
-    cuda_available: bool | None = None
-    if torch_version:
-        try:
-            import torch
-            cuda_available = bool(torch.cuda.is_available())
-        except Exception:
-            cuda_available = None
 
     gpu_vendor = gpu_name = None
     gpu_vram: int | None = None
@@ -121,9 +112,8 @@ def probe_environment() -> dict:
         "platform": detect_platform(),
         "python": {"version": sys.version.split()[0], "executable": python_path},
         "conda_env": os.environ.get("CONDA_DEFAULT_ENV"),
-        "marker_pdf": {"version": _pkg_version("marker-pdf"), "marker_single": marker_path},
+        "surya_ocr": {"version": _pkg_version("surya-ocr"), "surya_ocr": surya_path},
         "pypdfium2": {"version": _pkg_version("pypdfium2")},
-        "torch": {"version": torch_version, "cuda_available": cuda_available},
         "pandoc": {"version": _pandoc_version(pandoc_path), "path": pandoc_path},
         "epubcheck": {"version": _epubcheck_version(epubcheck_path), "path": epubcheck_path},
         "gpu": {"vendor": gpu_vendor, "name": gpu_name, "vram_mb": gpu_vram},
@@ -197,13 +187,6 @@ def diff_environment(lock: dict, live: dict) -> list[dict]:
         mismatches.append({"key": "gpu", "kind": "optional",
                            "detail": f"vendor/name: {lock_gpu.get('vendor')!r}/{lock_gpu.get('name')!r} -> {live_gpu.get('vendor')!r}/{live_gpu.get('name')!r}"})
 
-    # torch cuda flag: compare if both present
-    lock_torch = lock.get("torch") if isinstance(lock.get("torch"), dict) else {}
-    live_torch = live.get("torch") if isinstance(live.get("torch"), dict) else {}
-    if lock_torch.get("cuda_available") is not None and lock_torch.get("cuda_available") != live_torch.get("cuda_available"):
-        mismatches.append({"key": "torch", "kind": "optional",
-                           "detail": f"cuda_available: {lock_torch.get('cuda_available')!r} -> {live_torch.get('cuda_available')!r}"})
-
     return mismatches
 
 
@@ -229,16 +212,13 @@ def restore_commands(lock: dict, platform: str | None = None) -> list[str]:
     lines: list[str] = []
     lines.append("# Restore commands for missing/drifted tools (run manually by the user):")
 
-    marker_v = _get_tool(lock, "marker_pdf").get("version")
+    surya_v = _get_tool(lock, "surya_ocr").get("version")
     pypdfium_v = _get_tool(lock, "pypdfium2").get("version")
-    torch_v = _get_tool(lock, "torch").get("version")
     pins = []
-    if marker_v:
-        pins.append(f"marker-pdf=={marker_v}")
+    if surya_v:
+        pins.append(f"surya-ocr=={surya_v}")
     if pypdfium_v:
         pins.append(f"pypdfium2=={pypdfium_v}")
-    if torch_v:
-        pins.append(f"torch=={torch_v}")
     if pins:
         lines.append("")
         lines.append("# Python deps (pip):")
@@ -271,11 +251,11 @@ def restore_commands(lock: dict, platform: str | None = None) -> list[str]:
         lines.append("")
         lines.append("# GPU probe (optional):")
         if vendor == "nvidia":
-            lines.append("# verify NVIDIA driver + nvidia-smi; ensure driver/CUDA matches the torch CUDA build recorded in the lockfile")
+            lines.append("# verify NVIDIA driver + nvidia-smi; ensure driver/CUDA matches the GPU build recorded in the lockfile")
         elif vendor == "amd":
-            lines.append("# verify AMD driver (rocm/amdgpu) + GPU health; ensure driver/ROCm matches the torch build recorded in the lockfile")
+            lines.append("# verify AMD driver (rocm/amdgpu) + GPU health; ensure driver/ROCm matches the build recorded in the lockfile")
         else:
-            lines.append(f"# verify the {vendor} driver; ensure it matches the torch build recorded in the lockfile")
+            lines.append(f"# verify the {vendor} driver; ensure it matches the build recorded in the lockfile")
 
     return lines
 

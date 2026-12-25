@@ -8,7 +8,7 @@ subject: Golden EPUB3 fixture for CI epubcheck
 
 Body paragraph with **bold** text and a [link](https://example.com).
 
-## Chapter 2 — Details
+# Chapter 2 — Details
 
 ![A tiny reference image](assets/golden.png)
 

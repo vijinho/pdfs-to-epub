@@ -1,17 +1,11 @@
 """Shared library for pdfs-to-epub pipeline."""
 
 from .hardware import (
-    auto_batch_size,
     auto_parallel,
     detect_cpu_cores,
     detect_hardware,
     detect_ram_mb,
     detect_vram_mb,
-)
-from .marker import (
-    ensure_marker_single,
-    marker_single_path,
-    run_marker_single,
 )
 from .ocr import (
     available_backends,
@@ -28,10 +22,14 @@ from .settings import (
     save_settings,
     validate_settings,
 )
+from .surya_worker import (
+    ensure_surya_ocr,
+    run_surya_single,
+    surya_ocr_path,
+)
 
 __all__ = [
     "SETTINGS_FILE",
-    "auto_batch_size",
     "auto_parallel",
     "available_backends",
     "cli_settings_json",
@@ -40,19 +38,19 @@ __all__ = [
     "detect_hardware",
     "detect_ram_mb",
     "detect_vram_mb",
-    "ensure_marker_single",
+    "ensure_surya_ocr",
     "extract_pdf_meta",
     "get_backend",
     "inject_metadata",
     "load_settings",
     "make_epub",
-    "marker_single_path",
     "parse_settings",
     "resolve_backend_name",
     "resolve_context",
-    "run_marker_single",
     "run_pipeline",
+    "run_surya_single",
     "save_settings",
+    "surya_ocr_path",
     "validate_settings",
 ]
 

@@ -10,14 +10,26 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 
-def make_epub_job(md_file: Path, epub_file: Path, strict_epub: bool = False) -> subprocess.Popen:
+def _kill_proc(proc) -> None:
+    """Best-effort kill of a background job (tolerate already-exited processes)."""
+    try:
+        proc.kill()
+    except Exception:
+        pass
+
+
+def make_epub_job(md_file: Path, epub_file: Path, strict_epub: bool = False,
+                  cover: Path | None = None) -> subprocess.Popen:
     """Launch a background EPUB build (non-blocking)."""
     cmd = [sys.executable, "-m", "pdfs_to_epub.epub", str(md_file), "--output", str(epub_file)]
     if strict_epub:
         cmd.append("--strict-epub")
+    if cover is not None and Path(cover).exists():
+        cmd += ["--cover", str(cover)]
     return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -54,7 +66,7 @@ class EpubJobTracker:
             try:
                 rc = proc.poll()
                 if rc is None:
-                    proc.kill()
+                    _kill_proc(proc)
                     try:
                         proc.wait(timeout=5)
                     except Exception:
@@ -66,19 +78,35 @@ class EpubJobTracker:
         return outcomes
 
     def wait_all(self, timeout: float = 3 * 3600) -> list[tuple[object, int]]:
-        """Wait for every tracked job; return [(key, returncode)] in insertion order."""
+        """Wait for every tracked job (concurrent); return [(key, returncode)] in insertion order.
+
+        Polls every tracked job so a finished job returns immediately instead of
+        blocking on a still-running earlier job; jobs exceeding the shared timeout
+        are reported as -1 (and killed when kill_on_timeout is set).
+        """
         outcomes: list[tuple[object, int]] = []
-        for proc, key in list(self._jobs):
-            self._jobs.remove((proc, key))
-            try:
-                proc.wait(timeout=timeout)
-                rc = proc.returncode if proc.returncode is not None else 0
-            except Exception:
-                if self._kill_on_timeout:
-                    try:
-                        proc.kill()
-                    except Exception:
-                        pass
-                rc = -1
-            outcomes.append((key, rc))
+        if not self._jobs:
+            return outcomes
+        deadline = time.monotonic() + timeout
+        pending = list(self._jobs)
+        self._jobs = []
+        remaining = {id(proc): (proc, key) for proc, key in pending}
+        while remaining:
+            for pid, (proc, key) in list(remaining.items()):
+                try:
+                    rc = proc.poll()
+                except Exception:
+                    rc = -1
+                if rc is not None:
+                    del remaining[pid]
+                    outcomes.append((key, rc))
+            if not remaining:
+                break
+            if time.monotonic() >= deadline:
+                for proc, key in remaining.values():
+                    if self._kill_on_timeout:
+                        _kill_proc(proc)
+                    outcomes.append((key, -1))
+                break
+            time.sleep(0.1)
         return outcomes

@@ -2,7 +2,7 @@
 
 Both the CLI and GUI call functions from here.
 Pipeline:
-  1. OCR with marker_single (GPU-accelerated via Surya)
+  1. OCR with surya_ocr (Surya 2.5, llama.cpp + ROCm)
   2. Metadata injection (PDF metadata → YAML front matter)
   3. EPUB generation (Markdown → EPUB3 via Pandoc)
 
@@ -17,11 +17,11 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from .cover import cover_image
 from .epub import make_epub
 
 # Local imports
 from .hardware import (
-    auto_batch_size,
     auto_parallel,
     detect_cpu_cores,
     detect_ram_mb,
@@ -49,7 +49,6 @@ def run_pipeline(
     output_dir: Path,
     parallel: int,
     dpi: int,
-    detector_batch_size: int,
     cpu_cores: int | None = None,
     pipeline: str = "full",
 ) -> dict:
@@ -61,7 +60,6 @@ def run_pipeline(
         output_dir: Directory for intermediate Markdown files.
         parallel: Number of parallel inference workers (GPU cores).
         dpi: OCR/resolution DPI.
-        detector_batch_size: Number of pages per detection batch.
         pipeline: "full" (OCR + metadata + EPUB) or "ocr-only" (OCR only).
 
     Returns:
@@ -78,18 +76,12 @@ def run_pipeline(
         vram_mb = detect_vram_mb()
         parallel = auto_parallel(vram_mb, detect_cpu_cores(), detect_ram_mb())
 
-    # Auto-detect detector batch size from VRAM if not provided
-    if not detector_batch_size:
-        vram_mb = detect_vram_mb()
-        detector_batch_size = auto_batch_size(vram_mb, detect_cpu_cores(), detect_ram_mb())
-
     # Auto-detect CPU cores if not provided
     if cpu_cores is None:
         cpu_cores = detect_cpu_cores()
 
-    # Get the number of PDF files (case-insensitive)
-    pdf_files = list(source_dir.glob("*.pdf")) + list(source_dir.glob("*.PDF"))
-    pdf_files.sort()
+    # Get the PDF files (recursive, case-insensitive, symlinks skipped)
+    pdf_files = find_pdfs(source_dir)
 
     if not pdf_files:
         logger.warning("No PDFs found in %s", source_dir)
@@ -114,12 +106,12 @@ def run_pipeline(
     converted = 0
     failed = 0
 
-    # Process PDFs sequentially (OCR is GPU-bound; parallelism is handled inside marker_single)
+    # Process PDFs sequentially (OCR is GPU-bound; parallelism is handled inside surya_ocr)
     for pdf in unconverted:
         if pipeline == "ocr-only":
-            result = run_single_pdf(pdf, output_dir, parallel, dpi, detector_batch_size, cpu_cores)
+            result = run_single_pdf(pdf, output_dir, parallel, dpi, cpu_cores)
         else:
-            result = run_full_pipeline(pdf, output_dir, parallel, dpi, detector_batch_size, cpu_cores, pipeline)
+            result = run_full_pipeline(pdf, output_dir, parallel, dpi, cpu_cores, pipeline)
 
         if result is None:
             failed += 1
@@ -149,7 +141,6 @@ class StageContext:
     output_dir: Path
     parallel: int
     dpi: int
-    detector_batch_size: int
     cpu_cores: int
     backend: object = None
     progress_cb: object = None
@@ -157,6 +148,7 @@ class StageContext:
     epub_file: Path | None = None
     ocr_result: Path | None = None
     metadata: dict | None = None
+    lang: str = "en"
 
 
 class _OcrFailed(Exception):
@@ -169,19 +161,15 @@ class OcrStage:
     def __call__(self, ctx: StageContext) -> None:
         """OcrStage: run OCR via the backend; raise _OcrFailed when the backend returns None."""
         base = ctx.pdf_path.stem
-        mdc_dir = ctx.output_dir / base
-        mdc_dir.mkdir(parents=True, exist_ok=True)
-
         logger.info(
             "OCR: %s (DPI=%d, workers=%d, CPU cores=%d)",
             ctx.pdf_path.name, ctx.dpi, ctx.parallel, ctx.cpu_cores,
         )
         result = _backend(ctx.backend).run(
             ctx.pdf_path,
-            mdc_dir,
+            ctx.output_dir,
             parallel=ctx.parallel,
             dpi=ctx.dpi,
-            detector_batch_size=ctx.detector_batch_size,
             cpu_cores=ctx.cpu_cores,
             keep_alive=True,
             progress_cb=ctx.progress_cb,
@@ -201,7 +189,7 @@ class MetadataStage:
         """MetadataStage: extract PDF metadata and inject it into the markdown front matter."""
         logger.info("Step 2: Extracting metadata...")
         metadata = extract_pdf_meta(ctx.pdf_path)
-        inject_metadata(ctx.md_file, metadata)
+        inject_metadata(ctx.md_file, metadata, lang=ctx.lang)
         logger.info("Metadata injected: title=%s", metadata.get("title", "N/A"))
         ctx.metadata = metadata
 
@@ -213,7 +201,9 @@ class EpubStage:
         """EpubStage: generate the EPUB; failures are logged and swallowed (conversion continues)."""
         logger.info("Step 3: Generating EPUB...")
         try:
-            make_epub(ctx.md_file, ctx.epub_file, use_resource_path=True)
+            # B3: render first page as the EPUB cover (no CLI flag; first page only)
+            cover = cover_image(ctx.pdf_path, ctx.md_file.parent, dpi=150)
+            make_epub(ctx.md_file, ctx.epub_file, use_resource_path=True, cover=cover)
             logger.info("EPUB generated: %s", ctx.epub_file.name)
         except Exception as e:
             logger.warning("EPUB generation failed for %s: %s", ctx.pdf_path.stem, e)
@@ -225,8 +215,9 @@ OCR_ONLY_CHAIN = (OcrStage,)
 FULL_CHAIN = (OcrStage, MetadataStage, EpubStage)
 
 
-def _make_ctx(pdf_path, output_dir, parallel, dpi, detector_batch_size, cpu_cores,
-              backend=None, progress_cb=None, source_dir=None, explicit_output=None) -> StageContext:
+def _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores,
+              backend=None, progress_cb=None, source_dir=None, explicit_output=None,
+              lang="en") -> StageContext:
     """Build a StageContext from the caller's args (shared by run_single_pdf / run_full_pipeline)."""
     source_dir = Path(source_dir) if source_dir is not None else Path(pdf_path).parent
     if explicit_output is None:
@@ -236,17 +227,17 @@ def _make_ctx(pdf_path, output_dir, parallel, dpi, detector_batch_size, cpu_core
         output_dir=output_dir,
         parallel=parallel,
         dpi=dpi,
-        detector_batch_size=detector_batch_size,
         cpu_cores=cpu_cores,
         backend=backend,
         progress_cb=progress_cb,
         md_file=md_path_for(output_dir, source_dir, pdf_path),
         epub_file=epub_path_for(pdf_path, source_dir, output_dir, explicit_output),
+        lang=lang,
     )
 
 
-"""Run a chain of stages in declared order."""
 def _run_stages(ctx: StageContext, chain) -> StageContext:
+    """Run a chain of stages in declared order."""
     for stage_cls in chain:
         stage_cls()(ctx)
     return ctx
@@ -257,10 +248,10 @@ def run_single_pdf(
     output_dir: Path,
     parallel: int,
     dpi: int,
-    detector_batch_size: int,
     cpu_cores: int,
     progress_cb=None,
     backend=None,
+    lang: str = "en",
 ) -> dict | None:
     """Run OCR on a single PDF via the OCR-only chain.
 
@@ -269,15 +260,14 @@ def run_single_pdf(
         output_dir: Directory for OCR output.
         parallel: Number of parallel inference workers (GPU cores).
         dpi: OCR/resolution DPI.
-        detector_batch_size: Number of pages per detection batch.
         cpu_cores: Number of CPU cores for CPU fallback.
         progress_cb: Optional callable(fraction) — page-progress estimate.
 
     Returns:
         Dictionary with result or None if failed.
     """
-    ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, detector_batch_size,
-                    cpu_cores, backend=backend, progress_cb=progress_cb)
+    ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores,
+                    backend=backend, progress_cb=progress_cb, lang=lang)
     try:
         _run_stages(ctx, OCR_ONLY_CHAIN)
     except _OcrFailed:
@@ -290,10 +280,10 @@ def run_full_pipeline(
     output_dir: Path,
     parallel: int,
     dpi: int,
-    detector_batch_size: int,
     cpu_cores: int,
     pipeline: str = "full",
     backend=None,
+    lang: str = "en",
 ) -> dict:
     """Run the full pipeline for a single PDF: OCR → metadata → EPUB.
 
@@ -302,14 +292,12 @@ def run_full_pipeline(
         output_dir: Directory for intermediate output.
         parallel: Number of parallel inference workers.
         dpi: OCR/resolution DPI.
-        detector_batch_size: Number of pages per detection batch.
         cpu_cores: Number of CPU cores for CPU fallback.
 
     Returns:
         Dictionary with conversion details.
     """
-    ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, detector_batch_size,
-                    cpu_cores, backend=backend)
+    ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores, backend=backend, lang=lang)
     ctx.epub_file.parent.mkdir(parents=True, exist_ok=True)
 
     chain = FULL_CHAIN if pipeline == "full" else (OcrStage, MetadataStage)
@@ -351,8 +339,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--parallel", type=int, default=0,
                         help="Inference workers (0 = auto)")
     parser.add_argument("--dpi", type=int, default=96, help="OCR DPI")
-    parser.add_argument("--detector-batch-size", type=int, default=0,
-                        help="Detector batch size (0 = auto)")
     parser.add_argument("--pipeline", choices=("full", "ocr-only"), default="full",
                         help="full = OCR + metadata + EPUB; ocr-only = OCR only")
     args = parser.parse_args(argv)
@@ -378,7 +364,6 @@ def main(argv: list[str] | None = None) -> int:
         args.output,
         args.parallel,
         args.dpi,
-        args.detector_batch_size,
         pipeline=args.pipeline,
     )
 
@@ -453,11 +438,21 @@ def resolve_output_dir(raw, source_dir: Path, *, explicit: bool = False) -> Path
     return out
 
 
-"""True when the path equals or nests inside a system directory."""
-
 def _is_system(path: Path) -> bool:
+    """True when the path equals or nests inside a system directory.
+
+    A path with an ancestor named "src" is treated as a workspace tree
+    (e.g. /usr/local/src/pdfs-to-epub, ~/src/pdfs-to-epub), not a system
+    path — the "src" folder marks the project root the user intends to
+    write into.
+    """
     if path == Path("/"):
         return True
+    # External storage (drives mounted under /mnt) is never a safe output location.
+    if path == Path("/mnt") or path.is_relative_to(Path("/mnt")):
+        return True
+    if any(a.name == "src" for a in path.parents):
+        return False
     return any(path == d or path.is_relative_to(d) for d in SYSTEM_DIRS)
 
 
@@ -530,12 +525,12 @@ def process_pdf(
     output_dir: Path,
     parallel: int,
     dpi: int,
-    detector_batch_size: int,
     cpu_cores: int,
     explicit_output: bool,
     dry_run: bool = False,
     verbose: bool = False,
     backend=None,
+    lang: str = "en",
 ) -> dict:
     """Run the per-PDF orchestration: skip check, OCR, metadata injection.
 
@@ -576,7 +571,6 @@ def process_pdf(
         out_dir,
         parallel=parallel,
         dpi=dpi,
-        detector_batch_size=detector_batch_size,
         cpu_cores=cpu_cores,
         keep_alive=True,
     )
@@ -588,7 +582,7 @@ def process_pdf(
     # Metadata injection (best-effort)
     try:
         metadata = extract_pdf_meta(pdf)
-        inject_metadata(md_file, metadata)
+        inject_metadata(md_file, metadata, lang=lang)
     except Exception as e:
         logger.warning("metadata injection failed for %s: %s", stem, e)
         result["metadata_error"] = str(e)
@@ -599,7 +593,7 @@ def process_pdf(
 
 def hardware_json() -> dict:
     """Return hardware detection + auto-detected defaults as a dict."""
-    from .hardware import auto_batch_size, auto_parallel, detect_hardware
+    from .hardware import auto_parallel, detect_hardware
 
     hw = detect_hardware()
     return {
@@ -610,7 +604,6 @@ def hardware_json() -> dict:
         "gpu_name": hw["gpu_name"],
         "gpu_vendor": hw["gpu_vendor"],
         "parallel": auto_parallel(hw["vram_mb"], hw["cores"], hw["ram_mb"]),
-        "detector_batch_size": auto_batch_size(hw["vram_mb"], hw["cores"], hw["ram_mb"]),
     }
 
 
@@ -618,8 +611,8 @@ def settings_json(settings_file: Path | None = None) -> dict:
     """Return the shared settings.yaml defaults as a dict.
 
     Reads the given settings file (default: <repo>/settings.yaml, gitignored)
-    and returns the keys the CLI uses: parallel, dpi, detector_batch_size,
-    output_dir. Missing or invalid values are omitted.
+    and returns the keys the CLI uses: parallel, dpi, output_dir. Missing or
+    invalid values are omitted.
     """
     from .settings import cli_settings_json
 
@@ -633,8 +626,8 @@ def cli_main(argv: list[str] | None = None) -> int:
         --detect                          Print hardware JSON and exit
         --list --source DIR [--output DIR] Print PDF list JSON and exit
         --pdf PDF --source DIR --output DIR [--parallel N] [--dpi N]
-            [--detector-batch-size N] [--cpu-cores N] [--explicit-output]
-            [--dry-run] [--verbose]       Print per-PDF JSON and exit
+            [--cpu-cores N] [--explicit-output] [--dry-run] [--verbose]
+            Print per-PDF JSON and exit
     """
     import argparse
 
@@ -648,7 +641,6 @@ def cli_main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, help="Output directory")
     parser.add_argument("--parallel", type=int, default=0, help="Inference workers (0 = auto)")
     parser.add_argument("--dpi", type=int, default=96, help="OCR DPI")
-    parser.add_argument("--detector-batch-size", type=int, default=0, help="Detector batch size (0 = auto)")
     parser.add_argument("--cpu-cores", type=int, default=0, help="CPU cores (0 = auto)")
     parser.add_argument("--explicit-output", action="store_true", help="Output folder was explicitly given")
     parser.add_argument("--dry-run", action="store_true", help="Print planned actions without doing them")
@@ -695,11 +687,10 @@ def cli_main(argv: list[str] | None = None) -> int:
         pdf = args.pdf.resolve()
         cpu_cores = args.cpu_cores or detect_cpu_cores()
         parallel = args.parallel or auto_parallel(detect_vram_mb(), cpu_cores)
-        detector_batch_size = args.detector_batch_size or auto_batch_size(detect_vram_mb(), cpu_cores)
         try:
             result = process_pdf(
                 pdf, source, output,
-                parallel, args.dpi, detector_batch_size, cpu_cores,
+                parallel, args.dpi, cpu_cores,
                 args.explicit_output, args.dry_run, args.verbose,
             )
         except ValueError as e:

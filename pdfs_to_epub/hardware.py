@@ -329,38 +329,6 @@ def auto_parallel(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
     return max(1, n)
 
 
-def auto_batch_size(
-    vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0
-) -> int:
-    """Auto-detect detector batch size based on VRAM/RAM.
-
-    Args:
-        vram_mb: GPU VRAM in MB.
-        cpu_cores: Number of CPU cores.
-        ram_mb: Total system RAM in MB.
-
-    Returns:
-        Recommended detector batch size.
-    """
-    if vram_mb is None or vram_mb == 0:
-        # No GPU: use RAM as proxy
-        if ram_mb >= 16384:
-            return 32
-        elif ram_mb >= 8192:
-            return 16
-        else:
-            return 8
-
-    if vram_mb >= 16384:
-        return 64
-    elif vram_mb >= 8192:
-        return 48
-    elif vram_mb >= 4096:
-        return 32
-    else:
-        return 16
-
-
 if __name__ == "__main__":
     import json
 

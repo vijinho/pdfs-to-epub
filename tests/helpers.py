@@ -40,7 +40,7 @@ def write_md(out, stem, text="# done\n"):
     return md
 
 
-def settings_file(tmp_path, content="parallel: 1\ndpi: 96\ndetector_batch_size: 1\nkeep_markdown: true\n"):
+def settings_file(tmp_path, content="parallel: 1\ndpi: 96\nkeep_markdown: true\n"):
     """Write a settings.yaml under tmp_path; return the path."""
     f = tmp_path / "settings.yaml"
     f.write_text(content)
@@ -51,23 +51,28 @@ def fake_hw(**overrides):
     """The hardware_json() dict the end-to-end tests inject (all keys present)."""
     hw = {"cores": 4, "model": "test cpu", "ram_mb": 16384, "vram_mb": 8192,
           "gpu_name": "test gpu", "gpu_vendor": "NVIDIA",
-          "parallel": 2, "detector_batch_size": 32}
+          "parallel": 2}
     hw.update(overrides)
     return hw
 
 
 def fake_backend(record=None, out_lines="# OCR\n"):
-    """Return an OCR backend fake that writes the Markdown and records the call."""
+    """Return an OCR backend fake that writes the Markdown, records the call
+    (stem into `record`), and exposes the full call tuples on `.calls`."""
     class FakeBackend:
         name = "fake"
+
+        def __init__(self):
+            self.calls = []
 
         def is_available(self):
             return True
 
-        def run(self, pdf_path, output_dir, *, parallel, dpi, detector_batch_size,
+        def run(self, pdf_path, output_dir, *, parallel, dpi,
                 cpu_cores=None, keep_alive=True, progress_cb=None):
             if record is not None:
-                record.append(Path(pdf_path).stem)
+                record.append("ocr")
+            self.calls.append((Path(pdf_path), parallel, dpi, cpu_cores, keep_alive))
             md = Path(output_dir) / Path(pdf_path).stem / f"{Path(pdf_path).stem}.md"
             md.parent.mkdir(parents=True, exist_ok=True)
             md.write_text(out_lines)
@@ -88,12 +93,12 @@ def no_epubs(monkeypatch):
 
     import pdfs_to_epub.cli as cli
     monkeypatch.setattr(cli, "_make_epub_bg",
-                        lambda md, epub, strict_epub=False: MagicMock(wait=lambda *a, **k: 0, returncode=0))
+                        lambda md, epub, strict_epub=False, cover=None: MagicMock(wait=lambda *a, **k: 0, returncode=0))
 
 
 def no_gui_epubs(gui, monkeypatch):
     """Neutralize pandoc spawning in the GUI worker."""
-    monkeypatch.setattr(gui.ConversionWorker, "_make_epub", lambda self, md, epub: None)
+    monkeypatch.setattr(gui.ConversionWorker, "_make_epub", lambda self, pdf, md, epub: None)
 
 
 def load_gui_module():

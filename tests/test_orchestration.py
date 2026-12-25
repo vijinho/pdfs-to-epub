@@ -2,7 +2,7 @@
 
 window_hours.in_window / seconds_until_open / settings_bounds, epub_jobs
 (make_epub_job argv + EpubJobTracker wait semantics), and the conda
-ensure_marker_env facade are all tested here — no real sleeps, no real
+ensure_surya_env facade are all tested here — no real sleeps, no real
 subprocesses (Popen/wait are monkeypatched).
 """
 
@@ -18,11 +18,13 @@ from pdfs_to_epub.window_hours import in_window, seconds_until_open, settings_bo
 # ─── in_window ─────────────────────────────────────────────────────────────
 
 def test_in_window_start_equals_stop_covers_all_hours():
+    """Tests in window start equals stop covers all hours."""
     assert in_window(7, 7, datetime(2026, 12, 24, 3)) is True
     assert in_window(3, 3, datetime(2026, 12, 24, 22)) is True
 
 
 def test_in_window_midnight_start():
+    """Tests in window midnight start."""
     assert in_window(0, 7, datetime(2026, 12, 24, 3)) is True
     assert in_window(0, 7, datetime(2026, 12, 24, 6, 59)) is True
     assert in_window(0, 7, datetime(2026, 12, 24, 7)) is False
@@ -31,11 +33,13 @@ def test_in_window_midnight_start():
 
 def test_in_window_midnight_start_open_ended():
     # off window (start=0, stop=24): always open
+    """Tests in window midnight start open ended."""
     assert in_window(0, 24, datetime(2026, 12, 24, 0)) is True
     assert in_window(0, 24, datetime(2026, 12, 24, 23, 59)) is True
 
 
 def test_in_window_settings_window_no_wrap():
+    """Tests in window settings window no wrap."""
     assert in_window(7, 12, datetime(2026, 12, 24, 7)) is True
     assert in_window(7, 12, datetime(2026, 12, 24, 11, 59)) is True
     assert in_window(7, 12, datetime(2026, 12, 24, 12)) is False
@@ -44,6 +48,7 @@ def test_in_window_settings_window_no_wrap():
 
 def test_in_window_wrapping_midnight():
     # 22–6 wrap
+    """Tests in window wrapping midnight."""
     assert in_window(22, 6, datetime(2026, 12, 24, 22)) is True
     assert in_window(22, 6, datetime(2026, 12, 24, 3)) is True
     assert in_window(22, 6, datetime(2026, 12, 24, 5, 59)) is True
@@ -55,29 +60,34 @@ def test_in_window_wrapping_midnight():
 # ─── seconds_until_open ─────────────────────────────────────────────────────
 
 def test_seconds_until_open_inside_returns_none():
+    """Tests seconds until open inside returns none."""
     assert seconds_until_open(0, 7, datetime(2026, 12, 24, 3)) is None
     assert seconds_until_open(22, 6, datetime(2026, 12, 24, 23)) is None
 
 
 def test_seconds_until_open_midnight_start_outside():
     # outside (10:00), window 0–7: wait until midnight
+    """Tests seconds until open midnight start outside."""
     wait = seconds_until_open(0, 7, datetime(2026, 12, 24, 10, 0, 0))
     assert wait == 14 * 3600  # now 10:00 → next midnight is 14h away
 
 
 def test_seconds_until_open_wrap_outside_past_start():
     # 22–6 wrap, now 23:00 is INSIDE; now 20:00 is outside
+    """Tests seconds until open wrap outside past start."""
     wait = seconds_until_open(22, 6, datetime(2026, 12, 24, 20, 0, 0))
     assert wait == 2 * 3600  # 20:00 → 22:00
 
 
 def test_seconds_until_open_wrap_outside_before_start():
     # 22–6 wrap, now 8:00 → outside (8 >= 6 and < 22)
+    """Tests seconds until open wrap outside before start."""
     wait = seconds_until_open(22, 6, datetime(2026, 12, 24, 8, 0, 0))
     assert wait == 14 * 3600  # 8:00 → next 22:00
 
 
 def test_seconds_until_open_never_negative():
+    """Tests seconds until open never negative."""
     for hour in range(24):
         for start in (0, 7, 22):
             for stop in (0, 6, 8, 12, 24):
@@ -88,25 +98,30 @@ def test_seconds_until_open_never_negative():
 # ─── settings_bounds ───────────────────────────────────────────────────────
 
 def test_settings_bounds_disabled_returns_none():
+    """Tests settings bounds disabled returns none."""
     assert settings_bounds({"running_hours_enabled": False}) is None
     assert settings_bounds({}) is None
 
 
 def test_settings_bounds_enabled():
+    """Tests settings bounds enabled."""
     assert settings_bounds({"running_hours_enabled": True, "start_hour": 9, "stop_hour": 18}) == (9, 18)
 
 
 def test_settings_bounds_defaults():
     # missing hours fall back to the same defaults the GUI/CLI use
+    """Tests settings bounds defaults."""
     assert settings_bounds({"running_hours_enabled": True}) == (0, 8)
 
 
 # ─── epub_jobs.make_epub_job ───────────────────────────────────────────────
 
 def test_make_epub_job_argv(monkeypatch, tmp_path):
+    """Tests make epub job argv."""
     captured = {}
 
     def fake_popen(cmd, **kwargs):
+        """Test helper: fake_popen."""
         captured["cmd"] = cmd
         captured["kwargs"] = kwargs
         return MagicMock()
@@ -126,6 +141,7 @@ def test_make_epub_job_argv(monkeypatch, tmp_path):
 
 
 def test_make_epub_job_strict_flag(monkeypatch, tmp_path):
+    """Tests make epub job strict flag."""
     captured = {}
     monkeypatch.setattr(epub_jobs.subprocess, "Popen",
                         lambda cmd, **kw: captured.update(cmd=cmd) or MagicMock())
@@ -137,12 +153,11 @@ def test_make_epub_job_strict_flag(monkeypatch, tmp_path):
 # ─── epub_jobs.EpubJobTracker ──────────────────────────────────────────────
 
 def test_tracker_wait_all_returns_keys_and_rcs():
+    """Tests tracker wait all returns keys and rcs."""
     proc_a = MagicMock()
-    proc_a.wait = MagicMock(return_value=None)
-    proc_a.returncode = 0
+    proc_a.poll = MagicMock(return_value=0)
     proc_b = MagicMock()
-    proc_b.wait = MagicMock(return_value=None)
-    proc_b.returncode = 0
+    proc_b.poll = MagicMock(return_value=0)
 
     tracker = epub_jobs.EpubJobTracker()
     tracker.add(proc_a, "a")
@@ -153,9 +168,9 @@ def test_tracker_wait_all_returns_keys_and_rcs():
 
 
 def test_tracker_wait_all_propagates_nonzero_rc():
+    """Tests tracker wait all propagates nonzero rc."""
     proc = MagicMock()
-    proc.wait = MagicMock(return_value=None)
-    proc.returncode = 3
+    proc.poll = MagicMock(return_value=3)
 
     tracker = epub_jobs.EpubJobTracker()
     tracker.add(proc, "x")
@@ -163,8 +178,9 @@ def test_tracker_wait_all_propagates_nonzero_rc():
 
 
 def test_tracker_timeout_marks_rc_minus_one_and_kills(monkeypatch):
+    """Tests tracker timeout marks rc minus one and kills."""
     proc = MagicMock()
-    proc.wait = MagicMock(side_effect=subprocess.TimeoutExpired(cmd="x", timeout=1))
+    proc.poll = MagicMock(return_value=None)
 
     tracker = epub_jobs.EpubJobTracker(kill_on_timeout=True)
     tracker.add(proc, "x")
@@ -173,8 +189,9 @@ def test_tracker_timeout_marks_rc_minus_one_and_kills(monkeypatch):
 
 
 def test_tracker_timeout_without_kill_leaves_proc_alone():
+    """Tests tracker timeout without kill leaves proc alone."""
     proc = MagicMock()
-    proc.wait = MagicMock(side_effect=subprocess.TimeoutExpired(cmd="x", timeout=0.001))
+    proc.poll = MagicMock(return_value=None)
 
     tracker = epub_jobs.EpubJobTracker(kill_on_timeout=False)
     tracker.add(proc, "x")
@@ -183,38 +200,49 @@ def test_tracker_timeout_without_kill_leaves_proc_alone():
 
 
 def test_tracker_wait_all_survives_wait_exception_not_timeout():
+    """Tests tracker wait all survives wait exception not timeout."""
     proc = MagicMock()
-    proc.wait = MagicMock(side_effect=OSError("boom"))
+    proc.poll = MagicMock(side_effect=OSError("boom"))
 
     tracker = epub_jobs.EpubJobTracker()
     tracker.add(proc, "x")
     assert tracker.wait_all() == [("x", -1)]
 
 
-# ─── conda.ensure_marker_env ───────────────────────────────────────────────
+# ─── conda.ensure_surya_env ───────────────────────────────────────────────
 
-def test_ensure_marker_env_active_env(monkeypatch):
-    monkeypatch.setenv("CONDA_DEFAULT_ENV", "markerpdf")
-    assert conda.ensure_marker_env("markerpdf") is True
+def test_ensure_surya_env_active_env(monkeypatch):
+    """Tests ensure surya env active env."""
+    monkeypatch.setenv("CONDA_DEFAULT_ENV", "surya")
+    assert conda.ensure_surya_env("surya") is True
 
 
-def test_ensure_marker_env_marker_single_on_path(monkeypatch):
+def test_ensure_surya_env_surya_ocr_on_path(monkeypatch):
+    """Tests ensure surya env surya ocr on path."""
     monkeypatch.delenv("CONDA_DEFAULT_ENV", raising=False)
-    monkeypatch.setattr(conda.shutil, "which", lambda name: "/usr/bin/marker_single")
-    assert conda.ensure_marker_env("markerpdf") is True
+    monkeypatch.setattr(conda.shutil, "which", lambda name: "/usr/bin/surya_ocr")
+    assert conda.ensure_surya_env("surya") is True
 
 
-def test_ensure_marker_env_delegates(monkeypatch):
+def test_ensure_surya_env_delegates(monkeypatch):
+    """Tests ensure surya env delegates."""
     monkeypatch.delenv("CONDA_DEFAULT_ENV", raising=False)
     monkeypatch.setattr(conda.shutil, "which", lambda name: None)
     calls = []
     monkeypatch.setattr(conda, "activate_conda_env", lambda env: calls.append(env) or True)
-    assert conda.ensure_marker_env("markerpdf") is True
-    assert calls == ["markerpdf"]
+    assert conda.ensure_surya_env("surya") is True
+    assert calls == ["surya"]
 
 
-def test_ensure_marker_env_reports_failure(monkeypatch):
+def test_ensure_surya_env_reports_failure(monkeypatch):
+    """Tests ensure surya env reports failure."""
     monkeypatch.delenv("CONDA_DEFAULT_ENV", raising=False)
     monkeypatch.setattr(conda.shutil, "which", lambda name: None)
     monkeypatch.setattr(conda, "activate_conda_env", lambda env: False)
-    assert conda.ensure_marker_env("markerpdf") is False
+    assert conda.ensure_surya_env("surya") is False
+
+
+def test_default_window_ends_at_06_59():
+    """`default` must finish at 06:59 (end hour 7)."""
+    from pdfs_to_epub.cli import WINDOWS
+    assert WINDOWS["default"] == 7

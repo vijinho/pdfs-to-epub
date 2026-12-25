@@ -1,7 +1,7 @@
 """Shared conda discovery + activation helpers.
 
 One owner for the conda.sh lookup and the activation sequence previously
-copy-pasted in cli.py, marker.py, the GUI, and the shell launchers.
+copy-pasted in cli.py, surya_worker.py, the GUI, and the shell launchers.
 """
 
 import logging
@@ -13,7 +13,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-CONDA_ENV = "markerpdf"
+CONDA_ENV = "surya"
 
 _CONDA_HOMES = (
     "miniconda3",
@@ -24,52 +24,63 @@ _CONDA_HOMES = (
 )
 
 
-def find_conda_sh() -> Path | None:
-    """Locate conda.sh (common install layouts, then `conda info --base`)."""
+def _home_bases() -> list[Path]:
+    """Existing home-layout conda installs (miniconda/anaconda/miniforge/mambaforge/.conda)."""
     home = Path.home()
-    for name in _CONDA_HOMES:
-        candidate = home / name / "etc" / "profile.d" / "conda.sh"
-        if candidate.exists():
-            return candidate
+    return [home / name for name in _CONDA_HOMES if (home / name).exists()]
+
+
+def _conda_base() -> Path | None:
+    """Locate the conda install base: home-scan layouts, then `conda info --base`."""
+    home_bases = _home_bases()
+    if home_bases:
+        return home_bases[0]
     conda_bin = shutil.which("conda")
     if conda_bin:
         try:
             base = subprocess.check_output([conda_bin, "info", "--base"], text=True, timeout=30).strip()
-            candidate = Path(base) / "etc" / "profile.d" / "conda.sh"
-            if candidate.exists():
-                return candidate
+            if base:
+                return Path(base)
         except Exception:
             logger.debug("conda info --base failed", exc_info=True)
     return None
 
 
+def find_conda_sh() -> Path | None:
+    """Locate conda.sh (every home-layout base, then `conda info --base`)."""
+    for base in _home_bases():
+        candidate = base / "etc" / "profile.d" / "conda.sh"
+        if candidate.exists():
+            return candidate
+    base = _conda_base()
+    if base is None:
+        return None
+    candidate = base / "etc" / "profile.d" / "conda.sh"
+    return candidate if candidate.exists() else None
+
+
 def find_env_bin(env: str = CONDA_ENV) -> Path | None:
     """Locate the env's bin directory (for direct PATH prepend)."""
-    home = Path.home()
-    for name in _CONDA_HOMES:
-        bin_dir = home / name / "envs" / env / "bin"
-        if (bin_dir / "marker_single").exists():
+    for base in _home_bases():
+        bin_dir = base / "envs" / env / "bin"
+        if (bin_dir / "surya_ocr").exists():
             return bin_dir
-    conda_bin = shutil.which("conda")
-    if conda_bin:
-        try:
-            base = subprocess.check_output([conda_bin, "info", "--base"], text=True, timeout=30).strip()
-            bin_dir = Path(base) / "envs" / env / "bin"
-            if (bin_dir / "marker_single").exists():
-                return bin_dir
-        except Exception:
-            logger.debug("conda info --base failed", exc_info=True)
+    base = _conda_base()
+    if base is not None:
+        bin_dir = base / "envs" / env / "bin"
+        if (bin_dir / "surya_ocr").exists():
+            return bin_dir
     return None
 
 
 def activate_conda_env(env: str = CONDA_ENV) -> bool:
     """Activate the conda env by prepending its bin dir to PATH.
 
-    Returns True if marker_single is available after the attempt.
+    Returns True if surya_ocr is available after the attempt.
     """
     if os.environ.get("CONDA_DEFAULT_ENV") == env:
         return True
-    if shutil.which("marker_single"):
+    if shutil.which("surya_ocr"):
         return True
 
     conda_sh = find_conda_sh()
@@ -88,22 +99,22 @@ def activate_conda_env(env: str = CONDA_ENV) -> bool:
     if env_bin is None:
         env_bin = find_env_bin(env)
     if env_bin is None:
-        logger.warning("conda not found — marker_single may be unavailable")
+        logger.warning("conda not found — surya_ocr may be unavailable")
         return False
     os.environ["PATH"] = str(env_bin) + os.pathsep + os.environ.get("PATH", "")
-    return shutil.which("marker_single") is not None
+    return shutil.which("surya_ocr") is not None
 
 
-def ensure_marker_env(env: str = CONDA_ENV) -> bool:
-    """Activate the marker conda env if marker_single is not already in PATH.
+def ensure_surya_env(env: str = CONDA_ENV) -> bool:
+    """Activate the surya conda env if surya_ocr is not already in PATH.
 
     The shared facade both the CLI (_activate_conda) and the GUI
-    (_ensure_marker_in_path) route through (D3). Returns True if
-    marker_single is available after the attempt; does not exit, does not
+    (_ensure_surya_in_path) route through (D3). Returns True if
+    surya_ocr is available after the attempt; does not exit, does not
     print — the caller keeps its own messaging.
     """
     if os.environ.get("CONDA_DEFAULT_ENV") == env:
         return True
-    if shutil.which("marker_single"):
+    if shutil.which("surya_ocr"):
         return True
     return activate_conda_env(env)

@@ -4,6 +4,7 @@ from pdfs_to_epub.epub import sanitize_markdown
 
 
 def test_sanitize_strips_empty_src_image(tmp_path):
+    """Tests sanitize strips empty src image."""
     md = tmp_path / "a.md"
     md.write_text("# Title\n\n![Technical illustration]()DIRECT and press ON/STANDBY\n")
     assert sanitize_markdown(md) is True
@@ -13,6 +14,7 @@ def test_sanitize_strips_empty_src_image(tmp_path):
 
 
 def test_sanitize_empty_src_image_no_alt_fully_drops(tmp_path):
+    """Tests sanitize empty src image no alt fully drops."""
     md = tmp_path / "a.md"
     md.write_text("# T\n\n![]()\n")
     sanitize_markdown(md)
@@ -20,6 +22,7 @@ def test_sanitize_empty_src_image_no_alt_fully_drops(tmp_path):
 
 
 def test_sanitize_moves_page_spans_out_of_headings(tmp_path):
+    """Tests sanitize moves page spans out of headings."""
     md = tmp_path / "a.md"
     md.write_text(
         "# T\n\n## <span id=\"page-1-0\"></span><span id=\"page-1-2\"></span>**Heading**\n\n"
@@ -36,6 +39,7 @@ def test_sanitize_moves_page_spans_out_of_headings(tmp_path):
 
 
 def test_sanitize_strips_empty_subject_front_matter(tmp_path):
+    """Tests sanitize strips empty subject front matter."""
     md = tmp_path / "a.md"
     md.write_text("---\ntitle: T\nsubject: ''\nauthor: ''\ndate: '2026-01-01'\n---\n\nBody\n")
     sanitize_markdown(md)
@@ -46,6 +50,7 @@ def test_sanitize_strips_empty_subject_front_matter(tmp_path):
 
 
 def test_sanitize_keeps_content(tmp_path):
+    """Tests sanitize keeps content."""
     md = tmp_path / "a.md"
     original = "# Title\n\n![real](real.jpeg)\n\n## Heading\n\nBody\n"
     md.write_text(original)
@@ -54,10 +59,12 @@ def test_sanitize_keeps_content(tmp_path):
 
 
 def test_sanitize_missing_file_returns_false(tmp_path):
+    """Tests sanitize missing file returns false."""
     assert sanitize_markdown(tmp_path / "nope.md") is False
 
 
 def test_sanitize_cleans_markup_in_front_matter_title(tmp_path):
+    """Tests sanitize cleans markup in front matter title."""
     md = tmp_path / "a.md"
     md.write_text("---\ntitle: <span id=\"page-0-0\"></span>[About This Manual](#page-0-0)\ndate: '2026-01-01'\n---\n\nBody\n")
     assert sanitize_markdown(md) is True
@@ -67,9 +74,72 @@ def test_sanitize_cleans_markup_in_front_matter_title(tmp_path):
 
 
 def test_sanitize_drops_empty_subject_keeps_other_keys(tmp_path):
+    """Tests sanitize drops empty subject keeps other keys."""
     md = tmp_path / "a.md"
     md.write_text("---\ntitle: T\nsubject: ''\npublisher: Acme\n---\n\nBody\n")
     sanitize_markdown(md)
     text = md.read_text()
     assert "subject:" not in text
     assert "publisher: Acme" in text  # unknown keys preserved
+
+
+def test_table_math_passthrough_verbatim():
+    """A1: table/math blocks survive _markdown_from_results verbatim and are not stripped by sanitize_markdown."""
+    from pdfs_to_epub.surya_worker import _markdown_from_results
+
+    results = {
+        "doc": [
+            {
+                "page": 0,
+                "blocks": [
+                    {"label": "table", "reading_order": 1, "html": "<table><tr><td>A</td></tr></table>"},
+                    {"label": "equation", "reading_order": 2, "html": "<math><mi>x</mi></math>"},
+                    {"label": "text", "reading_order": 0, "html": "<p>Hello <b>world</b></p>"},
+                ],
+            }
+        ]
+    }
+    md = _markdown_from_results(results, "doc")
+    assert "<table><tr><td>A</td></tr></table>" in md
+    assert "<math><mi>x</mi></math>" in md
+    assert "<p>" not in md  # text block cleaned
+
+    # sanitize_markdown must not destroy the table/math blocks
+    md_file = None
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory() as td:
+        md_file = Path(td) / "a.md"
+        md_file.write_text(md)
+        sanitize_markdown(md_file)
+        assert "<table><tr><td>A</td></tr></table>" in md_file.read_text()
+        assert "<math><mi>x</mi></math>" in md_file.read_text()
+
+
+def test_inline_formatting_kept_and_other_tags_stripped():
+    """A2: only b/i/sup/sub/em/strong survive; all other inline tags are stripped."""
+    from pdfs_to_epub.surya_worker import _markdown_from_results
+
+    results = {
+        "doc": [
+            {
+                "page": 0,
+                "blocks": [
+                    {"label": "text", "reading_order": 0,
+                     "html": '<p><b>bold</b> <i>italic</i> <sup>2</sup> <sub>3</sub> <em>em</em> <strong>strong</strong> <u>underline</u> <span class="x">span</span> <a href="#y">link</a></p>'},
+                ],
+            }
+        ]
+    }
+    md = _markdown_from_results(results, "doc")
+    assert "<b>bold</b>" in md
+    assert "<i>italic</i>" in md
+    assert "<sup>2</sup>" in md
+    assert "<sub>3</sub>" in md
+    assert "<em>em</em>" in md
+    assert "<strong>strong</strong>" in md
+    assert "<u>" not in md
+    assert "<span" not in md
+    assert "<a " not in md
+    # text content survives
+    assert "bold" in md and "underline" in md and "span" in md and "link" in md

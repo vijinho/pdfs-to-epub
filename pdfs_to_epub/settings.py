@@ -15,7 +15,6 @@ from pathlib import Path
 import yaml
 
 from .hardware import (
-    auto_batch_size,
     auto_parallel,
     detect_cpu_cores,
     detect_ram_mb,
@@ -80,6 +79,9 @@ def _parse_str(v, default):
 
 def _parse_backend(v, default):
     """Coerce an OCR backend name; unknown names fall back to the default."""
+    # Legacy alias: pre-rename backend name "marker" -> "surya"
+    if isinstance(v, str) and v.strip().lower() == "marker":
+        v = "surya"
     from .ocr import available_backends
     name = (v or "").strip() if isinstance(v, str) else ""
     if name in available_backends():
@@ -93,14 +95,15 @@ DEFAULTS = {
     "stop_hour": 8,
     "parallel": 1,
     "dpi": 96,
-    "detector_batch_size": 1,
     "output_dir": "",
     "save_logs": False,
     "log_file": "",
     "keep_markdown": True,
+    "lang": "en",
+    "calibre": False,
     "strict_epub": False,
     "preserve_folders": False,
-    "ocr_backend": "marker",
+    "ocr_backend": "surya",
     "theme": "dark",
     "font_sans": "",
     "font_mono": "",
@@ -115,7 +118,6 @@ def default_settings() -> dict:
     return {
         **DEFAULTS,
         "parallel": auto_parallel(vram, cores, ram),
-        "detector_batch_size": auto_batch_size(vram, cores, ram),
     }
 
 
@@ -131,11 +133,12 @@ def validate_settings(raw) -> dict:
         "stop_hour": _parse_int(raw.get("stop_hour"), 0, 23, defaults["stop_hour"]),
         "parallel": _parse_int(raw.get("parallel"), 1, 64, defaults["parallel"]),
         "dpi": _parse_int(raw.get("dpi"), 50, 1200, defaults["dpi"]),
-        "detector_batch_size": _parse_int(raw.get("detector_batch_size"), 1, 256, defaults["detector_batch_size"]),
         "output_dir": _parse_str(raw.get("output_dir"), ""),
         "save_logs": _parse_bool(raw.get("save_logs"), defaults["save_logs"]),
         "log_file": _parse_str(raw.get("log_file"), ""),
         "keep_markdown": _parse_bool(raw.get("keep_markdown"), True),
+        "lang": _parse_str(raw.get("lang"), "en") or "en",
+        "calibre": _parse_bool(raw.get("calibre"), False),
         "strict_epub": _parse_bool(raw.get("strict_epub"), False),
         "preserve_folders": _parse_bool(raw.get("preserve_folders"), False),
         "ocr_backend": _parse_backend(raw.get("ocr_backend"), defaults["ocr_backend"]),
@@ -164,6 +167,7 @@ def save_settings(settings: dict, settings_file=None) -> None:
     """Save settings to the YAML file. Errors are ignored."""
     try:
         path = Path(settings_file) if settings_file else SETTINGS_FILE
+        path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             yaml.safe_dump(settings, f, default_flow_style=False)
     except Exception:
@@ -215,7 +219,7 @@ def resolve_context(source_dir, output_dir=None, *, settings_file=None,
 
     Returns:
         dict with keys: settings, backend_name, backend, cores, ram_mb, vram_mb,
-        gpu_name, model, parallel, dpi, detector_batch_size, keep_markdown,
+        gpu_name, model, parallel, dpi, keep_markdown,
         strict_epub, output_dir, explicit_output.
 
     Raises:
@@ -262,17 +266,17 @@ def resolve_context(source_dir, output_dir=None, *, settings_file=None,
         "model": hw["model"],
         "parallel": settings["parallel"],
         "dpi": settings["dpi"],
-        "detector_batch_size": settings["detector_batch_size"],
         "keep_markdown": settings["keep_markdown"],
         "strict_epub": settings["strict_epub"],
+        "lang": settings.get("lang") or "en",
+        "calibre": settings.get("calibre", False),
         "output_dir": out,
         "explicit_output": explicit,
     }
 
 
 def cli_settings_json(settings_file=None) -> dict:
-    """Return the settings keys the CLI uses: parallel, dpi, detector_batch_size,
-    output_dir. Missing or invalid values are omitted."""
+    """Return the settings keys the CLI uses: parallel, dpi, output_dir. Missing or invalid values are omitted."""
     raw = {}
     try:
         path = Path(settings_file) if settings_file else SETTINGS_FILE
@@ -285,11 +289,10 @@ def cli_settings_json(settings_file=None) -> dict:
     return {
         "parallel": _parse_int_loose(raw.get("parallel")),
         "dpi": _parse_int_loose(raw.get("dpi")),
-        "detector_batch_size": _parse_int_loose(raw.get("detector_batch_size")),
         "running_hours_enabled": _parse_bool(raw.get("running_hours_enabled"), False),
         "start_hour": _parse_int_loose(raw.get("start_hour")),
         "stop_hour": _parse_int_loose(raw.get("stop_hour")),
         "output_dir": str(raw.get("output_dir") or "").strip(),
-        "ocr_backend": str(raw.get("ocr_backend") or "").strip() or "marker",
+        "ocr_backend": str(raw.get("ocr_backend") or "").strip() or "surya",
         "keep_markdown": raw.get("keep_markdown", True) if isinstance(raw.get("keep_markdown"), bool) else (str(raw.get("keep_markdown", "true")).strip().lower() not in ("false", "no", "0", "off")),
     }

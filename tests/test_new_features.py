@@ -10,6 +10,7 @@ from pdfs_to_epub.progress import PROGRESS_FILE, ProgressStore
 
 
 def test_progress_store_single_save(tmp_path):
+    """Tests progress store single save."""
     store = ProgressStore(tmp_path)
     store.set("/a.pdf", "done")
     store.set("/b.pdf", "failed", "boom")
@@ -24,6 +25,7 @@ def test_progress_store_single_save(tmp_path):
 
 
 def test_progress_store_overwrite_clears_reason(tmp_path):
+    """Tests progress store overwrite clears reason."""
     store = ProgressStore(tmp_path)
     store.set("/a.pdf", "failed", "boom")
     store.set("/a.pdf", "done")
@@ -34,6 +36,7 @@ def test_progress_store_overwrite_clears_reason(tmp_path):
 
 
 def test_progress_store_invalid_status_ignored(tmp_path):
+    """Tests progress store invalid status ignored."""
     store = ProgressStore(tmp_path)
     store.set("/a.pdf", "bogus")
     store.save()
@@ -41,8 +44,13 @@ def test_progress_store_invalid_status_ignored(tmp_path):
 
 
 def test_find_conda_sh_returns_path_or_none():
+    """Found conda.sh is a real file ending in etc/profile.d/conda.sh; else None."""
     result = find_conda_sh()
-    assert result is None or isinstance(result, Path)
+    if result is None:
+        return
+    assert result.exists()
+    assert result.name == "conda.sh"
+    assert result.parent.name == "profile.d"
 
 
 def test_setup_json_exit_codes(tmp_path):
@@ -56,7 +64,7 @@ def test_setup_json_exit_codes(tmp_path):
     assert isinstance(report["tools"], list) and report["tools"]
     for tool in report["tools"]:
         assert tool["status"] in ("ok", "missing")
-    # marker_single is expected missing in the test env → required missing → 1
+    # surya_ocr is expected missing in the test env → required missing → 1
     required_missing = any(t["required"] and t["status"] != "ok" for t in report["tools"])
     assert proc.returncode == (1 if required_missing else (2 if any(not t["required"] and t["status"] != "ok" for t in report["tools"]) else 0))
 
@@ -70,6 +78,7 @@ def test_interruptible_sleep_exits_on_sigterm():
     import pdfs_to_epub.cli as cli
 
     def fire():
+        """Test helper: fire."""
         time.sleep(0.15)
         signal.raise_signal(signal.SIGTERM)
 

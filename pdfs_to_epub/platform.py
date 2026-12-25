@@ -23,7 +23,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-CONDA_ENV = "markerpdf"
+CONDA_ENV = "surya"
 
 #: Launcher script per platform (repo-root-relative).
 _LAUNCHER_NAMES = {

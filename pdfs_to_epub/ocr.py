@@ -1,14 +1,13 @@
 """OCR backend abstraction — pipeline talks to an OCRBackend, never to a vendor engine.
 
 Adding a new engine means:
-  1. Write a ``MarkerBackend``-style class in a ``<name>_backend.py`` module (or in
+  1. Write a ``SuryaBackend``-style class in a ``<name>_backend.py`` module (or in
      ``ocr.py``) with the same interface.
   2. Register it in ``_BACKENDS`` (or via ``register_backend``).
   3. Add it to ``settings.py`` validation.
 
-The pipeline, CLI, and GUI all resolve the backend name once (CLI flag > settings
-file > default ``"marker"``) and pass the backend through — no marker-specific
-imports remain outside the marker backend module.
+The pipeline, CLI, and GUI all resolve the backend name once (settings file > default ``"surya"``) and pass the backend through — no surya-specific
+imports remain outside the surya backend module.
 """
 
 from __future__ import annotations
@@ -36,7 +35,6 @@ class OCRBackend(Protocol):
         *,
         parallel: int,
         dpi: int,
-        detector_batch_size: int,
         cpu_cores: int | None = None,
         keep_alive: bool = True,
         progress_cb: ProgressCb | None = None,
@@ -46,6 +44,9 @@ class OCRBackend(Protocol):
 
 
 _BACKENDS: dict[str, OCRBackend] = {}
+
+# Legacy backend names kept as aliases after the Marker → Surya rename.
+_ALIASES: dict[str, str] = {"marker": "surya"}
 
 
 def register_backend(backend: OCRBackend) -> OCRBackend:
@@ -61,14 +62,16 @@ def available_backends() -> list[str]:
 
 
 def get_backend(name: str | None = None) -> OCRBackend:
-    """Return the registered backend, defaulting to "marker".
+    """Return the registered backend, defaulting to "surya".
 
     Raises:
         ValueError: if the name is not registered — list available via
             ``available_backends()``.
     """
     _ensure_default_backends()
-    key = name or "marker"
+    key = name or "surya"
+    # Legacy alias: pre-rename backend name "marker" -> "surya"
+    key = _ALIASES.get(key, key)
     try:
         return _BACKENDS[key]
     except KeyError:
@@ -77,21 +80,19 @@ def get_backend(name: str | None = None) -> OCRBackend:
         ) from None
 
 
-def resolve_backend_name(settings: dict | None = None, cli_flag: str | None = None) -> str:
-    """Resolve the backend name: CLI flag > settings.yaml > "marker"."""
-    if cli_flag:
-        return cli_flag
+def resolve_backend_name(settings: dict | None = None) -> str:
+    """Resolve the backend name: settings.yaml > "surya"."""
     if settings:
         name = settings.get("ocr_backend")
         if name:
-            return str(name)
-    return "marker"
+            return _ALIASES.get(str(name), str(name))
+    return "surya"
 
 
 def _ensure_default_backends() -> None:
-    """Register built-in backends on first use (lazy import keeps marker.py off the import path)."""
+    """Register built-in backends on first use (lazy import keeps surya_worker.py off the import path)."""
     if _BACKENDS:
         return
-    from .marker import MarkerBackend
+    from .surya_worker import SuryaBackend
 
-    register_backend(MarkerBackend())
+    register_backend(SuryaBackend())

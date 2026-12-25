@@ -9,13 +9,26 @@ The project consists of two implementations of the same pipeline:
 This document is written in plain English pseudo-code (no programming language).
 Read the **Overview** first; the **Appendix** carries the full detail.
 
+> **How to use this document** — Two rules govern every section:
+> 1. **Human-readability first.** Plain words, short sentences, one concrete fact per line, tables for facts, code blocks for flows. No unexplained jargon, no dangling references.
+> 2. **Re-implementability.** The document contains enough information — every option, default, threshold, timeout, file format, and failure mode — to rebuild the pipeline in any language without asking a human. Where behavior differs between the CLI and GUI, both are called out explicitly.
+
+---
+
+## Contents
+
+- [Overview](#overview)
+- [Re-implementation guide](#re-implementation-guide)
+- [Appendix](#appendix--detailed-design)
+  - [Versioning](#versioning) · [Linting & CI](#linting--ci) · [Hardware auto-detection](#hardware-auto-detection) · [OCR backend abstraction](#ocr-backend-abstraction) · [Platform dispatch](#platform-dispatch) · [Conda / surya_ocr detection](#conda--surya_ocr-detection) · [Requirements check](#requirements-check) · [Source and output resolution](#source-and-output-resolution) · [Per-PDF processing](#per-pdf-processing) · [Error handling](#error-handling) · [Output layout](#output-layout) · [CLI-specific design](#cli-specific-design-pdfs_to_epubcli-py) · [GUI-specific design](#gui-specific-design-pdfs-to-epub-guipy) · [Implementation notes](#implementation-notes) · [Testing](#testing)
+
 ---
 
 ## Overview
 
 **Goal:** Convert PDFs into Markdown + EPUB3 books, fully automated.
 
-**External tools:** `marker_single` (Surya) → PDF → Markdown (OCR); `pandoc` → Markdown → EPUB3; `pypdfium2` → PDF metadata; `epubcheck` (optional) → EPUB validation; `conda` (optional) → env activation; `torch` (optional) → GPU acceleration.
+**External tools:** `surya_ocr` (Surya 2.5) → PDF → Markdown (OCR, via llama.cpp + ROCm); `pandoc` → Markdown → EPUB3; `pypdfium2` → PDF metadata; `epubcheck` (optional) → EPUB validation; `conda` (optional) → env activation; `llama-server` (required) → Surya 2.5 VLM.
 
 **Key constraint:** EPUB is the only deliverable shown to the user; Markdown is intermediate.
 
@@ -24,7 +37,7 @@ Read the **Overview** first; the **Appendix** carries the full detail.
 ```
 Start
   → read the CLI arguments (or launch the GUI)
-  → activate the conda environment (if not already in markerpdf)
+  → activate the conda environment (if not already in surya)
   → detect hardware → fill in defaults
   → requirements check (yes/no per dependency)
   → resolve source + output folder
@@ -40,7 +53,7 @@ PDFs are processed **serially** to keep GPU memory predictable.
 
 | Aspect | CLI | GUI |
 |--------|-----|-----|
-| Output layout | Markdown `<output>/<rel>/<base>/<base>.md` (or `<source>/output/...` default); EPUB next to Markdown (explicit output) or next to source PDF (default). Skip-check + `unconverted` filter compute the same `<output>/<rel>/<stem>/<stem>.md` via `md_path_for` | Markdown `<output>/<base>/<base>.md` (flat — single stem) or `<output>/<rel>/<base>/<base>.md` (preserve_folders); EPUB next to Markdown (explicit output) or next to source PDF (default) |
+| Output layout | See [Output layout](#output-layout) | See [Output layout](#output-layout) |
 | EPUB job | Background process | Background process (worker thread) |
 | Window pause | `wait_for_window` sleeps until the window next opens | Warning dialog (no sleep) |
 | Crash-resume | `.progress.json` per output folder | Same file, same rule |
@@ -53,12 +66,53 @@ PDFs are processed **serially** to keep GPU memory predictable.
 
 ---
 
+## Re-implementation guide
+
+If you are rebuilding this project in another language, the contract is:
+
+**Pipeline contract (per PDF):**
+1. Scan source folder recursively for `*.pdf` (case-insensitive, sorted, skip symlinked directories).
+2. For each PDF: compute `base` (filename stem), `rel` (source-relative parent subfolder), `md_file = <output>/<rel>/<base>/<base>.md`, `epub_file` = next to source PDF (default) or `<output>/<rel>/<base>/<base>.epub` (explicit output folder).
+3. If Markdown already exists: skip OCR. CLI still builds the EPUB in the background; the GUI skips the file entirely.
+4. Otherwise run the OCR backend (external tool) → Markdown appears in output folder.
+5. If Markdown appeared: inject metadata (YAML front matter) and launch a background EPUB job (pandoc).
+6. Record status in `.progress.json` (`pending` / `done` / `failed` + reasons map).
+
+**Settings precedence (highest first):** CLI flag > environment variable > `settings.yaml` > hardware auto-detection.
+
+**Files the pipeline owns:**
+- `<output>/.progress.json` — per-PDF status, keyed by absolute PDF path.
+- `<output>/.progress.lock` — flock guarding progress-file writes.
+- `<output>/<rel>/<base>/<base>.md` — Markdown + front matter (deleted at end of run when `keep_markdown: false`).
+- `<base>.epub` — the deliverable.
+- `settings.yaml` — `~/.config/pdfs-to-epub/settings.yaml` (repo checkout = dev fallback).
+
+**External tool contracts:**
+- OCR (`surya_ocr`): `surya_ocr <pdf> --output_dir <output>` (plus `SURYA_INFERENCE_PARALLEL`, `IMAGE_DPI_HIGHRES` envs; `--keep_server` when the conda server should stay alive). Produces `<output>/<base>/<base>.md` + results.json. Bounded by a 1 h timeout.
+- `pandoc`: Markdown → EPUB3 with toc (depth 2), one chapter per top-level heading. Bounded retries: 3 attempts, backoff 5 s → 10 s → 20 s on transient failure only.
+- `epubcheck` (optional): log findings as warnings; only `--strict-epub` turns ERROR/FATAL into a failure.
+
+**Exit codes:** 0 = success (including tolerated failures); 2 = usage error / unknown option; 1 = unexpected errors.
+
+**Full key list for `settings.yaml`:** `running_hours_enabled` (bool, false), `start_hour`/`stop_hour` (0–23, 0/8), `parallel` (1–64, auto), `dpi` (50–1200, 96), `output_dir` (string, empty = default), `save_logs` (bool, false), `log_file` (string, empty), `keep_markdown` (bool, true), `lang` (string, "en"), `calibre` (bool, false), `strict_epub` (bool, false), `preserve_folders` (bool, false), `ocr_backend` (string, "surya"), `theme` ("dark"/"light"), `font_sans`/`font_mono` (string, empty = default).
+
+---
+
 ## Appendix — detailed design
+
+### Decisions & bug refs
+
+| Code | Meaning |
+|------|---------|
+| D1 | Platform abstraction (`pdfs_to_epub/platform.py`) |
+| D3 | Shared orchestration layer (`window_hours.py`, `epub_jobs.py`, `conda.ensure_surya_env()`) |
+| B15 | GUI cancel-between-files semantics (no mid-file abort) |
+
 
 ### Versioning
 
 The project uses [Semantic Versioning](https://semver.org/): `vMAJOR.MINOR.PATCH`.
-Each release is tagged on `main`. Changes are tracked in `CHANGES.md`.
+Each release is tagged on `main`. Changes are tracked in `CHANGELOG.md`.
 
 ### Linting & CI
 
@@ -76,33 +130,25 @@ Detected via: CPU cores and RAM (cgroup v2 `cpu.max` / `memory.max` or v1 `cpu.c
 | | ≥ 8 GB VRAM | 4 |
 | | ≥ 4 GB VRAM | 2 |
 | | no GPU | the smaller of (CPU cores, 4) |
-| `DETECTOR_BATCH_SIZE` | ≥ 16 GB VRAM | 64 |
-| | ≥ 8 GB VRAM | 48 |
-| | ≥ 4 GB VRAM | 32 |
-| | no GPU, ≥ 16 GB RAM | 32 |
-| | no GPU, ≥ 8 GB RAM | 16 |
-| | no GPU, < 8 GB RAM | 8 |
 | `OMP_NUM_THREADS` / `MKL_NUM_THREADS` / `OPENBLAS_NUM_THREADS` | — | all cores |
 
 Explicit CLI options, settings, and existing environment variables take precedence.
 
-**Note (as of 2026-12-25):** the table above is what `hardware.auto_parallel()` / `auto_batch_size()` return — and it is what the live conversion path uses (`pipeline.py` `run_pipeline` and the standalone `marker.py` main() route auto-defaults through these helpers; `cli.py` main defaults `--parallel` / `--detector-batch-size` to 0 = auto). `cli.py` does not override the auto values with fixed 4/64 anymore. `hardware_json()` (`--detect`, verify report) reports the same.
+**Rule:** `cli.py` defaults `--parallel` to 0 = auto; it never overrides the table above with fixed numbers. `hardware.auto_parallel()` / `hardware_json()` (`--detect`, verify report) return and report the same values; the live conversion path (`pipeline.py` `run_pipeline`, standalone `surya_worker.py` main()) routes auto-defaults through the same helpers.
 
 ### OCR backend abstraction
 
-The pipeline never calls `marker_single` (or any other OCR engine) directly.
+The pipeline never calls `surya_ocr` (or any other OCR engine) directly.
 It resolves an `OCRBackend` from the factory in `pdfs_to_epub/ocr.py` and calls
-`backend.run(...)`. Resolution order: CLI `--ocr-backend` flag >
-`settings.yaml` `ocr_backend` key > `marker` (default). Unknown names fail fast
+`backend.run(...)`. Resolution order: `settings.yaml` `ocr_backend` key > `surya` (default). Unknown names fail fast
 with a clear error (exit 2).
 
 `ocr.py` exposes the interface (`is_available()`, `run(pdf, output_dir, *,
-parallel, dpi, detector_batch_size, cpu_cores, keep_alive, progress_cb)`),
+parallel, dpi, cpu_cores, keep_alive, progress_cb)`),
 a registry (`register_backend` / `get_backend` / `available_backends`), and the
-named factory. Built-in backend: `marker` (`marker.py`, `MarkerBackend`) — owns
-the `SURYA_*`/`DETECTOR_BATCH_SIZE` env vars (values are parsed with `int()` guarded — an unparsable value warns and falls back to auto instead of crashing), the `marker_single` command, `i/n`
-progress parsing, the `<out>/<stem>/<stem>.md` layout, the 1h timeout (on expiry the process group is killed via `killpg` and stdout is drained before `wait`), and the
-`markerpdf` conda-env lookup. Adding a new engine = one new backend class +
+named factory. Built-in backend: `surya` (`surya_worker.py`, `SuryaBackend`) — owns
+the `SURYA_INFERENCE_*`/`IMAGE_DPI_HIGHRES` env vars (values are parsed with `int()` guarded — an unparsable value warns and falls back to auto instead of crashing), the `surya_ocr` command, results.json parsing, Markdown generation, the `<out>/<stem>/<stem>.md` layout, a bounded timeout (on expiry the process group is killed via `killpg` and stdout is drained before `wait`), and the
+`surya` conda-env lookup. Adding a new engine = one new backend class +
 one `register_backend` call + a settings-validation entry — pipeline/CLI/GUI
 code stays unchanged.
 
@@ -127,17 +173,17 @@ Call sites (`cli.py` report, `verify.py` restore hints) import from
 platform.py; they never read `sys.platform` directly. Linux behavior is
 byte-identical to the pre-shim code. Non-Linux backends are experimental.
 
-### Conda / marker_single detection
+### Conda / surya_ocr detection
 
-If `marker_single` is not found in the PATH:
+If `surya_ocr` is not found in the PATH:
 
 1. Search for the conda activation script in the usual conda install folders (`~/miniconda3`, `~/anaconda3`, `~/miniforge3`, `~/mambaforge`, `~/.conda/etc/profile.d/`).
 2. Fallback: derive the path from `conda info --base`.
-Both `conda info --base` probes and the bash activation attempt are bounded with timeouts (30s / 60s) — a hung conda is treated as conda-not-found, never as a hang.
-3. Source the activation script, then activate the `markerpdf` environment.
-4. If activation fails or `marker_single` is still missing, warn and continue.
+Both `conda info --base` probes and the bash activation attempt are bounded with timeouts (see Implementation notes) — a hung conda is treated as conda-not-found, never as a hang.
+3. Source the activation script, then activate the `surya` environment.
+4. If activation fails or `surya_ocr` is still missing, warn and continue.
 
-The **CLI** activates in a subprocess and prepends the env's `bin` to PATH (conda activation cannot persist across processes). The **GUI** resolves `marker_single`'s absolute path via a PATH lookup or a scan of the conda env paths.
+The **CLI** activates in a subprocess and prepends the env's `bin` to PATH (conda activation cannot persist across processes). The **GUI** resolves `surya_ocr`'s absolute path via a PATH lookup or a scan of the conda env paths.
 
 ### Requirements check
 
@@ -145,10 +191,10 @@ Prints `yes`/`no` for each dependency (does not abort):
 
 | Required | Optional |
 |----------|----------|
-| `marker_single` | `pypdfium2` (metadata) |
+| `surya_ocr` | `pypdfium2` (metadata) |
 | `pandoc` | `epubcheck` (validation) |
 | `python3` | `conda` (env activation) |
-| — | `torch` (GPU acceleration) |
+| — | `llama-server` (VLM for Surya 2.5) |
 
 ### Source and output resolution
 
@@ -156,8 +202,8 @@ Prints `yes`/`no` for each dependency (does not abort):
 |---|---|
 | Single PDF file | Uses its parent folder |
 | Directory | Recursive scan for `*.pdf` |
-| Explicit output folder | Markdown → `<output>/subdir/<base>/<base>.md`; EPUB → same folder as Markdown |
-| No output folder | Markdown → `<source>/output/<base>/<base>.md`; EPUB → same folder as source PDF |
+| Explicit output folder | Markdown/EPUB → `<output>/...` (see [Output layout](#output-layout)) |
+| No output folder | Markdown → `<source>/output/...`; EPUB → next to source PDF (see [Output layout](#output-layout)) |
 
 ### Per-PDF processing
 
@@ -166,18 +212,20 @@ For each PDF (sorted by path):
 ```
 compute base = the filename without its extension
 compute rel_path = the PDF's path relative to the source folder
-compute output_dir = <output_dir>/<subfolder of rel_path>
-compute md_file = output_dir / base / base.md
+compute output_dir = <output_dir or <source>/output>
+compute md_file = output_dir / <rel> / base / base.md   # <rel> = source subfolder, empty when flat
 compute epub_file = <folder of the PDF> / base.epub
-  (or: output_dir / base / base.epub if an explicit output folder is given)
-  # CLI: md_file = output_dir / <rel subfolders> / base / base.md (preserves source subfolders)
-  # GUI: md_file = output_dir / <rel> / base / base.md (single-stem flat layout or preserved subfolder)
+  (or: output_dir / <rel> / base / base.epub if an explicit output folder is given)
+
+# CLI / GUI differ only in the <rel> part of md_file (see Output layout):
+#   CLI: <rel> = source-relative subfolders (preserves source layout)
+#   GUI: <rel> = empty (flat) or source-relative subfolders when preserve_folders is on
 
 if Markdown file exists:
   skip count += 1
   # CLI: still build the EPUB (in the background); GUI: skip entirely (no EPUB rebuild)
 else:
-  run OCR (marker_single) on the PDF, output to the output folder
+  run OCR (surya_ocr) on the PDF, output to the output folder
   if Markdown file exists:
     converted count += 1
     inject PDF metadata into the Markdown
@@ -196,7 +244,7 @@ else:
 **EPUB generation** (pandoc):
 - Options: read Markdown as GitHub-flavored Markdown, write EPUB3, with a table of contents (depth 2) and one chapter per top-level heading.
 - Optional `epubcheck` validation: findings are logged as warnings (`epubcheck: <line>`), never fatal; with `--strict-epub`, ERROR/FATAL lines make the job fail and are surfaced as `[EPUB ✗]`.
-- Transient failures (disk full, temporary resource exhaustion) are retried (3 attempts, exponential backoff 5s → 10s → 20s); deterministic failures (pandoc missing, invalid input, usage error) are not retried. Each attempt's stdout/stderr is deduplicated and empty lines are skipped.
+- Transient failures (disk full, temporary resource exhaustion) are retried with a bounded exponential backoff (see Implementation notes); deterministic failures (pandoc missing, invalid input, usage error) are not retried. Each attempt's stdout/stderr is deduplicated and empty lines are skipped.
 - Errors are logged but do not abort the entire pipeline.
 - `--strict-epub` (CLI flag / `strict_epub` setting) makes epubcheck ERROR/FATAL lines fail the EPUB job instead.
 
@@ -205,7 +253,7 @@ else:
 | Error | Behavior |
 |-------|----------|
 | OCR backend failure | Tolerated (logged), counted as failed |
-| OCR backend timeout (1h) | Logged, counted as failed |
+| OCR backend timeout | Logged, counted as failed |
 | `pandoc` failure | Logged as `[EPUB ✗]`, not fatal |
 | `epubcheck` warnings | Logged as warnings, not fatal (`[EPUB ✗]` only with `--strict-epub` + ERROR/FATAL) |
 | Metadata injection failure | Logged as `[WARN]`, not fatal |
@@ -221,12 +269,12 @@ CLI (preserves source subfolders):
 <source_dir>/book.pdf
 <source_dir>/subdir/book2.pdf
 
-<!-- explicit output -->
+# explicit output
 <output_dir>/subdir/book/book.md
 <output_dir>/subdir/book/book.epub
 <output_dir>/subdir/book/_page_0_Picture_3.jpeg
 
-<!-- default -->
+# default
 <source_dir>/book.epub           (next to source PDF)
 <source_dir>/output/book/book.md (intermediate)
 ```
@@ -236,7 +284,7 @@ GUI (flat — no subfolder preservation): `<output_dir>/<base>/<base>.md`; EPUB 
 ### CLI-specific design (`pdfs_to_epub/cli.py`)
 
 The CLI is a Python console script (`pdfs-to-epub`). It owns only:
-- **conda activation** (delegates to `conda.ensure_marker_env()`)
+- **conda activation** (delegates to `conda.ensure_surya_env()`)
 - **window-pausing** (`_wait_for_window` — uses `window_hours.in_window()` / `seconds_until_open()`, then sleeps via `_interruptible_sleep`)
 - **background EPUB jobs** (`_make_epub_bg` → `epub_jobs.make_epub_job()`, `EpubJobTracker` waits them at the end)
 
@@ -255,12 +303,11 @@ computation, hardware auto-detection, summary — lives in `pdfs_to_epub/pipelin
 | Window name | Processing window |
 |-------------|-------------------|
 | `default` | 00:00 – 06:59 |
-| `economy7` | 00:00 – 07:59 |
 | `off` / `none` | no pause (00:00–23:59) |
 
 If the current time is outside the window, the script sleeps until the window next opens, then resumes. Two window sources:
 
-- **Named windows** (`--window`, default `off`): `default` (00:00–06:59), `economy7` (00:00–07:59), `off`/`none` (no pause). A named window always starts at midnight, so "outside" means the current hour ≥ the window's end hour and the sleep is until midnight.
+- **Named windows** (`--window`, default `off`): `default` (00:00–06:59), `off`/`none` (no pause). A named window always starts at midnight, so "outside" means the current hour ≥ the window's end hour and the sleep is until midnight.
 - **Settings window** (`--window off` with `running_hours_enabled` in `settings.yaml`): the window comes from `start_hour`/`stop_hour` (wraps midnight, e.g. 22–06). Inside-window check is `start <= hour < stop` (or the wrap); outside, the sleep is until the window next opens — not necessarily midnight.
 
 The inside/outside predicate and the wait-until-open math live in `pdfs_to_epub/window_hours.py` (`in_window()`, `seconds_until_open()`, `settings_bounds()`) — shared by CLI and GUI.
@@ -279,22 +326,22 @@ for each PDF (sorted, recursive):
     if status is "pending" or "failed":
       retry (fall back to existence check if untracked)
   else:
-    run OCR (marker_single) into the output folder
+    run OCR (surya_ocr) into the output folder
     if Markdown file exists:
       converted count += 1
       set status "done" in .progress.json
       inject PDF metadata
-      build the EPUB (background job — launched for both converted and already-converted files)
+      build the EPUB (background job — launched for converted files only; already-converted files are skipped end-to-end)
   on failure: set status "failed" in .progress.json, record the reason
   (--dry-run: print the planned actions per PDF, no OCR/EPUB, and exit without side effects)
 after the loop:
-  wait for background EPUB jobs (tolerating failures, 3h timeout each)
+  wait for background EPUB jobs (tolerating failures; one shared deadline across all jobs — poll-based, a finished job returns immediately)
   if keep_markdown is false: delete intermediary Markdown created this run
   (both on success AND on cancel — the created-markdowns list is carried through cancel)
   print summary (or --json: emit JSON summary to stdout, human output suppressed; warnings stay on stderr)
 ```
 
-**Background EPUB jobs** (both CLI and GUI): each PDF that converted launches `python3 -m pdfs_to_epub.epub <md> --output <epub>` as a subprocess (with `--strict-epub` when the strict setting/flag is on) via the shared `epub_jobs.make_epub_job()` spawn. The worker waits for the jobs after the loop via `epub_jobs.EpubJobTracker.wait_all()` (tolerating failures, 3h timeout each — the CLI kills a timed-out job; the GUI falls back to `kill_all()` on cancel, killing outstanding jobs immediately instead of blocking on them) and logs each `[EPUB ✓]` / `[EPUB ✗]`.
+**Background EPUB jobs** (both CLI and GUI): each PDF that converted launches `python3 -m pdfs_to_epub.epub <md> --output <epub>` as a subprocess (with `--strict-epub` when the strict setting/flag is on) via the shared `epub_jobs.make_epub_job()` spawn. The worker waits for the jobs after the loop via `epub_jobs.EpubJobTracker.wait_all()` (tolerating failures; one shared deadline across the whole batch — poll-based, so a finished job returns immediately without waiting on a hung sibling; the CLI kills timed-out jobs; the GUI falls back to `kill_all()` on cancel, killing outstanding jobs immediately instead of blocking on them) and logs each `[EPUB ✓]` / `[EPUB ✗]`.
 
 **Command-line interface:**
 
@@ -304,17 +351,14 @@ pdfs-to-epub [options] <source_dir> [output_dir]
 
 | Option | Environment variable | Default |
 |--------|---------------------|---------|
-| `--window <name>` | — (no env var; settings-based window via `settings.yaml`) | `off` (default), `default` (00:00–06:59), `economy7` (00:00–07:59) |
+| `--window <name>` | — (no env var; settings-based window via `settings.yaml`) | `off` (default), `default` (00:00–06:59) |
 | `--parallel <n>` | `SURYA_INFERENCE_PARALLEL` | auto-detected from VRAM |
-| `--dpi <n>` | `SURYA_OCR_DPI`/`SURYA_LAYOUT_DPI`/`SURYA_DETECTOR_DPI` | 96 |
-| `--detector-batch-size <n>` | `DETECTOR_BATCH_SIZE` | auto-detected from VRAM |
-| `--output <dir>` | — | `<source_dir>/output` |
+| `--dpi <n>` | `IMAGE_DPI_HIGHRES` | 96 |
 | `--settings <path>` | — | `~/.config/pdfs-to-epub/settings.yaml` |
 | `--dry-run` | — | — (prints planned actions, no changes) |
 | `--verbose` | — | — (extra debug output) |
 | `--version` | — | — (prints version, exits) |
 | `--json` | — | — (emits a machine-readable JSON summary to stdout) |
-| `--ocr-backend <name>` | — | `marker` (settings.yaml `ocr_backend`) |
 
 **Usage:**
 - `pdfs-to-epub samples/ <output_dir>` — convert all PDFs in `samples/`
@@ -332,7 +376,7 @@ pdfs-to-epub [options] <source_dir> [output_dir]
 
 | Script | Role |
 |--------|------|
-| `launch-gui.sh` / `.command` / `.bat` | Activates the `markerpdf` conda env, resolves the env's python explicitly (py launcher → env bin → `python3` fallback) and execs it; `.bat` resolves the script dir via `%~dp0` so it works from any cwd |
+| `launch-gui.sh` / `.command` / `.bat` | Activates the `surya` conda env, resolves the env's python explicitly (py launcher → env bin → `python3` fallback) and execs it; `.bat` resolves the script dir via `%~dp0` so it works from any cwd |
 | `pdfs-to-epub-gui.py` | Standalone PySide6 application |
 
 Run with: `launch-gui.sh` / `launch-gui.command` / `launch-gui.bat` (or `python3 pdfs-to-epub-gui.py` directly).
@@ -362,7 +406,7 @@ App starts → MainWindow:
 load settings → apply settings to the UI
 build MainWindow with the configured theme (dark default) and configured fonts
   (sans = Sora, mono = Intel One Mono; both bundled OFL 1.1)
-loop until the "Convert" button is pressed
+the app idles in the main event loop; conversion starts when "Convert" is pressed
   validate that PDFs were added
   resolve the output folder (or use the default from the first PDF's folder)
   start the conversion worker (PDF list, settings)
@@ -389,9 +433,10 @@ for each PDF (indexed):
   else:
     t0 = current time
     try:
-      result = run OCR (marker_single) on the PDF
-        (progress callback emits file_progress(filename, fraction) as page
-         tokens are parsed from marker_single's output)
+      result = run OCR (surya_ocr) on the PDF
+        (progress callback emits file_progress(filename, 1.0) once the
+         results.json parse + Markdown write complete — Surya 2.5 has no
+         per-page stdout stream)
     on failure:
       result = none; reason = the error message
     elapsed = current time - t0
@@ -422,7 +467,7 @@ emit finished(converted, skipped, failed)
 
 **Progress tracking / ETA / failures:**
 - The worker records per-file elapsed seconds and emits `file_done(path, ok, elapsed, done_count)` — the done-count is carried through the signal so the ETA is computed from the live count, not the stale overall-bar value. The GUI keeps the last 5 durations and computes remaining time as `avg × remaining` via `pdfs_to_epub/eta.py` (`eta_seconds` / `format_eta`, unit-tested), shown in the ETA label next to the overall bar. With no completed file yet the label shows "ETA: —".
-- Per-file progress: `run_marker_single` streams marker_single's output; every page token (`"i/n"`) parses to a 0..1 fraction, which the worker emits as `file_progress(path, fraction)` (monotonic). The GUI per-file bar follows this signal.
+- Per-file progress: `run_surya_single` emits `file_progress(path, 1.0)` once `results.json` parses and the Markdown is written (surya_ocr has no per-page stdout stream; the GUI bar jumps to 100% at OCR completion).
 - Per-file items in the queue list are color-coded (queued muted, active amber, done green, failed red).
 - Failed files are shown in a separate Failed listing with their reason; "Re-queue Failed" resets their status to `pending` in `.progress.json` and returns them to the queue (the worker retries pending/failed files).
 
@@ -435,7 +480,7 @@ emit finished(converted, skipped, failed)
 - A `.progress.json` file in the output folder records each PDF's status: `pending` / `done` / `failed`.
 - Failures also record a short reason string in a `failures` map (key = absolute PDF path); setting any other status clears the reason. Keys whose status is invalid are ignored on load.
 - Key = absolute PDF path. The file is loaded at the start of a run and updated after each PDF.
-- All writes are single load-modify-save under an exclusive `flock` on `.progress.lock`, committed as a tmp-file + atomic rename (`_locked_progress` / `_atomic_save`) — no partial or torn `.progress.json` on crash, no lost middle updates across concurrent CLI/GUI writers.
+- All writes are single load-modify-save under an exclusive `flock` on `.progress.lock`, committed as a tmp-file + atomic rename (see Implementation notes) — no partial or torn `.progress.json` on crash, no lost middle updates across concurrent CLI/GUI writers.
 - The GUI pre-populates its Failed listing from the `failures` map at the start of each run, so stale failures from previous runs are visible (and re-queueable) immediately.
 - Resume logic (GUI and CLI): PDFs marked `done` are skipped entirely; PDFs marked `failed` or `pending` are retried; PDFs with no status fall back to the Markdown-existence check (current behavior) — if the Markdown exists, the PDF is treated as done and marked `done`.
 - GUI: status is set to `done` after the EPUB jobs are waited for — rc-aware (`done` only when the job exits 0; a failed EPUB build marks `failed` with reason "EPUB build failed"). CLI: status is set to `done` after OCR + metadata (EPUB job launched in background) — EPUB failure is not tracked by the progress file.
@@ -451,7 +496,6 @@ emit finished(converted, skipped, failed)
 | Start hour | dropdown (00–23) | 00 |
 | Stop hour | dropdown (00–23) | 08 |
 | Parallel workers | number spinner (1–64) | auto |
-| Detector batch size | number spinner (1–256) | auto |
 | DPI | dropdown (50, 64, 96, 128, 150, 200, 300, 400, 500, 600, 1200) | 96 |
 | Output folder | text field + Browse… button | empty |
 | Save logs | checkbox | ❌ |
@@ -461,7 +505,7 @@ emit finished(converted, skipped, failed)
 | Mono font | combo (system + bundled) + preview label | `Intel One Mono` |
 
 Settings persist to `settings.yaml` on save and on close. The CLI reads the
-same `settings.yaml` for default values (parallel, DPI, detector batch size,
+same `settings.yaml` for default values (parallel, DPI,
 output folder, `keep_markdown`, `theme`, `font_sans`, `font_mono`); precedence is
 CLI option > environment variable > `settings.yaml` > auto-detection. The default settings file is `~/.config/pdfs-to-epub/settings.yaml` (repo checkout `settings.yaml` is used as a dev fallback). The GUI does **not** sleep like the CLI — it shows a warning dialog when the current hour is outside the configured window (Start/Stop Hour 00–23); the CLI sleeps via `wait_for_window` until the window next opens.
 
@@ -498,9 +542,18 @@ appended before the extension; each log line appended. The log console updates
 live via signals from the worker; the file is written asynchronously so the UI thread
 never blocks on it.
 
+### Implementation notes
+
+Function names, timeouts and retry schedules kept out of the main sections (they drift); this appendix is the source of truth and is kept in sync with the code:
+
+- **Locking / atomic writes:** `_locked_progress` / `_atomic_save` (`progress.py`) — exclusive `flock` on `.progress.lock`, tmp-file + rename.
+- **Timeouts:** conda `conda info --base` probes and activation attempt bounded (30 s / 60 s); OCR backend subprocess bounded (1 h — `killpg` + drain before `wait`); background EPUB jobs share one 3 h deadline (`EpubJobTracker.wait_all()`).
+- **Retry schedule:** pandoc transient failures — 3 attempts, exponential backoff 5 s → 10 s → 20 s; deterministic failures (pandoc missing, invalid input, usage error) are never retried.
+- **Shared helpers:** `md_path_for` / `epub_path_for` (layout), `eta_seconds` / `format_eta` (ETA), `window_hours.in_window()` / `seconds_until_open()` / `settings_bounds()`, `epub_jobs.make_epub_job()` / `EpubJobTracker`, `pipeline.find_pdfs` / `common_ancestor`, `json_utils.load_json` / `save_json` / `emit_json`, `surya_worker.run_surya_single`.
+
 ### Testing
 
 `pytest tests/` is green before any `pdfs_to_epub/` change commits. No automated
-test of real OCR (needs the markerpdf env + GPU); the `integration` marker is
+test of real OCR (needs the surya env + GPU); the `integration` marker is
 registered but unpopulated by design. Suite layout, grouping, coverage gate and
-rules: [docs/TESTING.md](TESTING.md).
+rules: [docs/testing.md](testing.md).

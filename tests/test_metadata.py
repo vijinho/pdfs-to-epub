@@ -6,22 +6,26 @@ from pdfs_to_epub.metadata import _first_heading, inject_metadata
 
 
 def test_first_heading_returns_heading_text(tmp_path):
+    """Tests first heading returns heading text."""
     md = tmp_path / "b.md"
     md.write_text("intro line\n## Hello World\nbody\n")
     assert _first_heading(md) == "Hello World"
 
 
 def test_first_heading_no_heading_returns_empty(tmp_path):
+    """Tests first heading no heading returns empty."""
     md = tmp_path / "b.md"
     md.write_text("no headings here\njust text\n")
     assert _first_heading(md) == ""
 
 
 def test_first_heading_missing_file_returns_empty(tmp_path):
+    """Tests first heading missing file returns empty."""
     assert _first_heading(tmp_path / "missing.md") == ""
 
 
 def test_inject_metadata_writes_front_matter(tmp_path):
+    """Tests inject metadata writes front matter."""
     md = tmp_path / "b.md"
     md.write_text("# Title\nbody\n")
     inject_metadata(md, {"title": "My Title", "author": "Me"})
@@ -35,6 +39,7 @@ def test_inject_metadata_writes_front_matter(tmp_path):
 
 
 def test_inject_metadata_falls_back_to_heading(tmp_path):
+    """Tests inject metadata falls back to heading."""
     md = tmp_path / "b.md"
     md.write_text("# From Heading\n")
     inject_metadata(md, {})  # no title in metadata
@@ -42,6 +47,7 @@ def test_inject_metadata_falls_back_to_heading(tmp_path):
 
 
 def test_inject_metadata_idempotent_when_front_matter_present(tmp_path):
+    """Tests inject metadata idempotent when front matter present."""
     md = tmp_path / "b.md"
     existing = "---\ntitle: Keep Me\n---\nbody\n"
     md.write_text(existing)
@@ -50,6 +56,7 @@ def test_inject_metadata_idempotent_when_front_matter_present(tmp_path):
 
 
 def test_inject_metadata_strips_control_characters(tmp_path):
+    """Tests inject metadata strips control characters."""
     md = tmp_path / "b.md"
     md.write_text("body with bad char \x01\n")
     inject_metadata(md, {"title": "T"})
@@ -57,6 +64,7 @@ def test_inject_metadata_strips_control_characters(tmp_path):
 
 
 def test_inject_metadata_writes_sidecars(tmp_path):
+    """Tests inject metadata writes sidecars."""
     md = tmp_path / "sub" / "b.md"
     md.parent.mkdir()
     md.write_text("content\n")
@@ -66,6 +74,7 @@ def test_inject_metadata_writes_sidecars(tmp_path):
 
 
 def test_inject_metadata_cleans_markup_in_title(tmp_path):
+    """Tests inject metadata cleans markup in title."""
     md = tmp_path / "b.md"
     md.write_text("body\n")
     inject_metadata(md, {"title": "<span id=\"page-0-0\"></span>[About This Manual](#page-0-0)"})
@@ -76,6 +85,7 @@ def test_inject_metadata_cleans_markup_in_title(tmp_path):
 
 
 def test_inject_metadata_cleans_markup_in_values(tmp_path):
+    """Tests inject metadata cleans markup in values."""
     md = tmp_path / "b.md"
     md.write_text("body\n")
     inject_metadata(md, {"title": "T", "author": "<b>Acme</b>", "subject": "[x](url) y"})
@@ -85,22 +95,26 @@ def test_inject_metadata_cleans_markup_in_values(tmp_path):
 
 
 def test_parse_pdf_date_creationdate():
+    """Tests parse pdf date creationdate."""
     from pdfs_to_epub.metadata import parse_pdf_date
     assert parse_pdf_date({"creationdate": "D:20260103120000"}) == "2026-01-03"
 
 
 def test_parse_pdf_date_moddate_fallback():
+    """Tests parse pdf date moddate fallback."""
     from pdfs_to_epub.metadata import parse_pdf_date
     assert parse_pdf_date({"moddate": "D:20240115183000"}) == "2024-01-15"
 
 
 def test_parse_pdf_date_invalid_returns_empty():
+    """Tests parse pdf date invalid returns empty."""
     from pdfs_to_epub.metadata import parse_pdf_date
     assert parse_pdf_date({"creationdate": "not-a-date"}) == ""
     assert parse_pdf_date({}) == ""
 
 
 def test_front_matter_for_uses_title_and_date():
+    """Tests front matter for uses title and date."""
     from pdfs_to_epub.metadata import front_matter_for
     front = front_matter_for("/tmp/my_book.pdf", {"title": "My Book", "creationdate": "D:20260103120000", "author": "Me"})
     assert front["title"] == "My Book"
@@ -110,6 +124,7 @@ def test_front_matter_for_uses_title_and_date():
 
 
 def test_front_matter_for_title_fallback_to_stem_and_today():
+    """Tests front matter for title fallback to stem and today."""
     from pdfs_to_epub.metadata import front_matter_for
     front = front_matter_for("/tmp/my_book.pdf", {})
     assert front["title"] == "my book"
@@ -119,6 +134,7 @@ def test_front_matter_for_title_fallback_to_stem_and_today():
 
 
 def test_front_matter_for_cleans_markup_in_title():
+    """Tests front matter for cleans markup in title."""
     from pdfs_to_epub.metadata import front_matter_for
     front = front_matter_for("/tmp/x.pdf", {"title": "<span></span>[About This Manual](#page-0-0)"})
     assert front["title"] == "About This Manual"

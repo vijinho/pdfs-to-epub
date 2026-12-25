@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # launch-gui.sh — Wrapper to launch the PDF → EPUB desktop GUI.
 #
-# Activates the "markerpdf" conda env (if present) so marker_single is on PATH,
+# Activates the "surya" conda env (if present) so surya_ocr is on PATH,
 # then execs the env's python (falling back to python3) against the GUI.
 #
 # Usage:
@@ -10,7 +10,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONDA_ENV="markerpdf"
+CONDA_ENV="surya"
 
 # Locate conda.sh
 CONDA_SH=""
@@ -48,8 +48,8 @@ else
     echo "WARNING: conda not found — continuing anyway." >&2
 fi
 
-if ! command -v marker_single &>/dev/null; then
-    echo "WARNING: marker_single not found in PATH — OCR will likely fail." >&2
+if ! command -v surya_ocr &>/dev/null; then
+    echo "WARNING: surya_ocr not found in PATH — OCR will likely fail." >&2
     echo "         Activate the env manually: conda activate $CONDA_ENV" >&2
 fi
 
