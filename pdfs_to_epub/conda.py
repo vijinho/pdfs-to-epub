@@ -34,7 +34,7 @@ def find_conda_sh() -> Path | None:
     conda_bin = shutil.which("conda")
     if conda_bin:
         try:
-            base = subprocess.check_output([conda_bin, "info", "--base"], text=True).strip()
+            base = subprocess.check_output([conda_bin, "info", "--base"], text=True, timeout=30).strip()
             candidate = Path(base) / "etc" / "profile.d" / "conda.sh"
             if candidate.exists():
                 return candidate
@@ -53,7 +53,7 @@ def find_env_bin(env: str = CONDA_ENV) -> Path | None:
     conda_bin = shutil.which("conda")
     if conda_bin:
         try:
-            base = subprocess.check_output([conda_bin, "info", "--base"], text=True).strip()
+            base = subprocess.check_output([conda_bin, "info", "--base"], text=True, timeout=30).strip()
             bin_dir = Path(base) / "envs" / env / "bin"
             if (bin_dir / "marker_single").exists():
                 return bin_dir
@@ -79,6 +79,7 @@ def activate_conda_env(env: str = CONDA_ENV) -> bool:
             prefix = subprocess.check_output(
                 ["bash", "-c", f"source {shlex.quote(str(conda_sh))} && conda activate {shlex.quote(env)} && echo $CONDA_PREFIX"],
                 text=True,
+                timeout=60,
             ).strip()
             if prefix:
                 env_bin = Path(prefix) / "bin"

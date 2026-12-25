@@ -24,6 +24,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - fix: pipeline/marker auto-detect uses hardware.auto_parallel()/auto_batch_size(); CLI defaults 0=auto (B8)
 - fix: inject_metadata builds front matter via front_matter_for (one date path); sidecar only on real write (B9)
 - fix: _make_ctx epub_file derived from epub_path_for (B10)
+- fix: conda check_output probes bounded (30-60s); expiry treated as conda-not-found (B11)
 
 ## v1.6.0 — tagged v1.6.0 (stable branch) (2026-12-24)
 
