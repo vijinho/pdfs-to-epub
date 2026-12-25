@@ -23,7 +23,7 @@ def layout(tmp_path):
 
 
 def _md(out, stem):
-    md = out / stem / stem / f"{stem}.md"
+    md = out / stem / f"{stem}.md"
     md.parent.mkdir(parents=True, exist_ok=True)
     md.write_text("# done\n")
     return md

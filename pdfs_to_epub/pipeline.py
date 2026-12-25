@@ -94,8 +94,7 @@ def run_pipeline(
     # Pre-scan: count already-converted PDFs (those with a matching .md file)
     skipped = 0
     for pdf in pdf_files:
-        md_file = output_dir / pdf.stem / pdf.stem / f"{pdf.stem}.md"
-        if md_file.exists():
+        if md_path_for(output_dir, source_dir, pdf).exists():
             skipped += 1
 
     if skipped == len(pdf_files):
@@ -105,7 +104,7 @@ def run_pipeline(
     logger.info("Processing %d/%d PDFs", len(pdf_files), len(pdf_files) - skipped)
 
     # Process remaining PDFs
-    unconverted = [p for p in pdf_files if not (output_dir / p.stem / p.stem / f"{p.stem}.md").exists()]
+    unconverted = [p for p in pdf_files if not md_path_for(output_dir, source_dir, p).exists()]
 
     converted = 0
     failed = 0
