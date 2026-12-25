@@ -52,6 +52,7 @@ def detect_vram_mb() -> int:
 
 
 def _cgroup_root() -> Path:
+    """Find the cgroup filesystem root (v1 or v2), honoring the test override."""
     return Path(os.environ.get("PDFS_TO_EPUB_CGROUP_ROOT", "/sys/fs/cgroup"))
 
 
@@ -70,6 +71,7 @@ def _cgroup_self_path() -> str:
 
 
 def _cgroup_v2_cpu_cores(root: Path, rel: str) -> int | None:
+    """Read cgroup v2 cpu.max → core count (ceil of quota/period)."""
     try:
         with open(root / rel.lstrip("/") / "cpu.max", encoding="utf-8") as f:
             parts = f.read().split()
@@ -85,6 +87,7 @@ def _cgroup_v2_cpu_cores(root: Path, rel: str) -> int | None:
 
 
 def _cgroup_v2_memory_mb(root: Path, rel: str) -> int | None:
+    """Read cgroup v2 memory.max → MB."""
     try:
         with open(root / rel.lstrip("/") / "memory.max", encoding="utf-8") as f:
             val = f.read().strip()
@@ -135,6 +138,7 @@ def _cgroup_v1_limits(root: Path) -> tuple[int | None, int | None]:
 
 
 def _cgroup_limits() -> tuple[int | None, int | None]:
+    """Combined cgroup-derived (cores, memory_mb) limits, v2 first then v1 fallback."""
     root = _cgroup_root()
     rel = _cgroup_self_path()
     cpu = _cgroup_v2_cpu_cores(root, rel)

@@ -1,5 +1,8 @@
 """Stage-chain tests (D8): composition, order, and legacy result shapes."""
 
+from helpers import touch_pdf as _touch
+from helpers import write_md as _write_md
+
 import pdfs_to_epub.pipeline as pipeline
 from pdfs_to_epub.pipeline import (
     FULL_CHAIN,
@@ -24,9 +27,7 @@ def _fake_backend(monkeypatch, record):
         def run(self, pdf, mdc_dir, parallel, dpi, detector_batch_size, cpu_cores,
                 keep_alive=True, progress_cb=None):
             record.append("ocr")
-            md = mdc_dir / pdf.stem / f"{pdf.stem}.md"
-            md.parent.mkdir(parents=True, exist_ok=True)
-            md.write_text("# out\n")
+            md = _write_md(mdc_dir, pdf.stem, "# out\n")
             return md
 
     monkeypatch.setattr(pipeline, "_backend", lambda backend=None: FakeBackend())
@@ -50,8 +51,7 @@ def _fake_epub(monkeypatch, record, fail=False):
 def test_run_single_pdf_success_shape(tmp_path, monkeypatch):
     record = []
     _fake_backend(monkeypatch, record)
-    pdf = tmp_path / "book.pdf"
-    pdf.write_bytes(b"%PDF")
+    pdf = _touch(tmp_path / "book.pdf", b"%PDF")
     out = tmp_path / "out"
     out.mkdir()
     result = run_single_pdf(pdf, out, 1, 96, 1, 1)
@@ -65,8 +65,7 @@ def test_run_single_pdf_ocr_failure_returns_none(tmp_path, monkeypatch):
         def run(self, *a, **k):
             return None
     monkeypatch.setattr(pipeline, "_backend", lambda backend=None: FailBackend())
-    pdf = tmp_path / "book.pdf"
-    pdf.write_bytes(b"%PDF")
+    pdf = _touch(tmp_path / "book.pdf", b"%PDF")
     out = tmp_path / "out"
     out.mkdir()
     assert run_single_pdf(pdf, out, 1, 96, 1, 1) is None
@@ -77,8 +76,7 @@ def test_run_full_pipeline_full_shape_and_order(tmp_path, monkeypatch):
     _fake_backend(monkeypatch, record)
     _fake_metadata(monkeypatch, record)
     _fake_epub(monkeypatch, record)
-    pdf = tmp_path / "book.pdf"
-    pdf.write_bytes(b"%PDF")
+    pdf = _touch(tmp_path / "book.pdf", b"%PDF")
     out = tmp_path / "out"
     out.mkdir()
 
@@ -104,8 +102,7 @@ def test_run_full_pipeline_ocr_failure_skips_metadata_and_epub(tmp_path, monkeyp
     monkeypatch.setattr(pipeline, "inject_metadata", boom)
     monkeypatch.setattr(pipeline, "make_epub", boom)
 
-    pdf = tmp_path / "book.pdf"
-    pdf.write_bytes(b"%PDF")
+    pdf = _touch(tmp_path / "book.pdf", b"%PDF")
     out = tmp_path / "out"
     out.mkdir()
 
@@ -120,8 +117,7 @@ def test_run_full_pipeline_epub_failure_continues(tmp_path, monkeypatch):
     _fake_backend(monkeypatch, record)
     _fake_metadata(monkeypatch, record)
     _fake_epub(monkeypatch, record, fail=True)
-    pdf = tmp_path / "book.pdf"
-    pdf.write_bytes(b"%PDF")
+    pdf = _touch(tmp_path / "book.pdf", b"%PDF")
     out = tmp_path / "out"
     out.mkdir()
 
@@ -135,8 +131,7 @@ def test_run_full_pipeline_ocr_only_mode_skips_epub(tmp_path, monkeypatch):
     _fake_backend(monkeypatch, record)
     _fake_metadata(monkeypatch, record)
     _fake_epub(monkeypatch, record)
-    pdf = tmp_path / "book.pdf"
-    pdf.write_bytes(b"%PDF")
+    pdf = _touch(tmp_path / "book.pdf", b"%PDF")
     out = tmp_path / "out"
     out.mkdir()
 

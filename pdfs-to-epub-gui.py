@@ -208,14 +208,8 @@ class ConversionWorker(QThread):
 
     def _source_dir(self):
         """Common ancestor of all dragged PDFs — the source root for the preserved layout."""
-        dirs = [Path(p).resolve().parent for p in self.pdfs]
-        if not dirs:
-            return Path.cwd()
-        root = dirs[0]
-        for d in dirs[1:]:
-            while not d.is_relative_to(root):
-                root = root.parent
-        return root
+        from pdfs_to_epub.pipeline import common_ancestor
+        return common_ancestor(self.pdfs)
 
     def _preserve_folders(self) -> bool:
         return bool(self.settings.get("preserve_folders"))

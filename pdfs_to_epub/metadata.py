@@ -9,6 +9,8 @@ from pathlib import Path
 import yaml
 from pypdfium2 import PdfDocument
 
+from .text_utils import clean_text as _clean_text
+
 logger = logging.getLogger(__name__)
 
 
@@ -74,17 +76,6 @@ def front_matter_for(pdf_path: Path, metadata: dict | None = None) -> dict:
     return front
 
 
-def _clean_text(value: str) -> str:
-    """Strip raw OCR markup from a metadata string.
-
-    PDFs with OCR'd titles carry HTML spans and markdown links — both are
-    invalid inside YAML front matter (Pandoc embeds the title into nav.xhtml
-    and the document <h1>, where unquoted HTML/links either vanish or produce
-    epubcheck errors). Keep only the plain text.
-    """
-    s = re.sub(r"<[^>]+>", "", str(value))          # HTML tags → drop
-    s = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", s)  # [text](url) → text
-    return s.strip()
 
 
 def _first_heading(md_file: Path) -> str:

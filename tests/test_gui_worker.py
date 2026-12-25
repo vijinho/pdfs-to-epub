@@ -6,36 +6,16 @@ loop: progress-file resume, skip/done/failed bookkeeping, signals, and the
 keep_markdown flow — everything except the actual OCR subprocess.
 """
 
-import importlib.util
-import os
-import sys
 from pathlib import Path
 
 import pytest
+from helpers import load_gui_module, no_gui_epubs, qapp, touch_pdf, write_md
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-GUI_PATH = Path(__file__).resolve().parent.parent / "pdfs-to-epub-gui.py"
-
-
-def _load_gui_module():
-    spec = importlib.util.spec_from_file_location("pdfs_to_epub_gui", GUI_PATH)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-gui = _load_gui_module()
-from PySide6.QtWidgets import QApplication
-
-_app = None
+gui = load_gui_module()
 
 
 def app():
-    global _app
-    if _app is None:
-        _app = QApplication.instance() or QApplication(sys.argv)
-    return _app
+    return qapp()
 
 
 @pytest.fixture
@@ -44,8 +24,7 @@ def worker_setup(monkeypatch, tmp_path):
     app()
     src = tmp_path / "src"
     src.mkdir()
-    pdf = src / "book.pdf"
-    pdf.write_bytes(b"%PDF-1.4")
+    pdf = touch_pdf(src / "book.pdf")
 
     out_dir = tmp_path / "out"
     out_dir.mkdir()
@@ -56,9 +35,7 @@ def worker_setup(monkeypatch, tmp_path):
 
     def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, batch, cores, progress_cb=None, backend=None):
         # Simulate OCR producing the markdown file for the PDF
-        md = Path(output_dir) / pdf_path.stem / pdf_path.stem / f"{pdf_path.stem}.md"
-        md.parent.mkdir(parents=True, exist_ok=True)
-        md.write_text("# OCR\n")
+        md = write_md(output_dir, pdf_path.stem, "# OCR\n")
         return {"success": True, "path": str(md)}
 
     calls = []
@@ -69,7 +46,7 @@ def worker_setup(monkeypatch, tmp_path):
 
     monkeypatch.setattr(pipeline, "run_single_pdf", spy)
     # Never shell out to pandoc in tests
-    monkeypatch.setattr(gui.ConversionWorker, "_make_epub", lambda self, md, epub: None)
+    no_gui_epubs(gui, monkeypatch)
 
     worker = gui.ConversionWorker([pdf], out_dir, settings)
     return worker, calls, pdf, out_dir
@@ -174,10 +151,8 @@ def test_worker_preserve_folders_layout(monkeypatch, tmp_path):
     src = tmp_path / "src"
     (src / "sub").mkdir(parents=True)
     (src / "other").mkdir()
-    pdf_a = src / "sub" / "book.pdf"
-    pdf_b = src / "other" / "x.pdf"
-    pdf_a.write_bytes(b"%PDF-1.4")
-    pdf_b.write_bytes(b"%PDF-1.4")
+    pdf_a = touch_pdf(src / "sub" / "book.pdf")
+    pdf_b = touch_pdf(src / "other" / "x.pdf")
     out_dir = tmp_path / "out"
     out_dir.mkdir()
     settings = {"parallel": 1, "dpi": 96, "detector_batch_size": 1,
@@ -186,13 +161,11 @@ def test_worker_preserve_folders_layout(monkeypatch, tmp_path):
 
     def spy(pdf_path, output_dir, parallel, dpi, batch, cores, progress_cb=None, backend=None):
         calls.append((Path(output_dir), pdf_path.stem))
-        md = Path(output_dir) / pdf_path.stem / pdf_path.stem / f"{pdf_path.stem}.md"
-        md.parent.mkdir(parents=True, exist_ok=True)
-        md.write_text("# OCR\n")
+        md = write_md(output_dir, pdf_path.stem, "# OCR\n")
         return {"success": True, "path": str(md)}
 
     monkeypatch.setattr(pipeline, "run_single_pdf", spy)
-    monkeypatch.setattr(gui.ConversionWorker, "_make_epub", lambda self, md, epub: None)
+    no_gui_epubs(gui, monkeypatch)
     worker = gui.ConversionWorker([pdf_a, pdf_b], out_dir, settings)
     finished = []
     worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
@@ -202,8 +175,8 @@ def test_worker_preserve_folders_layout(monkeypatch, tmp_path):
     assert finished == [(2, 0, 0)]
     assert (out_dir / "sub", "book") in calls
     assert (out_dir / "other", "x") in calls
-    assert (out_dir / "sub" / "book" / "book" / "book.md").exists()
-    assert (out_dir / "other" / "x" / "x" / "x.md").exists()
+    assert (out_dir / "sub" / "book" / "book.md").exists()
+    assert (out_dir / "other" / "x" / "x.md").exists()
 
     # a second worker run finds the markdowns already on disk → both skipped
     worker2 = gui.ConversionWorker([pdf_a, pdf_b], out_dir, settings)

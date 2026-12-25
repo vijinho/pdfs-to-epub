@@ -6,11 +6,11 @@ keep_markdown deletion, window logic) runs for real.
 """
 
 import json
-from unittest.mock import MagicMock
 
 import pytest
+from helpers import fake_hw, no_conda, no_epubs, touch_pdf
+from helpers import settings_file as mk_settings_file
 
-import pdfs_to_epub.cli as cli
 import pdfs_to_epub.pipeline as pipeline
 from pdfs_to_epub.cli import main
 
@@ -21,40 +21,29 @@ def fake_pdf(tmp_path):
     src.mkdir()
 
     def _mk(name):
-        p = src / name
-        p.write_bytes(b"%PDF-1.4")
-        return p
+        return touch_pdf(src / name)
 
     return _mk
 
 
 @pytest.fixture
 def settings_file(tmp_path):
-    f = tmp_path / "settings.yaml"
-    f.write_text("parallel: 1\ndpi: 96\ndetector_batch_size: 1\nkeep_markdown: true\n")
-    return f
+    return mk_settings_file(tmp_path)
 
 
-def _no_conda(monkeypatch):
-    monkeypatch.setattr(cli, "_activate_conda", lambda: None)
-
-
-def _fake_hw(monkeypatch):
-    fixed = {
-        "cores": 4, "model": "test cpu", "ram_mb": 16384, "vram_mb": 8192,
-        "gpu_name": "test gpu", "gpu_vendor": "NVIDIA",
-        "parallel": 2, "detector_batch_size": 32,
-    }
-    monkeypatch.setattr(pipeline, "hardware_json", lambda: fixed)
-
-
-def _no_epubs(monkeypatch):
-    monkeypatch.setattr(cli, "_make_epub_bg", lambda md, epub, strict_epub=False: MagicMock(wait=lambda *a, **k: 0, returncode=0))
+def fake_process_factory(md, tmp_path):
+    def fake_process(pdf, source, output, *a, **k):
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# Hello\n")
+        return {"status": "converted", "rel_path": md.parent.name + ".pdf", "stem": md.parent.name,
+                "md_file": str(md), "epub_file": str(tmp_path / "book.epub"),
+                "already_converted": False}
+    return fake_process
 
 
 def test_dry_run_json_summary(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
-    _no_conda(monkeypatch)
-    _fake_hw(monkeypatch)
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
     fake_pdf("a.pdf")
     fake_pdf("b.pdf")
     rc = main(["--dry-run", "--json", "--settings", str(settings_file),
@@ -71,21 +60,14 @@ def test_dry_run_json_summary(monkeypatch, fake_pdf, settings_file, tmp_path, ca
 
 
 def test_converted_path_writes_progress_and_json(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
-    _no_conda(monkeypatch)
-    _fake_hw(monkeypatch)
-    _no_epubs(monkeypatch)
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
     fake_pdf("book.pdf")
     out_dir = tmp_path / "out"
     md = out_dir / "book" / "book.md"
 
-    def fake_process(pdf, source, output, *a, **k):
-        md.parent.mkdir(parents=True, exist_ok=True)
-        md.write_text("# Hello\n")
-        return {"status": "converted", "rel_path": "book.pdf", "stem": "book",
-                "md_file": str(md), "epub_file": str(tmp_path / "book.epub"),
-                "already_converted": False}
-
-    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process_factory(md, tmp_path))
     rc = main(["--json", "--settings", str(settings_file),
                str(tmp_path / "src"), str(out_dir)])
     out = capsys.readouterr().out
@@ -101,9 +83,9 @@ def test_converted_path_writes_progress_and_json(monkeypatch, fake_pdf, settings
 
 
 def test_failed_path_records_failure(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
-    _no_conda(monkeypatch)
-    _fake_hw(monkeypatch)
-    _no_epubs(monkeypatch)
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
     fake_pdf("broken.pdf")
 
     def fake_process(pdf, source, output, *a, **k):
@@ -123,9 +105,9 @@ def test_failed_path_records_failure(monkeypatch, fake_pdf, settings_file, tmp_p
 
 
 def test_skip_path_does_not_call_process(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
-    _no_conda(monkeypatch)
-    _fake_hw(monkeypatch)
-    _no_epubs(monkeypatch)
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
     fake_pdf("done.pdf")
     out_dir = tmp_path / "out"
 
@@ -146,46 +128,30 @@ def test_skip_path_does_not_call_process(monkeypatch, fake_pdf, settings_file, t
 
 
 def test_keep_markdown_true_keeps_files(monkeypatch, fake_pdf, tmp_path, capsys):
-    _no_conda(monkeypatch)
-    _fake_hw(monkeypatch)
-    _no_epubs(monkeypatch)
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
     fake_pdf("keep.pdf")
     out_dir = tmp_path / "out"
     md = out_dir / "keep" / "keep.md"
-    settings_f = tmp_path / "s.yaml"
-    settings_f.write_text("parallel: 1\nkeep_markdown: true\n")
+    settings_f = mk_settings_file(tmp_path, "parallel: 1\nkeep_markdown: true\n")
 
-    def fake_process(pdf, source, output, *a, **k):
-        md.parent.mkdir(parents=True, exist_ok=True)
-        md.write_text("# Keep\n")
-        return {"status": "converted", "rel_path": "keep.pdf", "stem": "keep",
-                "md_file": str(md), "epub_file": str(tmp_path / "keep.epub"),
-                "already_converted": False}
-
-    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process_factory(md, tmp_path))
     main(["--json", "--settings", str(settings_f), str(tmp_path / "src"), str(out_dir)])
     capsys.readouterr()
     assert md.exists()
 
 
 def test_keep_markdown_false_deletes_generated_files(monkeypatch, fake_pdf, tmp_path, capsys):
-    _no_conda(monkeypatch)
-    _fake_hw(monkeypatch)
-    _no_epubs(monkeypatch)
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
     fake_pdf("del.pdf")
     out_dir = tmp_path / "out"
     md = out_dir / "del" / "del.md"
-    settings_f = tmp_path / "s.yaml"
-    settings_f.write_text("parallel: 1\nkeep_markdown: false\n")
+    settings_f = mk_settings_file(tmp_path, "parallel: 1\nkeep_markdown: false\n")
 
-    def fake_process(pdf, source, output, *a, **k):
-        md.parent.mkdir(parents=True, exist_ok=True)
-        md.write_text("# Del\n")
-        return {"status": "converted", "rel_path": "del.pdf", "stem": "del",
-                "md_file": str(md), "epub_file": str(tmp_path / "del.epub"),
-                "already_converted": False}
-
-    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process_factory(md, tmp_path))
     main(["--json", "--settings", str(settings_f), str(tmp_path / "src"), str(out_dir)])
     capsys.readouterr()
     assert not md.exists()

@@ -42,6 +42,51 @@ def _default_settings_file() -> Path:
 
 SETTINGS_FILE = _default_settings_file()
 
+def _parse_int(v, lo, hi, default):
+    """Best-effort int within [lo, hi]; return default for anything else."""
+    try:
+        n = int(v)
+        if lo <= n <= hi:
+            return n
+    except Exception:
+        logger.debug('ignored exception', exc_info=True)
+    return default
+
+
+def _parse_int_loose(v):
+    """Best-effort int with no range check; None on failure."""
+    try:
+        return int(v)
+    except Exception:
+        logger.debug('ignored exception', exc_info=True)
+        return None
+
+
+def _parse_bool(v, default):
+    """Coerce a setting value to bool; strings parse as truthy/falsy tokens."""
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, str):
+        return v.strip().lower() in ("true", "yes", "1", "on")
+    return default
+
+
+def _parse_str(v, default):
+    """Coerce a setting value to a stripped string."""
+    if isinstance(v, str):
+        return v.strip()
+    return default
+
+
+def _parse_backend(v, default):
+    """Coerce an OCR backend name; unknown names fall back to the default."""
+    from .ocr import available_backends
+    name = (v or "").strip() if isinstance(v, str) else ""
+    if name in available_backends():
+        return name
+    return default
+
+
 DEFAULTS = {
     "running_hours_enabled": False,
     "start_hour": 0,
@@ -80,52 +125,23 @@ def validate_settings(raw) -> dict:
     if not isinstance(raw, dict):
         return defaults
 
-    def _int(v, lo, hi, default):
-        try:
-            n = int(v)
-            if lo <= n <= hi:
-                return n
-        except Exception:
-            logger.debug('ignored exception', exc_info=True)
-            pass
-        return default
-
-    def _bool(v, default):
-        if isinstance(v, bool):
-            return v
-        if isinstance(v, str):
-            return v.strip().lower() in ("true", "yes", "1", "on")
-        return default
-
-    def _str(v, default):
-        if isinstance(v, str):
-            return v.strip()
-        return default
-
-    def _backend(v, default):
-        from .ocr import available_backends
-        name = (v or "").strip() if isinstance(v, str) else ""
-        if name in available_backends():
-            return name
-        return default
-
     return {
-        "running_hours_enabled": _bool(raw.get("running_hours_enabled"), defaults["running_hours_enabled"]),
-        "start_hour": _int(raw.get("start_hour"), 0, 23, defaults["start_hour"]),
-        "stop_hour": _int(raw.get("stop_hour"), 0, 23, defaults["stop_hour"]),
-        "parallel": _int(raw.get("parallel"), 1, 64, defaults["parallel"]),
-        "dpi": _int(raw.get("dpi"), 50, 1200, defaults["dpi"]),
-        "detector_batch_size": _int(raw.get("detector_batch_size"), 1, 256, defaults["detector_batch_size"]),
-        "output_dir": _str(raw.get("output_dir"), ""),
-        "save_logs": _bool(raw.get("save_logs"), defaults["save_logs"]),
-        "log_file": _str(raw.get("log_file"), ""),
-        "keep_markdown": _bool(raw.get("keep_markdown"), True),
-        "strict_epub": _bool(raw.get("strict_epub"), False),
-        "preserve_folders": _bool(raw.get("preserve_folders"), False),
-        "ocr_backend": _backend(raw.get("ocr_backend"), defaults["ocr_backend"]),
+        "running_hours_enabled": _parse_bool(raw.get("running_hours_enabled"), defaults["running_hours_enabled"]),
+        "start_hour": _parse_int(raw.get("start_hour"), 0, 23, defaults["start_hour"]),
+        "stop_hour": _parse_int(raw.get("stop_hour"), 0, 23, defaults["stop_hour"]),
+        "parallel": _parse_int(raw.get("parallel"), 1, 64, defaults["parallel"]),
+        "dpi": _parse_int(raw.get("dpi"), 50, 1200, defaults["dpi"]),
+        "detector_batch_size": _parse_int(raw.get("detector_batch_size"), 1, 256, defaults["detector_batch_size"]),
+        "output_dir": _parse_str(raw.get("output_dir"), ""),
+        "save_logs": _parse_bool(raw.get("save_logs"), defaults["save_logs"]),
+        "log_file": _parse_str(raw.get("log_file"), ""),
+        "keep_markdown": _parse_bool(raw.get("keep_markdown"), True),
+        "strict_epub": _parse_bool(raw.get("strict_epub"), False),
+        "preserve_folders": _parse_bool(raw.get("preserve_folders"), False),
+        "ocr_backend": _parse_backend(raw.get("ocr_backend"), defaults["ocr_backend"]),
         "theme": raw.get("theme") if raw.get("theme") in ("dark", "light") else "dark",
-        "font_sans": _str(raw.get("font_sans"), ""),
-        "font_mono": _str(raw.get("font_mono"), ""),
+        "font_sans": _parse_str(raw.get("font_sans"), ""),
+        "font_mono": _parse_str(raw.get("font_mono"), ""),
     }
 
 
@@ -266,27 +282,13 @@ def cli_settings_json(settings_file=None) -> dict:
         logger.debug('ignored exception', exc_info=True)
         raw = {}
 
-    def _int(v):
-        try:
-            return int(v)
-        except Exception:
-            logger.debug('ignored exception', exc_info=True)
-            return None
-
-    def _bool(v, default=False):
-        if isinstance(v, bool):
-            return v
-        if isinstance(v, str):
-            return v.strip().lower() in ("true", "yes", "1", "on")
-        return default
-
     return {
-        "parallel": _int(raw.get("parallel")),
-        "dpi": _int(raw.get("dpi")),
-        "detector_batch_size": _int(raw.get("detector_batch_size")),
-        "running_hours_enabled": _bool(raw.get("running_hours_enabled"), False),
-        "start_hour": _int(raw.get("start_hour")),
-        "stop_hour": _int(raw.get("stop_hour")),
+        "parallel": _parse_int_loose(raw.get("parallel")),
+        "dpi": _parse_int_loose(raw.get("dpi")),
+        "detector_batch_size": _parse_int_loose(raw.get("detector_batch_size")),
+        "running_hours_enabled": _parse_bool(raw.get("running_hours_enabled"), False),
+        "start_hour": _parse_int_loose(raw.get("start_hour")),
+        "stop_hour": _parse_int_loose(raw.get("stop_hour")),
         "output_dir": str(raw.get("output_dir") or "").strip(),
         "ocr_backend": str(raw.get("ocr_backend") or "").strip() or "marker",
         "keep_markdown": raw.get("keep_markdown", True) if isinstance(raw.get("keep_markdown"), bool) else (str(raw.get("keep_markdown", "true")).strip().lower() not in ("false", "no", "0", "off")),

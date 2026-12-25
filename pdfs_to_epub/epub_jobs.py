@@ -30,13 +30,16 @@ class EpubJobTracker:
     """
 
     def __init__(self, kill_on_timeout: bool = False) -> None:
+        """Initialize the tracker (one entry per background job)."""
         self._kill_on_timeout = kill_on_timeout
         self._jobs: list[tuple[subprocess.Popen, object]] = []
 
     def __len__(self) -> int:
+        """Number of live (unwaited) jobs."""
         return len(self._jobs)
 
     def add(self, proc: subprocess.Popen, key: object) -> None:
+        """Register a Popen so wait_all/kill_all can track it."""
         self._jobs.append((proc, key))
 
     def kill_all(self) -> list[tuple[object, int]]:
@@ -63,6 +66,7 @@ class EpubJobTracker:
         return outcomes
 
     def wait_all(self, timeout: float = 3 * 3600) -> list[tuple[object, int]]:
+        """Wait for every tracked job; return [(key, returncode)] in insertion order."""
         outcomes: list[tuple[object, int]] = []
         for proc, key in list(self._jobs):
             self._jobs.remove((proc, key))

@@ -52,6 +52,7 @@ def _atomic_save(path: Path, data: dict) -> None:
 
 
 def _read_all(output_dir: Path) -> dict:
+    """Read the raw progress JSON; empty dicts on any failure."""
     data = load_json(Path(output_dir) / PROGRESS_FILE, default=None)
     if isinstance(data, dict):
         pdfs = data.get("pdfs") if isinstance(data.get("pdfs"), dict) else {}
@@ -122,14 +123,17 @@ class ProgressStore:
     """
 
     def __init__(self, output_dir: Path):
+        """Bind a ProgressTracker to an output dir (loads current status + failures)."""
         self.output_dir = Path(output_dir)
         self.pdfs = load_progress(self.output_dir)
         self.failures = load_failures(self.output_dir)
 
     def status(self, key: str) -> str | None:
+        """Current status of a key, or None when untracked."""
         return self.pdfs.get(key)
 
     def set(self, key: str, status: str, reason: str | None = None) -> None:
+        """Set a key's status (and failure reason); persists nothing — call save()."""
         if status not in VALID_STATUSES:
             return
         self.pdfs[key] = status
@@ -139,8 +143,10 @@ class ProgressStore:
             self.failures.pop(key, None)
 
     def save(self) -> None:
+        """Flush pending status + failures to disk."""
         with _locked_progress(self.output_dir):
             _atomic_save(self.output_dir / PROGRESS_FILE, {"pdfs": self.pdfs, "failures": self.failures})
 
     def __len__(self) -> int:
+        """Number of tracked PDFs."""
         return len(self.pdfs)

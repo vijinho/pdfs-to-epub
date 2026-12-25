@@ -167,6 +167,7 @@ class OcrStage:
     """OCR → Markdown (backend dispatch, unchanged)."""
 
     def __call__(self, ctx: StageContext) -> None:
+        """OcrStage: run OCR via the backend; raise _OcrFailed when the backend returns None."""
         base = ctx.pdf_path.stem
         mdc_dir = ctx.output_dir / base
         mdc_dir.mkdir(parents=True, exist_ok=True)
@@ -197,6 +198,7 @@ class MetadataStage:
     """Step 2 — YAML front-matter injection from PDF metadata."""
 
     def __call__(self, ctx: StageContext) -> None:
+        """MetadataStage: extract PDF metadata and inject it into the markdown front matter."""
         logger.info("Step 2: Extracting metadata...")
         metadata = extract_pdf_meta(ctx.pdf_path)
         inject_metadata(ctx.md_file, metadata)
@@ -208,6 +210,7 @@ class EpubStage:
     """Step 3 — EPUB generation (failures logged, conversion continues)."""
 
     def __call__(self, ctx: StageContext) -> None:
+        """EpubStage: generate the EPUB; failures are logged and swallowed (conversion continues)."""
         logger.info("Step 3: Generating EPUB...")
         try:
             make_epub(ctx.md_file, ctx.epub_file, use_resource_path=True)
@@ -224,6 +227,7 @@ FULL_CHAIN = (OcrStage, MetadataStage, EpubStage)
 
 def _make_ctx(pdf_path, output_dir, parallel, dpi, detector_batch_size, cpu_cores,
               backend=None, progress_cb=None, source_dir=None, explicit_output=None) -> StageContext:
+    """Build a StageContext from the caller's args (shared by run_single_pdf / run_full_pipeline)."""
     source_dir = Path(source_dir) if source_dir is not None else Path(pdf_path).parent
     if explicit_output is None:
         explicit_output = bool(output_dir)
@@ -241,6 +245,7 @@ def _make_ctx(pdf_path, output_dir, parallel, dpi, detector_batch_size, cpu_core
     )
 
 
+"""Run a chain of stages in declared order."""
 def _run_stages(ctx: StageContext, chain) -> StageContext:
     for stage_cls in chain:
         stage_cls()(ctx)
@@ -448,6 +453,8 @@ def resolve_output_dir(raw, source_dir: Path, *, explicit: bool = False) -> Path
     return out
 
 
+"""True when the path equals or nests inside a system directory."""
+
 def _is_system(path: Path) -> bool:
     if path == Path("/"):
         return True
@@ -483,6 +490,18 @@ def find_pdfs(source_dir: Path) -> list[Path]:
             if p.is_file() and p.suffix.lower() == ".pdf":
                 pdfs.append(p)
     return sorted(pdfs)
+
+
+def common_ancestor(paths):
+    """Common ancestor directory of `paths` — the source root for the preserved layout."""
+    dirs = [Path(p).resolve().parent for p in paths]
+    if not dirs:
+        return Path.cwd()
+    root = dirs[0]
+    for d in dirs[1:]:
+        while not d.is_relative_to(root):
+            root = root.parent
+    return root
 
 
 def md_path_for(output_dir: Path, source_dir: Path, pdf: Path) -> Path:

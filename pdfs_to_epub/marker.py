@@ -164,6 +164,7 @@ def run_marker_single(
         last_fraction = [0.0]
 
         def _reader_thread():
+            """Drain stdout line-by-line, emit monotonic page-progress fractions."""
             try:
                 for line in proc.stdout:
                     output_lines.append(line)
@@ -242,6 +243,7 @@ class MarkerBackend:
     name = "marker"
 
     def is_available(self) -> bool:
+        """True when marker_single is resolvable in the conda env."""
         return ensure_marker_single()
 
     def run(
@@ -256,6 +258,7 @@ class MarkerBackend:
         keep_alive: bool = True,
         progress_cb=None,
     ) -> Path | None:
+        """Run marker_single via the backend wrapper."""
         return run_marker_single(
             pdf_path,
             output_dir,

@@ -15,6 +15,13 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- refactor: shared test scaffolding in `tests/helpers.py` (touch_pdf/layout/write_md/settings_file/fake_hw/no_conda/no_epubs/load_gui_module+qapp); tests import it instead of re-defining inline
+- refactor: shared `text_utils.clean_text()` in `metadata.py` + `epub.py` (was duplicated HTML-strip/link-strip)
+- refactor: settings `_parse_int`/`_parse_bool`/`_parse_str`/`_parse_backend` hoisted module-level (was nested per-function); `cli_settings_json` keeps its loose, no-range-check behavior
+- refactor: `cli._setup_report` reuses `hardware_json()` instead of re-probing cores/RAM/VRAM/GPU
+- refactor: shared `pipeline.common_ancestor()` for the GUI's source-root computation
+- chore: docstrings on every previously-undocumented function (library + nested); rule added to AGENTS.md ("Every code block is documented") and AGENTS.md/TESTING.md (shared-code library rule)
+
 - fix: pipeline skip-check + unconverted filter now use md_path_for (B1)
 - fix: _make_ctx md_file doubled path — now output/base/stem.md, matching the marker write path (B2)
 - fix: extract_pdf_meta keeps all keys (creationdate/moddate now parse-able; front_matter_for filters) (B3)

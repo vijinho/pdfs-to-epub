@@ -2,6 +2,8 @@
 (the shared option-resolution facade)."""
 
 import pytest
+from helpers import fake_hw as _fake_hw
+from helpers import settings_file as _mk_settings_file
 
 from pdfs_to_epub.settings import (
     default_settings,
@@ -12,9 +14,7 @@ from pdfs_to_epub.settings import (
 
 @pytest.fixture
 def settings_file(tmp_path):
-    f = tmp_path / "settings.yaml"
-    f.write_text("parallel: 1\ndpi: 96\ndetector_batch_size: 1\nkeep_markdown: true\n")
-    return f
+    return _mk_settings_file(tmp_path)
 
 
 
@@ -23,11 +23,7 @@ def settings_file(tmp_path):
 def ctx_env(tmp_path, monkeypatch):
     """Shared hardware_json monkeypatch + source dir + pre-dict."""
     import pdfs_to_epub.pipeline as pipeline
-    monkeypatch.setattr(pipeline, "hardware_json", lambda: {
-        "cores": 4, "model": "cpu", "ram_mb": 16384, "vram_mb": 8192,
-        "gpu_name": "gpu", "gpu_vendor": "NVIDIA",
-        "parallel": 2, "detector_batch_size": 32,
-    })
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: _fake_hw(model="cpu", gpu_name="gpu"))
     src = tmp_path / "src"
     src.mkdir()
     pre = {"output_dir": "", "ocr_backend": "marker", "parallel": 1, "dpi": 96,

@@ -33,6 +33,26 @@ default: nothing in a plain `pytest tests/` run touches the GPU, conda env,
   real-subprocess golden test; it needs pandoc + a real fixture. Real OCR is never
   automated.
 
+## Shared test scaffolding (`tests/helpers.py`)
+
+Repeated test-side boilerplate lives in `tests/helpers.py` — import it with
+`from helpers import ...` (pytest prepends `tests/` to `sys.path`):
+
+| Helper | Use |
+|---|---|
+| `touch_pdf(path)` | write a placeholder PDF at `path` (creates parents) |
+| `layout(tmp_path, names)` | `src/` + `out/` under `tmp_path` with one placeholder PDF per name → `(src, out, [pdfs])` |
+| `write_md(out, stem, text)` | write `<out>/<stem>/<stem>.md` (the OCR write shape) and return it |
+| `settings_file(tmp_path, content)` | write `tmp_path/settings.yaml` → path |
+| `fake_hw(**overrides)` | the full `hardware_json()` dict the end-to-end tests inject |
+| `fake_backend(record)` | OCR-backend fake that writes the Markdown and records the call |
+| `no_conda(monkeypatch)` / `no_epubs(monkeypatch)` | silence CLI conda activation / background EPUB spawn |
+| `no_gui_epubs(gui, monkeypatch)` | silence pandoc spawning in the GUI worker |
+| `load_gui_module()` + `qapp()` | offscreen `pdfs-to-epub-gui.py` loader + singleton QApplication |
+
+Tests import these instead of re-defining them inline; a helper missing from
+`tests/helpers.py` that is used in 2+ test files belongs there.
+
 ## How the tests are grouped
 
 `tests/` is organized by *what kind of thing is under test*, not by module.

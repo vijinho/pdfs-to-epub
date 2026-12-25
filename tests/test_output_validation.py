@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 
 import pytest
+from helpers import touch_pdf as _touch
 
 import pdfs_to_epub.pipeline as pipeline
 from pdfs_to_epub.pipeline import (
@@ -93,7 +94,7 @@ def test_explicit_symlink_to_nonsystem_resolves(tmp_path, monkeypatch):
 def test_find_pdfs_skips_symlinked_dirs(tmp_path, caplog):
     real = tmp_path / "real"
     real.mkdir()
-    (real / "a.pdf").write_bytes(b"%PDF-1.4")
+    _touch(real / "a.pdf")
     link = tmp_path / "link"
     link.symlink_to(real)
     with caplog.at_level(logging.INFO, logger="pdfs_to_epub.pipeline"):
@@ -105,8 +106,7 @@ def test_find_pdfs_skips_symlinked_dirs(tmp_path, caplog):
 def test_find_pdfs_keeps_symlinked_files(tmp_path):
     real_dir = tmp_path / "real"
     real_dir.mkdir()
-    target = real_dir / "b.pdf"
-    target.write_bytes(b"%PDF-1.4")
+    target = _touch(real_dir / "b.pdf")
     link_file = tmp_path / "link.pdf"
     link_file.symlink_to(target)
     found = find_pdfs(tmp_path)
@@ -114,8 +114,8 @@ def test_find_pdfs_keeps_symlinked_files(tmp_path):
 
 
 def test_find_pdfs_sorted_and_case_insensitive(tmp_path):
-    (tmp_path / "b.PDF").write_bytes(b"%PDF-1.4")
-    (tmp_path / "a.pdf").write_bytes(b"%PDF-1.4")
+    _touch(tmp_path / "b.PDF")
+    _touch(tmp_path / "a.pdf")
     found = find_pdfs(tmp_path)
     assert [p.name for p in found] == ["a.pdf", "b.PDF"]
 
@@ -125,8 +125,7 @@ def test_find_pdfs_sorted_and_case_insensitive(tmp_path):
 def test_process_pdf_refuses_system_output(tmp_path):
     src = tmp_path / "src"
     src.mkdir()
-    pdf = src / "a.pdf"
-    pdf.write_bytes(b"%PDF-1.4")
+    pdf = _touch(src / "a.pdf")
     with pytest.raises(ValueError, match="system path"):
         process_pdf(pdf, src, Path("/etc"), 1, 96, 1, 1, True)
 
@@ -134,8 +133,7 @@ def test_process_pdf_refuses_system_output(tmp_path):
 def test_epub_path_default_next_to_pdf(tmp_path):
     src = tmp_path / "src"
     src.mkdir()
-    pdf = src / "a.pdf"
-    pdf.write_bytes(b"%PDF-1.4")
+    pdf = _touch(src / "a.pdf")
     out = epub_path_for(pdf, src, tmp_path / "out", explicit_output=False)
     assert out == src / "a.epub"
 
@@ -150,7 +148,7 @@ def test_cli_refuses_system_output(tmp_path, capsys):
 
     src = tmp_path / "src"
     src.mkdir()
-    (src / "a.pdf").write_bytes(b"%PDF-1.4")
+    _touch(src / "a.pdf")
     rc = main([str(src), "/etc/pdfs-to-epub-test"])
     assert rc == 1
     assert "refusing" in capsys.readouterr().err.lower()

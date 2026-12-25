@@ -7,6 +7,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from .text_utils import clean_text
+
 logger = logging.getLogger(__name__)
 
 
@@ -29,6 +31,7 @@ def sanitize_markdown(md_file: Path) -> bool:
         return False
 
     def _empty_img(m):
+        """Keep the alt text of an empty-src image (pandoc emits src='../' — RSC-007)."""
         alt = m.group(1).strip()
         return f"*{alt}*" if alt else ""
 
@@ -39,15 +42,15 @@ def sanitize_markdown(md_file: Path) -> bool:
     # HTML span or markdown link inside the title is rendered by pandoc as
     # an empty span in nav.xhtml and as a duplicate page-anchor id (RSC-005).
     def _clean_fm(m):
+        """Drop empty scalar keys and strip OCR markup from the front-matter title."""
         header, body, footer = m.group(1), m.group(2), m.group(3)
 
         def _clean_title(line):
+            """Strip OCR markup from the front-matter title value (HTML tags + markdown links)."""
             hm = re.match(r'^(title:)\s*(.*)$', line)
             if not hm:
                 return line
-            v = re.sub(r"<[^>]+>", "", hm.group(2))            # HTML tags → drop
-            v = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", v)  # [text](url) → text
-            v = v.strip()
+            v = clean_text(hm.group(2))
             if not v:
                 return ""
             return f"{hm.group(1)} {v}"
@@ -148,6 +151,7 @@ def make_epub(
     # with backoff. Deterministic failures (timeout, pandoc missing, invalid
     # input) are not retried.
     def _classify(text):
+        """Classify a line: image, heading, page-anchor, text (for the heading-fix pass)."""
         t = text.lower()
         if "not found" in t or "not installed" in t or "invalid" in t or "usage" in t or ("cannot" in t and "resource" not in t):
             return "deterministic"
@@ -159,6 +163,7 @@ def make_epub(
     seen = set()
 
     def _add_output(text):
+        """Append the epub-resource-path include lines to the document body."""
         for line in text.strip().split("\n"):
             line = line.strip()
             if not line or line in seen:

@@ -28,6 +28,8 @@ When a commit addresses a roadmap item, **tick its box (`- [x]`) and remove the 
 
 ## Conventions
 
+- **Repeated code blocks live in a shared library.** Never copy-paste the same logic into two files. Production reuse → a module in `pdfs_to_epub/` (e.g. `text_utils.py`, `epub_jobs.py`, `hardware.py`); test reuse → `tests/helpers.py` (shared fixtures: `touch_pdf`, `layout`, `write_md`, `settings_file`, `fake_hw`, `no_conda`/`no_epubs`/`no_gui_epubs`, `load_gui_module()` + `qapp()`). If two files reach for the same block, that block is a candidate for the library in the same commit.
+- **Every code block is documented.** Every function and class — top-level and nested — carries a docstring (one line is fine). No empty docstrings; the docstring says *what* and, where the *why* isn't obvious, *why*. `ruff` does not check this; it is a review rule.
 - **Parallel processing.** `--parallel` is the inference-worker count inside marker_single (Surya), not cross-PDF parallelism — PDFs are processed serially by design (OCR is GPU-bound). Never add a cross-PDF `--parallel`; if needed, add a separate `--jobs` flag.
 - **Comments** document why, not what. Every working block of code committed must carry a docstring or comment; otherwise the commit is not complete.
 - Do not add dependencies beyond what's needed.

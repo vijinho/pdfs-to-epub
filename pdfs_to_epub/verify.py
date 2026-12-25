@@ -43,10 +43,12 @@ PLATFORM_RESTORE = {
 
 
 def _now_iso() -> str:
+    """UTC timestamp in the lockfile format."""
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
 def _pkg_version(name: str) -> str | None:
+    """Installed dist version for `name`, or None when not installed."""
     try:
         return importlib_metadata.version(name)
     except Exception:
@@ -54,10 +56,12 @@ def _pkg_version(name: str) -> str | None:
 
 
 def _which(name: str) -> str | None:
+    """PATH lookup for `name`, or None when missing."""
     return shutil.which(name)
 
 
 def _pandoc_version(path: str | None) -> str | None:
+    """`pandoc --version` first line, or None on failure."""
     if not path:
         return None
     try:
@@ -71,6 +75,7 @@ def _pandoc_version(path: str | None) -> str | None:
 
 
 def _epubcheck_version(path: str | None) -> str | None:
+    """`epubcheck --version` first line, or None on failure."""
     if not path:
         return None
     try:
@@ -143,11 +148,13 @@ def write_lock(path: Path, data: dict) -> None:
 
 
 def _get_tool(data: dict, key: str) -> dict:
+    """Fetch a tool dict from a lock/live entry, tolerating missing keys."""
     value = data.get(key)
     return value if isinstance(value, dict) else ({"value": value} if value is not None else {})
 
 
 def _tool_version(tool: dict) -> str | None:
+    """Extract the version string from a tool dict."""
     for key in ("version", "value"):
         if tool.get(key):
             return str(tool[key])
@@ -159,6 +166,7 @@ def diff_environment(lock: dict, live: dict) -> list[dict]:
     mismatches: list[dict] = []
 
     def _compare(key: str, locked: dict, live_tool: dict, kind: str) -> None:
+        """Record one tool's match/mismatch."""
         if key == "conda_env":
             l_val = locked.get("value")
             v_val = live_tool.get("value")

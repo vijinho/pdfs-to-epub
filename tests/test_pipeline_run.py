@@ -4,34 +4,21 @@ run_full_pipeline / run_single_pdf are monkeypatched out (subprocess OCR);
 the counting/skip logic — the part that's actually ours — runs for real.
 """
 
-
 import pytest
+from helpers import layout as _layout
+from helpers import write_md
 
 import pdfs_to_epub.pipeline as pipeline
 
 
 @pytest.fixture
 def layout(tmp_path):
-    src = tmp_path / "src"
-    src.mkdir()
-    out = tmp_path / "out"
-    out.mkdir()
-    (src / "a.pdf").write_bytes(b"%PDF")
-    (src / "b.pdf").write_bytes(b"%PDF")
-    (src / "c.PDF").write_bytes(b"%PDF")  # case-insensitive match
-    return src, out
-
-
-def _md(out, stem):
-    md = out / stem / f"{stem}.md"
-    md.parent.mkdir(parents=True, exist_ok=True)
-    md.write_text("# done\n")
-    return md
+    return _layout(tmp_path, ("a.pdf", "b.pdf", "c.PDF"))
 
 
 def test_counts_converted_failed_and_skipped(monkeypatch, layout):
-    src, out = layout
-    _md(out, "a")  # already converted
+    src, out, pdfs = layout
+    write_md(out, "a")  # already converted
     calls = []
 
     def fake_full(pdf, output_dir, parallel, dpi, batch, cores, pipeline_name):
@@ -47,10 +34,10 @@ def test_counts_converted_failed_and_skipped(monkeypatch, layout):
 
 
 def test_all_skipped_returns_early(monkeypatch, layout):
-    src, out = layout
-    _md(out, "a")
-    _md(out, "b")
-    _md(out, "c")
+    src, out, pdfs = layout
+    write_md(out, "a")
+    write_md(out, "b")
+    write_md(out, "c")
 
     def boom(*a, **k):
         raise AssertionError("must not process already-converted PDFs")
@@ -77,7 +64,7 @@ def test_no_pdfs_returns_empty(monkeypatch, tmp_path):
 
 
 def test_ocr_only_pipeline_uses_single_path(monkeypatch, layout):
-    src, out = layout
+    src, out, pdfs = layout
     (src / "b.pdf").unlink()
     (src / "c.PDF").unlink()
     single = []

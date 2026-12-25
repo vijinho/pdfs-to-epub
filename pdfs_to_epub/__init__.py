@@ -59,6 +59,7 @@ __all__ = [
 def __getattr__(name):
     # Lazy imports so `python3 -m pdfs_to_epub.pipeline` / `python3 -m pdfs_to_epub.epub` do not
     # re-execute the module (which would trigger a RuntimeWarning)
+    """Lazily re-export pipeline/epub/metadata without importing them eagerly (import-time avoidance)."""
     if name == "run_pipeline":
         from . import pipeline
         return getattr(pipeline, name)

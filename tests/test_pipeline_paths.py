@@ -5,12 +5,9 @@ OCR/subprocess-bound functions are stubbed in test_pipeline_stub.py.
 
 from pathlib import Path
 
+from helpers import touch_pdf as _touch
+
 from pdfs_to_epub.pipeline import epub_path_for, find_pdfs, md_path_for, process_pdf
-
-
-def _touch(path):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"%PDF-1.4")
 
 
 def test_find_pdfs_recursive_sorted(tmp_path):

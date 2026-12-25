@@ -80,29 +80,26 @@ def _activate_conda() -> None:
 
 def _setup_report() -> dict:
     """Probe the environment and return a report dict (B3: setup/doctor)."""
-    from .hardware import (
-        detect_cpu_cores,
-        detect_gpu_vendor_and_name,
-        detect_ram_mb,
-        detect_vram_mb,
-    )
+    from .pipeline import hardware_json
     from .platform import detect_platform
 
     hw = {}
     try:
-        _, gpu = detect_gpu_vendor_and_name()
-        hw = {"cores": detect_cpu_cores(), "ram_mb": detect_ram_mb(), "vram_mb": detect_vram_mb(), "gpu": gpu}
+        dj = hardware_json()
+        hw = {"cores": dj["cores"], "ram_mb": dj["ram_mb"], "vram_mb": dj["vram_mb"], "gpu": dj["gpu_name"]}
     except Exception:
         logger.debug("hardware probe failed", exc_info=True)
 
     tools = []
 
     def _check(name, required, hint, cmd=None):
+        """Record one tool's presence (or absence) in the tools list."""
         path = shutil.which(cmd or name)
         tools.append({"tool": name, "required": required, "status": "ok" if path else "missing",
                       "path": path, "hint": hint})
 
     def _check_marker():
+        """Record marker_single's presence via the conda-env resolution."""
         from .marker import marker_single_path
         path = marker_single_path()
         tools.append({"tool": "marker_single", "required": True,
@@ -136,6 +133,7 @@ def _setup_report() -> dict:
 
 
 def _print_setup_report(report: dict) -> None:
+    """Human-readable setup/doctor report (platform, python, hw, tools)."""
     print(f"Platform:  {report['platform']}")
     print(f"Python:    {report['python']}")
     if report.get("cores"):
@@ -191,6 +189,7 @@ def _interruptible_sleep(wait_secs: int) -> None:
     """Sleep in short intervals, honoring SIGINT/SIGTERM so Ctrl-C exits promptly."""
     global _stop_requested
     def _handler(sig, frame):
+        """Flag stop requested while the user waits out a --window interval."""
         global _stop_requested
         _stop_requested = True
     old_int = signal.signal(signal.SIGINT, _handler)
@@ -212,6 +211,7 @@ def _make_epub_bg(md_file: Path, epub_file: Path, strict_epub: bool = False) -> 
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Entry point: parse args, run the pipeline, report results (exit 0/1/2)."""
     parser = argparse.ArgumentParser(
         description="Convert PDFs to Markdown + EPUB3 books.",
         epilog="Example: pdfs-to-epub --window economy7 /path/to/pdfs ./output",
@@ -329,6 +329,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # When --json, suppress human-readable output (warnings still go to stderr)
     def _print(*a, **kw):
+        """Printer silenced when --json is requested (warnings keep going to stderr)."""
         if not args.json:
             print(*a, **kw)
 

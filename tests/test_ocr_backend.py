@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from helpers import touch_pdf as _touch
 
 from pdfs_to_epub.ocr import (
     _BACKENDS,
@@ -67,8 +68,7 @@ def test_pipeline_dispatches_through_backend(tmp_path):
 
     src = tmp_path / "src"
     src.mkdir()
-    pdf = src / "book.pdf"
-    pdf.write_bytes(b"%PDF-1.4")
+    pdf = _touch(src / "book.pdf")
     out = tmp_path / "out"
     out.mkdir()
 
@@ -88,8 +88,7 @@ def test_pipeline_dispatches_by_name_string(tmp_path):
     try:
         src = tmp_path / "src"
         src.mkdir()
-        pdf = src / "doc.pdf"
-        pdf.write_bytes(b"%PDF-1.4")
+        pdf = _touch(src / "doc.pdf")
         out = tmp_path / "out"
         out.mkdir()
         result = run_single_pdf(pdf, out, 1, 96, 1, 1, backend="fake")
@@ -105,8 +104,7 @@ def test_process_pdf_dispatches_through_backend(tmp_path):
     try:
         src = tmp_path / "src"
         src.mkdir()
-        pdf = src / "doc.pdf"
-        pdf.write_bytes(b"%PDF-1.4")
+        pdf = _touch(src / "doc.pdf")
         out = tmp_path / "out"
         out.mkdir()
         result = process_pdf(

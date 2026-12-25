@@ -15,6 +15,7 @@ from pdfs_to_epub.metadata import front_matter_for
 
 
 def main():
+    """CLI: print the PDF metadata as JSON on stdout."""
     if len(sys.argv) < 2:
         print("Usage: extract_pdf_meta.py <pdf>", file=sys.stderr)
         sys.exit(2)
