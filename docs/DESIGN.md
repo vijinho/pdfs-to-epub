@@ -44,7 +44,7 @@ PDFs are processed **serially** to keep GPU memory predictable.
 
 | Aspect | CLI | GUI |
 |--------|-----|-----|
-| Output layout | Markdown `<output>/<subdir>/<base>/<base>.md` (or `<source>/output/...` default); EPUB next to Markdown (explicit output) or next to source PDF (default). Skip-check + `unconverted` filter currently compute `<output>/<stem>/<stem>/<stem>.md` (doubled) — BUG B1 | Markdown `<output>/<base>/<base>/<base>.md` (flattened, doubled-stem); EPUB next to source PDF (explicit output: the output folder) |
+| Output layout | Markdown `<output>/<rel>/<base>/<base>.md` (or `<source>/output/...` default); EPUB next to Markdown (explicit output) or next to source PDF (default). Skip-check + `unconverted` filter compute the same `<output>/<rel>/<stem>/<stem>.md` via `md_path_for` | Markdown `<output>/<base>/<base>.md` (flat — single stem) or `<output>/<rel>/<base>/<base>.md` (preserve_folders); EPUB next to Markdown (explicit output) or next to source PDF (default) |
 | EPUB job | Background process | Background process (worker thread) |
 | Window pause | `wait_for_window` sleeps until the window next opens | Warning dialog (no sleep) |
 | Crash-resume | `.progress.json` per output folder | Same file, same rule |
@@ -174,7 +174,7 @@ compute md_file = output_dir / base / base.md
 compute epub_file = <folder of the PDF> / base.epub
   (or: output_dir / base / base.epub if an explicit output folder is given)
   # CLI: md_file = output_dir / <rel subfolders> / base / base.md (preserves source subfolders)
-  # GUI: md_file = output_dir / base / base / base.md (flattened, nested twice)
+  # GUI: md_file = output_dir / <rel> / base / base.md (single-stem flat layout or preserved subfolder)
 
 if Markdown file exists:
   skip count += 1
@@ -234,7 +234,7 @@ CLI (preserves source subfolders):
 <source_dir>/output/book/book.md (intermediate)
 ```
 
-GUI (flattened — no subfolder preservation): `<output_dir>/<base>/<base>/<base>.md`; EPUB next to source PDF (explicit output: `<output_dir>/<base>/<base>.epub`).
+GUI (flat — no subfolder preservation): `<output_dir>/<base>/<base>.md`; EPUB next to source PDF (explicit output: `<output_dir>/<base>/<base>.epub`). GUI (preserve_folders): `<output_dir>/<rel>/<base>/<base>.md` — `<rel>` is the source-relative subfolder, mirroring the CLI.
 
 ### CLI-specific design (`pdfs_to_epub/cli.py`)
 
@@ -382,8 +382,8 @@ for each PDF (indexed):
   if cancelled: break
   emit file_started(filename, index+1)
   base = the PDF's filename without extension
-  out_dir = output_dir / base                # the GUI FLATTENS subfolders
-  md_file = out_dir / base / "<base>.md"     # nested twice: <output>/<base>/<base>/<base>.md
+  out_dir = output_dir / base                # the GUI FLATTENS subfolders (or output_dir / rel when preserve_folders)
+  md_file = out_dir / base / "<base>.md"     # <output>/<base>/<base>.md (flat) or <output>/<rel>/<base>/<base>.md
   epub_file = the PDF's folder / "<base>.epub"  # next to source PDF (explicit output: output folder)
 
   if Markdown file exists:

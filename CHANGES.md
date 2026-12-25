@@ -38,6 +38,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - fix: launch-gui.bat resolves script dir via %~dp0 + env python (B22)
 - feat: progress writes are single locked+atomic (flock + tmp rename) (A6)
 - feat: launchers exec the env python explicitly (A10)
+- feat: GUI flat-mode md_path_for routes through md_path_for (single-stem layout) (A1)
 
 ## v1.6.0 — tagged v1.6.0 (stable branch) (2026-12-24)
 

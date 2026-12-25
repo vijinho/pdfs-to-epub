@@ -11,7 +11,6 @@ Separation from `BUGS.md`: ROADMAP.md = improvements with no confirmed defect (t
 
 ## A. Correctness & reliability (from 2026-12-24 code review)
 
-- [ ] 1. (3/10) Single source of truth for output layout — make the CLI skip-check, `unconverted` filter, `_make_ctx`, and the GUI's `_md_path_for`/`_epub_path_for` all derive from `md_path_for`/`epub_path_for` (fixes B1/B2/B10, B20). Decision (2026-12-25): pipeline.py + stage chain + GUI all call md_path_for/epub_path_for; delete duplicate local layout logic.
 - [ ] 2. (2/10) Fix `process_batch` chunk math — `math.ceil(len/workers)` per_worker or process sequentially; never drop PDFs (B5). Decision (2026-12-25): math.ceil per_worker + bounds-check per chunk.
 - [ ] 3. (3/10) Route CLI auto-defaults through `hardware.auto_parallel()` / `auto_batch_size()` (fixes B8; `pipeline.py` currently uses `vram_mb // 2` / `// 32`, and `cli.py` main() overrides with 4/64). Decision (2026-12-25): pipeline.py + cli.py main use hardware helpers; defaults 0=auto.
 - [ ] 4. (3/10) Preserve CreationDate/ModDate end-to-end — keep those keys in `extract_pdf_meta`, and have `inject_metadata`/`front_matter_for` reuse `parse_pdf_date` (B3, B9). Decision (2026-12-25): extract_pdf_meta keeps all keys; front_matter_for/inject_metadata filter + reuse parse_pdf_date.
@@ -26,5 +25,4 @@ Separation from `BUGS.md`: ROADMAP.md = improvements with no confirmed defect (t
 
 ## F. Out of scope (by design)
 
-- [ ] 1. (8/10) Non-PDF inputs (e.g. DOCX, images) — keep out of scope (no action) — the pipeline is PDF-only. Decision (2026-12-25): no action (by design).
 - [ ] 2. (8/10) Non-EPUB3 output formats — keep out of scope (no action) — EPUB3 is the only deliverable. Decision (2026-12-25): no action (by design).

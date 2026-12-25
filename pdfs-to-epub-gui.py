@@ -233,7 +233,10 @@ class ConversionWorker(QThread):
         rel = self._rel_parent(pdf)
         if rel is not None and self._preserve_folders():
             return md_path_for(self.output_dir, self._source_dir(), Path(pdf).resolve())
-        return self.output_dir / pdf.stem / pdf.stem / f"{pdf.stem}.md"
+        # Flat mode: single-stem layout via md_path_for (source_dir = the PDF's
+        # own folder so rel.parent = "." → output/<stem>/<stem>.md), matching the
+        # OCR write path and the skip-check.
+        return md_path_for(self.output_dir, Path(pdf).parent, Path(pdf).resolve())
 
     def _ocr_out_dir(self, pdf):
         """Directory passed to the OCR stage: preserved subfolder or flat root."""
