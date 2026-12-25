@@ -356,11 +356,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.parallel is not None:
         overrides["parallel"] = args.parallel
     elif env_parallel:
-        overrides["parallel"] = int(env_parallel)
+        try:
+            overrides["parallel"] = int(env_parallel)
+        except ValueError:
+            print(f"Warning: ignoring invalid SURYA_INFERENCE_PARALLEL={env_parallel!r} — using auto", file=sys.stderr)
     if args.detector_batch_size is not None:
         overrides["detector_batch_size"] = args.detector_batch_size
     elif env_batch:
-        overrides["detector_batch_size"] = int(env_batch)
+        try:
+            overrides["detector_batch_size"] = int(env_batch)
+        except ValueError:
+            print(f"Warning: ignoring invalid DETECTOR_BATCH_SIZE={env_batch!r} — using auto", file=sys.stderr)
     if args.dpi is not None:
         overrides["dpi"] = args.dpi
     if args.ocr_backend:
