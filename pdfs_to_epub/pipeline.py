@@ -218,8 +218,11 @@ FULL_CHAIN = (OcrStage, MetadataStage, EpubStage)
 
 
 def _make_ctx(pdf_path, output_dir, parallel, dpi, detector_batch_size, cpu_cores,
-              backend=None, progress_cb=None) -> StageContext:
+              backend=None, progress_cb=None, source_dir=None, explicit_output=None) -> StageContext:
     base = pdf_path.stem
+    source_dir = Path(source_dir) if source_dir is not None else Path(pdf_path).parent
+    if explicit_output is None:
+        explicit_output = bool(output_dir)
     return StageContext(
         pdf_path=pdf_path,
         output_dir=output_dir,
@@ -229,8 +232,8 @@ def _make_ctx(pdf_path, output_dir, parallel, dpi, detector_batch_size, cpu_core
         cpu_cores=cpu_cores,
         backend=backend,
         progress_cb=progress_cb,
-        md_file=output_dir / base / f"{base}.md",
-        epub_file=pdf_path.parent / base / f"{base}.epub",
+        md_file=md_path_for(output_dir, source_dir, pdf_path),
+        epub_file=epub_path_for(pdf_path, source_dir, output_dir, explicit_output),
     )
 
 

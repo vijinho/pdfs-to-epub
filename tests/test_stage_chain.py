@@ -87,7 +87,7 @@ def test_run_full_pipeline_full_shape_and_order(tmp_path, monkeypatch):
     assert result["md_file"] == "book/book.md"
     assert result["epub_file"] == "book.epub"
     assert record == ["ocr", "meta", "inject", "epub"]
-    assert (pdf.parent / "book" / "book.epub").exists()
+    assert (out / "book" / "book.epub").exists()
 
 
 def test_run_full_pipeline_ocr_failure_skips_metadata_and_epub(tmp_path, monkeypatch):
