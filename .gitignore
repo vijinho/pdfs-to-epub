@@ -2,7 +2,6 @@ output/
 samples/*.pdf
 settings.yaml
 __pycache__/
-BUGS.md
 REFACTORING.md
 samples/output/
 samples/*.epub
