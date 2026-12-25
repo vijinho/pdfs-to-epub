@@ -134,23 +134,9 @@ pdfs-to-epub --parallel 4 --detector-batch-size 32 --dpi 120 /path/to/pdfs
 python3 -m pytest tests/    # with the markerpdf conda env active
 ```
 
-Full guide — suite layout, the three layers (pure-logic real tests / end-to-end
-with OCR monkeypatched / integration-gated golden / skip-stubs), the coverage gate,
-and the rules: [docs/TESTING.md](docs/TESTING.md).
-
-`tests/` covers the pure-logic library modules and, with the OCR subprocess
-monkeypatched out, the main programs: CLI `main()` (dry-run JSON, converted/failed/skipped,
-keep-markdown, progress-file bookkeeping), GUI `ConversionWorker` (skip/done/failed loop,
-signals, resume), `pipeline.run_pipeline` (counting/early-skip).
-
-Not testable this way: the real OCR run — `marker_single` needs the markerpdf env and a GPU.
-The `integration` marker (`pytest -m integration`) is registered but intentionally empty.
-Verify real conversions manually via `--dry-run --json` plus a small sample run.
-
-The stubs (`pytest.skip` with a reason) cover the pure-OCR/subprocess/GPU-bound
-helpers (`marker`, `epub`, pipeline orchestration, CLI main, hardware probes,
-`extract_pdf_meta`). See [AGENTS.md](AGENTS.md)
-("Tests") for the rules — every library function must have at least a stub.
+Full guide — what the suite covers, the four layers (pure-logic real tests /
+end-to-end with OCR monkeypatched / integration-gated golden / skip-stubs),
+the coverage gate, and the rules: [docs/TESTING.md](docs/TESTING.md).
 
 ## Environment variables
 
@@ -181,22 +167,21 @@ The GUI additionally loads the bundled OFL fonts (Sora + Intel One Mono) at star
 ## Project structure
 
 ```
-pdfs-to-epub.sh      Thin Bash shim — conda activation + calls the console script
+pdfs-to-epub.sh      Thin Bash shim — conda activation + console script
 pdfs-to-epub-gui.py  Desktop GUI (PySide6)
-launch-gui.sh        Bash wrapper to launch the GUI
-pdfs_to_epub/        Installable package (CLI and GUI both use it): pipeline (orchestration), cli (CLI main), marker/epub (OCR/EPUB backends), ocr (backend abstraction),
-                     window_hours + epub_jobs (shared window math + background job spawn/tracker), settings, metadata, hardware, platform (OS dispatch), progress,
-                     conda, verify, eta, json_utils, cleanup (intermediary-Markdown deletion), extract_pdf_meta (standalone helper)
+launch-gui.sh        Bash wrapper for the GUI (.command/.bat variants too)
+pdfs_to_epub/        Installable package — pipeline (orchestration) + cli (main) +
+                     marker/epub (backends) + ocr (registry) + window_hours +
+                     epub_jobs + settings + metadata + hardware + platform +
+                     progress + conda + verify + eta + json_utils + cleanup +
+                     extract_pdf_meta (standalone helper)
 pyproject.toml       Package metadata + console script (`pdfs-to-epub`)
-assets/fonts/        Bundled OFL 1.1 fonts (Sora + Intel One Mono, Regular + Bold) with OFL.txt — loaded via QFontDatabase at startup
-docs/                User guide, design reference, roadmap, GUI images
+assets/fonts/        Bundled OFL 1.1 fonts (Sora + Intel One Mono, Reg+Bold) + OFL.txt
+docs/                USER-GUIDE.md, DESIGN.md, TESTING.md, roadmap, GUI images
 samples/             Sample PDFs (gitignored)
 output/              Default output folder (gitignored)
-README.md            User docs
-AGENTS.md            Guidance for coding agents
-CONTRIBUTING.md      Contribution guidelines
+README.md / AGENTS.md / CONTRIBUTING.md / CHANGES.md / BUGS.md / docs/
 LICENSE              MIT
-.gitignore           Ignores output/, samples/*.pdf, samples/output/, settings.yaml, build/, *.egg-info/, dist/, *.log
 ```
 
 ## Git workflow

@@ -102,7 +102,6 @@ default → next to the source PDF.
 
 ## Logs
 
-The GUI can save a timestamped log file
-(`<output>/pdfs-to-epub-<YYYY-MM-DD-HHMMSS>.log` or a custom path) per run.
-The CLI prints progress lines and warnings to stderr (stdout stays clean for
-`jq` with `--json`).
+The GUI can save a timestamped log file (`<output>/pdfs-to-epub-<YYYY-MM-DD-HHMMSS>.log`
+or a custom path) per run. The CLI prints progress/warnings to stderr (stdout stays
+clean for `jq` with `--json`).

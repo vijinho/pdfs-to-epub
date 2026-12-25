@@ -23,19 +23,15 @@ Read the **Overview** first; the **Appendix** carries the full detail.
 
 ```
 Start
-  → read the command-line arguments (or launch the GUI)
-  → activate the conda environment (marker backend only — if the engine is not already available)
-  → detect the hardware (CPU / RAM / GPU) and fill in sensible defaults
-  → check the requirements (print yes/no for each dependency)
-  → resolve the source folder and the output folder
+  → read the CLI arguments (or launch the GUI)
+  → activate the conda environment (if not already in markerpdf)
+  → detect hardware → fill in defaults
+  → requirements check (yes/no per dependency)
+  → resolve source + output folder
   → for each PDF, in sorted order:
-        if the Markdown file already exists:
-          skip the OCR (but the CLI still rebuilds the EPUB)
-        else:
-          run the selected OCR backend       (OCR → Markdown)
-          inject the PDF metadata    (YAML front matter)
-          build the EPUB
-  → print a summary
+      if Markdown exists: skip OCR (CLI still rebuilds the EPUB; GUI skips entirely)
+      else: OCR → Markdown → inject metadata → build EPUB
+  → print summary
 ```
 
 PDFs are processed **serially** to keep GPU memory predictable.
@@ -476,89 +472,35 @@ CLI option > environment variable > `settings.yaml` > auto-detection. The defaul
 - **Duplicate handling:** resolved paths are checked against existing entries.
 - **Delete key:** removes the selected file(s) from the list.
 
-**Fonts (sans / mono):**
-Two font families are configurable: a variable-width sans (UI text) and a
-fixed-width mono (log console).
-- Bundled OFL 1.1 fonts ship in `assets/fonts/`: Sora (regular + bold) and
-  Intel One Mono (regular + bold), with `OFL.txt` (license + attribution).
-  They are loaded at startup via `QFontDatabase.addApplicationFont`, so they
-  work regardless of system availability.
-- Defaults: `font_sans = Sora`, `font_mono = Intel One Mono`. If a family is
-  somehow unavailable, the app silently falls back to the platform `Sans` /
-  `Monospace` (same tolerance as the other settings).
-- Settings dialog: combo for each family (system + bundled families, sorted,
-  resolved default first) with a live preview label each (`PDF → EPUB
-  Converter 0123456789`). Changing the combos updates the preview live;
-  saving applies immediately (same pattern as the theme toggle) and persists
-  `font_sans` / `font_mono` to `settings.yaml`.
-- Applied: `QApplication.setFont(QFont(sans, 10))` at startup; explicit-font
-  widgets keep their sizes/weights and only swap family (title 20pt bold,
-  drop label 13pt bold, Convert button 12pt bold); log console swaps to the
-  mono family (9pt).
+**Fonts (sans / mono):** two configurable families — variable-width sans (UI)
+and fixed-width mono (log console).
+- Bundled OFL 1.1 fonts ship in `assets/fonts/`: Sora + Intel One Mono (regular +
+  bold) with `OFL.txt`; loaded at startup via `QFontDatabase.addApplicationFont`,
+  so they work regardless of system availability.
+- Defaults: `font_sans = Sora`, `font_mono = Intel One Mono`. Unavailable family
+  → silent fallback to platform `Sans` / `Monospace`.
+- Settings dialog: combo per family (system + bundled, sorted, default first) with
+  a live preview label (`PDF → EPUB Converter 0123456789`); saving applies
+  immediately + persists.
+- Applied: `QApplication.setFont(QFont(sans, 10))` at startup; explicit-font widgets
+  keep size/weight and only swap family (title 20pt bold, drop label 13pt bold,
+  Convert 12pt bold); log console swaps to mono (9pt).
 
-**Themes (dark / light):**
-A custom stylesheet is applied to the whole window; two themes are available: `dark` (default) and `light`.
-- Both themes are built from a single color dict (`THEMES` in `pdfs-to-epub-gui.py`); a `build_qss(theme)` function renders the app-level stylesheet.
-- Inline styles (info bar, drop zone, drop label, current-file label, log console) are registered as theme-aware widgets and re-applied on theme change.
-- A toggle button in the header (`☀ Light` in dark, `🌙 Dark` in light) flips the theme immediately and persists `theme` to `settings.yaml` on toggle.
-- Dark (default): main window/text area `#2b2b2b` with `#e8e8e8` text; progress bar dark bg with green fill; selected list items dark green with light text.
-- Light: `#f3f3f3` bg with `#1e1e1e` text; white inputs/list surface; selected items `#cde6cd`; muted text `#666`; log console `#fafafa`.
+**Themes (dark / light):** custom stylesheet on the whole window; `dark` (default) and `light`.
+- Built from a single color dict (`THEMES` in `pdfs-to-epub-gui.py`); `build_qss(theme)` renders the app-level stylesheet.
+- Inline styles (info bar, drop zone, drop label, current-file label, log console) are theme-aware widgets, re-applied on change.
+- Header toggle (`☀ Light` / `🌙 Dark`) flips immediately + persists `theme` to `settings.yaml`.
+- Dark: `#2b2b2b` bg/`#e8e8e8` text; progress bar green fill; selected items dark green. Light: `#f3f3f3` bg/`#1e1e1e` text; white inputs; selected `#cde6cd`; log console `#fafafa`.
 
-This keeps colors consistent across all widgets in either theme.
-
-**Log handling:**
-
-| Setting | Behavior |
-|---------|----------|
-| "Save logs to a file" | Checked |
-| Log file | `<source>/pdfs-to-epub-<YYYY-MM-DD-HHMMSS>.log` or user-specified (timestamp appended before the extension) |
-| Each log line | Appended to the file |
-
-The log console updates live via signals from the worker; the file is written asynchronously to avoid blocking the UI thread.
+**Log handling:** "Save logs to a file" (checkbox) + "Log file" (text + Browse).
+Timestamped name — `<source>/pdfs-to-epub-<YYYY-MM-DD-HHMMSS>.log` — timestamp
+appended before the extension; each log line appended. The log console updates
+live via signals from the worker; the file is written asynchronously so the UI thread
+never blocks on it.
 
 ### Testing
 
-`pytest tests/` is green before any `pdfs_to_epub/` change commits.
-
-- **Real tests** cover the pure-logic modules: `settings.py` (validation /
-  clamping / fallbacks / round-trip / cli json), `json_utils.py` (load / save /
-  emit), `progress.py` (status filtering, round-trips, invalid-status
-  rejection), `hardware.py` (auto_parallel / auto_batch_size thresholds —
-  the machine-probes are stubs), `metadata.py` (front-matter injection,
-  heading fallback, idempotence, control-char stripping, sidecars),
-  `pipeline.py` pure path/orchestration logic (`find_pdfs` / `md_path_for` /
-  `epub_path_for` / dry-run + already-converted paths).
-- **Stubs** (`pytest.skip("<reason>")` — never a bare `pass`) exist for the
-  GPU/subprocess/machine-dependent functions: `marker.py` OCR orchestration,
-  `epub.py` pandoc invocation, `pipeline.py` `run_pipeline` / `run_single_pdf` /
-  `run_full_pipeline` / `cli_main` / `hardware_json`, `cli.py` main / conda /
-  window-wait / background EPUB / `_version`, `window_hours.py` / `epub_jobs.py` / `conda.ensure_marker_env` shared facade, `hardware.py` machine probes,
-  `metadata.extract_pdf_meta`, `extract_pdf_meta.py` main.
-- `pyproject.toml` carries `[tool.pytest.ini_options]` (`testpaths = ["tests"]`);
-  `dev` extra holds `pytest>=8.0`.
-- AGENTS.md "Tests" section is the rule: every library function must have at
-  least a stub; pure-logic functions must be real tests.
-
-### Main-program integration tests
-
-With the OCR subprocess monkeypatched out, the whole main programs are
-exercised end-to-end (via real `main()` / `ConversionWorker.run()` /
-`run_pipeline()` calls):
-
-- `tests/test_cli_integration.py` — argparse + settings + `--json` summary,
-  converted / failed / skipped paths, `.progress.json` bookkeeping,
-  keep_markdown deletion (both settings), conda-activation and EPUB-spawn
-  stubbed.
-- `tests/test_gui_worker.py` — real `ConversionWorker` (QThread) with
-  `run_single_pdf` monkeypatched: skip/done/failed bookkeeping, signal
-  emission, resume from `.progress.json`.
-- `tests/test_pipeline_run.py` — real `run_pipeline`: total/converted/skipped/
-  failed counting, the all-skipped early return, the no-PDFs path, the
-  `ocr-only` single-PDF route.
-
-Limit (documented, intentional): there is no automated test of real OCR —
-`marker_single` requires the markerpdf env + a GPU and would take minutes
-per fixture. A `integration` pytest marker (`pytest -m integration`) is
-registered for such tests; it is unpopulated by design. Real conversions are
-verified manually (`--dry-run --json` for the CLI, a small real sample run,
-the offscreen GUI smoke test).
+`pytest tests/` is green before any `pdfs_to_epub/` change commits. No automated
+test of real OCR (needs the markerpdf env + GPU); the `integration` marker is
+registered but unpopulated by design. Suite layout, grouping, coverage gate and
+rules: [docs/TESTING.md](TESTING.md).

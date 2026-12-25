@@ -37,13 +37,17 @@ When a commit addresses a roadmap item, **tick its box (`- [x]`) and remove the 
 ## Tests
 
 - `ruff check .` must pass (config in `pyproject.toml`) — enforced by CI.
-- `pytest tests/` must be green before a commit touches `pdfs_to_epub/` (run with the markerpdf env's python, e.g. `/home/vijay/miniconda3/envs/markerpdf/bin/python -m pytest tests/`).
-- **Every function in the `pdfs_to_epub/` library modules must have a test in `tests/`** — a real test, or a stub, unless it is not possible.
-- **Stubs** are allowed only for functions that genuinely cannot be tested without the GPU/conda/subprocess stack (`marker.py` OCR orchestration, `epub.py` pandoc invocation, `pipeline.py` orchestration, `cli.py` main, machine-dependent `hardware.py` probes, `extract_pdf_meta.py`). A stub is `pytest.skip("<reason>")` — never a bare `pass` — and names the reason.
-- **Everything else gets a real test** — settings validation, JSON helpers, progress round-trips, hardware threshold logic, metadata injection, path computation, dry-run/skip orchestration.
-- The main programs (`cli.main()`, `ConversionWorker`, `run_pipeline`) are tested end-to-end with the OCR subprocess monkeypatched out (`process_pdf` / `run_single_pdf` / `run_full_pipeline` / `_make_epub_bg` / `_activate_conda`), real filesystem, real progress file.
-- Real OCR is NOT automated (needs the markerpdf env + GPU); verify manually. The `integration` marker is registered but intentionally empty.
-- When a stub becomes possible, promote it to a real test in the same change.
+- `pytest tests/` must be green before a commit touches `pdfs_to_epub/` (run with the
+  markerpdf env's python). Suite layout, grouping, coverage gate and rules:
+  [docs/TESTING.md](docs/TESTING.md).
+- **Every function in the `pdfs_to_epub/` library modules must have a test in `tests/`** —
+  a real test, or a stub (`pytest.skip("<reason>")`, never a bare `pass`), unless it is
+  not possible. Stubs are reserved for genuinely untestable GPU/conda/subprocess/
+  machine-dependent paths; everything else gets a real test, and a stub is promoted to
+  a real test whenever it becomes possible.
+- The main programs (`cli.main()`, `ConversionWorker`, `run_pipeline`) are tested
+  end-to-end with the OCR subprocess monkeypatched out (real filesystem, real progress file).
+- Real OCR is NOT automated (needs the markerpdf env + GPU); verify manually.
 - Do not commit a `tests/` change that leaves the suite red.
 
 ## Stalled / looping agents
@@ -92,26 +96,16 @@ See [docs/DESIGN.md](docs/DESIGN.md) — the unified design reference, plain-Eng
 ## Project structure
 
 ```
-pdfs-to-epub.sh        # Thin Bash shim — conda activation + console script
-pdfs-to-epub-gui.py    # Desktop GUI (PySide6) — thin frontend over pdfs_to_epub/
-launch-gui.sh          # Bash wrapper for the GUI
-pdfs_to_epub/          # Installable package (pip install .)
-  pipeline.py          # Orchestration shared by CLI + GUI (run_pipeline / run_single_pdf / run_full_pipeline / process_pdf)
-  cli.py               # CLI main — conda activation, window-pausing, background EPUB jobs
-  marker.py / epub.py  # OCR (marker_single) / EPUB (pandoc) backends
-  window_hours.py      # Window math: in_window / seconds_until_open / settings_bounds
-  epub_jobs.py         # Shared spawn + tracker: make_epub_job / EpubJobTracker
-  conda.py             # Marker-env activation (activate_conda_env / ensure_marker_env)
-  settings.py / progress.py / json_utils.py / eta.py / verify.py
-  platform.py          # OS dispatch (detect_platform / locate_* / gpu_mib / launcher_*)
-  hardware.py / metadata.py / ocr.py
-  extract_pdf_meta.py  # Standalone CLI helper: PDF metadata → YAML front matter
-pyproject.toml         # Package metadata + console script
-docs/                  # USER-GUIDE.md, DESIGN.md, ROADMAP.md, images/
-tests/                 # pytest suite (tests/test_*.py)
-README.md / CONTRIBUTING.md / AGENTS.md / CHANGES.md / BUGS.md
+pdfs-to-epub.sh / pdfs-to-epub-gui.py / launch-gui.{sh,command,bat}
+pdfs_to_epub/   pipeline (orchestration) · cli (main) · marker/epub (backends) ·
+                ocr (registry) · window_hours + epub_jobs (shared) · settings ·
+                metadata · hardware · platform · progress · conda · verify ·
+                eta · json_utils · cleanup · extract_pdf_meta (standalone helper)
+pyproject.toml  Package metadata + console script
+docs/           USER-GUIDE.md, DESIGN.md, TESTING.md, ROADMAP.md, BUGS.md, images/
+tests/          pytest suite (test_*.py)
+README.md / AGENTS.md / CONTRIBUTING.md / CHANGES.md
 ```
-(gitignore ignores output/, samples/*.pdf/epub, samples/output/, settings.yaml, __pycache__/, build/, *.egg-info/, dist/.)
 
 ## Commands
 
