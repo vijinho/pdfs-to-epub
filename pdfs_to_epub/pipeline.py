@@ -101,11 +101,10 @@ def run_pipeline(
         logger.info("All PDFs already converted. Skipping.")
         return {"total": len(pdf_files), "converted": 0, "skipped": len(pdf_files), "failed": 0}
 
-    logger.info("Processing %d/%d PDFs", len(pdf_files), len(pdf_files) - skipped)
+    unconverted = [p for p in pdf_files if not md_path_for(output_dir, source_dir, p).exists()]
+    logger.info("Processing %d/%d PDFs", len(unconverted), len(pdf_files))
 
     # Process remaining PDFs
-    unconverted = [p for p in pdf_files if not md_path_for(output_dir, source_dir, p).exists()]
-
     converted = 0
     failed = 0
 
