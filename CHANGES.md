@@ -26,6 +26,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - fix: _make_ctx epub_file derived from epub_path_for (B10)
 - fix: conda check_output probes bounded (30-60s); expiry treated as conda-not-found (B11)
 - fix: guard int() on SURYA_INFERENCE_PARALLEL/DETECTOR_BATCH_SIZE (B12)
+- fix: GUI log path computed once and cached, not re-timestamped per line (B13)
 
 ## v1.6.0 — tagged v1.6.0 (stable branch) (2026-12-24)
 

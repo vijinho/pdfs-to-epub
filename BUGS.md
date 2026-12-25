@@ -16,7 +16,6 @@ Separation from `docs/ROADMAP.md`: BUGS.md = confirmed defects (one per bug, sev
 
 ## C. Medium
 
-- [ ] B13 (2/10). GUI log file recomputed per line — `pdfs-to-epub-gui.py` (~line 1228): `_log_file_path` is only set in `_start_conversion`; before that every `_write_log_file` re-runs `_compute_log_file_path()` including a fresh timestamp, so each log line can go to a different `mylog-<ts>.log` / `pdfs-to-epub-<ts>.log`. Cache the path once. Decision (2026-12-24): cache log path in __init__/_log, reuse everywhere.
 - [ ] B14 (4/10). Marker subprocess kill leaves orphan/reader thread — `marker.py` (~line 176): `proc.wait(timeout=3600)` kills the process but the daemon reader thread can still block on `proc.stdout`, and no process-group/kill-tree is used — Surya engine children may survive. Decision (2026-12-24): kill process group + drain stdout before wait after kill.
 - [ ] B15 (1/10). GUI cancelled OCR cannot be interrupted — `pdfs-to-epub-gui.py` (~line 319): `run_single_pdf` blocks for the whole file; cancel/pause only takes effect between files. Pass a cancel-aware progress_cb / check into the pipeline. Decision (2026-12-24): document gap; cancel takes effect between files only.
 

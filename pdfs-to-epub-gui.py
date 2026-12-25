@@ -1241,8 +1241,10 @@ class MainWindow(QMainWindow):
             return
         path = getattr(self, "_log_file_path", None)
         if not path:
-            # Fallback: compute on the fly (e.g. logs before conversion starts)
+            # Fallback: compute once and cache (e.g. logs before conversion starts)
             path = self._compute_log_file_path()
+            if path:
+                self._log_file_path = path
         if not path:
             return
         try:
