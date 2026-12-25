@@ -44,7 +44,7 @@ PDFs are processed **serially** to keep GPU memory predictable.
 
 | Aspect | CLI | GUI |
 |--------|-----|-----|
-| Output layout | Markdown `<output>/<subdir>/<base>/<base>.md` (or `<source>/output/...` default); EPUB next to Markdown (explicit output) or next to source PDF (default) | Markdown `<output>/<base>/<base>/<base>.md` (flattened); EPUB next to source PDF (explicit output: the output folder) |
+| Output layout | Markdown `<output>/<subdir>/<base>/<base>.md` (or `<source>/output/...` default); EPUB next to Markdown (explicit output) or next to source PDF (default). Skip-check + `unconverted` filter currently compute `<output>/<stem>/<stem>/<stem>.md` (doubled) — BUG B1 | Markdown `<output>/<base>/<base>/<base>.md` (flattened, doubled-stem); EPUB next to source PDF (explicit output: the output folder) |
 | EPUB job | Background process | Background process (worker thread) |
 | Window pause | `wait_for_window` sleeps until the window next opens | Warning dialog (no sleep) |
 | Crash-resume | `.progress.json` per output folder | Same file, same rule |
@@ -89,6 +89,8 @@ Detected via: CPU cores and RAM (cgroup v2 `cpu.max` / `memory.max` or v1 `cpu.c
 | `OMP_NUM_THREADS` / `MKL_NUM_THREADS` / `OPENBLAS_NUM_THREADS` | — | all cores |
 
 Explicit CLI options, settings, and existing environment variables take precedence.
+
+**Note (as of 2026-12-24):** the table above is what `hardware.auto_parallel()` / `auto_batch_size()` return — and it is what `hardware_json()` (`--detect`, verify report) reports. The live conversion path (`pipeline.py`) does not yet use these helpers: it falls back to `parallel = max(1, min(cores, vram_mb // 2))` and `detector_batch_size = max(1, vram_mb // 32)` — vram in MB, so nonsensical values (24 GB → 12288 / 768) — and `cli.py` `main()` further overrides with 4 / 64. Tracked as BUG B8 / ROADMAP A3.
 
 ### OCR backend abstraction
 
@@ -192,6 +194,7 @@ else:
 - Constructs a YAML front matter: `title`, `author`, `subject`, `creator`, `date`, `lang: en`.
 - Prepends the YAML to the Markdown file if it is not already present.
 - Title falls back: PDF metadata title → first Markdown heading → filename stem → "Untitled".
+- Date: `front_matter_for` uses CreationDate/ModDate when parseable, else today; the real write path (`inject_metadata`) currently hardcodes `date.today()` — and `extract_pdf_meta` never keeps CreationDate/ModDate keys — so every injected front matter says "today" (BUG B3/B9).
 
 **EPUB generation** (pandoc):
 - Options: read Markdown as GitHub-flavored Markdown, write EPUB3, with a table of contents (depth 2) and one chapter per top-level heading.
