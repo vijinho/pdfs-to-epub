@@ -274,6 +274,7 @@ class ConversionWorker(QThread):
             return
 
         cpu_cores = detect_cpu_cores()
+        pending_done = []
         progress = load_progress(self.output_dir)
         self.log.emit(f"Processing {total} PDF(s) with parallel workers: {self.settings['parallel']}")
         # Main conversion loop
@@ -352,11 +353,18 @@ class ConversionWorker(QThread):
 
                 epub_file = self._epub_path_for(pdf)
                 self._make_epub(md_file, epub_file)
-                set_status(self.output_dir, key, "done")
+                pending_done.append((key, epub_file))
 
                 self.overall_progress.emit(idx, total)
 
-            self._wait_for_epub_jobs()
+            outcomes = self._wait_for_epub_jobs()
+            rc_map = dict(outcomes)
+            for key, epub_file in pending_done:
+                rc = rc_map.get(epub_file)
+                if rc is None or rc == 0:
+                    set_status(self.output_dir, key, "done")
+                else:
+                    set_status(self.output_dir, key, "failed", "EPUB build failed")
             self.finished.emit(converted, skipped, failed)
 
         except Exception as e:
@@ -394,13 +402,22 @@ class ConversionWorker(QThread):
         except Exception as e:
             self.log.emit(f"  [EPUB ✗] {epub_file.name}: {e}")
 
-    def _wait_for_epub_jobs(self) -> None:
-        """Wait for background EPUB jobs (tolerating failures) and log the outcome."""
-        for epub_file, rc in self._epub_jobs.wait_all():
+    def _wait_for_epub_jobs(self) -> list[tuple]:
+        """Wait for background EPUB jobs (tolerating failures) and log the outcome.
+
+        On cancel: kill outstanding jobs immediately instead of waiting — a
+        Cancel must never hang on a 3h EPUB job (B7).
+        """
+        if self._cancel.is_set():
+            outcomes = self._epub_jobs.kill_all()
+        else:
+            outcomes = self._epub_jobs.wait_all()
+        for epub_file, rc in outcomes:
             if rc != 0:
                 self.log.emit(f"  [EPUB ✗] {epub_file.name}")
             else:
                 self.log.emit(f"  [EPUB ✓] {epub_file.name}")
+        return outcomes
 
 
 # ─── Settings dialog ──────────────────────────────────────────────────────────

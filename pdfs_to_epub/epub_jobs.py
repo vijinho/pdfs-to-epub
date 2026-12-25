@@ -39,6 +39,29 @@ class EpubJobTracker:
     def add(self, proc: subprocess.Popen, key: object) -> None:
         self._jobs.append((proc, key))
 
+    def kill_all(self) -> list[tuple[object, int]]:
+        """Abort every tracked job (non-blocking) and report outcomes.
+
+        A job that already exited keeps its return code; a live job is
+        killed and reported as rc=-1.
+        """
+        outcomes: list[tuple[object, int]] = []
+        for proc, key in list(self._jobs):
+            self._jobs.remove((proc, key))
+            try:
+                rc = proc.poll()
+                if rc is None:
+                    proc.kill()
+                    try:
+                        proc.wait(timeout=5)
+                    except Exception:
+                        pass
+                    rc = -1
+            except Exception:
+                rc = -1
+            outcomes.append((key, rc))
+        return outcomes
+
     def wait_all(self, timeout: float = 3 * 3600) -> list[tuple[object, int]]:
         outcomes: list[tuple[object, int]] = []
         for proc, key in list(self._jobs):
