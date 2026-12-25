@@ -59,11 +59,12 @@ def _version() -> str:
 
 def _activate_conda() -> None:
     """Activate the markerpdf conda env if marker_single is not already in PATH (marker backend only)."""
+    from .marker import marker_single_path
     from .conda import ensure_marker_env
 
     if os.environ.get("CONDA_DEFAULT_ENV") == CONDA_ENV:
         return
-    if shutil.which("marker_single"):
+    if marker_single_path():
         return
     print(f"Not in conda env '{CONDA_ENV}' — attempting to activate…", file=sys.stderr)
     if ensure_marker_env():
@@ -71,8 +72,8 @@ def _activate_conda() -> None:
     else:
         print("WARNING: could not activate conda env — continuing anyway.", file=sys.stderr)
         print(f"         Activate the env manually: conda activate {CONDA_ENV}", file=sys.stderr)
-    if not shutil.which("marker_single"):
-        print("WARNING: marker_single not found in PATH — OCR will likely fail.", file=sys.stderr)
+    if not marker_single_path():
+        print("WARNING: marker_single not found — OCR will likely fail.", file=sys.stderr)
 
 
 
@@ -101,8 +102,16 @@ def _setup_report() -> dict:
         tools.append({"tool": name, "required": required, "status": "ok" if path else "missing",
                       "path": path, "hint": hint})
 
+    def _check_marker():
+        from .marker import marker_single_path
+        path = marker_single_path()
+        tools.append({"tool": "marker_single", "required": True,
+                      "status": "ok" if path else "missing",
+                      "path": path,
+                      "hint": "conda activate markerpdf  (conda create -y -n markerpdf python=3.11 && pip install marker-pdf torch)"})
+
     _check("python3", True, "Install Python 3.10+", "python3")
-    _check("marker_single", True, "conda activate markerpdf  (conda create -y -n markerpdf python=3.11 && pip install marker-pdf torch)")
+    _check_marker()
     _check("pandoc", True, "sudo apt-get install pandoc (or brew/choco/pkg)")
     _check("epubcheck", False, "Optional EPUB validation")
     _check("conda", False, "Install miniconda/mambaforge")

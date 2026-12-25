@@ -118,8 +118,8 @@ def run_marker_single(
 
     env["SURYA_INFERENCE_KEEP_ALIVE"] = "true" if keep_alive else "false"
 
-    # Run marker_single
-    marker_path = shutil.which("marker_single")
+    # Run marker_single (PATH first, then conda env fallback)
+    marker_path = marker_single_path()
     if marker_path is None:
         logger.error("marker_single not found. Please install via conda.")
         return None
