@@ -35,6 +35,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - fix: cancelled runs delete intermediary markdowns (only the created ones) (B19)
 - fix: GUI flat-mode EPUB path mirrors CLI layout (source-relative parent preserved) (B20)
 - fix: ETA computed from done-count carried through file_done signal (B21)
+- fix: launch-gui.bat resolves script dir via %~dp0 + env python (B22)
 
 ## v1.6.0 — tagged v1.6.0 (stable branch) (2026-12-24)
 
