@@ -134,6 +134,10 @@ pdfs-to-epub --parallel 4 --detector-batch-size 32 --dpi 120 /path/to/pdfs
 python3 -m pytest tests/    # with the markerpdf conda env active
 ```
 
+Full guide — suite layout, the three layers (pure-logic real tests / end-to-end
+with OCR monkeypatched / integration-gated golden / skip-stubs), the coverage gate,
+and the rules: [docs/TESTING.md](docs/TESTING.md).
+
 `tests/` covers the pure-logic library modules and, with the OCR subprocess
 monkeypatched out, the main programs: CLI `main()` (dry-run JSON, converted/failed/skipped,
 keep-markdown, progress-file bookkeeping), GUI `ConversionWorker` (skip/done/failed loop,

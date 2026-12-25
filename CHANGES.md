@@ -40,6 +40,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - feat: launchers exec the env python explicitly (A10)
 - feat: GUI flat-mode md_path_for routes through md_path_for (single-stem layout) (A1)
 - fix: ruff check clean (import sort, parens, drop unused var)
+- docs: new docs/TESTING.md — how to run the suite + how tests are grouped (pure-logic / end-to-end / integration-gated / skip-stubs); README links it from Testing
 - docs: DESIGN.md/README.md/USER-GUIDE.md reflect session changes (locked atomic progress writes, env-python launchers, flat-mode layout, rc-aware done status, cancel cleanup, pandoc retry classes, ETA done-count, conda timeouts, env-var int guards, marker process-group kill); AGENTS.md push note (end-user owns push); launch-gui.bat experimental banner restored
 - chore: ROADMAP A1–A13 all landed — removed from docs/ROADMAP.md (A6/A10/A1 via commits; A2–A5/A7–A9/A11–A13 via bug fixes)
 
