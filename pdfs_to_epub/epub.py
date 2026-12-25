@@ -145,10 +145,27 @@ def make_epub(
     logger.info(f"Pandoc: {' '.join(cmd)}")
 
     # Retry transient failures (e.g. disk full, temporary resource exhaustion)
-    # with backoff. Deterministic failures (timeout, pandoc missing) are not retried.
+    # with backoff. Deterministic failures (timeout, pandoc missing, invalid
+    # input) are not retried.
+    def _classify(text):
+        t = text.lower()
+        if "not found" in t or "not installed" in t or "invalid" in t or "usage" in t or "cannot" in t and "resource" not in t:
+            return "deterministic"
+        return "transient"
+
     max_attempts = 3
     backoff_seconds = 5
     result = None
+    seen = set()
+
+    def _add_output(text):
+        for line in text.strip().split("\n"):
+            line = line.strip()
+            if not line or line in seen:
+                continue
+            seen.add(line)
+            messages.append(line)
+
     for attempt in range(1, max_attempts + 1):
         try:
             result = subprocess.run(
@@ -157,16 +174,18 @@ def make_epub(
                 text=True,
                 timeout=1800,  # 30 min timeout per EPUB
             )
-            messages.extend((result.stdout + result.stderr).strip().split("\n"))
+            _add_output(result.stdout + result.stderr)
 
             if result.returncode == 0:
                 break
 
-            logger.error(f"pandoc exited with code {result.returncode} for {md_file.name} (attempt {attempt}/{max_attempts})")
-            if attempt < max_attempts:
-                logger.info(f"Retrying pandoc in {backoff_seconds}s…")
-                time.sleep(backoff_seconds)
-                backoff_seconds *= 2
+            outcome = _classify(result.stderr)
+            logger.error(f"pandoc exited with code {result.returncode} for {md_file.name} (attempt {attempt}/{max_attempts}): {outcome}")
+            if outcome == "deterministic" or attempt >= max_attempts:
+                return False, messages
+            logger.info(f"Retrying pandoc in {backoff_seconds}s…")
+            time.sleep(backoff_seconds)
+            backoff_seconds *= 2
             continue
         except subprocess.TimeoutExpired:
             logger.error(f"pandoc timed out (1800s) for {md_file.name}")
