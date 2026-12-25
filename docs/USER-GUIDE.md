@@ -94,9 +94,11 @@ Re-queue it: in the GUI press "Re-queue Failed"; in the CLI, delete the failure
 entry from `.progress.json` or re-run (failed files are retried automatically).
 
 **GUI flattening vs CLI subfolders**
-The CLI preserves source subfolders; the GUI flattens into the output folder.
-EPUB policy matches the CLI: explicit output → output folder; default → next to
-the source PDF.
+The CLI preserves source subfolders; the GUI flattens into the output folder
+(`<output_dir>/<base>/<base>.md`) by default, or preserves the source
+subfolder structure when the `preserve_folders` setting is on — matching the
+CLI exactly. EPUB policy matches the CLI: explicit output → output folder;
+default → next to the source PDF.
 
 ## Logs
 

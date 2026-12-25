@@ -122,7 +122,7 @@ pdfs-to-epub --parallel 4 --detector-batch-size 32 --dpi 120 /path/to/pdfs
 
 ## Output layout
 
-- **Markdown** → `<output>/<subfolders>/<base>/<base>.md` (images alongside; CLI preserves subfolders, GUI flattens).
+- **Markdown** → `<output>/<rel_subfolders>/<base>/<base>.md` (images alongside; CLI preserves subfolders, GUI flattens by default, `preserve_folders` setting mirrors the CLI exactly).
 - **EPUB** → CLI/GUI: next to Markdown (explicit output) or next to source PDF (default).
 - **`.progress.json`** → `<output_dir>/.progress.json` — per-PDF status (`pending`/`done`/`failed`) keyed by absolute PDF path; shared by CLI and GUI. Resume skips `done`, retries `failed`/`pending`.
 - Already-converted PDFs (matching `.md`) are skipped; the CLI still rebuilds the EPUB on skip, the GUI skips entirely.
@@ -204,7 +204,7 @@ Prefixes: `checkpoint:`, `stable:`, `fix:`, `feat:`, `docs:`, `chore:`. See [AGE
 
 ## Limitations
 
-- GUI flattens subfolders (`<output_dir>/<base>/`); CLI preserves them.
+- GUI flattens subfolders (`<output_dir>/<base>/`) by default; `preserve_folders` setting mirrors the CLI (`<output_dir>/<rel_subfolders>/<base>/`).
 - Both use whole-hour windows only (CLI: 00:00–06:59 / 00:00–07:59; GUI: Start/Stop Hour 00–23).
 - CLI sleeps outside the window until it next opens; GUI only warns (no sleep).
 - OCR'd Markdown is untrusted input: `sanitize_markdown` is regex-based and best-effort for the front matter/title; raw HTML in the body is passed to pandoc verbatim (it is how OCR page-anchor spans survive). Do not run this on untrusted PDFs without reviewing output; the EPUB is not sanitized end-to-end.

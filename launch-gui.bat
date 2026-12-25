@@ -18,5 +18,6 @@ if not defined PYTHON_EXE (
 )
 if not defined PYTHON_EXE set "PYTHON_EXE=python"
 
+echo launch-gui.bat: Windows GUI launcher is experimental (untested backend).
 echo launch-gui.bat: using %PYTHON_EXE%
 "%PYTHON_EXE%" "%SCRIPT_DIR%pdfs-to-epub-gui.py" %*

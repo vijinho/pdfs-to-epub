@@ -90,7 +90,7 @@ Detected via: CPU cores and RAM (cgroup v2 `cpu.max` / `memory.max` or v1 `cpu.c
 
 Explicit CLI options, settings, and existing environment variables take precedence.
 
-**Note (as of 2026-12-24):** the table above is what `hardware.auto_parallel()` / `auto_batch_size()` return — and it is what `hardware_json()` (`--detect`, verify report) reports. The live conversion path (`pipeline.py`) does not yet use these helpers: it falls back to `parallel = max(1, min(cores, vram_mb // 2))` and `detector_batch_size = max(1, vram_mb // 32)` — vram in MB, so nonsensical values (24 GB → 12288 / 768) — and `cli.py` `main()` further overrides with 4 / 64. Tracked as BUG B8 / ROADMAP A3.
+**Note (as of 2026-12-25):** the table above is what `hardware.auto_parallel()` / `auto_batch_size()` return — and it is what the live conversion path uses (`pipeline.py` `run_pipeline` and the standalone `marker.py` main() route auto-defaults through these helpers; `cli.py` main defaults `--parallel` / `--detector-batch-size` to 0 = auto). `cli.py` does not override the auto values with fixed 4/64 anymore. `hardware_json()` (`--detect`, verify report) reports the same.
 
 ### OCR backend abstraction
 
@@ -104,8 +104,8 @@ with a clear error (exit 2).
 parallel, dpi, detector_batch_size, cpu_cores, keep_alive, progress_cb)`),
 a registry (`register_backend` / `get_backend` / `available_backends`), and the
 named factory. Built-in backend: `marker` (`marker.py`, `MarkerBackend`) — owns
-the `SURYA_*`/`DETECTOR_BATCH_SIZE` env vars, the `marker_single` command, `i/n`
-progress parsing, the `<out>/<stem>/<stem>.md` layout, the 1h timeout, and the
+the `SURYA_*`/`DETECTOR_BATCH_SIZE` env vars (values are parsed with `int()` guarded — an unparsable value warns and falls back to auto instead of crashing), the `marker_single` command, `i/n`
+progress parsing, the `<out>/<stem>/<stem>.md` layout, the 1h timeout (on expiry the process group is killed via `killpg` and stdout is drained before `wait`), and the
 `markerpdf` conda-env lookup. Adding a new engine = one new backend class +
 one `register_backend` call + a settings-validation entry — pipeline/CLI/GUI
 code stays unchanged.
@@ -137,6 +137,7 @@ If `marker_single` is not found in the PATH:
 
 1. Search for the conda activation script in the usual conda install folders (`~/miniconda3`, `~/anaconda3`, `~/miniforge3`, `~/mambaforge`, `~/.conda/etc/profile.d/`).
 2. Fallback: derive the path from `conda info --base`.
+Both `conda info --base` probes and the bash activation attempt are bounded with timeouts (30s / 60s) — a hung conda is treated as conda-not-found, never as a hang.
 3. Source the activation script, then activate the `markerpdf` environment.
 4. If activation fails or `marker_single` is still missing, warn and continue.
 
@@ -194,12 +195,12 @@ else:
 - Constructs a YAML front matter: `title`, `author`, `subject`, `creator`, `date`, `lang: en`.
 - Prepends the YAML to the Markdown file if it is not already present.
 - Title falls back: PDF metadata title → first Markdown heading → filename stem → "Untitled".
-- Date: `front_matter_for` uses CreationDate/ModDate when parseable, else today; the real write path (`inject_metadata`) currently hardcodes `date.today()` — and `extract_pdf_meta` never keeps CreationDate/ModDate keys — so every injected front matter says "today" (BUG B3/B9).
+- Date: `front_matter_for` (and therefore `inject_metadata`, which builds its front matter through the same shared path) uses CreationDate/ModDate when parseable, else today. `extract_pdf_meta` keeps every key lowercased (incl. creationdate/moddate) so the date path is live; `front_matter_for`/`inject_metadata` filter author/subject/creator and skip empty fields. `inject_metadata` writes the `meta.json` sidecar only when it actually prepends front matter.
 
 **EPUB generation** (pandoc):
 - Options: read Markdown as GitHub-flavored Markdown, write EPUB3, with a table of contents (depth 2) and one chapter per top-level heading.
 - Optional `epubcheck` validation: findings are logged as warnings (`epubcheck: <line>`), never fatal; with `--strict-epub`, ERROR/FATAL lines make the job fail and are surfaced as `[EPUB ✗]`.
-- Transient pandoc failures are retried (3 attempts, exponential backoff 5s → 10s); deterministic failures (missing pandoc, timeout) are not retried.
+- Transient failures (disk full, temporary resource exhaustion) are retried (3 attempts, exponential backoff 5s → 10s → 20s); deterministic failures (pandoc missing, invalid input, usage error) are not retried. Each attempt's stdout/stderr is deduplicated and empty lines are skipped.
 - Errors are logged but do not abort the entire pipeline.
 - `--strict-epub` (CLI flag / `strict_epub` setting) makes epubcheck ERROR/FATAL lines fail the EPUB job instead.
 
@@ -293,10 +294,11 @@ for each PDF (sorted, recursive):
 after the loop:
   wait for background EPUB jobs (tolerating failures, 3h timeout each)
   if keep_markdown is false: delete intermediary Markdown created this run
+  (both on success AND on cancel — the created-markdowns list is carried through cancel)
   print summary (or --json: emit JSON summary to stdout, human output suppressed; warnings stay on stderr)
 ```
 
-**Background EPUB jobs** (both CLI and GUI): each PDF that converted launches `python3 -m pdfs_to_epub.epub <md> --output <epub>` as a subprocess (with `--strict-epub` when the strict setting/flag is on) via the shared `epub_jobs.make_epub_job()` spawn. The worker waits for the jobs after the loop via `epub_jobs.EpubJobTracker.wait_all()` (tolerating failures, 3h timeout each — the CLI kills a timed-out job, the GUI leaves it, matching its old behavior) and logs each `[EPUB ✓]` / `[EPUB ✗]`.
+**Background EPUB jobs** (both CLI and GUI): each PDF that converted launches `python3 -m pdfs_to_epub.epub <md> --output <epub>` as a subprocess (with `--strict-epub` when the strict setting/flag is on) via the shared `epub_jobs.make_epub_job()` spawn. The worker waits for the jobs after the loop via `epub_jobs.EpubJobTracker.wait_all()` (tolerating failures, 3h timeout each — the CLI kills a timed-out job; the GUI falls back to `kill_all()` on cancel, killing outstanding jobs immediately instead of blocking on them) and logs each `[EPUB ✓]` / `[EPUB ✗]`.
 
 **Command-line interface:**
 
@@ -334,10 +336,10 @@ pdfs-to-epub [options] <source_dir> [output_dir]
 
 | Script | Role |
 |--------|------|
-| `launch-gui.sh` | Activates the `markerpdf` conda env, launches the GUI |
+| `launch-gui.sh` / `.command` / `.bat` | Activates the `markerpdf` conda env, resolves the env's python explicitly (py launcher → env bin → `python3` fallback) and execs it; `.bat` resolves the script dir via `%~dp0` so it works from any cwd |
 | `pdfs-to-epub-gui.py` | Standalone PySide6 application |
 
-Run with: `python3 pdfs-to-epub-gui.py` (or via `launch-gui.sh`).
+Run with: `launch-gui.sh` / `launch-gui.command` / `launch-gui.bat` (or `python3 pdfs-to-epub-gui.py` directly).
 
 **Architecture:**
 
@@ -399,18 +401,20 @@ for each PDF (indexed):
     elapsed = current time - t0
     if result is not none:
       converted count += 1
-      set status "done"
       inject PDF metadata
       build the EPUB  # shared epub_jobs.make_epub_job() (python3 -m pdfs_to_epub.epub),
                       # waited for after the loop via EpubJobTracker, like the CLI
+      # status "done" is NOT set yet — it is set after the loop, rc-aware
     else:
       failed count += 1
       reason = reason or "OCR failed (no result)"
       set status "failed" + record reason
-    emit file_done(filename, success, elapsed)
+    emit file_done(filename, success, elapsed, done_count)
     emit failed(filename, reason)  # only on failure
   emit overall_progress(index+1, total)
-wait for the background EPUB jobs (tolerating failures)
+wait for the background EPUB jobs (tolerating failures; kill_all() when cancelled)
+set status "done" rc-aware ("done" only when the EPUB job exits 0; else "failed")
+track intermediary Markdown cleanup (runs on success AND cancel; respects keep_markdown)
 emit finished(converted, skipped, failed)
 ```
 
@@ -421,7 +425,7 @@ emit finished(converted, skipped, failed)
 - The worker holds a `_pause` event; the UI sets/clears it via `pause()` / `resume()`.
 
 **Progress tracking / ETA / failures:**
-- The worker records per-file elapsed seconds and emits `file_done(path, ok, elapsed)`. The GUI keeps the last 5 durations and computes remaining time as `avg × remaining` via `pdfs_to_epub/eta.py` (`eta_seconds` / `format_eta`, unit-tested), shown in the ETA label next to the overall bar. With no completed file yet the label shows "ETA: —".
+- The worker records per-file elapsed seconds and emits `file_done(path, ok, elapsed, done_count)` — the done-count is carried through the signal so the ETA is computed from the live count, not the stale overall-bar value. The GUI keeps the last 5 durations and computes remaining time as `avg × remaining` via `pdfs_to_epub/eta.py` (`eta_seconds` / `format_eta`, unit-tested), shown in the ETA label next to the overall bar. With no completed file yet the label shows "ETA: —".
 - Per-file progress: `run_marker_single` streams marker_single's output; every page token (`"i/n"`) parses to a 0..1 fraction, which the worker emits as `file_progress(path, fraction)` (monotonic). The GUI per-file bar follows this signal.
 - Per-file items in the queue list are color-coded (queued muted, active amber, done green, failed red).
 - Failed files are shown in a separate Failed listing with their reason; "Re-queue Failed" resets their status to `pending` in `.progress.json` and returns them to the queue (the worker retries pending/failed files).
@@ -435,9 +439,10 @@ emit finished(converted, skipped, failed)
 - A `.progress.json` file in the output folder records each PDF's status: `pending` / `done` / `failed`.
 - Failures also record a short reason string in a `failures` map (key = absolute PDF path); setting any other status clears the reason. Keys whose status is invalid are ignored on load.
 - Key = absolute PDF path. The file is loaded at the start of a run and updated after each PDF.
+- All writes are single load-modify-save under an exclusive `flock` on `.progress.lock`, committed as a tmp-file + atomic rename (`_locked_progress` / `_atomic_save`) — no partial or torn `.progress.json` on crash, no lost middle updates across concurrent CLI/GUI writers.
 - The GUI pre-populates its Failed listing from the `failures` map at the start of each run, so stale failures from previous runs are visible (and re-queueable) immediately.
 - Resume logic (GUI and CLI): PDFs marked `done` are skipped entirely; PDFs marked `failed` or `pending` are retried; PDFs with no status fall back to the Markdown-existence check (current behavior) — if the Markdown exists, the PDF is treated as done and marked `done`.
-- GUI: status is set to `done` after OCR + metadata + EPUB (synchronous). CLI: status is set to `done` after OCR + metadata (EPUB job launched in background) — EPUB failure is not tracked by the progress file.
+- GUI: status is set to `done` after the EPUB jobs are waited for — rc-aware (`done` only when the job exits 0; a failed EPUB build marks `failed` with reason "EPUB build failed"). CLI: status is set to `done` after OCR + metadata (EPUB job launched in background) — EPUB failure is not tracked by the progress file.
 - The progress file is per output folder, not per run — a fresh run in the same output folder resumes from the same file.
 
 **Key difference from the CLI:** the GUI adds pause/resume, its own progress signals, and the Failed listing; both spawn background EPUB jobs and wait for them at the end.

@@ -7,6 +7,9 @@ changes.
 
 ## Git workflow
 
+**Pushing is the end-user's job.** Agent shells have no push credentials (SSH `Permission denied`, no network to the remote) — commits stay local. Never attempt a push from the agent; leave the working tree committed and tell the user the commit is ready to push.
+
+
 1. **Before every change:** `git add <files you changed> && git commit -m "checkpoint: before <change>"` — never `git add -A` (sweeps in untracked artifacts).
 2. **After successful verification:** commit on `main` (`fix:`, `feat:`, `docs:`, `chore:` — see prefixes below; reserve `checkpoint:` for pre-change checkpoints and `stable:` for verified releases tagged on `main`).
 3. **Docs check before committing** — verify every `docs/*.md` and top-level doc (`README.md`, `CONTRIBUTING.md`) matches the change (see `Design reference` → docs rule); update stale docs in the same commit.
