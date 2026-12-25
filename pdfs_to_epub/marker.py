@@ -8,6 +8,7 @@ compatibility (pipeline.py, __init__.py, tests import them directly).
 """
 
 import logging
+import math
 import os
 import shutil
 import subprocess
@@ -270,12 +271,13 @@ def process_batch(
     if workers < 1:
         workers = 1
 
-    # Split files across workers
-    per_worker = max(1, len(pdf_files) // workers)
+    # Split files across workers (ceil: never drop the tail)
+    per_worker = max(1, math.ceil(len(pdf_files) / workers))
     chunks = [
         pdf_files[i * per_worker : (i + 1) * per_worker]
         for i in range(workers)
     ]
+    chunks = [c for c in chunks if c]
 
     # Process each chunk in a separate process
     for chunk in chunks:

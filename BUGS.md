@@ -13,7 +13,6 @@ Separation from `docs/ROADMAP.md`: BUGS.md = confirmed defects (one per bug, sev
 
 ## B. High
 
-- [ ] B5 (2/10). `process_batch` drops PDFs — `marker.py` (~line 274): `per_worker = len(files) // workers`; chunks taken as `[i*per_worker:(i+1)*per_worker]` for `range(workers)` — with 5 PDFs / 3 workers → only 3 files processed, rest silently skipped. Decision (2026-12-24): math.ceil per_worker + bounds-check per chunk.
 - [ ] B6 (3/10). GUI sets status `done` before EPUB build completes — `pdfs-to-epub-gui.py` (~line 355): `set_status(…, "done")` right after `_make_epub()` launches the background job, before `_wait_for_epub_jobs()`. A failed EPUB build is persisted as done and skipped on the next run. Move done-status into/after `_wait_for_epub_jobs()`. Decision (2026-12-24): set done after `_wait_for_epub_jobs()` returns (rc-aware).
 - [ ] B7 (4/10). GUI cancel waits for all EPUB jobs — `pdfs-to-epub-gui.py` (~line 359): `run()` calls `_wait_for_epub_jobs()` unconditionally; each job waits up to 3h. Cancel sets `_cancel` and exits the loop quickly but `finished.emit` is delayed and QThread stays alive — Cancel feels broken. Skip/short-circuit the wait when `_cancel` is set. Decision (2026-12-24): kill outstanding EPUB jobs on cancel (also short-circuit the wait).
 

@@ -19,6 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - fix: _make_ctx md_file doubled path — now output/base/stem.md, matching the marker write path (B2)
 - fix: extract_pdf_meta keeps all keys (creationdate/moddate now parse-able; front_matter_for filters) (B3)
 - fix: run_marker_single + CLI entry use marker_single_path() (PATH → conda env fallback) (B4)
+- fix: process_batch chunk math uses math.ceil + bounds-check so no PDFs are dropped (B5)
 
 ## v1.6.0 — tagged v1.6.0 (stable branch) (2026-12-24)
 
