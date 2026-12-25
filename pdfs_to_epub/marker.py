@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 from .conda import ensure_marker_env, find_env_bin
-from .hardware import detect_cpu_cores
+from .hardware import auto_batch_size, auto_parallel, detect_cpu_cores, detect_ram_mb, detect_vram_mb
 
 logger = logging.getLogger(__name__)
 
@@ -304,10 +304,10 @@ if __name__ == "__main__":
     parser.add_argument(
         "--output_dir", type=Path, required=True, help="Output directory"
     )
-    parser.add_argument("--parallel", type=int, default=4, help="Inference workers")
+    parser.add_argument("--parallel", type=int, default=0, help="Inference workers (0 = auto)")
     parser.add_argument("--dpi", type=int, default=96, help="OCR DPI")
     parser.add_argument(
-        "--detector-batch-size", type=int, default=64, help="Detector batch size"
+        "--detector-batch-size", type=int, default=0, help="Detector batch size (0 = auto)"
     )
     parser.add_argument("--cpu-cores", type=int, default=None, help="CPU cores (auto if omitted)")
     parser.add_argument("--keep-alive", action="store_true", default=True)
@@ -318,13 +318,15 @@ if __name__ == "__main__":
     output_dir.mkdir(parents=True, exist_ok=True)
 
     cpu_cores = args.cpu_cores or detect_cpu_cores()
+    parallel = args.parallel or auto_parallel(detect_vram_mb(), cpu_cores, detect_ram_mb())
+    detector_batch_size = args.detector_batch_size or auto_batch_size(detect_vram_mb(), cpu_cores, detect_ram_mb())
 
     md_file = run_marker_single(
         args.pdf_path.resolve(),
         output_dir,
-        args.parallel,
+        parallel,
         args.dpi,
-        args.detector_batch_size,
+        detector_batch_size,
         cpu_cores,
     )
 

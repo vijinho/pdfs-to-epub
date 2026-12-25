@@ -20,7 +20,7 @@ from pathlib import Path
 from .epub import make_epub
 
 # Local imports
-from .hardware import auto_batch_size, auto_parallel, detect_cpu_cores, detect_vram_mb
+from .hardware import auto_batch_size, auto_parallel, detect_cpu_cores, detect_ram_mb, detect_vram_mb
 from .json_utils import emit_json
 from .metadata import extract_pdf_meta, inject_metadata
 from .ocr import get_backend, resolve_backend_name
@@ -70,12 +70,12 @@ def run_pipeline(
     # Auto-detect parallelism from VRAM if not provided
     if not parallel:
         vram_mb = detect_vram_mb()
-        parallel = max(1, min(detect_cpu_cores(), vram_mb // 2))
+        parallel = auto_parallel(vram_mb, detect_cpu_cores(), detect_ram_mb())
 
     # Auto-detect detector batch size from VRAM if not provided
     if not detector_batch_size:
         vram_mb = detect_vram_mb()
-        detector_batch_size = max(1, vram_mb // 32)
+        detector_batch_size = auto_batch_size(vram_mb, detect_cpu_cores(), detect_ram_mb())
 
     # Auto-detect CPU cores if not provided
     if cpu_cores is None:
@@ -336,11 +336,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="Source directory containing the PDFs")
     parser.add_argument("--output", type=Path, default=Path("."),
                         help="Output directory for Markdown files")
-    parser.add_argument("--parallel", type=int, default=4,
+    parser.add_argument("--parallel", type=int, default=0,
                         help="Inference workers (0 = auto)")
     parser.add_argument("--dpi", type=int, default=96, help="OCR DPI")
-    parser.add_argument("--detector-batch-size", type=int, default=64,
-                        help="Detector batch size")
+    parser.add_argument("--detector-batch-size", type=int, default=0,
+                        help="Detector batch size (0 = auto)")
     parser.add_argument("--pipeline", choices=("full", "ocr-only"), default="full",
                         help="full = OCR + metadata + EPUB; ocr-only = OCR only")
     args = parser.parse_args(argv)
