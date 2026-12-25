@@ -11,6 +11,7 @@ import logging
 import math
 import os
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -150,6 +151,7 @@ def run_marker_single(
             stderr=subprocess.STDOUT,
             text=True,
             errors="replace",
+            start_new_session=True,
         )
 
         output_lines = []
@@ -176,8 +178,29 @@ def run_marker_single(
         try:
             proc.wait(timeout=3600)
         except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
+            # Kill the whole process group (Surya engine children survive a
+            # bare proc.kill()), drain stdout, then wait for real.
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+            try:
+                if proc.stdout:
+                    while True:
+                        line = proc.stdout.readline()
+                        if not line:
+                            break
+                        output_lines.append(line)
+            except Exception:
+                pass
+            try:
+                proc.wait(timeout=10)
+            except Exception:
+                pass
+            t.join(timeout=5)
             logger.warning("marker_single timed out after 1 hour for %s", pdf_path.name)
             return None
         t.join(timeout=5)
