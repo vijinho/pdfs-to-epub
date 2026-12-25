@@ -16,7 +16,6 @@ Separation from `docs/ROADMAP.md`: BUGS.md = confirmed defects (one per bug, sev
 
 ## C. Medium
 
-- [ ] B15 (1/10). GUI cancelled OCR cannot be interrupted — `pdfs-to-epub-gui.py` (~line 319): `run_single_pdf` blocks for the whole file; cancel/pause only takes effect between files. Pass a cancel-aware progress_cb / check into the pipeline. Decision (2026-12-24): document gap; cancel takes effect between files only.
 
 ## D. Low
 

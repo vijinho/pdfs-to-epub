@@ -417,6 +417,7 @@ emit finished(converted, skipped, failed)
 **Pause/Resume:**
 - The Convert button is a single toggle: idle → "▶ Convert" (enabled only when the queue is non-empty); running → "Processing…" (click pauses); paused → "▶ Resume" (click resumes); finished → back to "▶ Convert".
 - Pause is between files only: the current file runs to completion, then the worker waits (re-checking cancel every 0.1 s) until resumed. Cancel still works during pause.
+- Cancel takes effect between files only (B15): Cancel never aborts mid-file OCR. The worker blocks in `run_single_pdf` for the duration of the current file; the cancel flag is only checked between files, and on cancel the worker kills outstanding EPUB jobs immediately (`EpubJobTracker.kill_all()`) rather than waiting.
 - The worker holds a `_pause` event; the UI sets/clears it via `pause()` / `resume()`.
 
 **Progress tracking / ETA / failures:**
