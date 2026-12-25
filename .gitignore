@@ -7,3 +7,4 @@ samples/*.epub
 build/
 *.egg-info/
 dist/
+.coverage
