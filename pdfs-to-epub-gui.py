@@ -1178,11 +1178,11 @@ class MainWindow(QMainWindow):
             self.current_label.setText("Cancelled")
             self.status.showMessage(f"Cancelled — {converted} converted, {skipped} skipped, {failed} failed")
             self._log(f"Cancelled: {converted} converted, {skipped} skipped, {failed} failed")
-            return
-        self.current_label.setText("Done")
-        self.eta_label.setText("ETA: —")
-        self.status.showMessage(f"Done — {converted} converted, {skipped} skipped, {failed} failed")
-        self._log(f"Finished: {converted} converted, {skipped} skipped, {failed} failed")
+        else:
+            self.current_label.setText("Done")
+            self.eta_label.setText("ETA: —")
+            self.status.showMessage(f"Done — {converted} converted, {skipped} skipped, {failed} failed")
+            self._log(f"Finished: {converted} converted, {skipped} skipped, {failed} failed")
         self._apply_keep_markdown()
 
     def _apply_keep_markdown(self) -> None:

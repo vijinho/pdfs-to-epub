@@ -19,7 +19,6 @@ Separation from `docs/ROADMAP.md`: BUGS.md = confirmed defects (one per bug, sev
 
 ## D. Low
 
-- [ ] B19 (3/10). Cancelled runs skip intermediary-Markdown cleanup — `pdfs-to-epub-gui.py` (~line 1164): cancelled branch returns before `_apply_keep_markdown()`, leaving markdown folders on disk when keep_markdown=False. Decision (2026-12-24): track created-markdowns list through cancel; delete those only.
 - [ ] B20 (3/10). GUI flat-mode EPUB path diverges from CLI — `pdfs-to-epub-gui.py` (~line 373): flat mode passes `pdf.parent` as source_dir, so EPUB lands at `<out>/<stem>/<stem>.epub`, while the CLI rule gives `<out>/<rel_parent>/<stem>/<stem>.epub`. Skews the output tree. Decision (2026-12-24): mirror CLI layout in flat mode too — output_dir/<rel>/<stem>/<stem>.epub.
 - [ ] B21 (2/10). ETA uses stale overall progress — `pdfs-to-epub-gui.py` (~line 1090): `_on_file_done` passes `overall_bar.value()` (stale; bar updates in `overall_progress` after file_done). Carry done-count through the signal. Decision (2026-12-24): carry done-count through file_done signal; compute ETA from it.
 - [ ] B22 (3/10). `.bat` launcher uses cwd-relative path + generic `python` — `launch-gui.bat` (~line 9): `python pdfs-to-epub-gui.py` only works when cwd is the script dir; `python` may not be on PATH. Use `%~dp0` and resolve the env's python. Decision (2026-12-24): %~dp0 prefix + resolve env python (py launcher or markerpdf env).
