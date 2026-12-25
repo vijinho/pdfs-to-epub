@@ -19,7 +19,6 @@ Separation from `docs/ROADMAP.md`: BUGS.md = confirmed defects (one per bug, sev
 
 ## D. Low
 
-- [ ] B17 (1/10). `--verify-restore` ignores `--settings` — `cli.py` (~line 295): `load_settings()` called without `settings_file=args.settings`, so the mid-run refusal check reads the default file. Pass `args.settings`. Decision (2026-12-24): pass args.settings into load_settings() in --verify-restore branch.
 - [ ] B18 (4/10). Duplicate stderr lines on pandoc retry — `epub.py` (~line 160): each failed attempt appends the same stderr to `messages`; 3 attempts → 3x duplicated. Empty output also yields a single empty-line message. Decision (2026-12-25): classify retryable vs deterministic; retry only transient; dedupe stderr; skip empties.
 - [ ] B19 (3/10). Cancelled runs skip intermediary-Markdown cleanup — `pdfs-to-epub-gui.py` (~line 1164): cancelled branch returns before `_apply_keep_markdown()`, leaving markdown folders on disk when keep_markdown=False. Decision (2026-12-24): track created-markdowns list through cancel; delete those only.
 - [ ] B20 (3/10). GUI flat-mode EPUB path diverges from CLI — `pdfs-to-epub-gui.py` (~line 373): flat mode passes `pdf.parent` as source_dir, so EPUB lands at `<out>/<stem>/<stem>.epub`, while the CLI rule gives `<out>/<rel_parent>/<stem>/<stem>.epub`. Skews the output tree. Decision (2026-12-24): mirror CLI layout in flat mode too — output_dir/<rel>/<stem>/<stem>.epub.

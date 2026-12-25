@@ -301,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
 
             output = None
             try:
-                output = load_settings().get("output_dir")
+                output = load_settings(settings_file=args.settings).get("output_dir")
             except Exception:
                 output = None
             if output:

@@ -30,6 +30,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - fix: marker subprocess kill drains stdout + kills the process group (B14)
 - docs: GUI cancel-between-files gap documented in DESIGN.md (B15)
 - fix: pipeline log uses unconverted count as numerator (B16)
+- fix: --verify-restore reads the --settings file (B17)
 
 ## v1.6.0 — tagged v1.6.0 (stable branch) (2026-12-24)
 

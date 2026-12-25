@@ -156,7 +156,7 @@ def test_restore_refuses_mid_run(tmp_path, monkeypatch, fake_probes):
     out.mkdir()
     set_status(out, "/x/book.pdf", "pending")
 
-    def fake_load_settings():
+    def fake_load_settings(settings_file=None):
         return {"output_dir": str(out)}
 
     monkeypatch.setattr("pdfs_to_epub.settings.load_settings", fake_load_settings)
