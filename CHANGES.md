@@ -33,6 +33,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - fix: --verify-restore reads the --settings file (B17)
 - fix: pandoc retry classifies retryable vs deterministic, dedupes stderr, skips empties (B18)
 - fix: cancelled runs delete intermediary markdowns (only the created ones) (B19)
+- fix: GUI flat-mode EPUB path mirrors CLI layout (source-relative parent preserved) (B20)
 
 ## v1.6.0 — tagged v1.6.0 (stable branch) (2026-12-24)
 

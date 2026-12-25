@@ -376,9 +376,9 @@ class ConversionWorker(QThread):
         default → next to the source PDF."""
         from pdfs_to_epub.pipeline import epub_path_for
         explicit = bool(self.settings.get("output_dir"))
-        if self._preserve_folders() and self._rel_parent(pdf) is not None:
-            return epub_path_for(Path(pdf).resolve(), self._source_dir(), self.output_dir, explicit)
-        return epub_path_for(pdf, pdf.parent, self.output_dir, explicit)
+        # Mirror the CLI layout in flat mode too — EPUB next to the Markdown,
+        # preserving the source-relative parent folder.
+        return epub_path_for(Path(pdf).resolve(), self._source_dir(), self.output_dir, explicit)
 
     def _inject_metadata(self, pdf: Path, md_file: Path) -> None:
         """Inject PDF metadata as YAML front-matter into the Markdown file."""
