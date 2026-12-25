@@ -192,7 +192,7 @@ README.md            User docs
 AGENTS.md            Guidance for coding agents
 CONTRIBUTING.md      Contribution guidelines
 LICENSE              MIT
-.gitignore           Ignores output/, samples/*.pdf, samples/output/, settings.yaml, BUGS.md, REFACTORING.md, build/, *.egg-info/, dist/, *.log
+.gitignore           Ignores output/, samples/*.pdf, samples/output/, settings.yaml, build/, *.egg-info/, dist/, *.log
 ```
 
 ## Git workflow

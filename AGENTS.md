@@ -21,14 +21,7 @@ changes.
 
 Every item in `docs/ROADMAP.md` carries a difficulty tag `(x/10)` after the number — `- [ ] 3. (5/10) <title>`, 10 = hardest. Estimate at add time, update on material scope change (1 module + test → 1–3; module + integration points → 4–6; multi-module restructure → 7–8; GPU/conda stack or external protocol → 8–10). Out-of-scope items (F) are tagged too — informational.
 
-When a commit addresses a roadmap item, **remove the item from `docs/ROADMAP.md` in the same commit** (the done history lives in `CHANGES.md`). Note partial scope in the commit/CHANGES entry instead of the roadmap (e.g. "CLI report only; --fix pending"). Do not tick — remove.
-
-## Ticking ROADMAP checkboxes
-
-When a commit addresses a `docs/ROADMAP.md` item, tick its box (`- [x]`) in the **same
-commit**, noting any partial scope in the checkbox line (e.g. "CLI report only; --fix
-pending"). Do not leave an implemented item unchecked, and do not tick an item only
-partially done without flagging the gap in the box line.
+When a commit addresses a roadmap item, **tick its box (`- [x]`) and remove the item from `docs/ROADMAP.md` in the same commit** — the done history lives in `CHANGES.md` (e.g. `fix: ...` entries). Note partial scope in the commit/CHANGES entry instead of the roadmap (e.g. "CLI report only; --fix pending"). Do not leave an implemented item unchecked; do not tick an item only partially done without flagging the gap in the box line.
 
 ## Conventions
 
@@ -61,11 +54,11 @@ When blocked by a repeating condition (same error recurring, infinite loop, same
 
 ## Bug handling (BUGS.md)
 
-- `BUGS.md` is local-only (gitignored). Never commit it — `git add BUGS.md` stays inert; `git add -f` is the deliberate, reviewable escape hatch, never an accident.
-- The durable record is `CHANGES.md` (bug-fix entries) — BUGS.md is working state, not a release document.
-- Bugs are tracked one entry per bug (B1, B2, ...), unique number, grouped by severity (Critical/High/Medium/Low) and file.
-- When you find a bug: record it in BUGS.md (file, symptom, root cause) first — do not fix silently. When you fix it: tick the checkbox, update the entry with what was done, add the matching `fix: ...` line under `## Unreleased`. Leave unfixed bugs unchecked.
+- `BUGS.md` is tracked in git — commit it normally. The durable record of fixed bugs is `CHANGES.md` (bug-fix entries) — never duplicate a fix in both.
+- Bugs are tracked one entry per bug (B1, B2, ...), unique number, grouped by severity (Critical/High/Medium/Low). Each item carries a `(N/10)` difficulty tag and a `Decision (YYYY-MM-DD): ...` line.
+- When you find a bug: record it in BUGS.md (file, symptom, root cause) first — do not fix silently. When you fix it: tick the checkbox and remove the item in the same commit, add the matching `fix: ...` line under `## Unreleased` in `CHANGES.md`. Leave unfixed bugs unchecked.
 - Non-fatal issues (e.g. epubcheck warnings) go under "Not bugs" or as an unchecked Medium entry — do not mark them fixed.
+- Boundary with `docs/ROADMAP.md`: BUGS.md = confirmed defects (severity sections, B-numbers). ROADMAP.md = improvements with no confirmed defect (theme sections). A roadmap item that fixes an existing bug cross-references the B-number and never re-lists the defect. An item that is really a confirmed defect belongs in BUGS.md, not ROADMAP.md.
 
 ## Naming conventions
 
@@ -113,9 +106,9 @@ pdfs_to_epub/          # Installable package (pip install .)
 pyproject.toml         # Package metadata + console script
 docs/                  # USER-GUIDE.md, DESIGN.md, ROADMAP.md, images/
 tests/                 # pytest suite (tests/test_*.py)
-README.md / CONTRIBUTING.md / AGENTS.md / CHANGES.md / BUGS.md (local) / REFACTORING.md (local)
+README.md / CONTRIBUTING.md / AGENTS.md / CHANGES.md / BUGS.md
 ```
-(gitignore ignores output/, samples/*.pdf/epub, samples/output/, settings.yaml, BUGS.md, REFACTORING.md, __pycache__/, build/, *.egg-info/, dist/.)
+(gitignore ignores output/, samples/*.pdf/epub, samples/output/, settings.yaml, __pycache__/, build/, *.egg-info/, dist/.)
 
 ## Commands
 
