@@ -84,7 +84,7 @@ def test_run_full_pipeline_full_shape_and_order(tmp_path, monkeypatch):
 
     result = run_full_pipeline(pdf, out, 1, 96, 1, 1)
     assert result["success"] is True
-    assert result["md_file"] == "book/book/book.md"
+    assert result["md_file"] == "book/book.md"
     assert result["epub_file"] == "book.epub"
     assert record == ["ocr", "meta", "inject", "epub"]
     assert (pdf.parent / "book" / "book.epub").exists()

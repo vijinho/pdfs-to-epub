@@ -229,7 +229,7 @@ def _make_ctx(pdf_path, output_dir, parallel, dpi, detector_batch_size, cpu_core
         cpu_cores=cpu_cores,
         backend=backend,
         progress_cb=progress_cb,
-        md_file=output_dir / base / base / f"{base}.md",
+        md_file=output_dir / base / f"{base}.md",
         epub_file=pdf_path.parent / base / f"{base}.epub",
     )
 

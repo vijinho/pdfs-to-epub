@@ -16,6 +16,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 - fix: pipeline skip-check + unconverted filter now use md_path_for (B1)
+- fix: _make_ctx md_file doubled path — now output/base/stem.md, matching the marker write path (B2)
 
 ## v1.6.0 — tagged v1.6.0 (stable branch) (2026-12-24)
 
