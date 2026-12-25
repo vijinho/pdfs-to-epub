@@ -11,12 +11,56 @@ Usage:
     {'/abs/path/book.pdf': 'done'}
 """
 
+import json
+import os
+from contextlib import contextmanager
 from pathlib import Path
 
-from .json_utils import load_json, save_json
+from .json_utils import load_json
 
 PROGRESS_FILE = ".progress.json"
+LOCK_FILE = ".progress.lock"
 VALID_STATUSES = {"pending", "done", "failed"}
+
+
+@contextmanager
+def _locked_progress(output_dir: Path):
+    """Hold an exclusive flock on the lock file for the duration of the block."""
+    import fcntl
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = output_dir / LOCK_FILE
+    with open(lock_path, "a", encoding="utf-8") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def _atomic_save(path: Path, data: dict) -> None:
+    """Write JSON atomically — tmp file + rename, so a reader never sees a partial file."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).debug("atomic save failed", exc_info=True)
+
+
+def _read_all(output_dir: Path) -> dict:
+    data = load_json(Path(output_dir) / PROGRESS_FILE, default=None)
+    if isinstance(data, dict):
+        pdfs = data.get("pdfs") if isinstance(data.get("pdfs"), dict) else {}
+        failures = data.get("failures") if isinstance(data.get("failures"), dict) else {}
+        return {
+            "pdfs": {k: v for k, v in pdfs.items() if v in VALID_STATUSES},
+            "failures": {k: str(v) for k, v in failures.items() if isinstance(v, str)},
+        }
+    return {"pdfs": {}, "failures": {}}
 
 
 def load_progress(output_dir: Path) -> dict:
@@ -29,9 +73,10 @@ def load_progress(output_dir: Path) -> dict:
 
 def save_progress(output_dir: Path, pdfs: dict) -> None:
     """Save the .progress.json file, preserving failure reasons."""
-    data = load_json(Path(output_dir) / PROGRESS_FILE, default=None)
-    failures = data.get("failures", {}) if isinstance(data, dict) else {}
-    save_json(Path(output_dir) / PROGRESS_FILE, {"pdfs": pdfs, "failures": failures})
+    with _locked_progress(output_dir):
+        data = _read_all(output_dir)
+        data["pdfs"] = dict(pdfs)
+        _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
 
 
 def set_status(output_dir: Path, key: str, status: str, reason: str | None = None) -> None:
@@ -42,15 +87,14 @@ def set_status(output_dir: Path, key: str, status: str, reason: str | None = Non
     """
     if status not in VALID_STATUSES:
         return
-    pdfs = load_progress(output_dir)
-    pdfs[key] = status
-    save_progress(output_dir, pdfs)
-    failures = load_failures(output_dir)
-    if status == "failed" and reason:
-        failures[key] = reason
-    else:
-        failures.pop(key, None)
-    save_failures(output_dir, failures)
+    with _locked_progress(output_dir):
+        data = _read_all(output_dir)
+        data["pdfs"][key] = status
+        if status == "failed" and reason:
+            data["failures"][key] = reason
+        else:
+            data["failures"].pop(key, None)
+        _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
 
 
 def load_failures(output_dir: Path) -> dict:
@@ -63,11 +107,10 @@ def load_failures(output_dir: Path) -> dict:
 
 def save_failures(output_dir: Path, failures: dict) -> None:
     """Persist failure reasons (keeps the pdfs status dict intact)."""
-    data = load_json(Path(output_dir) / PROGRESS_FILE, default=None)
-    if not isinstance(data, dict) or not isinstance(data.get("pdfs"), dict):
-        data = {"pdfs": load_progress(output_dir), "failures": {}}
-    data["failures"] = failures
-    save_json(Path(output_dir) / PROGRESS_FILE, data)
+    with _locked_progress(output_dir):
+        data = _read_all(output_dir)
+        data["failures"] = {k: str(v) for k, v in failures.items() if isinstance(v, str)}
+        _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
 
 
 class ProgressStore:
@@ -96,7 +139,8 @@ class ProgressStore:
             self.failures.pop(key, None)
 
     def save(self) -> None:
-        save_json(self.output_dir / PROGRESS_FILE, {"pdfs": self.pdfs, "failures": self.failures})
+        with _locked_progress(self.output_dir):
+            _atomic_save(self.output_dir / PROGRESS_FILE, {"pdfs": self.pdfs, "failures": self.failures})
 
     def __len__(self) -> int:
         return len(self.pdfs)
