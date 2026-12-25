@@ -39,6 +39,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - feat: progress writes are single locked+atomic (flock + tmp rename) (A6)
 - feat: launchers exec the env python explicitly (A10)
 - feat: GUI flat-mode md_path_for routes through md_path_for (single-stem layout) (A1)
+- fix: ruff check clean (import sort, parens, drop unused var)
 - chore: ROADMAP A1–A13 all landed — removed from docs/ROADMAP.md (A6/A10/A1 via commits; A2–A5/A7–A9/A11–A13 via bug fixes)
 
 ## v1.6.0 — tagged v1.6.0 (stable branch) (2026-12-24)

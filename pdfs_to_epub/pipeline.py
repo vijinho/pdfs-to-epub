@@ -20,7 +20,13 @@ from pathlib import Path
 from .epub import make_epub
 
 # Local imports
-from .hardware import auto_batch_size, auto_parallel, detect_cpu_cores, detect_ram_mb, detect_vram_mb
+from .hardware import (
+    auto_batch_size,
+    auto_parallel,
+    detect_cpu_cores,
+    detect_ram_mb,
+    detect_vram_mb,
+)
 from .json_utils import emit_json
 from .metadata import extract_pdf_meta, inject_metadata
 from .ocr import get_backend, resolve_backend_name
@@ -218,7 +224,6 @@ FULL_CHAIN = (OcrStage, MetadataStage, EpubStage)
 
 def _make_ctx(pdf_path, output_dir, parallel, dpi, detector_batch_size, cpu_cores,
               backend=None, progress_cb=None, source_dir=None, explicit_output=None) -> StageContext:
-    base = pdf_path.stem
     source_dir = Path(source_dir) if source_dir is not None else Path(pdf_path).parent
     if explicit_output is None:
         explicit_output = bool(output_dir)

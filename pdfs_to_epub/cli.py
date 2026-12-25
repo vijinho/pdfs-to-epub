@@ -59,8 +59,8 @@ def _version() -> str:
 
 def _activate_conda() -> None:
     """Activate the markerpdf conda env if marker_single is not already in PATH (marker backend only)."""
-    from .marker import marker_single_path
     from .conda import ensure_marker_env
+    from .marker import marker_single_path
 
     if os.environ.get("CONDA_DEFAULT_ENV") == CONDA_ENV:
         return

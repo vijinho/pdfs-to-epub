@@ -17,7 +17,13 @@ import sys
 from pathlib import Path
 
 from .conda import ensure_marker_env, find_env_bin
-from .hardware import auto_batch_size, auto_parallel, detect_cpu_cores, detect_ram_mb, detect_vram_mb
+from .hardware import (
+    auto_batch_size,
+    auto_parallel,
+    detect_cpu_cores,
+    detect_ram_mb,
+    detect_vram_mb,
+)
 
 logger = logging.getLogger(__name__)
 

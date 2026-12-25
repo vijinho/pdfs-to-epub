@@ -149,7 +149,7 @@ def make_epub(
     # input) are not retried.
     def _classify(text):
         t = text.lower()
-        if "not found" in t or "not installed" in t or "invalid" in t or "usage" in t or "cannot" in t and "resource" not in t:
+        if "not found" in t or "not installed" in t or "invalid" in t or "usage" in t or ("cannot" in t and "resource" not in t):
             return "deterministic"
         return "transient"
 
