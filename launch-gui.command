@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
-# launch-gui.command — macOS .command wrapper (Finder double-click launches this).
-#
-# Author: Vijay Mahrra — https://github.com/vijinho — vijay@yoyo.org
+# launch-gui.sh — Wrapper to launch the PDF → EPUB desktop GUI.
 #
 # Activates the "markerpdf" conda env (if present) so marker_single is on PATH,
-# then launches pdfs-to-epub-gui.py.
+# then execs the env's python (falling back to python3) against the GUI.
 #
 # Usage:
-#   ./launch-gui.command   (double-click in Finder)
+#   ./launch-gui.sh
 
 set -euo pipefail
 
@@ -32,11 +30,17 @@ if [[ -z "$CONDA_SH" ]] && command -v conda &>/dev/null; then
     CONDA_SH="$(conda info --base 2>/dev/null)/etc/profile.d/conda.sh"
 fi
 
+# Resolve the env's python (explicit); fall back to python3 after activation.
+ENV_PY=""
 if [[ -n "$CONDA_SH" && -f "$CONDA_SH" ]]; then
     # shellcheck disable=SC1090
     source "$CONDA_SH"
     if conda activate "$CONDA_ENV" 2>/dev/null; then
         echo "Activated conda env '$CONDA_ENV'."
+        # Resolve the env's python from CONDA_PREFIX
+        if [[ -n "${CONDA_PREFIX:-}" && -x "$CONDA_PREFIX/bin/python3" ]]; then
+            ENV_PY="$CONDA_PREFIX/bin/python3"
+        fi
     else
         echo "WARNING: could not activate conda env '$CONDA_ENV' — continuing anyway." >&2
     fi
@@ -49,4 +53,4 @@ if ! command -v marker_single &>/dev/null; then
     echo "         Activate the env manually: conda activate $CONDA_ENV" >&2
 fi
 
-exec python3 "$SCRIPT_DIR/pdfs-to-epub-gui.py" "$@"
+exec "${ENV_PY:-python3}" "$SCRIPT_DIR/pdfs-to-epub-gui.py" "$@"
