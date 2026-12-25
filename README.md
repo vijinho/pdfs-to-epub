@@ -2,9 +2,21 @@
 
 **Status:** v1.6.0 (tagged on `main`)
 
-Convert PDFs to Markdown + EPUB3 books, fully automated.
+Convert PDFs to Markdown + EPUB3 books, fully automated. The combination of **Surya GPU OCR + dual Markdown/EPUB output + hardware auto-detection** puts this in a niche none of the other open-source tools occupy. It's "the serious, GPU-powered, LLM-era batch converter."
 
 `pdfs-to-epub.sh` (Bash) and `pdfs-to-epub-gui.py` (PySide6 GUI) implement the same pipeline: OCR via `marker_single` (Surya) → metadata injection (PyPDFium2) → EPUB3 via Pandoc. Built for batch-converting folders of PDFs into metadata-carrying EPUB3 books that are also usable as LLM-ingestible Markdown.
+
+## How this compares to other tools
+
+Most open-source PDF→EPUB converters target a single scan, rely on Tesseract, and output only EPUB. **pdfs-to-epub** is designed for **large scanned libraries on a local GPU**, where OCR quality matters more than speed, and where the Markdown output makes the result useful as a pipeline step for LLM workflows.
+
+| | **pdfs-to-epub** | Typical alternatives |
+|---|---|---|
+| OCR engine | **Surya / marker** (GPU-accelerated) | Tesseract, PaddleOCR (CPU), LLM API |
+| Output | **EPUB + Markdown** (LLM-ingestible) | EPUB only |
+| Hardware | **Auto-detects** CPU/RAM/GPU VRAM (NVIDIA & AMD); configures workers & batch size automatically | Manual config or none |
+| Scheduling | **Run-during-hours** (economy window for cheaper overnight GPU use) | Not available |
+| Philosophy | Quality-first: serial, high-DPI, predictable VRAM | Throughput-first |
 
 ## Features
 
