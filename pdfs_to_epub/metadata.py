@@ -110,28 +110,20 @@ def inject_metadata(md_file: Path, metadata: dict) -> None:
         md_file: Path to the Markdown file to write front matter to.
         metadata: Dictionary of metadata to inject.
     """
-    # Build the front matter dict; fall back through heading → filename → "Untitled"
-    title = metadata.get("title") or _first_heading(md_file) or md_file.stem or "Untitled"
-    title = _clean_text(title)
-    front_matter = {
-        "title": title,
-        "lang": "en",
-        "date": date.today().isoformat(),
-    }
-    # Only emit fields with non-empty values — empty subject/author/creator
-    # produce dc:subject elements that epubcheck rejects (RSC-005).
-    for key in ("author", "subject", "creator"):
-        value = metadata.get(key)
-        if value and str(value).strip():
-            value = _clean_text(value)
-            if value:
-                front_matter[key] = value
+    # Build the front matter dict via the shared path — one date path, one field filter.
+    # Title fallback: metadata title → first heading → filename stem → "Untitled".
+    front_matter = front_matter_for(md_file, metadata)
+    if not metadata.get("title"):
+        heading = _first_heading(md_file)
+        if heading:
+            front_matter["title"] = _clean_text(heading)
     header = "---\n" + yaml.safe_dump(front_matter, allow_unicode=True) + "---\n\n"
 
-    # Sidecar next to the Markdown (kept for compatibility)
-    (md_file.parent / "meta.json").write_text(json.dumps(metadata), encoding="utf-8")
-
     existing = md_file.read_text(encoding="utf-8", errors="replace") if md_file.exists() else ""
+    # Sidecar next to the Markdown (kept for compatibility) — only when front
+    # matter is actually written, so a re-injected file does not duplicate it.
+    if not existing.lstrip().startswith("---"):
+        (md_file.parent / "meta.json").write_text(json.dumps(metadata), encoding="utf-8")
     # Strip XML-invalid control characters so Pandoc/epubcheck don't fail
     cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", existing)
     if cleaned != existing:
