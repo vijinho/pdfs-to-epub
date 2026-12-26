@@ -584,7 +584,9 @@ def main(argv: list[str] | None = None) -> int:
             _print(f"  [SKIPPED] {pdf.relative_to(source)} (already done)")
             continue
         epub_rebuild_needed = md_exists and not epub_ok and status in ("done", None)
-        if epub_rebuild_needed:
+        # Skip the rebuild branch entirely in dry-run mode — process_pdf handles
+        # the dry-run accounting itself; counting here would double-count.
+        if epub_rebuild_needed and not args.dry_run:
             # Markdown exists but the EPUB is missing/stale — keep OCR skipped,
             # re-run the EPUB stage only.
             rel_early = str(pdf.relative_to(source))

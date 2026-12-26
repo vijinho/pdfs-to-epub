@@ -22,6 +22,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Fixed
+- B4: CLI epub-rebuild branch is skipped entirely in dry-run mode so dry-run counts match what process_pdf reports.
 - B3: `SETTINGS_FILE` is now a lazy proxy resolving `_default_settings_file()` on each access instead of a value frozen at import time.
 - B2: OCR subprocess is now tracked and SIGKILLed on cancel/close (via `kill_current_ocr`); detached closeEvent no longer leaves a runaway surya_ocr.
 - B1: GUI worker no longer overrides the computed md path with the pipeline-reported path — metadata injection, EPUB build and status all key off `_md_path_for()`.
