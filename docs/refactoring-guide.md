@@ -45,7 +45,7 @@ module cohesion. Do NOT change observable behavior.
    - Run `python -m pytest -q` (or the project's test command)
    - Run `ruff check .` and `mypy pdfs_to_epub/` (or equivalent)
    - If anything fails, revert and explain.
-3. Stop after each step and wait for my approval before continuing.
+3. Do not stop after each step and wait for my approval before continuing.
 
 ## Report format (after each step)
 - Files changed
