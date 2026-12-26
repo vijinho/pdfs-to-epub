@@ -279,8 +279,21 @@ class ConversionWorker(QThread):
         return self.output_dir
 
     def cancel(self) -> None:
-        """Signal the worker to stop; takes effect between files and when waiting on EPUB jobs."""
+        """Signal the worker to stop; takes effect between files and when waiting on EPUB jobs.
+
+        Also SIGKILLs the in-flight OCR subprocess (if any) so a cancel mid-OCR
+        doesn't wait out the 1-hour OCR cap.
+        """
         self._cancel.set()
+        self.kill_ocr()
+
+    def kill_ocr(self) -> None:
+        """SIGKILL the in-flight OCR subprocess (best-effort)."""
+        try:
+            from pdfs_to_epub.surya_worker import kill_current_ocr
+            kill_current_ocr()
+        except Exception:
+            pass
 
     def pause(self) -> None:
         """Ask the worker to pause between files (non-blocking, checked in the main loop)."""
@@ -1534,8 +1547,9 @@ class MainWindow(QMainWindow):
             if self.worker.isRunning():
                 self.worker.cancel()
                 if not self.worker.wait(2000):
-                    # OCR subprocess still running; detach so the QThread is not
-                    # destroyed while it runs (avoids abort at process exit).
+                    # OCR subprocess may still be running; kill it explicitly,
+                    # then detach so the QThread is not destroyed while it runs.
+                    self.worker.kill_ocr()
                     self.worker.setParent(None)
             try:
                 # Kill any EPUB subprocesses still in flight

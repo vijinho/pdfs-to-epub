@@ -380,6 +380,7 @@ def run_surya_single(
             errors="replace",
             start_new_session=True,
         )
+        _set_current_proc(proc)
         output_lines: list[str] = []
 
         def _reader_thread():
@@ -412,8 +413,11 @@ def run_surya_single(
                 pass
             t.join(timeout=5)
             logger.warning("surya_ocr timed out after 1 hour for %s", pdf_path.name)
+            _set_current_proc(None)
             return None
         t.join(timeout=5)
+
+        _set_current_proc(None)
 
         output = "".join(output_lines)
         if proc.returncode != 0:
@@ -422,9 +426,11 @@ def run_surya_single(
 
         logger.info("surya_ocr succeeded for %s", pdf_path.name)
     except FileNotFoundError:
+        _set_current_proc(None)
         logger.error("Error: surya_ocr executable not found")
         return None
     except Exception as e:
+        _set_current_proc(None)
         logger.error("surya_ocr error: %s", e)
         return None
 
