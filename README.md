@@ -39,6 +39,15 @@ Under the hood, `pdfs-to-epub.sh` (Bash) and `pdfs-to-epub-gui.py` (PySide6) sha
 | **Translation** | ❌ | ❌ | ✅ | ❌ | ❌ |
 | **GUI** | ✅ PySide6 | ❌ | ❌ | ❌ | ❌ |
 
+**Why no translation?** Translation (body text in the Markdown/EPUB, optionally bilingual, PDF write-back) is a deliberately separate step, not a pipeline stage. pdfs-to-epub converts aggressively and stops; translation is a different workload — model choice, API keys/quota, output policy — that belongs in a dedicated tool. Pipeline:
+
+```
+pdfs-to-epub <source_dir> [output_dir]   # OCR → Markdown → EPUB
+# then translate the finished EPUB/Markdown, e.g. pdf-craft, epub-translator
+```
+
+A `translate_to` flag would mean embedding an LLM backend, pipeline stage, and resumed-progress semantics into this tool — which is what pdf-craft is for. The ❌ in the matrix is intentional and not a gap.
+
 ## What you get
 
 `surya_ocr` is an OCR engine, not a workflow — it converts a PDF to Markdown and stops. pdfs-to-epub brings the rest of the toolbox:
