@@ -9,9 +9,9 @@ changes.
 
 ## Boundaries
 
-- Never push — commits stay local; leave the tree committed and tell the user it's ready.
+- Never push — commits stay local; leave the tree committed and tell the user it's ready. "Ready" = tests green + docs updated in the same commit + CHANGELOG entry added.
 - Never add dependencies beyond what's needed; no new packages/services without asking.
-- Never remove the `sleep` in `wait_for_window`.
+- Never remove the `sleep` in `wait_for_window` — it prevents a busy-loop that would spin the CPU/GPU during the pause window.
 - Never touch `sys.platform` in call sites — import from `pdfs_to_epub.platform`.
 - Never read, print, or commit secrets, `.env*`, credentials, or tokens.
 
@@ -19,10 +19,9 @@ changes.
 
 **Pushing is the end-user's job.** Agent shells have no push credentials (SSH `Permission denied`, no network to the remote) — commits stay local. See Boundaries.
 
-**Remote work with GitHub: use `gh`, not `git` remotes.** Prefer `gh` for anything GitHub-side — PRs, issues, releases, checks, repo metadata (`gh pr create`, `gh issue view`, `gh run list`, `gh release`) — over raw git remotes/`git remote` calls. Git itself remains for local commits/branches/tags; `gh` is the interface that works through the API.
+**Remote work with GitHub: use `gh` (read-only) for inspection, not for writes.** Prefer `gh` for read-only GitHub operations — viewing PRs, issues, checks, releases, repo metadata (`gh pr view`, `gh issue view`, `gh run list`, `gh release list`) — over raw git remotes/`git remote` calls. Do not attempt `gh pr create` or any write that requires a push. Git itself remains for local commits/branches/tags.
 
-
-1. **Before every change:** `git add <files you changed> && git commit -m "checkpoint: before <change>"` — never `git add -A` (sweeps in untracked artifacts). New files (modules, workflows, edits to untracked files) are staged by name in this same commit — a new file is never left untracked for the next commit; staged untracked ≠ committed, but nothing new may be left dangling.
+1. **Before every change:** `git add <files you changed> && git commit -m "checkpoint: before <change>"` — never `git add -A` (sweeps in untracked artifacts). New files are staged by name in the checkpoint commit — never leave a new file untracked for the next commit.
 2. **After successful verification:** commit on `main` (`fix:`, `feat:`, `docs:`, `chore:`; reserve `checkpoint:` for pre-change checkpoints and `stable:` for verified releases tagged on `main`).
 3. **Docs check before committing** — verify every `docs/*.md` and top-level doc (`README.md`, `CONTRIBUTING.md`) matches the change (see `Design reference` → docs rule); update stale docs in the same commit.
 4. **Update `CHANGELOG.md`** — add entries to `## Unreleased` as you work.
@@ -50,7 +49,6 @@ When a commit addresses a roadmap item, **tick its box (`- [x]`) and remove the 
 
 - **Repeated code blocks live in a shared library.** Never copy-paste the same logic into two files. Production reuse → a module in `pdfs_to_epub/` (e.g. `text_utils.py`, `epub_jobs.py`, `hardware.py`); test reuse → `tests/helpers.py` (shared fixtures: `touch_pdf`, `layout`, `write_md`, `settings_file`, `fake_hw`, `no_conda`/`no_epubs`/`no_gui_epubs`, `load_gui_module()` + `qapp()`). If two files reach for the same block, that block is a candidate for the library in the same commit.
 - **Every function and class carries a docstring** — top-level and nested; one line is fine; says *what* and, where the *why* isn't obvious, *why*. No empty docstrings. `ruff` does not check this; it is a review rule.
-- **Parallel processing.** `--parallel` is the inference-worker count inside surya_ocr (Surya 2.5), not cross-PDF parallelism — PDFs are processed serially by design (OCR is GPU-bound). Never add a cross-PDF `--parallel`; if needed, add a separate `--jobs` flag.
 - **New/modified code blocks are fully commented and tested before commit.** Every new or modified block (function, class, module-level statement, shell stanza) carries a docstring/comment explaining why where the why is non-obvious, and has a real test that pins its behavior (or a named stub). A commit that adds or changes logic without a corresponding test, comment, or stub is not complete — no exceptions for "small" changes. Existing functions touched must stay docstring-complete; a modified function that loses its docstring is regressed code.
 - `CONDA_DEFAULT_ENV` is read-only (detect the active env).
 
@@ -127,11 +125,13 @@ See [docs/design.md](docs/design.md) — the unified design reference, plain-Eng
 
 **Rule:** any change to user-visible behavior (commands, options, flags, paths, defaults, output layout, window behavior, settings) must update the matching `docs/*.md` in the same commit — user-facing → `docs/user-guide.md`; design/architecture → `docs/design.md`; roadmap items → `docs/roadmap.md`. Docs-only changes don't need a behavior commit. A commit that changes behavior but leaves docs stale is not complete.
 
+**Design decision — serial PDF processing:** `--parallel` is the inference-worker count inside surya_ocr (Surya 2.5), not cross-PDF parallelism — PDFs are processed serially by design (OCR is GPU-bound). Never add a cross-PDF `--parallel`; if needed, add a separate `--jobs` flag.
+
 ## Project structure
 
 ```
 pdfs-to-epub.sh / pdfs-to-epub-gui.py / launch-gui.{sh,command,bat}   entry points
-pdfs_to_epub/   surya_worker and epub are the two backends; pipeline.py is shared by CLI and GUI;
+pdfs_to_epub/   surya_worker/epub (backends), pipeline.py (shared orchestration);
                 settings · metadata · hardware · platform · progress · conda · verify · eta ·
                 json_utils · cleanup · extract_pdf_meta are library modules
 tests/          pytest suite; docs/ user-guide.md · design.md · testing.md · roadmap.md · BUGS.md
@@ -161,4 +161,5 @@ first — a syntax error kills the GUI at startup. `QT_QPA_PLATFORM=offscreen` i
 
 - CLI (`cli.py`, console script `pdfs-to-epub`): conda activation (`conda.ensure_surya_env`), window-pausing (`window_hours`), background EPUB jobs (`epub_jobs`). Everything else lives in `pipeline.py` (shared with the GUI). `pdfs-to-epub.sh` is a thin Bash shim.
 - GUI (`pdfs-to-epub-gui.py`): imports pipeline/hardware/metadata/epub; uses `settings.yaml`.
-- Both read the same `settings.yaml` for defaults; precedence: CLI option > env var > `settings.yaml` > auto-detection. `--settings <path>` selects the file (default `~/.config/pdfs-to-epub/settings.yaml`, repo checkout as dev fallback).
+- Both read the same `settings.yaml` for defaults; precedence: CLI option > env var > `settings.yaml` > auto-detection. `--settings <path>` selects the file (default `~/.config/pdfs-to-epub/settings.yaml`, repo checkout as dev fallback).   
+
