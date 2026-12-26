@@ -47,5 +47,21 @@ if [[ -z "$ENV_PY" ]]; then
     exit 1
 fi
 
+# unlimited_ocr runs on the project .venv (ROCm torch), not the conda env.
+# Check the user's settings.yml for the configured backend and prefer .venv.
+if [[ -f "$SCRIPT_DIR/.venv/bin/python" ]]; then
+    backend="$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" "$SCRIPT_DIR/.venv/bin/python" -c "
+try:
+    from pdfs_to_epub.settings import load_settings
+    print(load_settings().get('ocr_backend', 'surya'))
+except Exception:
+    print('surya')
+" 2>/dev/null)"
+    if [[ "$backend" == "unlimited_ocr" ]]; then
+        export PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}"
+        exec "$SCRIPT_DIR/.venv/bin/python" "$SCRIPT_DIR/pdfs-to-epub-gui.py" "${GUI_ARGS[@]}"
+    fi
+fi
+
 export CONDA_ENV=surya
 exec "$ENV_PY" "$SCRIPT_DIR/pdfs-to-epub-gui.py" "${GUI_ARGS[@]}"

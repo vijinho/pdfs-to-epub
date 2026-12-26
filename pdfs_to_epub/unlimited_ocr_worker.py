@@ -150,15 +150,16 @@ class UnlimitedOcrBackend:
             return None
 
         try:
+            out_dir = str(page_paths[0].parent)
             if len(page_paths) == 1:
-                text = model.infer(tokenizer, image_file=str(page_paths[0]))
+                text = model.infer(tokenizer, prompt="<image>\nExtract the text in the image. ", image_file=str(page_paths[0]), output_path=out_dir)
             elif hasattr(model, "infer_multi"):
-                text, _ntok = model.infer_multi(tokenizer, image_files=[str(p) for p in page_paths])
+                text, _ntok = model.infer_multi(tokenizer, prompt="<image>Multi page parsing.", image_files=[str(p) for p in page_paths], output_path=out_dir)
             else:
                 chunks = []
                 for p in page_paths:
                     try:
-                        t = model.infer(tokenizer, image_file=str(p))
+                        t = model.infer(tokenizer, prompt="<image>\nExtract the text in the image. ", image_file=str(p), output_path=str(page_paths[0].parent))
                         if t:
                             chunks.append(t)
                     except Exception as e:
