@@ -29,7 +29,6 @@ from datetime import date
 from pathlib import Path
 
 import yaml
-from pypdfium2 import PdfDocument
 
 from .text_utils import clean_text as _clean_text
 from .validation import clean_lang as _clean_lang
@@ -49,6 +48,7 @@ def extract_pdf_meta(pdf_path: Path) -> dict:
     metadata = {}
     try:
         # Open the PDF and read its metadata dictionary
+        from pypdfium2 import PdfDocument  # optional dependency — metadata is best-effort
         doc = PdfDocument(pdf_path)
         meta = doc.get_metadata_dict() or {}
         doc.close()

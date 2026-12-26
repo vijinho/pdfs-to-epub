@@ -19,8 +19,6 @@ import struct
 import zlib
 from pathlib import Path
 
-import pypdfium2 as pdfium
-
 logger = logging.getLogger(__name__)
 
 
@@ -67,6 +65,11 @@ def cover_image(pdf_path: Path, out_dir: Path, dpi: int = 150) -> Path | None:
     Returns the PNG path, or None if rendering fails (missing PDF, pypdfium2
     error, or no pages). Never raises.
     """
+    try:
+        import pypdfium2 as pdfium  # optional dependency — render only when available
+    except Exception:
+        logger.warning("pypdfium2 not available — no cover")
+        return None
     try:
         pdf_path = Path(pdf_path)
         # Bail out early for a missing file — no exception, just no cover.
