@@ -77,6 +77,26 @@ A `translate_to` flag would mean embedding an LLM backend, pipeline stage, and r
 
 (all tools: see `pdfs-to-epub --help`)
 
+### Unlimited OCR backend (optional)
+
+`ocr_backend: unlimited_ocr` swaps the OCR stage to Baidu's Unlimited-OCR
+(`baidu/Unlimited-OCR`, v1; or `baidu/Unlimited-OCR-2` via the
+`UNLIMITED_OCR_MODEL` env var). Multi-page documents are parsed in one
+request (`infer_multi`) with cross-page context; single pages use `infer`.
+
+- Requires: a CUDA/ROCm GPU with torch + `transformers` (`pip install
+  torch transformers`), plus the model weights (auto-downloaded from Hugging
+  Face on first run). It is NOT in `requirements.in` — install it separately.
+- Behaviour: `is_available()` is False (with a warning) when torch/transformers
+  are missing or no GPU is visible; `run()` returns None (caller surfaces the
+  error) if OCR fails. OCR is serialized through one cached model, so
+  `--parallel` is ignored for this backend.
+- Env: `UNLIMITED_OCR_MODEL` overrides the default model name.
+- Full step-by-step ROCm/AMD setup (torch install, gotchas): [docs/amd-gpu-rocm.md](docs/amd-gpu-rocm.md).
+- List registered backends: `pdfs-to-epub --list-backends` (`--json` for machine-readable).
+- Select the backend for a run: `pdfs-to-epub --ocr-backend unlimited_ocr <source_dir>`
+  (or `ocr_backend: unlimited_ocr` in settings.yml — the GUI dropdown writes the same key).
+
 ## Hardware requirements
 
 | Component | Min (works) | Recommended | Notes |
@@ -178,7 +198,7 @@ exit non-zero if anything is missing) and `./launch-gui.sh --no-install`
 
 Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…), press Convert, and watch progress bars and a log console (hidden by default — click "Show Log"). EPUBs are saved next to the source PDFs (explicit output folder: inside it).
 
-Settings (persisted to `settings.yaml`): run-during-hours toggle + Start/Stop hours (unchecked by default), parallel workers, DPI, OCR backend, output folder, save logs (+Log file row), keep intermediary markdown (default on), sans/mono font with preview, dark/light theme toggle.
+Settings (persisted to `settings.yml`): run-during-hours toggle + Start/Stop hours (unchecked by default), parallel workers, DPI, OCR backend, output folder, save logs (+Log file row), keep intermediary markdown (default on), sans/mono font with preview, dark/light theme toggle.
 
 The GUI re-reads `.progress.json` per output folder each run: `done` PDFs are skipped, `failed`/`pending` are retried, untracked PDFs fall back to the Markdown-existence check. Markdown created this run is deleted if "Keep intermediary markdown files" is off (already-converted files are never touched, and only the `.md` files are removed — never the emptied-folder sweep — so EPUBs/covers in the same folder survive). The EPUB build runs on a temp copy of the Markdown, so the source `.md` is never rewritten by a failed/killed build.
 
@@ -203,9 +223,9 @@ Or from a repo checkout (no install required):
 ./pdfs-to-epub.sh [options] <source_dir> [output_dir]
 ```
 
-Defaults come from `settings.yaml` (the same file the GUI uses).
-Precedence: CLI option > env var > `settings.yaml` > auto-detection. Default file:
-`~/.config/pdfs-to-epub/settings.yaml` (repo `settings.yaml` as dev fallback).
+Defaults come from `settings.yml` (the same file the GUI uses).
+Precedence: CLI option > env var > `settings.yml` > auto-detection. Default file:
+`~/.config/pdfs-to-epub/settings.yml` (repo `settings.yml` as dev fallback).
 
 | Argument | Description | Default |
 |----------|-------------|---------|
@@ -218,14 +238,14 @@ Precedence: CLI option > env var > `settings.yaml` > auto-detection. Default fil
 | `--parallel <n>` | `SURYA_INFERENCE_PARALLEL` | auto-detected (8 ≥16 GB VRAM, 4 ≥8 GB, 2 ≥4 GB, `min(cpu_cores,4)` no GPU) |
 | `--jobs <n>` | — (cross-PDF thread pool) | `1` (serial) |
 | `--dpi <n>` | `IMAGE_DPI_HIGHRES` | `96` |
-| `--settings <path>` | Path to the settings.yaml file to read defaults from | `~/.config/pdfs-to-epub/settings.yaml` |
+| `--settings <path>` | Path to the settings.yml file to read defaults from | `~/.config/pdfs-to-epub/settings.yml` |
 | `--dry-run` | Print what would be done without doing it | — |
 | `--verbose` | Print extra debug output (env vars, per-PDF actions) | — |
 | `--version` | Print the version and exit | — |
 | `--json` | Emit a machine-readable JSON summary (`total`/`converted`/`skipped`/`failed`/`window_count` + per-PDF status + failures) to stdout; human output suppressed, warnings to stderr | — |
 | `--pages 1-50,83` | 1-indexed inclusive range to OCR (default: all pages) | — |
 | `--watch <output_dir>` | Live-tail `.progress.json` (Ctrl-C to exit); positional arg = output dir | — |
-| `--strict-epub` | Fail the EPUB job if epubcheck reports ERROR/FATAL (also via `strict_epub` in settings.yaml) | off |
+| `--strict-epub` | Fail the EPUB job if epubcheck reports ERROR/FATAL (also via `strict_epub` in settings.yml) | off |
 | `--help` | Show help (including debug info) | — |
 
 ```bash

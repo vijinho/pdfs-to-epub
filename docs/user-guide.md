@@ -29,7 +29,7 @@ CLI: files are dispatched to a cross-PDF thread pool bounded by `--jobs` (defaul
 
 **Progress v2**: `.progress.json` records `created_at` (first attempt) and `finished_at` (terminal) per file. A `done`-marked PDF without a `finished_at` is treated as untracked (warned as stale, re-processed).
 
-Defaults come from `settings.yaml` (same file the GUI uses). Precedence: CLI option > environment variable > `settings.yaml` > auto-detection. Default file: `~/.config/pdfs-to-epub/settings.yaml` (repo `settings.yaml` as dev fallback).
+Defaults come from `settings.yml` (same file the GUI uses). Precedence: CLI option > environment variable > `settings.yml` > auto-detection. Default file: `~/.config/pdfs-to-epub/settings.yml` (repo `settings.yml` as dev fallback).
 
 Common options:
 
@@ -47,9 +47,33 @@ Common options:
 | `--calibre` | push finished EPUBs into the Calibre library (settings `calibre`) |
 | `--pages 1-50,83` | 1-indexed inclusive page range to OCR (default: all pages) |
 | `--setup` | print the detected environment report and exit |
+| `--list-backends` | list registered OCR backends (name, availability, default) and exit — pairs with `--json` |
+| `--ocr-backend NAME` | override the backend for this run (default: settings `ocr_backend` key) |
 | `--snapshot` / `--verify` / `--verify-restore` | environment drift check against `environment.lock` (`--lock <path>` to override) — full guide: [environment-locking.md](environment-locking.md) |
 
-Named windows always start at midnight. A settings-based window (`--window off` + `running_hours_enabled` in settings.yaml, or the GUI toggle) can start/stop mid-day and wraps midnight (e.g. 22–06); the CLI sleeps until the window next opens.
+Named windows always start at midnight. A settings-based window (`--window off` + `running_hours_enabled` in settings.yml, or the GUI toggle) can start/stop mid-day and wraps midnight (e.g. 22–06); the CLI sleeps until the window next opens.
+
+## OCR backends
+
+`ocr_backend` (settings.yml, or the GUI dropdown) picks the engine:
+
+| Backend | Needs | Notes |
+|---------|-------|-------|
+| `surya` (default) | `surya` conda env + `llama-server` | AMD ROCm / NVIDIA; best quality; conda env auto-activated by CLI |
+| `easyocr` | pip only | CPU, serial, lightweight; `lang` flag works |
+| `unlimited_ocr` | torch + transformers + GPU | Baidu Unlimited-OCR: whole book in one request; `lang` ignored; model cached per process |
+
+**Unlimited OCR backend** (`ocr_backend: unlimited_ocr` / `unlimited_ocr` in the GUI):
+
+- Multi-page documents are parsed in a single request with cross-page context (`infer_multi`); one page → `infer`; single-page fallback if the model has no `infer_multi`.
+- Requires a CUDA/ROCm GPU (ROCm 7.0+ works — RX 7000/7900) with torch + `transformers` in the project `.venv`, plus the model weights (downloaded from Hugging Face on first run). See [amd-gpu-rocm.md](amd-gpu-rocm.md) for the full setup.
+- `--parallel`/`--jobs` are ignored — inference is serialized through one cached model.
+- `UNLIMITED_OCR_MODEL` env var overrides the model name (default `baidu/Unlimited-OCR`; set `baidu/Unlimited-OCR-2` for the SR-SWA v2 model).
+- If the backend reports unavailable or `run()` returns None (missing GPU/deps, empty OCR result), the job fails with a warning — check availability first:
+
+  ```bash
+  .venv/bin/python -c "from pdfs_to_epub.ocr import get_backend; print(get_backend('unlimited_ocr').is_available())"
+  ```
 
 ## Desktop GUI
 
@@ -64,14 +88,16 @@ Named windows always start at midnight. A settings-based window (`--window off` 
    **Re-queue Failed** returns the selected (or all) failed files to the queue.
 
 Settings dialog: run-during-hours toggle + Start/Stop hours, parallel workers,
-DPI, OCR backend (surya/easyocr), output folder, save logs (+Log file row),
+DPI, OCR backend (surya/easyocr/unlimited_ocr), output folder, save logs (+Log file row),
 keep intermediary Markdown (default on), sans/mono fonts, dark/light theme.
-Settings persist to `settings.yaml`.
+Settings persist to `settings.yml`.
 
 Note on the `lang` key (BCP-47, e.g. "fr"): it feeds the EPUB front-matter
 language tag only — the **surya** backend does not use it for OCR (it has no
 language flag; OCR language is detected by the backend). For non-English OCR,
-use `ocr_backend: easyocr`, which passes `lang` to the Reader.
+use `ocr_backend: easyocr`, which passes `lang` to the Reader. (The
+`unlimited_ocr` backend has no `lang` flag either — the model's tokenizer and
+language coverage are fixed per model version.)
 
 ## Troubleshooting (FAQ)
 
@@ -79,6 +105,14 @@ use `ocr_backend: easyocr`, which passes `lang` to the Reader.
 Activate the conda env (`conda activate surya`) or install
 `surya-ocr`. The CLI activates the env automatically if it can find it; if
 activation fails it warns and continues.
+
+**Unlimited OCR reports unavailable / returns None**
+Check `is_available()` (see OCR backends). If it's False: the venv has a CUDA
+torch build (reinstall ROCm torch, see [amd-gpu-rocm.md](amd-gpu-rocm.md)) or
+no GPU is visible. If it's True but the run still fails: another process holds
+the GPU (`/opt/rocm/bin/amd-smi`) — free the VRAM (stop e.g. a local agent
+engine; OCR needs ~6+ GB). A `HIP out of memory … 0 bytes free` error means
+exactly that.
 
 **No EPUB produced / `[EPUB ✗]`**
 Check pandoc is installed (`pandoc --version`). The build is tolerated: the
@@ -101,7 +135,7 @@ raised as failures, unless `--strict-epub` is set.
 
 **Markdown deleted after a run**
 Intermediary Markdown created this run is deleted when
-`keep_markdown` is false (settings checkbox / CLI `settings.yaml`). Files
+`keep_markdown` is false (settings checkbox / CLI `settings.yml`). Files
 already converted are never touched, and only the `.md` files are removed —
 never the emptied-folder sweep — so EPUBs/covers in the same `<stem>` folder
 survive. Uncheck the box (or set `keep_markdown: true`) to keep them.

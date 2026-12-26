@@ -9,7 +9,7 @@ It does not do OCR or EPUB assembly itself; it wires the pieces together:
   - setup/doctor report, dry-run, JSON summary output
 
 Inputs: one source folder (or a single PDF file), optional output folder,
-optional settings.yaml, plus CLI flags (--window, --parallel, --jobs, --dpi, --dry-run,
+optional settings.yml, plus CLI flags (--window, --parallel, --jobs, --dpi, --dry-run,
 --json, --calibre, --setup, --snapshot, --verify, etc.).
 
 Outputs: organized Markdown files under the output dir, EPUBs saved next to the
@@ -261,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dpi", type=int, default=None,
                         help="IMAGE_DPI_HIGHRES (default: 96)")
     parser.add_argument("--settings", type=Path, default=None,
-                        help="Path to settings.yaml (default: ~/.config/pdfs-to-epub/settings.yaml)")
+                        help="Path to settings.yml (default: ~/.config/pdfs-to-epub/settings.yml)")
     parser.add_argument("--dry-run", action="store_true", help="Print what would be done without doing it")
     parser.add_argument("--verbose", "-v", action="store_true", help="Print extra debug output")
     parser.add_argument("--version", "-V", action="store_true", help="Print the version and exit")
@@ -272,6 +272,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pages", type=str, default=None, metavar="RANGE",
                         help="1-indexed inclusive page range to OCR (e.g. 1-50,83)")
     parser.add_argument("--setup", action="store_true", help="Check + report environment and exit")
+    parser.add_argument("--list-backends", action="store_true",
+                        help="List available OCR backends (name, availability, default) and exit")
+    parser.add_argument("--ocr-backend", default=None, metavar="NAME",
+                        help="OCR backend override (default: settings ocr_backend key); use --list-backends to see registered names")
     parser.add_argument("--watch", action="store_true",
                         help="Live-tail .progress.json in the output dir (Ctrl-C to exit); positional arg = output dir")
     parser.add_argument("--snapshot", action="store_true",
@@ -329,6 +333,37 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         if optional_missing:
             return 2
+        return 0
+
+    if args.list_backends:
+        # Read-only backend inventory: cheap availability probes only (no env
+        # bootstrap), so a slow conda activate never happens on a list call.
+        from .ocr import available_backends, get_backend, resolve_backend_name
+        from .settings import load_settings
+        settings = load_settings(settings_file=args.settings)
+        default_name = resolve_backend_name(settings)
+        rows = []
+        for name in available_backends():
+            backend = get_backend(name)
+            try:
+                if name == "surya":
+                    # Cheap probe (PATH/conda-env path lookup) — is_available()
+                    # would activate the conda env, which we don't want on a list call.
+                    from .surya_worker import surya_ocr_path
+                    ok = surya_ocr_path() is not None
+                else:
+                    ok = bool(backend.is_available())
+            except Exception:
+                ok = False
+            rows.append({"name": name, "available": ok, "default": name == default_name})
+        if args.json:
+            from .json_utils import emit_json
+            emit_json({"backends": rows, "default": default_name})
+        else:
+            print("Available OCR backends:")
+            for r in rows:
+                mark = "*" if r["default"] else " "
+                print(f" {mark}{r['name']:<16}{'available' if r['available'] else 'unavailable'}")
         return 0
 
     if args.snapshot or args.verify or args.verify_restore:
@@ -436,7 +471,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: Source directory '{source}' does not exist.", file=sys.stderr)
         return 1
 
-    # Option resolution (CLI option > env var > settings.yaml > auto-detect),
+    # Option resolution (CLI option > env var > settings.yml > auto-detect),
     # via the shared facade — one place resolves settings, backend, hardware,
     # and the validated output dir for the CLI, pipeline, and GUI.
     env_parallel = os.environ.get("SURYA_INFERENCE_PARALLEL")
@@ -457,6 +492,8 @@ def main(argv: list[str] | None = None) -> int:
         overrides["lang"] = args.lang
     if args.calibre:
         overrides["calibre"] = True
+    if args.ocr_backend:
+        overrides["ocr_backend"] = args.ocr_backend
 
     try:
         ctx = resolve_context(

@@ -98,7 +98,7 @@ def get_backend(name: str | None = None) -> OCRBackend:
 
 
 def resolve_backend_name(settings: dict | None = None) -> str:
-    """Resolve the backend name: settings.yaml > "surya"."""
+    """Resolve the backend name: settings.yml > "surya"."""
     if settings:
         name = settings.get("ocr_backend")
         if name:
@@ -119,6 +119,13 @@ def _ensure_default_backends() -> None:
         register_backend(EasyOcrBackend())
     except Exception:
         # EasyOCR is optional: a missing/unimportable worker must not break the Surya-only path
+        pass
+    try:
+        from .unlimited_ocr_worker import UnlimitedOcrBackend
+
+        register_backend(UnlimitedOcrBackend())
+    except Exception:
+        # Unlimited OCR is optional: missing/unimportable worker must not break the Surya path
         pass
 
 
@@ -142,7 +149,7 @@ def auto_parallel_for(backend_name: str) -> int:
     EasyOCR is effectively serial (returns 1); surya derives from VRAM/CPU.
     Uses lazy hardware imports to keep this module lightweight.
     """
-    if backend_name == "easyocr":
+    if backend_name in ("easyocr", "unlimited_ocr"):
         return 1
     from .hardware import auto_parallel, detect_cpu_cores, detect_ram_mb, detect_vram_mb
     return auto_parallel(detect_vram_mb(), detect_cpu_cores(), detect_ram_mb())

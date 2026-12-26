@@ -21,6 +21,10 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+### Added
+- CLI `--list-backends` (list registered backends + availability + default; `--json` for machines) and `--ocr-backend NAME` (override the backend for a single run) — re-added for scriptability; both are read-only/selection knobs, not registry changes.
+- Unlimited OCR backend (`unlimited_ocr`): Baidu's `baidu/Unlimited-OCR` in the OCR stage — multi-page documents parsed in one `infer_multi` request (cross-page context), single pages via `infer`, per-page fallback when the model lacks `infer_multi`; GPU-only (torch + transformers, bf16), model cached per process, `UNLIMITED_OCR_MODEL` env var selects the model (e.g. `baidu/Unlimited-OCR-2`); serial inference (no `--parallel`). Registered in `ocr.py` defaults; shows up in the GUI backend dropdown and settings validation; 9 contract tests in tests/test_unlimited_ocr.py.
+
 ### Removed
 - `scripts/gui-smoke.sh` dropped — superseded by the pytest-qt widget tests (`tests/test_gui_widgets.py`). CI's GUI smoke step and all doc references removed.
 - B7/B8 roadmap items shipped: GUI polish (closeEvent kill) + launcher unify (item 6) and requirements.in/dev-extra alignment (item 7) — cross-ref BUGS.md.
@@ -90,7 +94,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - `tests/test_easyocr.py` (8 tests: availability, missing-pdf, Reader init failure, happy path, low-confidence filter, progress callback) and `test_launcher_bat_and_command_reference_existing_gui`.
 - easyocr OCR backend wired behind the registry (`ocr_backend: easyocr`); surya remains the default. Optional dependency — `is_available()` is False and `run()` returns None when easyocr is not installed.
 - CLI: failed background EPUB jobs are requeued with exponential backoff (10s/20s/40s, max 3 attempts) instead of being left unbuilt.
-- GUI: compact settings.yaml editor pane (✎ YAML button, collapsible pane with Save/Reload).
+- GUI: compact settings.yml editor pane (✎ YAML button, collapsible pane with Save/Reload).
 - GUI `_first_heading`-style skip sanity: corrupt `.progress.json` is treated as untracked with a warning (CLI and GUI).
 
 ### Changed
@@ -165,7 +169,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## v2.0.0 — tagged v2.0.0 (main) (2026-12-25)
 
 ### Removed
-- CLI `--output` flag (redundant with positional `output_dir`) and `--ocr-backend` flag (backend is chosen via `ocr_backend` in settings.yaml; the OCRBackend registry and `register_backend()` remain for adding future backends).
+- CLI `--output` flag (redundant with positional `output_dir`) and `--ocr-backend` flag (backend is chosen via `ocr_backend` in settings.yml; the OCRBackend registry and `register_backend()` remain for adding future backends).
 - Dead `detector_batch_size` parameter threading through `run_surya_single` / `SuryaBackend.run` / `process_batch` (Surya 2.5 has no detector batching).
 
 
@@ -207,7 +211,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ### Changed
 
-- Marker removed — `marker.py` renamed to `surya_worker.py`; `MarkerBackend` → `SuryaBackend` (registered name `surya`, legacy `marker` aliased); `run_marker_single` → `run_surya_single`, `surya_ocr_path`/`ensure_surya_ocr` kept; `conda.ensure_marker_env` → `conda.ensure_surya_env`; conda env `markerpdf` → `surya` (env must be recreated: `conda create -y -n surya python=3.12 && pip install surya-ocr pypdfium2`); launchers, docs, README, `environment.lock`, `settings.yaml` updated; dependency `marker-pdf` was not present in requirements/pyproject (nothing to remove). `marker_single_path`/`ensure_marker_single` aliases removed. Legacy alias mapping (`marker` → `surya`) kept in settings validation + ocr factory for backwards compatibility. 245 passed, 23 skipped, ruff clean.
+- Marker removed — `marker.py` renamed to `surya_worker.py`; `MarkerBackend` → `SuryaBackend` (registered name `surya`, legacy `marker` aliased); `run_marker_single` → `run_surya_single`, `surya_ocr_path`/`ensure_surya_ocr` kept; `conda.ensure_marker_env` → `conda.ensure_surya_env`; conda env `markerpdf` → `surya` (env must be recreated: `conda create -y -n surya python=3.12 && pip install surya-ocr pypdfium2`); launchers, docs, README, `environment.lock`, `settings.yml` updated; dependency `marker-pdf` was not present in requirements/pyproject (nothing to remove). `marker_single_path`/`ensure_marker_single` aliases removed. Legacy alias mapping (`marker` → `surya`) kept in settings validation + ocr factory for backwards compatibility. 245 passed, 23 skipped, ruff clean.
 
 - shared test scaffolding in `tests/helpers.py` (touch_pdf/layout/write_md/settings_file/fake_hw/no_conda/no_epubs/load_gui_module+qapp); tests import it instead of re-defining inline
 
@@ -313,7 +317,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 - Docs: markdown docs tightened and consolidated — `design.md` and `roadmap.md` moved to `docs/`; README.md, docs/user-guide.md, AGENTS.md, CONTRIBUTING.md, docs/design.md made more concise and unambiguous; a single CLI-vs-GUI matrix in design.md; AGENTS.md gained a docs/*.md update rule and a BUGS.md/CHANGELOG.md bridge rule; ROADMAP items carry difficulty tags (x/10).
 
-- OCR backend abstraction: `pdfs_to_epub/ocr.py` — `OCRBackend` interface + registry + factory. The pipeline, CLI and GUI resolve the backend once and dispatch through it, so surya_ocr is no longer hard-wired. `surya_worker.py` gained `SuryaBackend` (env vars, command, progress parsing, output layout, timeout, conda-env lookup all owned there); `run_surya_single` kept as a compatible alias. CLI gains `--ocr-backend` (default: settings.yaml `ocr_backend`, else `surya`); GUI gains an OCR backend dropdown in the settings dialog. Unknown backend name fails fast (exit 2). `settings.yaml` supports `ocr_backend` (validated against registered names). Tests: `tests/test_ocr_backend.py` (factory, dispatch via fake backend, settings round-trip).
+- OCR backend abstraction: `pdfs_to_epub/ocr.py` — `OCRBackend` interface + registry + factory. The pipeline, CLI and GUI resolve the backend once and dispatch through it, so surya_ocr is no longer hard-wired. `surya_worker.py` gained `SuryaBackend` (env vars, command, progress parsing, output layout, timeout, conda-env lookup all owned there); `run_surya_single` kept as a compatible alias. CLI gains `--ocr-backend` (default: settings.yml `ocr_backend`, else `surya`); GUI gains an OCR backend dropdown in the settings dialog. Unknown backend name fails fast (exit 2). `settings.yml` supports `ocr_backend` (validated against registered names). Tests: `tests/test_ocr_backend.py` (factory, dispatch via fake backend, settings round-trip).
 
 - Linting/formatting: `ruff` configured in pyproject.toml (E,F,I,UP,B,RUF,FURB; `E501` and ambiguous-unicode rules ignored), wired into a new CI workflow alongside shellcheck and pytest; `dev` extra now includes ruff. Ruff findings fixed, including a real bug in `front_matter_for` (`date` local shadowed `datetime.date`, causing UnboundLocalError when PDF metadata date was missing).
 
@@ -346,7 +350,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - Bugs: `python3 -m pdfs_to_epub.metadata` no longer emits a RuntimeWarning — `metadata` import made lazy in `__init__.py`.
 - Bugs: `make_epub` now calls `sanitize_markdown` — collapses empty-src images (`![alt]()`) into italic alt text, moves empty page-anchor spans out of headings into standalone HTML blocks, strips empty `subject`/`author`/`creator` front-matter keys. Real OCR'd manual rebuilt: epubcheck 0 errors.
 - Bugs: installed package metadata was stale (1.2.0 vs pyproject 1.3.0) — reinstalled as editable, `--version` now reports 1.3.0.
-- CLI: now honors `running_hours_enabled`/`start_hour`/`stop_hour` from settings.yaml (wrap-midnight aware) when `--window` is left at default; `cli_settings_json` exports the hours keys.
+- CLI: now honors `running_hours_enabled`/`start_hour`/`stop_hour` from settings.yml (wrap-midnight aware) when `--window` is left at default; `cli_settings_json` exports the hours keys.
 
 - Tests: main-program integration tests — CLI `main()` (dry-run JSON summary,
   converted/failed/skipped, keep_markdown, progress file), GUI `ConversionWorker`
@@ -368,10 +372,10 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   `assets/fonts/` under the SIL OFL 1.1 (`OFL.txt` included, attribution in
   README); loaded via `QFontDatabase.addApplicationFont` at startup. Two
   combos + live preview in the Settings dialog (default `Sora` / `Intel One
-  Mono`). `font_sans` / `font_mono` persist to `settings.yaml`.
+  Mono`). `font_sans` / `font_mono` persist to `settings.yml`.
 
 - GUI: light/dark theme toggle — a header button (`☀ Light` / `🌙 Dark`)
-  flips between two themes immediately and persists `theme` to `settings.yaml`
+  flips between two themes immediately and persists `theme` to `settings.yml`
   (default `dark`). Both themes are built from a single color dict; inline
   styles (info bar, drop zone, drop label, current-file label, log console)
   are re-applied on toggle.
@@ -398,8 +402,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   `pdfs_to_epub/cli.py` — conda activation, window-pausing, and background EPUB
   jobs moved from bash into Python. `pdfs-to-epub.sh` is a thin Bash shim.
   Version is read from package metadata (git fallback for dev).
-- Settings: default settings file is now `~/.config/pdfs-to-epub/settings.yaml`
-  (repo checkout `settings.yaml` is used as a dev fallback).
+- Settings: default settings file is now `~/.config/pdfs-to-epub/settings.yml`
+  (repo checkout `settings.yml` is used as a dev fallback).
 - GUI: pause/resume for the active job — the Convert button toggles between
   "▶ Convert" (idle, queue non-empty), "Processing…" (running; click pauses),
   and "▶ Resume" (paused; click resumes). Pause is between files only; cancel
@@ -408,12 +412,12 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - Docs: added a "Stalled / looping agents" rule to `AGENTS.md` — when an agent is blocked by a repeating condition, it must stop, describe what was tried, suggest a fix, and prompt the user (cancel/undo, attempt fix, or do nothing further) instead of looping.
 - Docs: added a rule to `AGENTS.md` requiring GUI changes to be reflected in `design.md` in the same change.
 
-- CLI: new `--settings <path>` option — specify the settings.yaml file to read
-  defaults from (default: `<repo>/settings.yaml`).
-- Both CLI and GUI now use `settings.yaml` for default values (parallel, DPI,
+- CLI: new `--settings <path>` option — specify the settings.yml file to read
+  defaults from (default: `<repo>/settings.yml`).
+- Both CLI and GUI now use `settings.yml` for default values (parallel, DPI,
   detector batch size, output folder). The file was renamed from
-  `pdfs-to-epub-gui-settings.yaml` to `settings.yaml`. CLI precedence:
-  CLI option > environment variable > `settings.yaml` > auto-detection.
+  `pdfs-to-epub-gui-settings.yml` to `settings.yml`. CLI precedence:
+  CLI option > environment variable > `settings.yml` > auto-detection.
 - CLI: orchestration moved from bash into `lib/pipeline.py` (shared with the GUI).
   `pdfs-to-epub.sh` is now a thin wrapper — conda activation, window-pausing, and
   background EPUB jobs only. Hardware detection delegated to `lib/hardware.py`
