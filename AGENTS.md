@@ -1,5 +1,7 @@
 # AGENTS.md — pdfs-to-epub
 
+[toc]
+
 Guidance for coding agents working on this project. Read this before making
 changes.
 

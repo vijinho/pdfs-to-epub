@@ -1,5 +1,7 @@
 # Testing
 
+[toc]
+
 How the test suite is laid out, how to run it, and what the gate is.
 
 ## Run it

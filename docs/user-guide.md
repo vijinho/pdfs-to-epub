@@ -1,5 +1,7 @@
 # User Guide — pdfs-to-epub
 
+[toc]
+
 Convert a folder of PDFs into metadata-carrying EPUB3 books, fully automated.
 
 ## Quick start

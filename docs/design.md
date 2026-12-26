@@ -1,5 +1,7 @@
 # DESIGN — pdfs-to-epub pipeline
 
+[toc]
+
 **Author:** Vijay Mahrra — [https://github.com/vijinho](https://github.com/vijinho) — vijay@yoyo.org
 
 The project consists of two implementations of the same pipeline:

@@ -1,5 +1,7 @@
 # pdfs-to-epub
 
+[toc]
+
 **Turn your scanned PDF library into readable EPUBs and LLM-ready Markdown — right on your own GPU.**
 
 Here's the deal: scanned PDFs are a dead end. They look fine in a PDF viewer and fall flat the moment you want to read a book on a tablet, feed a chapter to an LLM, or organize a big collection. pdfs-to-epub fixes that. Drop in a folder, walk away, and come back to navigable EPUBs and clean Markdown sitting right next to the sources.

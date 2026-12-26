@@ -7,8 +7,6 @@ Workflow: propose options with a rank, ask the user, record the Decision line. L
 
 Separation from `BUGS.md`: roadmap.md = improvements with no confirmed defect (theme sections). BUGS.md = confirmed defects (severity sections, B-numbers). A roadmap item that fixes an existing bug cross-references the B-number and never re-lists the defect. If an item here is really a confirmed defect, it belongs in `BUGS.md`.
 
-[toc]
-
 ## A. Out of scope (by design)
 
 Permanent design decisions — kept for context, not work items.

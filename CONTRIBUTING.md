@@ -1,5 +1,7 @@
 # Contributing
 
+[toc]
+
 Basic workflow for getting a change accepted.
 
 ## Local setup

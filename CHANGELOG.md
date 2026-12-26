@@ -1,5 +1,7 @@
 # CHANGELOG.md — Changes between releases
 
+[toc]
+
 **Author:** Vijay Mahrra — [https://github.com/vijinho](https://github.com/vijinho) — vijay@yoyo.org
 
 This file lists the changes between each release of the project.
