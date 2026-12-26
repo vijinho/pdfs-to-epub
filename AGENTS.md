@@ -149,7 +149,6 @@ tests/          pytest suite; docs/ user-guide.md · design.md · testing.md · 
 |---------|-------------|
 | `bash -n pdfs-to-epub.sh` | Syntax check before committing a shell change |
 | `pdfs-to-epub samples/ output/` | Full verification run (needs OCR env) |
-| `scripts/gui-smoke.sh` | GUI headless smoke test |
 
 Run/usage details live in README.md; GUI details in docs/user-guide.md.
 
@@ -161,11 +160,6 @@ widget tree (MainWindow/SettingsDialog) via `qtbot` + `QTest` — widgets are fo
 started. Run the full suite with plain `.venv/bin/python -m pytest tests/` (the file
 runs under the default `offscreen` platform), or just the GUI tests:
 `.venv/bin/python -m pytest tests/test_gui_widgets.py`.
-
-Run `scripts/gui-smoke.sh` — it sets `QT_QPA_PLATFORM=offscreen`, imports the GUI via
-`importlib.util` (hyphen in the filename prevents `import`), constructs `MainWindow`, and
-prints `GUI_INSTANTIATED_OK` + loaded settings. Run `python3 -m py_compile pdfs-to-epub-gui.py`
-first — a syntax error kills the GUI at startup. `QT_QPA_PLATFORM=offscreen` is required.
 
 - Settings round-trip: load → save → load must return identical values.
 - Don't claim the GUI "looks right" headless — only that it constructs and its logic works.

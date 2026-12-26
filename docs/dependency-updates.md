@@ -15,8 +15,7 @@ Bump in dependency order, one group at a time, testing between groups:
    (Surya 2.5 drives it).
 2. **pypdfium2** — page rendering / metadata extraction. Independent of surya,
    but pypdfium2 5.x changed render defaults; bump separately.
-3. **PySide6** — GUI only; bump last (tests run headless, so don't skip a GUI
-   smoke check after this).
+3. **PySide6** — GUI only; bump last (the pytest-qt widget tests run headless, so the gate covers GUI API drift).
 4. **pandoc / epubcheck** (system binaries, not pip) — bump only after the
    Python side is green, since they consume the markdown+front-matter the
    Python stages emit.
@@ -33,7 +32,7 @@ don't stack changes to diagnose the real culprit.
 | pypdfium2 | Render/metadata API drift | Cover extraction, `extract_pdf_meta` → metadata front matter missing or wrong |
 | pandoc | Front-matter parser changes (YAML scalars, `--from markdown` defaults) | EPUB builds but metadata/TOC is wrong; `epub.py` front-matter cleaning misses new phrasing |
 | epubcheck | Stricter validation | `epubcheck` fails on an EPUB that built fine — usually a real markup bug the old checker let through |
-| PySide6 | GUI API/behavior drift (Qt6.x) | GUI launch/worker stalls; run the smoke test below |
+| PySide6 | GUI API/behavior drift (Qt6.x) | GUI launch/worker stalls; run the pytest-qt widget tests (`pytest tests/test_gui_widgets.py`) |
 
 ## Verification gate (run after every group, not just the final one)
 

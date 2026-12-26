@@ -78,5 +78,3 @@ jobs:
         # untracked), so the local ~67% does not transfer. Raise it deliberately
         # once sample-independent tests close the gap.
         run: pytest --cov=pdfs_to_epub --cov-fail-under=60
-      - name: GUI smoke test
-        run: scripts/gui-smoke.sh

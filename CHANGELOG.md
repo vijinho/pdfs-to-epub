@@ -22,6 +22,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Removed
+- `scripts/gui-smoke.sh` dropped — superseded by the pytest-qt widget tests (`tests/test_gui_widgets.py`). CI's GUI smoke step and all doc references removed.
 - B7/B8 roadmap items shipped: GUI polish (closeEvent kill) + launcher unify (item 6) and requirements.in/dev-extra alignment (item 7) — cross-ref BUGS.md.
 - B8: `launch-gui.command` is now a thin wrapper over `launch-gui.sh` — identical flag semantics and environment resolution.
 - B7: `requirements.in`/`requirements-lock.txt` now pin runtime deps only (PyYAML, pypdfium2, PySide6); dev tools live in the `dev` extra and CI installs `.[dev]`. surya-ocr documented as setup.sh/conda-env-only.
