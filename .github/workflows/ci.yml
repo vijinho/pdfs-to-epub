@@ -31,9 +31,11 @@ jobs:
           sudo ln -sf /opt/epubcheck-5.4.0/epubcheck /usr/local/bin/epubcheck
           epubcheck --version
       - name: Install package
+        # Minimal: pytest-qt is intentionally excluded — this job runs the
+        # integration suite only and must not require a Qt binding.
         run: |
           pip install -e . --no-deps
-          pip install -e '.[dev]'
+          pip install pytest pytest-cov
       - name: epubcheck conformance suite
         # Limit collection to the integration-marked suite: the default testpaths pulls
         # in test_gui_worker.py, which imports PySide6 (not installed in this job).
