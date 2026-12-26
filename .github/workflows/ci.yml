@@ -35,7 +35,9 @@ jobs:
           pip install -e . --no-deps
           pip install -e '.[dev]'
       - name: epubcheck conformance suite
-        run: pytest -m integration -q
+        # Limit collection to the integration-marked suite: the default testpaths pulls
+        # in test_gui_worker.py, which imports PySide6 (not installed in this job).
+        run: pytest -m integration -q tests/test_epub_integration.py
 
   test:
     runs-on: ubuntu-latest
