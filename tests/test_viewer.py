@@ -1,11 +1,7 @@
 """Tests for the live progress TUI (pdfs_to_epub.viewer)."""
 import json
-import sys
-from pathlib import Path
 
-import pytest
-
-from pdfs_to_epub.viewer import _short, _bar, render, watch
+from pdfs_to_epub.viewer import _bar, _short, render, watch
 
 
 def _write_progress(tmp_path, data):

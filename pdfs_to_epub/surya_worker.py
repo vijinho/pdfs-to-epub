@@ -33,6 +33,33 @@ from .validation import pages_to_surya_string  # 1-indexed pages -> 0-indexed su
 logger = logging.getLogger(__name__)
 
 
+# ── Process-group tracking (B2/B9) ─────────────────────────────────────
+# Module-level handle so the GUI can kill the in-flight surya_ocr subprocess
+# group on cancel/closeEvent (B2). Set at Popen, cleared on every return path.
+_current_proc: subprocess.Popen | None = None
+
+
+def _set_current_proc(proc) -> None:
+    """Track (or clear) the current surya_ocr subprocess."""
+    global _current_proc
+    _current_proc = proc
+
+
+def kill_current_ocr() -> None:
+    """Kill the in-flight surya_ocr subprocess (process group). Idempotent."""
+    proc = _current_proc
+    if proc is None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+    _set_current_proc(None)
+
+
 def surya_ocr_path() -> str | None:
     """Return the absolute path to the surya_ocr executable.
 

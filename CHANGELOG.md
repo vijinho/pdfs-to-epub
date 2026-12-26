@@ -103,6 +103,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 
 ### Fixed
+- surya_worker: implement `_set_current_proc` / `kill_current_ocr` (+ `_current_proc` tracking) — the B2 contract was called in 5 places and imported by the GUI but never defined (B9).
 - ruff: 13 pre-existing lint errors fixed (import sorting across `cli.py`/`pdfs-to-epub-gui.py`/`progress.py`/tests, `cover.py` E402, `cli.py` B007 unused loop var).
 - Bug-hunt round 2:
   - cli: Calibre push builds final outcomes from the post-retry `epub_status` map (rebuilt-via-retry EPUBs are pushed; was using initial rc which skipped them).

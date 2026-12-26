@@ -32,8 +32,8 @@ import os
 import shutil
 import signal
 import subprocess
-import threading
 import sys
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
