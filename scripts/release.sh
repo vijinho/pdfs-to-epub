@@ -38,11 +38,12 @@ if [[ -z "$BUMP" ]]; then
 fi
 
 # ── gh discovery (optional) ─────────────────────────────────────────────
+# Never prepend a brew bin dir to PATH — it shadows the system python3 with
+# a bare brew python and breaks subprocess tests. Invoke gh by absolute path.
 GH="$(command -v gh || true)"
 if [[ -z "$GH" && -x /home/linuxbrew/.linuxbrew/bin/gh ]]; then
     GH=/home/linuxbrew/.linuxbrew/bin/gh
 fi
-[[ -n "$GH" ]] && export PATH="$(dirname "$GH"):$PATH"
 
 # ── preconditions ────────────────────────────────────────────────────────
 branch="$(git rev-parse --abbrev-ref HEAD)"
@@ -89,6 +90,12 @@ if [[ "$DRY_RUN" == 1 ]]; then
     exit 0
 fi
 
+# ── gates: ruff + tests on the clean tree, before any mutation ──────────
+echo "== gate: ruff =="
+.venv/bin/ruff check .
+echo "== gate: pytest =="
+.venv/bin/python -m pytest tests/ -q
+
 # ── mutations ────────────────────────────────────────────────────────────
 sed -i "s/^version *= *\"$current\"/version = \"$next\"/" pyproject.toml
 [[ "$(sed -n 's/^version *= *\"\([^\"]*\)\".*/\1/p' pyproject.toml)" == "$next" ]] || {
@@ -105,12 +112,6 @@ assert s.count(marker) == 1, f"expected exactly one '## Unreleased', found {s.co
 s = s.replace(marker, f"## $tag — tagged $tag (main) ({date})\n", 1)
 open(p, "w").write(s)
 PY
-
-# ── gates: ruff + tests (pre-release bar) ───────────────────────────────
-echo "== gate: ruff =="
-.venv/bin/ruff check .
-echo "== gate: pytest =="
-.venv/bin/python -m pytest tests/ -q
 
 # ── commit, tag, push ────────────────────────────────────────────────────
 git add pyproject.toml CHANGELOG.md
@@ -130,7 +131,7 @@ if [[ -z "$GH" ]]; then
     exit 0
 fi
 
-run_id="$(gh run list --workflow=release.yml --limit 20 --json databaseId,headBranch \
+run_id="$("$GH" run list --workflow=release.yml --limit 20 --json databaseId,headBranch \
     --jq ".[] | select(.headBranch == \"$tag\") | .databaseId" | head -1)"
 if [[ -z "$run_id" ]]; then
     echo "Could not find the release.yml run for $tag — check the Actions tab." >&2
@@ -138,7 +139,7 @@ if [[ -z "$run_id" ]]; then
 fi
 
 echo "Watching workflow run $run_id ($tag)…"
-gh run watch "$run_id" --exit-status
+"$GH" run watch "$run_id" --exit-status
 
 echo "== verify PyPI =="
 for attempt in $(seq 1 30); do
@@ -154,8 +155,8 @@ for attempt in $(seq 1 30); do
 done
 
 # ── GitHub release object (best-effort) ──────────────────────────────────
-if ! gh release view "$tag" >/dev/null 2>&1; then
-    gh release create "$tag" --verify-tag --title "$tag" --generate-notes \
+if ! "$GH" release view "$tag" >/dev/null 2>&1; then
+    "$GH" release create "$tag" --verify-tag --title "$tag" --generate-notes \
         || echo "Note: gh release create failed — check the Releases tab manually." >&2
 fi
 
