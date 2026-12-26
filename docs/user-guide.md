@@ -45,7 +45,7 @@ Common options:
 | `--calibre` | push finished EPUBs into the Calibre library (settings `calibre`) |
 | `--pages 1-50,83` | 1-indexed inclusive page range to OCR (default: all pages) |
 | `--setup` | print the detected environment report and exit |
-| `--snapshot` / `--verify` / `--verify-restore` | environment drift check against `environment.lock` (`--lock <path>` to override) |
+| `--snapshot` / `--verify` / `--verify-restore` | environment drift check against `environment.lock` (`--lock <path>` to override) — full guide: [environment-locking.md](environment-locking.md) |
 
 Named windows always start at midnight. A settings-based window (`--window off` + `running_hours_enabled` in settings.yaml, or the GUI toggle) can start/stop mid-day and wraps midnight (e.g. 22–06); the CLI sleeps until the window next opens.
 

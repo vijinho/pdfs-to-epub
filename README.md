@@ -239,6 +239,7 @@ Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between releases are tracked
 - [docs/user-guide.md](docs/user-guide.md) — batch conversion, GUI usage, troubleshooting FAQ.
 - [docs/design.md](docs/design.md) — pipeline internals, CLI/GUI layout.
 - [docs/testing.md](docs/testing.md) — test suite layout, coverage gate.
+- [docs/environment-locking.md](docs/environment-locking.md) — environment snapshot/verify/restore workflow.
 - [docs/roadmap.md](docs/roadmap.md) — planned improvements + out-of-scope decisions.
 - [BUGS.md](BUGS.md) — confirmed defects.
 
@@ -255,7 +256,7 @@ pdfs_to_epub/        Installable package — pipeline (orchestration) + cli (mai
                      extract_pdf_meta (standalone helper)
 pyproject.toml       Package metadata + console script (`pdfs-to-epub`)
 assets/fonts/        Bundled OFL 1.1 fonts (Sora + Intel One Mono, Reg+Bold) + OFL.txt
-docs/                user-guide.md, design.md, testing.md, roadmap.md, GUI images
+docs/                user-guide.md, design.md, testing.md, roadmap.md, environment-locking.md, GUI images
 samples/             Sample PDFs (gitignored)
 output/              Default output folder (gitignored)
 README.md / AGENTS.md / CONTRIBUTING.md / CHANGELOG.md / BUGS.md / docs/
