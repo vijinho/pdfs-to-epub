@@ -71,6 +71,8 @@ jobs:
       - name: Lint
         run: ruff check .
       - name: Run tests with coverage floor
-        run: pytest --cov=pdfs_to_epub --cov-fail-under=50
+        # Gate set just under the current measured floor (67%) so the suite
+        # cannot silently degrade; raise it deliberately when coverage improves.
+        run: pytest --cov=pdfs_to_epub --cov-fail-under=65
       - name: GUI smoke test
         run: scripts/gui-smoke.sh

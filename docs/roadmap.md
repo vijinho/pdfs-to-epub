@@ -1,6 +1,6 @@
 # ROADMAP — possible future improvements
 
-Last reviewed: 2026-12-26 — items 1/2/3/4/5/6/7 shipped
+Last reviewed: 2026-12-26 — items 1/2/3/4/5/6/7/8 shipped
 
 Work items with no confirmed defect — improvements and optimizations, ordered roughly by impact. None are committed or promised; suggestions to evaluate.
 
@@ -69,4 +69,3 @@ Permanent design decisions — kept for context, not work items.
 
 ## B. Improvements
 
-- [ ] 8. (2/10) Coverage gate — enforce `--fail-under` in CI so the ~306-test suite can't silently degrade. Decision (2026-12-26): DECIDED — build it.

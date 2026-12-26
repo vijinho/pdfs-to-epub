@@ -42,6 +42,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## v2.2.2 — tagged v2.2.2 (main) (2026-12-26)
 
 ### Added
+- Coverage gate: CI now enforces `--cov-fail-under=65` (measured floor ~67%) so the suite cannot silently degrade. Also added `tests/test_viewer.py` (viewer TUI, 0% → 89%).
 - EPUB validation harness: `epub-conformance` CI job (pandoc + epubcheck 5.4.0, pinned to environment.lock versions) runs the integration golden suite (`pytest -m integration -q`) so broken output fails early.
 - Progress viewer: `pdfs_to_epub/viewer.py` + `pdfs-to-epub --watch <output_dir>` TUI — live bar, done/pending/failed counts, failure reasons with timestamps, in-flight files.
 - Parallel OCR: CLI batch loop dispatches per-PDF OCR to a daemon-thread work queue bounded by `--parallel` (semaphore), drains results in dispatch order; main thread blocks on the semaphore so at most `parallel` surya subprocesses run at once.
