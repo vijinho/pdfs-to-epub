@@ -26,7 +26,7 @@ jobs:
           wget -q https://github.com/w3c/epubcheck/releases/download/v5.4.0/epubcheck-5.4.0.zip -O /tmp/epubcheck.zip
           sudo unzip -q /tmp/epubcheck.zip -d /opt/
           # The zip ships epubcheck.jar + lib/ but no launcher script — write one.
-          sudo printf '#!/bin/bash\nexec java -jar /opt/epubcheck-5.4.0/epubcheck.jar "$@"\n' > /opt/epubcheck-5.4.0/epubcheck
+          sudo printf '#!/bin/bash\nexec java -jar /opt/epubcheck-5.4.0/epubcheck.jar "$@"\n' | sudo tee /opt/epubcheck-5.4.0/epubcheck > /dev/null
           sudo chmod +x /opt/epubcheck-5.4.0/epubcheck
           sudo ln -sf /opt/epubcheck-5.4.0/epubcheck /usr/local/bin/epubcheck
           epubcheck --version
@@ -71,8 +71,10 @@ jobs:
       - name: Lint
         run: ruff check .
       - name: Run tests with coverage floor
-        # Gate set just under the current measured floor (67%) so the suite
-        # cannot silently degrade; raise it deliberately when coverage improves.
-        run: pytest --cov=pdfs_to_epub --cov-fail-under=65
+        # Gate set just under the CI-measured floor (61.6%) — the CI runner
+        # skips sample/GPU-dependent tests that run locally (samples/ is
+        # untracked), so the local ~67% does not transfer. Raise it deliberately
+        # once sample-independent tests close the gap.
+        run: pytest --cov=pdfs_to_epub --cov-fail-under=60
       - name: GUI smoke test
         run: scripts/gui-smoke.sh

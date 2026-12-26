@@ -237,3 +237,73 @@ def test_single_pdf_source_processes_only_that_file(monkeypatch, fake_pdf, setti
     assert rc == 0
     assert data["total"] == 1
     assert data["converted"] == 1
+
+
+def test_jobs_flag_dispatches_and_converts(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
+    """--jobs bounds the cross-PDF thread pool; both PDFs convert."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
+    fake_pdf("a.pdf")
+    fake_pdf("b.pdf")
+    out_dir = tmp_path / "out"
+    md_a = out_dir / "a" / "a.md"
+    md_b = out_dir / "b" / "b.md"
+
+    def fake_process(pdf, source, output, *a, **k):
+        stem = pdf.stem
+        md = output / stem / f"{stem}.md"
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# done\n")
+        return {"status": "converted", "rel_path": f"{stem}.pdf", "stem": stem,
+                "md_file": str(md), "epub_file": str(output / stem / f"{stem}.epub"),
+                "already_converted": False}
+
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+    rc = main(["--jobs", "2", "--json", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out_dir)])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert data["converted"] == 2
+
+
+def test_jobs_flag_rejects_out_of_range(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
+    """--jobs outside [1, 64] exits with rc 2 and an error message."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    fake_pdf("a.pdf")
+    rc = main(["--jobs", "0", "--json", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(tmp_path / "out")])
+    assert rc == 2
+    assert "jobs" in capsys.readouterr().err
+
+
+def test_window_cap_uses_live_count(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
+    """B11: _wait_for_window is called with the live count (window_count + in-flight jobs)."""
+    import pdfs_to_epub.cli as cli_mod
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
+    for n in ("a.pdf", "b.pdf", "c.pdf"):
+        fake_pdf(n)
+    out_dir = tmp_path / "out"
+
+    def fake_process(pdf, source, output, *a, **k):
+        md = output / pdf.stem / f"{pdf.stem}.md"
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# done\n")
+        return {"status": "converted", "rel_path": pdf.name, "stem": pdf.stem,
+                "md_file": str(md), "epub_file": str(output / pdf.stem / f"{pdf.stem}.epub"),
+                "already_converted": False}
+
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+    seen = []
+    def spy_wait(window_end_hour, dry_run, count, total, skipped, start_hour=None):
+        seen.append(count)
+    monkeypatch.setattr(cli_mod, "_wait_for_window", spy_wait)
+
+    rc = main(["--jobs", "2", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out_dir)])
+    assert rc == 0
+    # 3 dispatches: counts must reflect in-flight jobs, not just the drained window_count.
+    assert seen == [0, 1, 2]

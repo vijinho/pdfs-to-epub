@@ -1,0 +1,11 @@
+[11:13:47] Starting conversion of 2 PDF(s) → EPUB
+[11:13:47] Output folder: /usr/local/src/pdfs-to-epub/samples/output
+[11:13:47] Processing 2 PDF(s) with parallel workers: 8
+[11:13:47]   [SKIP] ONKYO_A-9030_datasheet_EN.pdf (already done)
+[11:13:47]   [START] SN10HR1B Datasheet_EN.pdf
+[11:14:43]   [DONE] SN10HR1B Datasheet_EN.pdf (56.2s)
+[11:14:43]   metadata injected
+[11:14:43]   Building EPUB: SN10HR1B Datasheet_EN.epub
+[11:14:45]   [EPUB ✓] SN10HR1B Datasheet_EN.epub
+[11:14:45] Finished: 1 converted, 1 skipped, 0 failed
+[11:14:45] Keeping intermediary markdown files.
