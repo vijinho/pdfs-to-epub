@@ -1240,6 +1240,18 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Invalid output", str(e))
             return
         out = ctx["output_dir"]
+
+        # Per-output-dir run lock: refuse to run when another instance (CLI
+        # or another GUI window) is already converting into this folder.
+        from pdfs_to_epub.run_lock import RunLock
+        self._run_lock = RunLock(out)
+        if not self._run_lock.acquire():
+            self._run_lock = None
+            QMessageBox.warning(
+                self, "Output folder locked",
+                f"Another instance is already converting into {out}.\n"
+                "Close the other window or use a different output folder.")
+            return
         out.mkdir(parents=True, exist_ok=True)  # create before the worker writes into it
 
         # Button -> Processing, enable Cancel, reset progress bars
@@ -1450,6 +1462,9 @@ class MainWindow(QMainWindow):
 
     def _on_finished(self, converted: int, skipped: int, failed: int) -> None:
         """Re-enable Convert, report the outcome, and ask about keeping Markdown."""
+        if getattr(self, "_run_lock", None) is not None:
+            self._run_lock.release()
+            self._run_lock = None
         # Restore buttons; fail list refreshes with force=True (worker is done)
         self.btn_convert.setText("▶ Convert")
         self.btn_add_files.setEnabled(True)
@@ -1503,6 +1518,10 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         """Save settings, cancel the worker, then close."""
+        # Release the per-output-dir run lock if a run was in flight
+        if getattr(self, "_run_lock", None) is not None:
+            self._run_lock.release()
+            self._run_lock = None
         # Save settings, cancel the worker, then close
         # Persist settings so the next launch restores them
         save_settings(self.settings)

@@ -196,6 +196,14 @@ Full guide — what the suite covers, the four layers (pure-logic real tests / e
 
 Environment variables (values win over auto-detection), the 8-step pipeline (conda activation → hardware detection → requirements check → crash-resume → OCR → metadata injection → EPUB generation → cleanup), and the GUI's asset loading are developer internals — see [docs/design.md](docs/design.md).
 
+## Running multiple instances
+
+CLI and GUI runs are guarded per output folder, not per machine:
+
+- One active run per `<output_dir>` — the second instance (CLI or GUI) fails fast with `Error: output folder is locked by another instance` (exit 1). Dry-run is not locked. Different output folders may run concurrently (GUI + CLI, CLI + CLI) without conflict.
+- Progress bookkeeping (`.progress.json`) is already atomic and flocked, so resume/skip logic stays consistent across instances.
+- What is NOT guarded: cross-folder resource contention. Two instances on different folders each load the OCR models, doubling RAM/GPU; runs on the same machine may OOM or thrash. Calibre adds are not deduplicated across instances.
+
 ## Limitations
 
 - GUI namespaces by source parent, same as the CLI (`<output_dir>/<rel_subfolders>/<base>/`).

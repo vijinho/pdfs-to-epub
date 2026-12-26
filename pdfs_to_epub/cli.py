@@ -463,6 +463,19 @@ def main(argv: list[str] | None = None) -> int:
     output = ctx["output_dir"]
     explicit_output = ctx["explicit_output"]
 
+    # Per-output-dir run lock: fail fast (not silently race) when another
+    # instance (CLI or GUI) is already converting into this output folder.
+    # Skipped for dry-run (touches nothing). The fd stays alive in scope until
+    # process exit, which is what releases the flock.
+    _run_lock = None
+    if not args.dry_run:
+        from .run_lock import RunLock
+        _run_lock = RunLock(output)
+        if not _run_lock.acquire():
+            print(f"Error: output folder is locked by another instance: {output}", file=sys.stderr)
+            print(f"       (lock file: {_run_lock.lock_path})", file=sys.stderr)
+            return 1
+
     # Thread counts — respect existing env vars, otherwise use all cores
     for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
         if not os.environ.get(var):
