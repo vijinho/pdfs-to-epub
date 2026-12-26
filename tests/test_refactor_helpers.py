@@ -9,9 +9,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
-
 # ── check_bool ────────────────────────────────────────────────────────────────
 
 def test_check_bool_passthrough_and_tokens():

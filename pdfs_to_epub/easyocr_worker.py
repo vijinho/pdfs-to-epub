@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+
 from .paths import flat_md_path
 
 logger = logging.getLogger(__name__)

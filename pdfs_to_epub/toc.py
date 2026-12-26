@@ -23,7 +23,6 @@ import re
 from .text_utils import HEADING_RE
 
 
-
 def _normalize(text: str) -> str:
     """Collapse all internal/leading/trailing whitespace runs to single spaces.
 

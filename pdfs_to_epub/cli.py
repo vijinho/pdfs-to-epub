@@ -418,9 +418,9 @@ def main(argv: list[str] | None = None) -> int:
 
     from .cleanup import delete_intermediate_markdown, should_cleanup
     from .json_utils import emit_json
-    from .pipeline import epub_path_for, find_pdfs, md_path_for, md_exists_nonempty, process_pdf
-    from .progress import load_resume_progress, progress_corrupt, set_status
     from .ocr import backend_unavailable_warning
+    from .pipeline import epub_path_for, find_pdfs, md_exists_nonempty, md_path_for, process_pdf
+    from .progress import load_resume_progress, progress_corrupt, set_status
     from .settings import resolve_context
 
     # Resolve source directory (must exist before the facade can resolve the output).

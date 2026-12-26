@@ -11,9 +11,9 @@ import shutil
 import subprocess
 from pathlib import Path
 
-logger = logging.getLogger(__name__)
-
 from .constants import CONDA_ENV
+
+logger = logging.getLogger(__name__)
 
 _CONDA_HOMES = (
     "miniconda3",

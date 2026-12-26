@@ -25,12 +25,15 @@ import sys  # sys.stderr/sys.exit in the CLI entry point
 import threading  # reader thread draining subprocess stdout to avoid pipe-buffer deadlock
 from pathlib import Path  # path handling for pdf/output_dir
 
-from .constants import DEFAULT_DPI
 from .conda import ensure_surya_env, find_env_bin  # conda env bootstrap + executable lookup
+from .constants import DEFAULT_DPI
 from .cover import _write_png, crop_bitmap_rows, rasterize_page
-from .paths import flat_md_path  # low-level PNG writer for block images
 from .hardware import detect_cpu_cores  # CLI auto-detect
-from .validation import pages_to_surya_string, add_ocr_args  # 1-indexed pages -> 0-indexed surya --page_range
+from .paths import flat_md_path  # low-level PNG writer for block images
+from .validation import (  # 1-indexed pages -> 0-indexed surya --page_range
+    add_ocr_args,
+    pages_to_surya_string,
+)
 
 logger = logging.getLogger(__name__)
 

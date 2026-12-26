@@ -41,17 +41,17 @@ from .hardware import (
 )
 from .json_utils import emit_json
 from .metadata import extract_pdf_meta, inject_metadata
+from .ocr import get_backend, resolve_backend_name
 from .paths import (
-    flat_md_path,
-    _check_inside,
-    common_ancestor,
+    _check_inside,  # noqa: F401  # re-exported: tests bind pipeline._check_inside
+    common_ancestor,  # noqa: F401  # re-exported: GUI imports pipeline.common_ancestor
     epub_path_for,
     find_pdfs,
-    md_exists_nonempty,
+    flat_md_path,
+    md_exists_nonempty,  # noqa: F401  # re-exported: cli imports pipeline.md_exists_nonempty
     md_path_for,
 )
-from .ocr import get_backend, resolve_backend_name
-from .validation import check_cpu_cores, check_dpi, check_parallel, add_ocr_args
+from .validation import add_ocr_args, check_cpu_cores, check_dpi, check_parallel
 
 # Module-level logger; all pipeline messages go through it.
 logger = logging.getLogger(__name__)

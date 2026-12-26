@@ -81,14 +81,15 @@ from PySide6.QtWidgets import (
 
 # Shared pipeline helpers — kept in the package so CLI and GUI stay consistent
 from pdfs_to_epub.cleanup import delete_intermediate_markdown, should_cleanup
+from pdfs_to_epub.constants import (
+    CONDA_ENV,  # conda env that provides surya_ocr (only needed for the surya backend)
+)
 from pdfs_to_epub.cover import cover_image
 from pdfs_to_epub.epub_jobs import EpubJobTracker, launch_epub_job
 from pdfs_to_epub.eta import eta_seconds, format_eta, rolling_avg  # ETA math for the progress label
 from pdfs_to_epub.metadata import inject_metadata_for
 from pdfs_to_epub.settings import SETTINGS_FILE, load_settings, save_settings
 from pdfs_to_epub.window_hours import in_window
-
-from pdfs_to_epub.constants import CONDA_ENV  # conda env that provides surya_ocr (only needed for the surya backend)
 
 # ─── Themes ───────────────────────────────────────────────────────────────────
 
@@ -304,7 +305,7 @@ class ConversionWorker(QThread):
     def run(self) -> None:
         """Run the conversion pipeline using the shared pdfs_to_epub.pipeline module."""
         from pdfs_to_epub.hardware import detect_cpu_cores
-        from pdfs_to_epub.ocr import get_backend, resolve_backend_name, backend_unavailable_warning
+        from pdfs_to_epub.ocr import get_backend, resolve_backend_name
         from pdfs_to_epub.pipeline import run_single_pdf
         from pdfs_to_epub.progress import (
             load_resume_progress,
@@ -1596,7 +1597,7 @@ def main() -> None:
     theme = settings.get("theme", "dark")
     app.setStyleSheet(build_qss(theme))
 
-    from pdfs_to_epub.ocr import get_backend, resolve_backend_name, backend_unavailable_warning
+    from pdfs_to_epub.ocr import backend_unavailable_warning, get_backend, resolve_backend_name
     backend_name = resolve_backend_name(load_settings())
     if backend_name == "surya":
         _ensure_surya_in_path()  # needed so surya_ocr is found
