@@ -111,3 +111,9 @@ workstation vs. a CPU-only laptop):
 The two are complementary: `uv.lock` pins the Python side, `environment.lock`
 pins everything else the pipeline shells out to.
 
+## Updating these dependencies
+
+See [dependency-updates.md](dependency-updates.md) for the version-bump
+workflow: order of operations, what breakage looks like in this pipeline,
+the verification gate, and rollback.
+
