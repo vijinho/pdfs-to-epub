@@ -42,7 +42,7 @@ Open an issue before starting large changes so the approach can be agreed. Inclu
    ```
 
    plus a successful conversion run (`[EPUB ✓]`).
-6. Open a PR against `main`; keep generated files (`output/`, `samples/*.pdf`) out of commits.
+6. Open a PR against `main` via `gh` (`gh pr create`) — `gh` is preferred over raw git remotes for anything GitHub-side; keep generated files (`output/`, `samples/*.pdf`) out of commits.
 
 ## Review expectation
 

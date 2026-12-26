@@ -19,6 +19,8 @@ changes.
 
 **Pushing is the end-user's job.** Agent shells have no push credentials (SSH `Permission denied`, no network to the remote) — commits stay local. See Boundaries.
 
+**Remote work with GitHub: use `gh`, not `git` remotes.** Prefer `gh` for anything GitHub-side — PRs, issues, releases, checks, repo metadata (`gh pr create`, `gh issue view`, `gh run list`, `gh release`) — over raw git remotes/`git remote` calls. Git itself remains for local commits/branches/tags; `gh` is the interface that works through the API.
+
 
 1. **Before every change:** `git add <files you changed> && git commit -m "checkpoint: before <change>"` — never `git add -A` (sweeps in untracked artifacts). New files (modules, workflows, edits to untracked files) are staged by name in this same commit — a new file is never left untracked for the next commit; staged untracked ≠ committed, but nothing new may be left dangling.
 2. **After successful verification:** commit on `main` (`fix:`, `feat:`, `docs:`, `chore:`; reserve `checkpoint:` for pre-change checkpoints and `stable:` for verified releases tagged on `main`).
