@@ -9,6 +9,11 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      # Repo is a SHA-256 object-format repo (extensions.objectformat=sha256);
+      # fresh git init defaults to SHA-1, which cannot fetch refs from it and
+      # fails actions/checkout with "couldn't find remote ref <sha>".
+      - name: Default git init to sha256 object format
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
