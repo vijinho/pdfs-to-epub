@@ -61,4 +61,3 @@ BUGS.md = confirmed defects (severity sections, B-numbers); roadmap.md = improve
 
 ## F. Documentation inconsistencies (docs vs code)
 
-- [ ] B8 (2/10) Duplicated launchers with different semantics — `launch-gui.command` (byte-identical copy of `.sh`) vs `.sh` vs `.bat` differ in arg handling. Decision (2026-12-26): DECIDED — Make launch-gui.command a thin wrapper over launch-gui.sh.   
