@@ -6,6 +6,37 @@ on:
   pull_request:
 
 jobs:
+  epub-conformance:
+    # EPUB validation harness: golden Markdown → pandoc → epubcheck must report
+    # no ERROR/FATAL. Mirrors the local golden test (pytest -m integration) so
+    # broken output fails early, not at release time. Tools are pinned to the
+    # environment.lock versions.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Default git init to sha256 object format
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pandoc + epubcheck 5.4.0 + Java
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pandoc default-jre-headless unzip
+          wget -q https://github.com/w3c/epubcheck/releases/download/v5.4.0/epubcheck-5.4.0.zip -O /tmp/epubcheck.zip
+          sudo unzip -q /tmp/epubcheck.zip -d /opt/
+          # The zip ships epubcheck.jar + lib/ but no launcher script — write one.
+          sudo printf '#!/bin/bash\nexec java -jar /opt/epubcheck-5.4.0/epubcheck.jar "$@"\n' > /opt/epubcheck-5.4.0/epubcheck
+          sudo chmod +x /opt/epubcheck-5.4.0/epubcheck
+          sudo ln -sf /opt/epubcheck-5.4.0/epubcheck /usr/local/bin/epubcheck
+          epubcheck --version
+      - name: Install package
+        run: |
+          pip install -e . --no-deps
+          pip install -e '.[dev]'
+      - name: epubcheck conformance suite
+        run: pytest -m integration -q
+
   test:
     runs-on: ubuntu-latest
     steps:
