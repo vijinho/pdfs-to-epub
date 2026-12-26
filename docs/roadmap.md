@@ -1,11 +1,8 @@
 # ROADMAP — possible future improvements
 
-Work items with no confirmed defect — improvements and optimizations, ordered roughly by impact. None of these are committed or promised; they are suggestions to evaluate.
+Last reviewed: 2026-12-26
 
-Each section has an alphabetical abbreviation, and each item within that section is numbered in order with a checkbox and difficulty tag `(N/10)` — `- [ ] 3. (5/10) <title> — <detail>. Decision (YYYY-MM-DD): <chosen fix>.`.
-Workflow: propose options with a rank, ask the user, record the Decision line. Lifecycle: tick the box (`- [x]`) and remove the item in the same commit — the done history lives in `CHANGELOG.md`.
-
-Separation from `BUGS.md`: roadmap.md = improvements with no confirmed defect (theme sections). BUGS.md = confirmed defects (severity sections, B-numbers). A roadmap item that fixes an existing bug cross-references the B-number and never re-lists the defect. If an item here is really a confirmed defect, it belongs in `BUGS.md`.
+Work items with no confirmed defect — improvements and optimizations, ordered roughly by impact. None are committed or promised; suggestions to evaluate. Format spec, lifecycle rules and the BUGS.md boundary live in `AGENTS.md` → Roadmap discipline.
 
 ## A. Out of scope (by design)
 
@@ -13,21 +10,13 @@ Permanent design decisions — kept for context, not work items.
 
 - Non-PDF inputs (e.g. DOCX, images) — the pipeline is PDF-only. Decision (2026-12-25): no action (by design).
 - Non-EPUB3 output formats — EPUB3 is the only deliverable. Decision (2026-12-25): no action (by design).
+- Real-time / streaming OCR — surya emits a single pass; batch-first is the design. Decision (2026-12-26): no action (by design).
+- Windows — pipeline is POSIX-only; `platform.py` raises `UnsupportedPlatformError` deliberately. Decision (2026-12-26): no action (by design), revisit only with a real need.
+- DRM / protected PDFs — not supported, no plan. Decision (2026-12-26): no action (by design).
 
 ## B. Improvements
 
-(empty — nothing pending)
+- [ ] 1. (3/10) PyPI publish — `pip install pdfs-to-epub`; `pyproject.toml` already exists, removes clone-and-install friction. Decision (2026-12-26): wheel verified clean (v2.1.0); upload pending — owner runs `python -m build && twine upload dist/*`.
+- [ ] 2. (4/10) Docker / `docker-compose.yml` — `marker-pdf` + `pandoc` + `torch` is a painful manual install.
+- [ ] 3. (3/10) `--pages 1-50` range option — pairs with the existing resume/checkpoint system.
 
-Done history lives in `CHANGELOG.md`.
-
-## C. Future work / ideas
-
-- [ ] 7. (7/10) surya backend: incremental/streaming markdown emission. Decision (2026-12-26): no action — surya emits a single pass; deferred.
-
-## D. Future work / ideas — round 2
-
-(empty — all items implemented, see `CHANGELOG.md`)
-
-## E. Future work / ideas — round 3
-
-(empty — all items implemented, see `CHANGELOG.md`)

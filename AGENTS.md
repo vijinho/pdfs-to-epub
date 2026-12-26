@@ -32,7 +32,15 @@ changes.
 
 ## Roadmap discipline
 
-Every item in `docs/roadmap.md` carries a difficulty tag `(x/10)` after the number — `- [ ] 3. (5/10) <title>`, 10 = hardest. Estimate at add time, update on material scope change (1 module + test → 1–3; module + integration points → 4–6; multi-module restructure → 7–8; GPU/conda stack or external protocol → 8–10). Out-of-scope items (F) are tagged too — informational.
+Format spec for `docs/roadmap.md`:
+
+- The file is lean: no format spec, no lifecycle rules — those live here. Sections: `A. Out of scope (by design)` (permanent decisions, no numbers) and `B. Improvements` (numbered, checkboxed, `(N/10)` tag each). No round labels; empty sections are deleted and recreated when content arrives.
+- Item format: `- [ ] 3. (5/10) <title> — <detail>. Decision (YYYY-MM-DD): <chosen fix>.` Out-of-scope entries: `- <title> — <detail>. Decision (YYYY-MM-DD): no action (by design).`
+- Workflow: propose options with a rank, ask the user, record the Decision line.
+- Separation from `BUGS.md`: roadmap.md = improvements with no confirmed defect (theme sections); BUGS.md = confirmed defects (severity sections, B-numbers). A roadmap item that fixes an existing bug cross-references the B-number and never re-lists the defect; an item that is really a confirmed defect belongs in BUGS.md.
+- Done history lives in `CHANGELOG.md` — never duplicate a done item in the roadmap.
+
+Every item in `docs/roadmap.md` carries a difficulty tag `(x/10)` after the number — `- [ ] 3. (5/10) <title>`, 10 = hardest. Estimate at add time, update on material scope change (1 module + test → 1–3; module + integration points → 4–6; multi-module restructure → 7–8; GPU/conda stack or external protocol → 8–10). Out-of-scope items (Section A) carry no tags — informational.
 
 When a commit addresses a roadmap item, **tick its box (`- [x]`) and remove the item from `docs/roadmap.md` in the same commit** — the done history lives in `CHANGELOG.md` (e.g. `fix: ...` entries). Note partial scope in the commit/CHANGELOG entry instead of the roadmap (e.g. "CLI report only; --fix pending"). Do not leave an implemented item unchecked; do not tick an item only partially done without flagging the gap in the box line.
 

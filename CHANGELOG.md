@@ -19,6 +19,12 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
+## Unreleased
+
+### Changed
+- `docs/roadmap.md` leaned down: round labels and empty sections dropped; format spec moved to AGENTS.md → Roadmap discipline. Section A now covers streaming OCR, Windows and DRM/protected PDFs as by-design; Section B reseeded (PyPI publish, Docker, `--pages` range); items already implemented (CI, cover extraction) removed.
+- `pyproject.toml`: SPDX license metadata (`license = "MIT"` + `license-files`), dropped the deprecated `License ::` classifier, `setuptools>=77` in build requires. Wheel builds clean.
+
 ## v2.1.0 — tagged v2.1.0 (main) (2026-12-26)
 
 

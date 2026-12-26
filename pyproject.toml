@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,14 +8,14 @@ version = "2.1.0"
 description = "Convert PDFs to Markdown + EPUB3 books (OCR via Surya 2.5 (surya_ocr), EPUB via Pandoc)"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Vijay Mahrra", email = "vijay@yoyo.org" }]
 keywords = ["pdf", "epub", "ocr", "surya", "pandoc"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
     "Intended Audience :: End Users/Desktop",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Topic :: Text Processing :: Markup :: Markdown",
 ]
