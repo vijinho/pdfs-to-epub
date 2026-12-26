@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pdfs-to-epub"
-version = "2.0.0"
+version = "2.1.0"
 description = "Convert PDFs to Markdown + EPUB3 books (OCR via Surya 2.5 (surya_ocr), EPUB via Pandoc)"
 readme = "README.md"
 requires-python = ">=3.10"

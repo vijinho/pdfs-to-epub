@@ -19,9 +19,11 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v2.1.0 — tagged v2.1.0 (main) (2026-12-26)
+
 
 ### Added
+- Per-output-dir run lock: `pdfs_to_epub/run_lock.py` — a non-blocking flock on `<output_dir>/.run.lock` held for the whole run. CLI fails fast (exit 1) and GUI aborts with a warning when another instance (CLI or GUI) is already converting into the folder; `--dry-run` is unaffected; different folders still run concurrently.
 - `.progress.json` v2: `timestamps` map (`created_at` on first pending, `finished_at` on done/failed, cleared on re-pending); `load_timestamps()` + `stale_done_keys()` helpers — CLI and GUI treat done-marked-without-`finished_at` as untracked (with a warning).
 - CI: GitHub Actions workflow (`pytest` + `ruff check .` + coverage floor 50% on push/PR).
 - `tests/test_easyocr.py` (8 tests: availability, missing-pdf, Reader init failure, happy path, low-confidence filter, progress callback) and `test_launcher_bat_and_command_reference_existing_gui`.
