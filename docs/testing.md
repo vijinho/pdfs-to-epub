@@ -10,7 +10,7 @@ How the test suite is laid out, how to run it, and what the gate is.
 # full suite (uses the project .venv — a test-only venv, NOT the surya env; see README.md "Installation")
 .venv/bin/python -m pytest tests/
 
-# with the coverage gate (CI: 50% floor — currently ~69%)
+# with the coverage gate (CI: 50% floor — currently ~66%)
 .venv/bin/python -m pytest tests/ -q --cov=pdfs_to_epub --cov-report=term --cov-fail-under=50
 
 # single file / single test
@@ -77,7 +77,7 @@ outside `tmp_path`. Fast and unconditional.
 | `test_output_validation.py` | output-dir resolution, `find_pdfs` symlink-skip, containment |
 | `test_parse_settings_resolve_context.py` | `parse_settings` + `resolve_context` |
 | `test_pipeline_paths.py` | `md_path_for` / `epub_path_for` path math |
-| `test_platform.py` | `platform.py` dispatch (29 tests, monkeypatched OS calls) |
+| `test_platform.py` | `platform.py` dispatch (31 tests, monkeypatched OS calls) |
 | `test_progress.py` | `progress.py` status round-trips + locked atomic writes |
 | `test_stage_chain.py` | pipeline stage chain composition + result shapes |
 | `test_verify.py` | `verify.py` snapshot/restore facade (probes monkeypatched) |
@@ -89,6 +89,8 @@ outside `tmp_path`. Fast and unconditional.
 | `test_surya_parsing.py` | `surya_worker.py` reading-order + markdown parsing helpers |
 | `test_quality_report.py` | `surya_worker.py` `quality_report` aggregation |
 | `test_toc.py` | `toc.py` `chapterize` heading demotion |
+| `test_easyocr.py` | `easyocr_worker.py` — contract tests (availability, init failure, happy path, low-confidence filter) |
+| `test_bug_fixes.py` | B1/B2/B3 audit fixes — cleanup parents, stale .progress.json, quarantine |
 
 **2. End-to-end tests** — `run_single_pdf` / `run_full_pipeline` / `process_pdf` /
 `cli.main()` / `ConversionWorker` with the OCR subprocess monkeypatched out; real
@@ -103,11 +105,13 @@ filesystem, real progress file. `tmp_path` everywhere.
 **3. Integration-gated golden test** — real subprocess, opt-in:
 `test_epub_integration.py` (3 tests, `@pytest.mark.integration`, needs pandoc).
 
+**Script tests** — `test_setup_scripts.py` (7) + `test_setup_scripts_isolated.py` (12) exercise `setup.sh` / `launch-gui.sh` / `scripts/ensure-env.sh` via subprocess (never creates envs, never installs).
+
 **Not a layer — skip-stubs** — `test_stubs.py`: 23 tests that document *why* the GPU/conda/
 subprocess-bound code paths are not unit-testable. Each stub is `pytest.skip("<reason>")`
 (never a bare pass) and names the reason. These are counted as skipped, not passed.
 
-Current snapshot (2026-12-25): 243 passed, 23 skipped (coverage ~69%, floor 50% — CI gate). Drift expected; the floor, not this number, is the contract.
+Current snapshot (2026-12-26): 293 passed, 23 skipped (coverage ~66%, floor 50% — CI gate). Drift expected; the floor, not this number, is the contract.
 
 ## Rules (AGENTS.md "Tests")
 

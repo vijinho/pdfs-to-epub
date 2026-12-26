@@ -131,7 +131,7 @@ Each release is tagged on `main`. Changes are tracked in `CHANGELOG.md`.
 
 ### Linting & CI
 
-`ruff` (config in `pyproject.toml`) enforces style/imports/bug-pattern rules; CI runs ruff, shellcheck over `*.sh`, and pytest. Lint runs in the `dev` extra.
+`ruff` (config in `pyproject.toml`) enforces style/imports/bug-pattern rules; CI runs `pip-audit -r requirements-lock.txt`, installs from the lockfile (`pip install -r requirements-lock.txt && pip install -e . --no-deps`), ruff, and pytest. Lint runs in the `dev` extra.
 
 ### Hardware auto-detection
 
@@ -166,6 +166,10 @@ the `SURYA_INFERENCE_*`/`IMAGE_DPI_HIGHRES` env vars (values are parsed with `in
 `surya` conda-env lookup. Adding a new engine = one new backend class +
 one `register_backend` call + a settings-validation entry — pipeline/CLI/GUI
 code stays unchanged.
+
+`easyocr` (`easyocr_worker.py`, `EasyOcrBackend`) — registered in the same way; optional
+dependency (`ocr_backend: easyocr`), passes `lang` to its Reader, filters blocks below
+`MIN_CONFIDENCE`. surya stays the default.
 
 ### Platform dispatch
 
@@ -571,5 +575,5 @@ Function names, timeouts and retry schedules kept out of the main sections (they
 
 `pytest tests/` is green before any `pdfs_to_epub/` change commits. No automated
 test of real OCR (needs the surya env + GPU); the `integration` marker is
-registered but unpopulated by design. Suite layout, grouping, coverage gate and
+opt-in and populated by `test_epub_integration.py` (3 tests — sanitize→epub golden, epubcheck ERROR/FATAL gate). Suite layout, grouping, coverage gate and
 rules: [docs/testing.md](testing.md).

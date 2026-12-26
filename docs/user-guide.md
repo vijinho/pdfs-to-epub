@@ -41,6 +41,10 @@ Common options:
 | `--strict-epub` | fail the EPUB job if epubcheck reports ERROR/FATAL |
 | `--json` | machine-readable summary to stdout |
 | `--dry-run` | print planned actions, no changes |
+| `--lang <BCP47>` | EPUB language tag (default `en`; settings `lang` key) |
+| `--calibre` | push finished EPUBs into the Calibre library (settings `calibre`) |
+| `--setup` | print the detected environment report and exit |
+| `--snapshot` / `--verify` / `--verify-restore` | environment drift check against `environment.lock` (`--lock <path>` to override) |
 
 Named windows always start at midnight. A settings-based window (`--window off` + `running_hours_enabled` in settings.yaml, or the GUI toggle) can start/stop mid-day and wraps midnight (e.g. 22–06); the CLI sleeps until the window next opens.
 
@@ -57,9 +61,9 @@ Named windows always start at midnight. A settings-based window (`--window off` 
    **Re-queue Failed** returns the selected (or all) failed files to the queue.
 
 Settings dialog: run-during-hours toggle + Start/Stop hours, parallel workers,
-DPI, output folder, save logs, keep intermediary Markdown
-(default on), sans/mono fonts, dark/light theme. Settings persist to
-`settings.yaml`.
+DPI, OCR backend (surya/easyocr), output folder, save logs (+Log file row),
+keep intermediary Markdown (default on), sans/mono fonts, dark/light theme.
+Settings persist to `settings.yaml`.
 
 Note on the `lang` key (BCP-47, e.g. "fr"): it feeds the EPUB front-matter
 language tag only — the **surya** backend does not use it for OCR (it has no
