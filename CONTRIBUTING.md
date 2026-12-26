@@ -42,7 +42,7 @@ Open an issue before starting large changes so the approach can be agreed. Inclu
    ```
 
    plus a successful conversion run (`[EPUB ✓]`).
-6. Open a PR against `main` via `gh` (`gh pr create`) — `gh` is preferred over raw git remotes for anything GitHub-side; keep generated files (`output/`, `samples/*.pdf`) out of commits.
+6. Open a PR against `main` via `gh pr create` — `gh` is the supported path for anything GitHub-side: read-only inspection via `gh pr view` / `gh issue view` / `gh run list` / `gh release list`, PR creation as the one write. Agents do **not** open PRs — they leave the tree committed and the human owner opens the PR. Keep generated files (`output/`, `samples/*.pdf`) out of commits.
 
 ## Review expectation
 
