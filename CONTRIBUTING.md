@@ -28,7 +28,7 @@ Open an issue before starting large changes so the approach can be agreed. Inclu
 
 ## Workflow
 
-1. Fork and branch from `main`.
+1. Fork and branch from `main` (branch strategy + naming: [docs/git-workflow.md](docs/git-workflow.md)).
 2. New/modified code blocks are fully commented and tested before commit: every new/modified function, class, and module-level block carries a docstring or comment (why, not what), and a real test pins its behavior (or a named `pytest.skip` stub). A commit adding or changing logic without test/comment/stub is not complete.
 3. Make small, atomic commits (one logical step each). Never `git add -A` — stage only the files you changed, including any new files created by the change; a new file is never left untracked for the next commit.
 4. Use the commit prefixes in `AGENTS.md` (`checkpoint:`, `stable:`, `fix:`, `feat:`, `docs:`, `chore:`): `checkpoint:` marks a safe point before a change; `stable:` marks a verified, released state; everything else is conventional (`fix:`/`feat:`/`docs:`/`chore:`).

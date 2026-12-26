@@ -25,7 +25,7 @@ changes.
 2. **After successful verification:** commit on `main` (`fix:`, `feat:`, `docs:`, `chore:`; reserve `checkpoint:` for pre-change checkpoints and `stable:` for verified releases tagged on `main`).
 3. **Docs check before committing** — verify every `docs/*.md` and top-level doc (`README.md`, `CONTRIBUTING.md`) matches the change (see `Design reference` → docs rule); update stale docs in the same commit.
 4. **Update `CHANGELOG.md`** — add entries to `## Unreleased` as you work.
-5. Branches: `main` (working + released — tags are created here) · `feature` (optional). Release process — version bump, pre-release checklist, tag/rollback — lives in [docs/releases.md](docs/releases.md).
+5. Branches: `main` (working + released — tags are created here) · `feature`/`feat/`/`fix/`/`chore/`/`docs/`-prefixed isolated branches (optional). Full branch strategy, naming, and the agent-session protocol: [docs/git-workflow.md](docs/git-workflow.md). Release process — version bump, pre-release checklist, tag/rollback — lives in [docs/releases.md](docs/releases.md).
 
 ## Platform support
 

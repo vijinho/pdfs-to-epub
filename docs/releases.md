@@ -4,7 +4,7 @@ Maintainer-facing release process. First-time contributors don't need this.
 
 ## Branch strategy
 
-`main` (working + released) · `feature` (optional isolated PR branch).
+`main` (working + released) · optional isolated `feat/`/`fix/`/`chore/`/`docs/` branch. Full strategy, naming, and agent protocol: [docs/git-workflow.md](docs/git-workflow.md).
 
 ## Choosing the version
 
