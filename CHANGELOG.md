@@ -21,6 +21,10 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+### Added
+- Release workflow (`.github/workflows/release.yml`): pushing a `v*` tag runs the full suite (ruff + coverage floor), checks tag == `pyproject.toml` version, builds wheel/sdist, and publishes to PyPI via trusted publishing (OIDC, no stored token). `docs/releases.md` updated with the publish step, one-time trusted-publisher setup, and a manual fallback.
+- PyPI publish (done): `pdfs-to-epub` 2.1.0 uploaded to PyPI (wheel + sdist, twine check PASSED).
+
 ### Changed
 - AGENTS.md: push-allowed rule (commits local by default; `gh`/`git push` permitted when user asks); `gh` path documented (`/home/linuxbrew/.linuxbrew/bin/gh`, not on PATH).
 - AGENTS.md refreshed: read-only gh rule, 'ready' definition, serial-PDF decision moved to Design reference.

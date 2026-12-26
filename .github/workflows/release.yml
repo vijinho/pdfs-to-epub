@@ -1,0 +1,68 @@
+name: Release
+
+# Publishes to PyPI when a v* tag is pushed. Gates on the test suite passing,
+# so a version bump + green tests + tag is the whole release path.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Default git init to sha256 object format
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package
+        run: |
+          pip install -r requirements-lock.txt
+          pip install -e . --no-deps
+      - name: Install Qt runtime libs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxcb-cursor0 \
+            libxcb-xinerama0 libxcb-render-util0 libfontconfig1 libdbus-1-3
+      - name: Headless Qt
+        run: echo "QT_QPA_PLATFORM=offscreen" >> "$GITHUB_ENV"
+      - name: Lint
+        run: ruff check .
+      - name: Run tests with coverage floor
+        run: pytest --cov=pdfs_to_epub --cov-fail-under=50
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # trusted publishing OIDC — no stored token
+    steps:
+      - name: Default git init to sha256 object format
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check tag matches pyproject version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          ver="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')"
+          [ "$tag" = "$ver" ] || { echo "tag v$tag != pyproject $ver"; exit 1; }
+      - name: Build
+        run: |
+          pip install build twine
+          python -m build
+          python -m twine check dist/*
+      - name: Publish to PyPI (trusted publishing)
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          # Requires a PyPI *trusted publisher* configured for this repo
+          # (project pdfs-to-epub → owner/repo/workflow/job). No token stored in GitHub.
+          # Fallback if trusted publishing is unavailable: create a PYPI_API_TOKEN
+          # secret and set `password: ${{ secrets.PYPI_API_TOKEN }}` via
+          # `pypa/gh-action-pypi-publish` or `twine upload` with ~/.pypirc.
+          packages-dir: dist/

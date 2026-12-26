@@ -16,7 +16,6 @@ Permanent design decisions — kept for context, not work items.
 
 ## B. Improvements
 
-- [ ] 1. (3/10) PyPI publish — `pip install pdfs-to-epub`; `pyproject.toml` already exists, removes clone-and-install friction. Decision (2026-12-26): wheel verified clean (v2.1.0); upload pending — owner runs `python -m build && twine upload dist/*`.
-- [ ] 2. (4/10) Docker / `docker-compose.yml` — `marker-pdf` + `pandoc` + `torch` is a painful manual install.
-- [ ] 3. (3/10) `--pages 1-50` range option — pairs with the existing resume/checkpoint system.
+- [ ] 1. (4/10) Docker / `docker-compose.yml` — `marker-pdf` + `pandoc` + `torch` is a painful manual install.
+- [ ] 2. (3/10) `--pages 1-50` range option — pairs with the existing resume/checkpoint system.
 
