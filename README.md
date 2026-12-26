@@ -4,16 +4,16 @@
 
 **Turn your scanned PDF library into readable EPUBs and LLM-ready Markdown — right on your own GPU.**
 
-Here's the deal: scanned PDFs are a dead end. They look fine in a PDF viewer and fall flat the moment you want to read a book on a tablet, feed a chapter to an LLM, or organize a big collection. pdfs-to-epub fixes that. Drop in a folder, walk away, and come back to navigable EPUBs and clean Markdown sitting right next to the sources.
+Scanned PDFs are a dead end: fine in a PDF viewer, flat the moment you want to read a book on a tablet, feed a chapter to an LLM, or organize a big collection. pdfs-to-epub fixes that — drop in a folder, walk away, get navigable EPUBs and clean Markdown back.
 
 It's built for real libraries — 200+ books, where OCR quality matters more than speed and the output is meant to slot straight into an AI workflow.
 
-**Quick start:** `./pdfs-to-epub.sh <source_dir>` (or the friendly GUI: `./launch-gui.sh`).
+**Quick start:** `./pdfs-to-epub.sh <source_dir>` (or the GUI: `./launch-gui.sh`) — from a repo checkout, with the `surya` conda env active.
 
 **Why you'll like it:**
 
 - **AMD GPU first-class** — native ROCm support for RX 7000/7900 series. No CUDA drama, no NVIDIA card needed.
-- **Surya 2.5 VLM** — 62% fewer output tokens, native table recognition (HTML with colspan/rowspan), inline LaTeX math, 0.1% failure rate. Genuinely impressive.
+- **Surya 2.5 VLM** — 62% fewer output tokens, native table recognition (HTML with colspan/rowspan), inline LaTeX math, 0.1% failure rate.
 - **Batch-first** — resume/checkpoint, parallel processing, run-during-hours scheduling for cheaper overnight GPU use.
 - **Dual output** — EPUB *and* Markdown from a single pass.
 
@@ -57,24 +57,11 @@ A `translate_to` flag would mean embedding an LLM backend, pipeline stage, and r
 
 `surya_ocr` is an OCR engine, not a workflow — it converts a PDF to Markdown and stops. pdfs-to-epub brings the rest of the toolbox:
 
-- **Metadata-first** — PDF metadata (title, author, subject, creator, date) becomes YAML front matter, so your Markdown self-describes and routes itself without re-parsing the PDF.
-- **EPUBs carry the metadata** — Pandoc inherits the front matter, so the EPUB matches the source.
-- **Quality-first OCR** — serial, high DPI (default 96, up to 1200), auto-detected parallelism. Speed trades for quality, and serial order keeps GPU memory predictable.
-- **Batch-oriented** — whole folders, sorted, deduplicated, resumable; Markdown + EPUB in one pass.
-- **Desktop GUI** — drag & drop, progress bars + ETA, hideable log console, persisted settings, light/dark theme, bundled OFL fonts, crash-resume.
-- **Quality report** — per-block confidence scores flag bad scans so you know what to re-scan.
+- **Batch-first with crash-resume** — whole folders, sorted, deduplicated; `.progress.json` per output folder (`done` skipped, `failed`/`pending` retried, unknown PDFs fall back to a Markdown-existence check; GUI and CLI).
+- **Dual output** — Markdown *and* EPUB3 from a single OCR pass (Pandoc inherits the front matter, so the EPUB matches the source).
 - **Hardware auto-detection** — CPU cores, RAM, GPU VRAM (NVIDIA/AMD) → parallel workers and thread counts.
-- **EPUB generation** — Pandoc → EPUB3, optional `epubcheck` validation.
-- **Processing windows** — pause outside, e.g. 00:00–06:59.
-- **Crash-resume** — `.progress.json` per output folder: `done` skipped, `failed`/`pending` retried, unknown PDFs fall back to a Markdown-existence check (GUI and CLI).
-- **Configurable markdown retention** — `keep_markdown`, default keep; honored by CLI and GUI.
-- **Machine-readable output** — `--json`: JSON summary to stdout; human output suppressed, warnings on stderr.
-- **Conda auto-activation** — the `surya` env.
-- **Requirements check + debug info** — CPU/RAM/GPU/VRAM/tool availability on startup and the help page.
-
-## Changes from the previous Surya 2 version
-
-Upgraded Surya 2 → 2.5: 1.3–1.7× faster, native tables/math, 0.1% failure rate. Full detail: [CHANGELOG.md](CHANGELOG.md).
+- **Processing windows** — pause outside, e.g. 00:00–06:59 (CLI sleeps; GUI warns).
+- **Quality report** — per-block confidence scores flag bad scans so you know what to re-scan.
 
 ## Requirements
 
@@ -99,7 +86,7 @@ Upgraded Surya 2 → 2.5: 1.3–1.7× faster, native tables/math, 0.1% failure r
 | RAM | 4 GB | 16 GB+ | CPU-only: <2 GB → 1 worker, <8 GB → 2, else min(cores, 4) |
 | CPU cores | 2 | 8+ | Caps parallel workers |
 | Disk | several GB | — | miniconda env + Surya 2.5 model weights + llama.cpp ROCm build + pandoc + output space |
-| OS | Linux (Ubuntu 22.04+) | Linux | macOS/Windows are stubbed (see Platform support) |
+| OS | Linux (Ubuntu 22.04+) | Linux | macOS experimental (see Platform support); Windows not supported (see roadmap) |
 
 - **AMD (ROCm)** — primary path: `rocm-smi`/`amdsmi` probe, `llama-server` ROCm build in the `surya` env. RX 6700 XT / 7700 XT / 7900XTX (≥8 GB VRAM) is a sensible sweet spot.
 - **NVIDIA** — `nvidia-smi` probe; tested path.
@@ -112,7 +99,7 @@ Upgraded Surya 2 → 2.5: 1.3–1.7× faster, native tables/math, 0.1% failure r
 
 - **Linux** — fully tested; `pdfs_to_epub/platform.py` delegates to Linux probes (`/proc`, `nvidia-smi`/`rocm-smi`/`amdsmi`, conda). This is the reference platform.
 - **macOS** — experimental. `sysctl`/`system_profiler`/`nvidia-smi` probes and a `launch-gui.command` launcher; untested.
-- **Windows** — experimental, stubbed. The GUI launcher (`launch-gui.bat`) prints an experimental banner; platform shims raise `UnsupportedPlatformError` rather than mis-detect.
+- **Windows** — not supported. The pipeline is POSIX-only; platform shims raise `UnsupportedPlatformError` by design (see `docs/roadmap.md` § A). The GUI launcher (`launch-gui.bat`) prints an experimental banner.
 - **FreeBSD** — experimental, stubbed (detected via `os.uname()`).
 - Dispatch lives in `pdfs_to_epub/platform.py`; call sites never touch `sys.platform` directly.
 
@@ -129,6 +116,10 @@ sudo apt-get install pandoc
 
 # 3. optional: epubcheck
 sudo apt-get install epubcheck
+
+# 4. llama-server (required by Surya 2.5) — llama.cpp ROCm build, on PATH.
+#    surya-ocr does not install it; build from llama.cpp and put it on PATH
+#    (the CLI checks for it at startup and prints the install hint).
 ```
 
 ### Apple Silicon (macOS, `darwin-arm64`)
@@ -230,11 +221,7 @@ Environment variables (values win over auto-detection), the 8-step pipeline (con
 
 ## Running multiple instances
 
-CLI and GUI runs are guarded per output folder, not per machine:
-
-- One active run per `<output_dir>` — the second instance (CLI or GUI) fails fast with `Error: output folder is locked by another instance` (exit 1). Dry-run is not locked. Different output folders may run concurrently (GUI + CLI, CLI + CLI) without conflict.
-- Progress bookkeeping (`.progress.json`) is already atomic and flocked, so resume/skip logic stays consistent across instances.
-- What is NOT guarded: cross-folder resource contention. Two instances on different folders each load the OCR models, doubling RAM/GPU; runs on the same machine may OOM or thrash. Calibre adds are not deduplicated across instances.
+Per output folder, not per machine — one active run per `<output_dir>` (second instance fails fast, dry-run unaffected); different folders may run concurrently. Not guarded: cross-folder resource contention (each instance loads the OCR models). Full details: [docs/design.md](docs/design.md) → Running multiple instances.
 
 ## Limitations
 
@@ -255,7 +242,11 @@ See [docs/design.md](docs/design.md) — a unified design reference covering bot
 
 ## Guides
 
-See [docs/user-guide.md](docs/user-guide.md) — batch conversion, GUI usage, troubleshooting FAQ.
+- [docs/user-guide.md](docs/user-guide.md) — batch conversion, GUI usage, troubleshooting FAQ.
+- [docs/design.md](docs/design.md) — pipeline internals, CLI/GUI layout.
+- [docs/testing.md](docs/testing.md) — test suite layout, coverage gate.
+- [docs/roadmap.md](docs/roadmap.md) — planned improvements + out-of-scope decisions.
+- [BUGS.md](BUGS.md) — confirmed defects.
 
 ## Project structure
 

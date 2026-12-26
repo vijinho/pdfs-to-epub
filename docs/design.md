@@ -20,6 +20,7 @@ Read the **Overview** first; the **Appendix** carries the full detail.
 ## Contents
 
 - [Overview](#overview)
+- [Running multiple instances](#running-multiple-instances)
 - [Re-implementation guide](#re-implementation-guide)
 - [Appendix](#appendix--detailed-design)
   - [Versioning](#versioning) · [Linting & CI](#linting--ci) · [Hardware auto-detection](#hardware-auto-detection) · [OCR backend abstraction](#ocr-backend-abstraction) · [Platform dispatch](#platform-dispatch) · [Conda / surya_ocr detection](#conda--surya_ocr-detection) · [Requirements check](#requirements-check) · [Source and output resolution](#source-and-output-resolution) · [Per-PDF processing](#per-pdf-processing) · [Error handling](#error-handling) · [Output layout](#output-layout) · [CLI-specific design](#cli-specific-design-pdfs_to_epubcli-py) · [GUI-specific design](#gui-specific-design-pdfs-to-epub-guipy) · [Implementation notes](#implementation-notes) · [Testing](#testing)
@@ -65,6 +66,16 @@ PDFs are processed **serially** to keep GPU memory predictable.
 | Intermediate files | `keep_markdown: false` deletes this run's Markdown | Same (checkbox, default keep ✅) |
 | File list / pause-resume | N/A | List widget (extended selection); Convert button toggles pause/resume (between files) |
 | JSON output | `--json` → machine-readable summary | N/A |
+
+---
+
+## Running multiple instances
+
+Runs are guarded per output folder, not per machine (`pdfs_to_epub/run_lock.py`, a non-blocking flock on `<output_dir>/.run.lock` held for the whole run):
+
+- **One active run per `<output_dir>`** — the second instance (CLI or GUI) fails fast with `Error: output folder is locked by another instance` (CLI exit 1, GUI aborts with a warning). `--dry-run` is not locked. Different output folders run concurrently (GUI + CLI, CLI + CLI) without conflict.
+- **Progress bookkeeping** (`.progress.json`) is already atomic and flocked, so resume/skip logic stays consistent across instances.
+- **Not guarded:** cross-folder resource contention. Two instances on different folders each load the OCR models, doubling RAM/GPU; same-machine runs may OOM or thrash. Calibre adds are not deduplicated across instances.
 
 ---
 
