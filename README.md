@@ -36,6 +36,11 @@ Under the hood, `pdfs-to-epub.sh` (Bash) and `pdfs-to-epub-gui.py` (PySide6) sha
 | **Scheduling** | ✅ Run-during-hours (economy window) | ❌ | ❌ | ❌ | ❌ |
 | **Hardware auto-detect** | ✅ (CPU/RAM/VRAM) | ❌ | ❌ | ❌ | ❌ |
 | **Quality report** | ✅ Per-block confidence | ✅ Confidence → facsimile fallback | ❌ | ❌ | ✅ EPUBCheck gate |
+| **EPUBCheck gate** | ⚠️ Optional (`--strict-epub`) | ❌ | ❌ | ❌ | ✅ Always-on, failures quarantine |
+| **Watch / inbox mode** | ❌ (one-shot batch) | ❌ (per-book) | ❌ | ❌ | ✅ Docker watch service + quarantine |
+| **Verification depth** | ⚠️ Per-block confidence | ✅ Fidelity verifier + degeneracy guards + cross-engine consensus | ❌ | ❌ | ⚠️ EPUBCheck + report |
+| **Excerpt / page-window** | ❌ Whole books only | ❌ | ❌ | ❌ | ✅ `--start-page N` / `--max-pages M` |
+| **Per-book report artifact** | ⚠️ JSON summary + `.progress.json` | ⚠️ manifest + page-image manifest | ❌ | ❌ | ✅ `.report.md` / `.report.json` + `.metadata.json` |
 | **Translation** | ❌ | ❌ | ✅ | ❌ | ❌ |
 | **GUI** | ✅ PySide6 | ❌ | ❌ | ❌ | ❌ |
 
@@ -84,6 +89,24 @@ Upgraded Surya 2 → 2.5: 1.3–1.7× faster, native tables/math, 0.1% failure r
 | `llama-server` | yes | Serves the Surya 2.5 VLM (llama.cpp, ROCm) |
 
 (all tools: see `pdfs-to-epub --help`)
+
+## Hardware requirements
+
+| Component | Min (works) | Recommended | Notes |
+|-----------|-------------|--------------|-------|
+| GPU | none (CPU fallback) | AMD RX 7000/7900-series (ROCm) or NVIDIA | Surya 2.5 runs via llama.cpp; AMD ROCm is the reference path; Apple Silicon (Metal) experimental |
+| VRAM | 4 GB | 8–16 GB+ | 4–8 GB → 2 workers, 8–16 GB → 4, ≥16 GB → 8 (`auto_parallel()`) |
+| RAM | 4 GB | 16 GB+ | CPU-only: <2 GB → 1 worker, <8 GB → 2, else min(cores, 4) |
+| CPU cores | 2 | 8+ | Caps parallel workers |
+| Disk | several GB | — | miniconda env + Surya 2.5 model weights + llama.cpp ROCm build + pandoc + output space |
+| OS | Linux (Ubuntu 22.04+) | Linux | macOS/Windows are stubbed (see Platform support) |
+
+- **AMD (ROCm)** — primary path: `rocm-smi`/`amdsmi` probe, `llama-server` ROCm build in the `surya` env. RX 6700 XT / 7700 XT / 7900XTX (≥8 GB VRAM) is a sensible sweet spot.
+- **NVIDIA** — `nvidia-smi` probe; tested path.
+- **Apple Silicon** — Metal backend via llama.cpp, docs-only; no `--platform` flag yet.
+- **CPU-only** — works (serial-ish, 4-worker cap), but Surya 2.5 is GPU-bound in practice; expect ~5–10× slower and no auto parallelism beyond 2–4 workers.
+- `--parallel` overrides the VRAM/RAM auto-pick; `--dpi`/`--lang` are cosmetic.
+- `pdfs-to-epub --setup` prints the detected CPU/RAM/GPU/VRAM bar before any conversion, and `--help` embeds the same numbers.
 
 ## Platform support
 
