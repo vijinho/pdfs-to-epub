@@ -1,6 +1,6 @@
 # ROADMAP — possible future improvements
 
-Last reviewed: 2026-12-26
+Last reviewed: 2026-12-26 — all items decided (build)
 
 Work items with no confirmed defect — improvements and optimizations, ordered roughly by impact. None are committed or promised; suggestions to evaluate. Format spec, lifecycle rules and the BUGS.md boundary live in `AGENTS.md` → Roadmap discipline.
 
@@ -16,5 +16,12 @@ Permanent design decisions — kept for context, not work items.
 
 ## B. Improvements
 
-- [ ] 1. (4/10) Docker / `docker-compose.yml` — `marker-pdf` + `pandoc` + `torch` is a painful manual install.
+- [ ] 1. (4/10) Docker / `docker-compose.yml` — `marker-pdf` + `pandoc` + `torch` is a painful manual install. DECIDED 2026-12-26 — build it.
+- [ ] 2. (5/10) CI pipeline — GitHub Actions running ruff + pytest + the gui smoke test on push/PR (currently only the release gate runs ruff/pytest locally). DECIDED 2026-12-26 — build it.
+- [ ] 3. (4/10) Parallel OCR via surya workers — surya is currently invoked serial per-PDF; a work queue across `parallel` would cut wall-clock for many-PDF batches. DECIDED 2026-12-26 — build it.
+- [ ] 4. (3/10) Progress/logging viewer — live tail of the run's `progress.json`/log in a TUI or small web view (debugging long batches currently means reading files). DECIDED 2026-12-26 — build it.
+- [ ] 5. (3/10) EPUB validation harness — `verify.py` exists; add a conformance suite (epubcheck) in CI so broken output fails early. DECIDED 2026-12-26 — build it.
+- [ ] 6. (3/10) GUI polish — closeEvent kills EPUB jobs but not the OCR subprocess (cross-ref BUGS.md B2); unify launcher scripts (BUGS.md B8). DECIDED 2026-12-26 — build it.
+- [ ] 7. (2/10) `requirements.in` ↔ `pyproject.toml` alignment — move dev tools to the dev extra only, drop duplicate pins (BUGS.md B7). DECIDED 2026-12-26 — build it.
+- [ ] 8. (2/10) Coverage gate — enforce `--fail-under` in CI so the ~306-test suite can't silently degrade. DECIDED 2026-12-26 — build it.
 
