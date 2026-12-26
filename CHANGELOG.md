@@ -19,13 +19,12 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v2.2.0 — tagged v2.2.0 (main) (2026-12-26)
 
 ### Added
 
 - `--pages <range>` (1-indexed, inclusive, e.g. `1-50,83`) — restricts OCR to the given pages via surya_ocr's `--page_range`; results are re-mapped to original page numbers so images/quality/markdown stay correct.
 - Release workflow (`.github/workflows/release.yml`): pushing a `v*` tag runs the full suite (ruff + coverage floor), checks tag == `pyproject.toml` version, builds wheel/sdist, and publishes to PyPI via trusted publishing (OIDC, no stored token). `docs/releases.md` updated with the publish step, one-time trusted-publisher setup, and a manual fallback.
-- PyPI publish (done): `pdfs-to-epub` 2.1.0 uploaded to PyPI (wheel + sdist, twine check PASSED).
 
 ### Changed
 - AGENTS.md: push-allowed rule (commits local by default; `gh`/`git push` permitted when user asks); `gh` path documented (`/home/linuxbrew/.linuxbrew/bin/gh`, not on PATH).
@@ -42,6 +41,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 
 ### Added
+- PyPI publish (done, manual twine upload): `pdfs-to-epub` 2.1.0 uploaded to PyPI (wheel + sdist, twine check PASSED).
 - Per-output-dir run lock: `pdfs_to_epub/run_lock.py` — a non-blocking flock on `<output_dir>/.run.lock` held for the whole run. CLI fails fast (exit 1) and GUI aborts with a warning when another instance (CLI or GUI) is already converting into the folder; `--dry-run` is unaffected; different folders still run concurrently.
 - `.progress.json` v2: `timestamps` map (`created_at` on first pending, `finished_at` on done/failed, cleared on re-pending); `load_timestamps()` + `stale_done_keys()` helpers — CLI and GUI treat done-marked-without-`finished_at` as untracked (with a warning).
 - CI: GitHub Actions workflow (`pytest` + `ruff check .` + coverage floor 50% on push/PR).
