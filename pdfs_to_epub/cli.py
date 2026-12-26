@@ -32,6 +32,7 @@ import os
 import shutil
 import signal
 import subprocess
+import threading
 import sys
 import time
 from datetime import datetime
@@ -559,6 +560,111 @@ def main(argv: list[str] | None = None) -> int:
     failures: list[dict] = []
     generated_markdowns: list[Path] = []
 
+    # ── Parallel work queue: bound OCR concurrency to `parallel` workers ──
+    # A semaphored daemon-thread pool, one thread per not-yet-done PDF.
+    # Main thread blocks on the semaphore before starting a (parallel+1)th
+    # thread; drain loop processes results in dispatch order.
+    _workers = max(1, parallel) if parallel else 1
+    _sem = threading.Semaphore(_workers)
+    _results: dict[str, dict] = {}
+
+    def _dispatch(pdf, key):
+        def _work():
+            try:
+                _results[key] = process_pdf(
+                    pdf, source, output,
+                    parallel, dpi, cores,
+                    explicit_output, args.dry_run, args.verbose,
+                    backend=backend, lang=lang, page_range=args.pages,
+                )
+            except Exception as e:
+                _results[key] = {"status": "failed", "rel_path": str(pdf.relative_to(source)),
+                                 "stem": pdf.stem, "md_file": "", "epub_file": "",
+                                 "already_converted": False, "error": str(e)}
+            finally:
+                _sem.release()
+        _sem.acquire()  # block here until a worker slot is free
+        t = threading.Thread(target=_work, daemon=True, name=f"ocr-{pdf.stem}")
+        t.start()
+        _threads.append(t)
+
+    _threads: list[threading.Thread] = []
+    _handle_jobs: list[tuple] = []  # (pdf, key) in dispatch order
+
+    def _handle(pdf, key):
+        nonlocal count, skipped, window_count, total_converted
+        result = _results.get(key)
+        if result is None:
+            result = {"status": "failed", "rel_path": str(pdf.relative_to(source)),
+                      "stem": pdf.stem, "md_file": "", "epub_file": "",
+                      "already_converted": False, "error": "OCR worker died"}
+        status = result["status"]
+        rel_path = result["rel_path"]
+        md_file = result["md_file"]
+        epub_file = result["epub_file"]
+
+        _print()
+        _print("━" * 64)
+
+        if status == "dry-run":
+            if result["already_converted"]:
+                # Dry run over an already-converted PDF — count as skipped.
+                skipped += 1
+                per_pdf.append({"pdf": rel_path, "status": "skipped"})
+                _print(f"  [DRY-RUN] would skip (already converted) and generate EPUB: {Path(epub_file).name}")
+            else:
+                count += 1
+                per_pdf.append({"pdf": rel_path, "status": "pending"})
+                _print(f"  [DRY-RUN] would run {backend_name} OCR on: {rel_path}")
+                _print(f"  [DRY-RUN] would inject PDF metadata into {Path(md_file).name}")
+                _print(f"  [DRY-RUN] would generate EPUB: {Path(epub_file).name}")
+            return
+
+        if status == "skipped":
+            epub_file_path = Path(epub_file)
+            md_ok_skip = md_path_for(output, source, pdf).exists() and md_path_for(output, source, pdf).stat().st_size > 0
+            epub_ok_skip = epub_file_path.exists() and epub_file_path.stat().st_size > 0 and md_ok_skip
+            if epub_ok_skip:
+                # Fully done — count as skipped and record EPUB for the Calibre pass.
+                skipped += 1
+                set_status(output, key, "done")
+                per_pdf.append({"pdf": rel_path, "status": "skipped"})
+                _print(f"  [SKIPPED] {rel_path}")
+                tracked_epubs[rel_path] = epub_file_path
+                return
+            # Markdown exists but EPUB is missing — rebuild EPUB only.
+            count += 1
+            window_count += 1
+            total_converted += 1
+            if not args.dry_run:
+                set_status(output, key, "done")
+            per_pdf.append({"pdf": rel_path, "status": "epub-rebuilt"})
+            _print(f"  [EPUB-REBUILD] {rel_path} (OCR skipped — md exists)")
+            if not args.dry_run:
+                epub_tracker.add(_make_epub_bg(Path(md_file), epub_file_path, strict_epub,
+                                              cover=cover_image(pdf, Path(md_file).parent)), rel_path)
+                tracked_epubs[rel_path] = epub_file_path
+            return
+
+        if status == "failed":
+            # OCR failed — record failure and move on; no EPUB is produced.
+            set_status(output, key, "failed")
+            per_pdf.append({"pdf": rel_path, "status": "failed"})
+            failures.append({"pdf": rel_path, "error": result.get("error", "OCR failed")})
+            _print(f"  [WARN]    {rel_path} — OCR failed")
+            return
+
+        # status == "converted"
+        count += 1
+        window_count += 1
+        total_converted += 1
+        set_status(output, key, "done")
+        per_pdf.append({"pdf": rel_path, "status": "converted"})
+        _print(f"  [CONVERT] {rel_path}")
+        epub_tracker.add(_make_epub_bg(Path(md_file), Path(epub_file), strict_epub, cover=cover_image(pdf, Path(md_file).parent)), rel_path)
+        tracked_epubs[rel_path] = Path(epub_file)
+        generated_markdowns.append(Path(md_file))
+
     for pdf in pdfs:
         rel_to_pdf[str(pdf.relative_to(source))] = pdf
         _wait_for_window(window_end_hour, args.dry_run, window_count, total, skipped, settings_start)
@@ -609,81 +715,15 @@ def main(argv: list[str] | None = None) -> int:
 
         if not args.dry_run:
             set_status(output, key, "pending")
-        result = process_pdf(
-            pdf, source, output,
-            parallel, dpi, cores,
-            explicit_output, args.dry_run, args.verbose,
-            backend=backend,
-            lang=lang,
-            page_range=args.pages,
-        )
+        _dispatch(pdf, key)
+        _handle_jobs.append((pdf, key))
 
-        status = result["status"]
-        rel_path = result["rel_path"]
-        md_file = result["md_file"]
-        epub_file = result["epub_file"]
-
-        _print()
-        _print("━" * 64)
-
-        if status == "dry-run":
-            if result["already_converted"]:
-                # Dry run over an already-converted PDF — count as skipped.
-                skipped += 1
-                per_pdf.append({"pdf": rel_path, "status": "skipped"})
-                _print(f"  [DRY-RUN] would skip (already converted) and generate EPUB: {Path(epub_file).name}")
-            else:
-                count += 1
-                per_pdf.append({"pdf": rel_path, "status": "pending"})
-                _print(f"  [DRY-RUN] would run {backend_name} OCR on: {rel_path}")
-                _print(f"  [DRY-RUN] would inject PDF metadata into {Path(md_file).name}")
-                _print(f"  [DRY-RUN] would generate EPUB: {Path(epub_file).name}")
-            continue
-
-        if status == "skipped":
-            epub_file_path = Path(epub_file)
-            md_ok_skip = md_path_for(output, source, pdf).exists() and md_path_for(output, source, pdf).stat().st_size > 0
-            epub_ok_skip = epub_file_path.exists() and epub_file_path.stat().st_size > 0 and md_ok_skip
-            if epub_ok_skip:
-                # Fully done — count as skipped and record EPUB for the Calibre pass.
-                skipped += 1
-                set_status(output, key, "done")
-                per_pdf.append({"pdf": rel_path, "status": "skipped"})
-                _print(f"  [SKIPPED] {rel_path}")
-                tracked_epubs[rel_path] = epub_file_path
-                continue
-            # Markdown exists but EPUB is missing — rebuild EPUB only.
-            count += 1
-            window_count += 1
-            total_converted += 1
-            if not args.dry_run:
-                set_status(output, key, "done")
-            per_pdf.append({"pdf": rel_path, "status": "epub-rebuilt"})
-            _print(f"  [EPUB-REBUILD] {rel_path} (OCR skipped — md exists)")
-            if not args.dry_run:
-                epub_tracker.add(_make_epub_bg(Path(md_file), epub_file_path, strict_epub,
-                                              cover=cover_image(pdf, Path(md_file).parent)), rel_path)
-                tracked_epubs[rel_path] = epub_file_path
-            continue
-
-        if status == "failed":
-            # OCR failed — record failure and move on; no EPUB is produced.
-            set_status(output, key, "failed")
-            per_pdf.append({"pdf": rel_path, "status": "failed"})
-            failures.append({"pdf": rel_path, "error": result.get("error", "OCR failed")})
-            _print(f"  [WARN]    {rel_path} — OCR failed")
-            continue
-
-        # status == "converted"
-        count += 1
-        window_count += 1
-        total_converted += 1
-        set_status(output, key, "done")
-        per_pdf.append({"pdf": rel_path, "status": "converted"})
-        _print(f"  [CONVERT] {rel_path}")
-        epub_tracker.add(_make_epub_bg(Path(md_file), Path(epub_file), strict_epub, cover=cover_image(pdf, Path(md_file).parent)), rel_path)
-        tracked_epubs[rel_path] = Path(epub_file)
-        generated_markdowns.append(Path(md_file))
+    # ── Drain: join the workers in dispatch order, then process results ──
+    if not _stop_requested:
+        for t in _threads:
+            t.join()
+        for pdf, key in _handle_jobs:
+            _handle(pdf, key)
 
     # Wait for background EPUB jobs
     _print()
