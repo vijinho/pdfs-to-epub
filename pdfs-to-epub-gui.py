@@ -374,9 +374,14 @@ class ConversionWorker(QThread):
                     self.log.emit(f"  [EPUB-REBUILD] {pdf.name} (OCR skipped — md exists)")
                     t0 = time.time()
                     self.file_started.emit(str(pdf), idx)  # per-file bar/ETA start
-                    if self._make_epub(pdf, md_file, epub_file_early):
+                    epub_result = self._make_epub(pdf, md_file, epub_file_early)
+                    if epub_result == "launched":
                         pending_done.append((key, epub_file_early))
                         self.file_done.emit(str(pdf), True, time.time() - t0, idx)  # per-file bar/ETA done
+                    elif epub_result == "skipped":
+                        set_status(self.output_dir, key, "done")
+                        self.epub_outcome.emit(key, True)
+                        self.file_done.emit(str(pdf), True, time.time() - t0, idx)
                     else:
                         converted -= 1
                         failed += 1
@@ -431,8 +436,13 @@ class ConversionWorker(QThread):
                 self.markdown_created.emit(str(md_file))
 
                 epub_file = self._epub_path_for(pdf)
-                if self._make_epub(pdf, md_file, epub_file):
+                epub_result = self._make_epub(pdf, md_file, epub_file)
+                if epub_result == "launched":
                     pending_done.append((key, epub_file))
+                elif epub_result == "skipped":
+                    # Already built — count as converted, mark done
+                    set_status(self.output_dir, key, "done")
+                    self.epub_outcome.emit(key, True)
                 else:
                     converted -= 1
                     failed += 1
@@ -496,22 +506,21 @@ class ConversionWorker(QThread):
     def _make_epub(self, pdf: Path, md_file: Path, epub_file: Path) -> bool:
         """Launch the EPUB build as a background subprocess (like the CLI).
 
-        Returns True when a job was launched and tracked, False otherwise
-        (already built, or launch failed).
+        Returns "launched", "skipped" (already built) or "failed".
         """
-        if epub_file.exists():
-            # Already built — do not relaunch
+        if epub_file.exists() and epub_file.stat().st_size > 0:
+            # Already built — do not relaunch; treat as done, not a failure
             self.log.emit(f"  [EPUB SKIP] {epub_file.name}")
-            return False
+            return "skipped"
         self.log.emit(f"  Building EPUB: {epub_file.name}")
         try:
             epub_file.parent.mkdir(parents=True, exist_ok=True)
             proc = make_epub_job(md_file, epub_file, bool(self.settings.get("strict_epub")), cover=cover_image(pdf, md_file.parent))
             self._epub_jobs.add(proc, epub_file)  # tracked so cancel/wait_all can act on it
-            return True
+            return "launched"
         except Exception as e:
             self.log.emit(f"  [EPUB ✗] {epub_file.name}: {e}")
-            return False
+            return "failed"
 
     def _wait_for_epub_jobs(self) -> list[tuple]:
         """Wait for background EPUB jobs (tolerating failures) and log the outcome.
@@ -546,7 +555,7 @@ class SettingsDialog(QDialog):
 
         # Running-hours gate: restricts conversion to a daily window (wrap-aware)
         self.running_hours_check = QCheckBox("Run During Set Hours?")
-        self.running_hours_check.setChecked(settings.get("running_hours_enabled", True))
+        self.running_hours_check.setChecked(settings.get("running_hours_enabled", False))
         self.running_hours_check.toggled.connect(self._toggle_running_hours)
         form.addRow("", self.running_hours_check)
 
@@ -554,14 +563,14 @@ class SettingsDialog(QDialog):
         self.start_hour_combo = QComboBox()
         self.start_hour_combo.addItems([f"{h:02d}" for h in range(24)])
         self.start_hour_combo.setCurrentText(f"{settings.get('start_hour', 0):02d}")
-        self.start_hour_combo.setVisible(settings.get("running_hours_enabled", True))
+        self.start_hour_combo.setVisible(settings.get("running_hours_enabled", False))
         form.addRow("Start Hour:", self.start_hour_combo)
 
         # Stop hour of the allowed window (midnight-wrap handled by in_window)
         self.stop_hour_combo = QComboBox()
         self.stop_hour_combo.addItems([f"{h:02d}" for h in range(24)])
         self.stop_hour_combo.setCurrentText(f"{settings.get('stop_hour', 8):02d}")
-        self.stop_hour_combo.setVisible(settings.get("running_hours_enabled", True))
+        self.stop_hour_combo.setVisible(settings.get("running_hours_enabled", False))
         form.addRow("Stop Hour:", self.stop_hour_combo)
 
         # OCR parallel worker count (1–64)

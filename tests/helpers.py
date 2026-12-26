@@ -128,7 +128,7 @@ def no_epubs(monkeypatch):
 def no_gui_epubs(gui, monkeypatch):
     """Neutralize pandoc spawning in the GUI worker.
 
-    _make_epub launches a fake job (returns True) and _wait_for_epub_jobs is
+    _make_epub launches a fake job (returns "launched") and _wait_for_epub_jobs is
     patched to report every tracked job as rc=0 — the worker's done-marking
     path is then exercised end to end.
     """
@@ -136,7 +136,7 @@ def no_gui_epubs(gui, monkeypatch):
 
     def fake_make_epub(self, pdf, md, epub):
         launched.append(epub)
-        return True  # Report success so the worker proceeds to its done-marking path.
+        return "launched"  # Report success so the worker proceeds to its done-marking path.
 
     def fake_wait(self):
         return [(f, 0) for f in launched]  # Report every tracked job as exit code 0.

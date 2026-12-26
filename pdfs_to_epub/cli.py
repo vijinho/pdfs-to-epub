@@ -518,7 +518,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             import pypdfium2 as pdfium
             for p in pdfs:
-                n = len(pdfium.PdfDocument(str(p)))
+                with pdfium.PdfDocument(str(p)) as doc:
+                    n = len(doc)
                 if max(args.pages) > n:
                     print(f"Error: --pages {args.pages_raw} exceeds {p.name} ({n} page(s))", file=sys.stderr)
                     return 2

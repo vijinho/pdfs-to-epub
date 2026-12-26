@@ -173,73 +173,76 @@ def extract_block_images(results: dict, stem: str, pdf_path: Path, mdc_dir: Path
         return images
     scale = dpi / 72.0  # PDF points are 1/72 inch; scale converts to render pixels
     images_dir = Path(mdc_dir) / "images"
-    for page in results.get(stem) or []:
-        pno = page.get("page", 0)
-        if not pno or pno < 1 or pno > len(doc):
-            continue  # skip pages outside the rendered document
-        # Only image-labeled, non-errored blocks are rendered
-        page_blocks = [b for b in page.get("blocks", [])
-                       if (b.get("label") or "").lower() in _IMAGE_LABELS
-                       and not b.get("error")]
-        if not page_blocks:
-            continue
-        try:
-            bitmap = doc[pno - 1].render(scale=scale)  # render at dpi-scaled resolution
-        except Exception as e:
-            logger.warning("Could not render page %d of %s: %s", pno, pdf_path.name, e)
-            continue
-        # Calibrate the bbox space from the page's image_bbox so the crop is
-        # correct regardless of the dpi surya ran at (96-DPI pixels by default).
-        image_bbox = page.get("image_bbox") or []
-        ib_w = image_bbox[2] if len(image_bbox) == 4 else 0
-        if not ib_w or ib_w <= 0:
-            # No image_bbox — the bbox units are unverifiable, so guessing the
-            # scale (dpi/96.0) risks silently wrong crops. Skip this page
-            # loudly — but only warn once per run, not once per page.
-            if stem not in _bbox_warned:
-                _bbox_warned.add(stem)
-                logger.warning("%s: page %d has no image_bbox — skipping block images", pdf_path.name, pno)
-            continue
-        bbox_scale = bitmap.width / ib_w  # convert bbox pixels → rendered bitmap pixels
-        for img_idx, b in enumerate(page_blocks):
-            bbox = b.get("bbox")
-            if not bbox or len(bbox) != 4:
-                continue  # malformed bbox — skip this block
-            x0, y0, x1, y1 = bbox
-            w, h = x1 - x0, y1 - y0
-            if w <= 0 or h <= 0:
-                continue  # degenerate box
-            # surya's bbox can run a few px short of the actual framed image —
-            # pad the window (clamped to the page) so edges are never clipped.
-            pad = max(4, round(0.02 * max(w, h)))
-            px = max(0, int((x0 - pad) * bbox_scale))
-            py = max(0, int((y0 - pad) * bbox_scale))
-            pw = min(int((w + 2 * pad) * bbox_scale), bitmap.width - px)
-            ph = min(int((h + 2 * pad) * bbox_scale), bitmap.height - py)
-            if pw <= 0 or ph <= 0:
-                continue  # window vanished after clamping — nothing to write
-            # Rows are padded to stride — reassemble contiguous rows.
-            buf = bytes(bitmap.buffer)
-            raw = bytearray()
-            for row in range(ph):
-                base = (py + row) * bitmap.stride + px * 3
-                raw.extend(buf[base: base + pw * 3])
-            images_dir.mkdir(parents=True, exist_ok=True)
-            order = b.get("reading_order", 0)
-            name = f"p{pno}_{order}.png"
-            if f"images/{name}" in images.values():
-                # Same filename twice — disambiguate rather than clobber.
-                n = 1
-                while f"p{pno}_{order}_{n}.png" in {rel.split('/', 1)[-1] for rel in images.values()}:
-                    n += 1
-                name = f"p{pno}_{order}_{n}.png"
-            key = (pno, img_idx)
-            rel = f"images/{name}"
+    try:
+        for page in results.get(stem) or []:
+            pno = page.get("page", 0)
+            if not pno or pno < 1 or pno > len(doc):
+                continue  # skip pages outside the rendered document
+            # Only image-labeled, non-errored blocks are rendered
+            page_blocks = [b for b in page.get("blocks", [])
+                           if (b.get("label") or "").lower() in _IMAGE_LABELS
+                           and not b.get("error")]
+            if not page_blocks:
+                continue
             try:
-                _write_png(images_dir / name, bytes(raw), pw, ph)
-                images[key] = rel
+                bitmap = doc[pno - 1].render(scale=scale)  # render at dpi-scaled resolution
             except Exception as e:
-                logger.warning("Could not render block %s page %d: %s", b.get("label"), pno, e)
+                logger.warning("Could not render page %d of %s: %s", pno, pdf_path.name, e)
+                continue
+            # Calibrate the bbox space from the page's image_bbox so the crop is
+            # correct regardless of the dpi surya ran at (96-DPI pixels by default).
+            image_bbox = page.get("image_bbox") or []
+            ib_w = image_bbox[2] if len(image_bbox) == 4 else 0
+            if not ib_w or ib_w <= 0:
+                # No image_bbox — the bbox units are unverifiable, so guessing the
+                # scale (dpi/96.0) risks silently wrong crops. Skip this page
+                # loudly — but only warn once per run, not once per page.
+                if stem not in _bbox_warned:
+                    _bbox_warned.add(stem)
+                    logger.warning("%s: page %d has no image_bbox — skipping block images", pdf_path.name, pno)
+                continue
+            bbox_scale = bitmap.width / ib_w  # convert bbox pixels → rendered bitmap pixels
+            for img_idx, b in enumerate(page_blocks):
+                bbox = b.get("bbox")
+                if not bbox or len(bbox) != 4:
+                    continue  # malformed bbox — skip this block
+                x0, y0, x1, y1 = bbox
+                w, h = x1 - x0, y1 - y0
+                if w <= 0 or h <= 0:
+                    continue  # degenerate box
+                # surya's bbox can run a few px short of the actual framed image —
+                # pad the window (clamped to the page) so edges are never clipped.
+                pad = max(4, round(0.02 * max(w, h)))
+                px = max(0, int((x0 - pad) * bbox_scale))
+                py = max(0, int((y0 - pad) * bbox_scale))
+                pw = min(int((w + 2 * pad) * bbox_scale), bitmap.width - px)
+                ph = min(int((h + 2 * pad) * bbox_scale), bitmap.height - py)
+                if pw <= 0 or ph <= 0:
+                    continue  # window vanished after clamping — nothing to write
+                # Rows are padded to stride — reassemble contiguous rows.
+                buf = bytes(bitmap.buffer)
+                raw = bytearray()
+                for row in range(ph):
+                    base = (py + row) * bitmap.stride + px * 3
+                    raw.extend(buf[base: base + pw * 3])
+                images_dir.mkdir(parents=True, exist_ok=True)
+                order = b.get("reading_order", 0)
+                name = f"p{pno}_{order}.png"
+                if f"images/{name}" in images.values():
+                    # Same filename twice — disambiguate rather than clobber.
+                    n = 1
+                    while f"p{pno}_{order}_{n}.png" in {rel.split('/', 1)[-1] for rel in images.values()}:
+                        n += 1
+                    name = f"p{pno}_{order}_{n}.png"
+                key = (pno, img_idx)
+                rel = f"images/{name}"
+                try:
+                    _write_png(images_dir / name, bytes(raw), pw, ph)
+                    images[key] = rel
+                except Exception as e:
+                    logger.warning("Could not render block %s page %d: %s", b.get("label"), pno, e)
+    finally:
+        getattr(doc, "close", lambda: None)()
     return images
 
 

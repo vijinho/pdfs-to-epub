@@ -141,14 +141,18 @@ class EpubJobTracker:
                             proc.wait(timeout=5)  # best-effort reap
                         except Exception:
                             pass
+                        outcomes[id(proc)] = (key, -1)
                     else:
                         # Job outlives the deadline and is intentionally left
                         # running — try to reap it if it exits on its own.
+                        rc = None
                         try:
-                            proc.wait(timeout=2)
+                            rc = proc.wait(timeout=2)
                         except Exception:
                             pass
-                    outcomes[id(proc)] = (key, -1)
+                        # Only a real exit code is meaningful; anything else (a
+                        # hung job, or a mock) collapses to -1.
+                        outcomes[id(proc)] = (key, rc if isinstance(rc, int) else -1)
                 break
             time.sleep(0.1)  # poll cadence — avoids busy-spin while jobs run
         # Re-emit outcomes in the caller's original insertion order (dict order

@@ -19,6 +19,17 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
+## Unreleased
+
+### Fixed
+- GUI Settings dialog defaulted `running_hours_enabled` to True (and hours combos visible), contradicting the shared DEFAULTS (False) and README. Now defaults False.
+- GUI treated an already-built EPUB (`_make_epub` skip) as a failure: phantom "EPUB build failed" records and miscounted conversions. Skipped builds now count as done.
+- `run_full_pipeline` could raise an uncaught `ValueError` from `md_file.relative_to(output_dir)` for out-of-tree layouts; now falls back to the absolute path.
+- Unclosed `pypdfium2.PdfDocument` on the success paths (cover.py, easyocr_worker.py, surya_worker.py, cli.py page-count check).
+- `EpubJobTracker.wait_all` reported `-1` for a job that exited 0 after the deadline (kill_on_timeout=False); now reports the real exit code when it is a genuine int.
+- easyocr worker created the output subdirectory before easyocr init; on init failure an empty dir was left behind. Directory is now created after init.
+- epub-rebuild branch: skipped (already-built) EPUBs were not marked done; now set done + `epub_outcome(True)`.
+
 ## v2.2.2 — tagged v2.2.2 (main) (2026-12-26)
 
 ### Added

@@ -76,24 +76,24 @@ def cover_image(pdf_path: Path, out_dir: Path, dpi: int = 150) -> Path | None:
         if not pdf_path.exists():
             return None
         # Open the document; raises on corrupt/unreadable PDFs → caught below.
-        doc = pdfium.PdfDocument(str(pdf_path))
-        # A pageless PDF has nothing to render; treat as failure.
-        if len(doc) == 0:
-            return None
-        # Render page 0; scale = dpi / 72 (PDF points are 72-per-inch).
-        bitmap = doc[0].render(scale=dpi / 72.0)
-        # Only 3-channel (BGR) bitmaps are handled by _write_png; log and bail otherwise.
-        if bitmap.n_channels != 3:
-            logger.warning("cover render returned %d channels for %s — no cover", bitmap.n_channels, pdf_path.name)
-            return None
-        w, h, stride = bitmap.width, bitmap.height, bitmap.stride
-        bgr = bytes(bitmap.buffer)
-        # Ensure the output directory exists (create parents) before writing the PNG.
-        out_dir = Path(out_dir)
-        out_dir.mkdir(parents=True, exist_ok=True)
-        out = out_dir / f"cover-{pdf_path.stem}.png"
-        _write_png(out, bgr, w, h, stride)
-        return out
+        with pdfium.PdfDocument(str(pdf_path)) as doc:
+            # A pageless PDF has nothing to render; treat as failure.
+            if len(doc) == 0:
+                return None
+            # Render page 0; scale = dpi / 72 (PDF points are 72-per-inch).
+            bitmap = doc[0].render(scale=dpi / 72.0)
+            # Only 3-channel (BGR) bitmaps are handled by _write_png; log and bail otherwise.
+            if bitmap.n_channels != 3:
+                logger.warning("cover render returned %d channels for %s — no cover", bitmap.n_channels, pdf_path.name)
+                return None
+            w, h, stride = bitmap.width, bitmap.height, bitmap.stride
+            bgr = bytes(bitmap.buffer)
+            # Ensure the output directory exists (create parents) before writing the PNG.
+            out_dir = Path(out_dir)
+            out_dir.mkdir(parents=True, exist_ok=True)
+            out = out_dir / f"cover-{pdf_path.stem}.png"
+            _write_png(out, bgr, w, h, stride)
+            return out
     except Exception:
         # Deliberately broad: any open/render/write failure degrades to "no cover".
         return None

@@ -366,7 +366,7 @@ def run_full_pipeline(
 
     result = {
         "success": ctx.epub_error is None,
-        "md_file": str(ctx.md_file.relative_to(output_dir)),
+        "md_file": str(ctx.md_file.relative_to(output_dir) if ctx.md_file.is_relative_to(output_dir) else ctx.md_file),
         "epub_file": ctx.epub_file.name,
     }
     # Surface metadata injection failure (if any) without failing the conversion.

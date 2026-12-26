@@ -84,9 +84,6 @@ class EasyOcrBackend:
             return None
 
         stem = pdf_path.stem
-        # Output layout: one subdirectory per PDF, holding the Markdown file.
-        mdc_dir = Path(output_dir) / stem
-        mdc_dir.mkdir(parents=True, exist_ok=True)
 
         reader = None
         try:
@@ -94,60 +91,68 @@ class EasyOcrBackend:
             # detection/recognition models lazily on first use.
             reader = easyocr.Reader([lang or "en"], gpu=False)
         except Exception as e:
+            getattr(doc, "close", lambda: None)()
             logger.error("Failed to initialize easyocr: %s", e)
             return None
 
-        pages_md: list[str] = []
-        total = len(doc)
-        wanted = set(p - 1 for p in page_range) if page_range else None  # 1-indexed in -> 0-indexed out
-        for i in range(total):
-            if wanted is not None and i not in wanted:
-                continue
-            try:
-                # Render the page at the requested DPI (72.0 = 1x scale).
-                bitmap = doc[i].render(scale=dpi / 72.0)
-                w, h = bitmap.width, bitmap.height
-                stride = bitmap.stride
-                raw = bytes(bitmap.buffer)
-                # bitmap rows are BGR (stride-padded); easyocr wants contiguous RGB
-                import numpy as np
-                buf = np.frombuffer(raw, dtype=np.uint8).reshape(h, stride)
-                bgr = buf[:, : w * 3].reshape(h, w, 3)
-                rgb = np.ascontiguousarray(bgr[:, :, ::-1])
-                results = reader.readtext(rgb)
-                lines = []
-                for _bbox, text, conf in results:
-                    # Drop low-confidence detections — typically detector noise
-                    if conf is not None and conf < MIN_CONFIDENCE:
-                        continue
-                    lines.append(text)
-                if lines:
-                    # Per-page Markdown chunk; pages joined with a blank line.
-                    pages_md.append("\n".join(lines))
-                if progress_cb is not None:
-                    try:
-                        # Progress is a best-effort callback; never fail the page over it.
-                        progress_cb((i + 1) / total)
-                    except Exception:
-                        pass
-            except Exception as e:
-                # Per-page failure is non-fatal: log and continue with remaining pages
-                logger.warning("easyocr page %d failed: %s", i + 1, e)
-                continue
+        # Output layout: one subdirectory per PDF, holding the Markdown file.
+        mdc_dir = Path(output_dir) / stem
+        mdc_dir.mkdir(parents=True, exist_ok=True)
 
-        markdown = "\n\n".join(pages_md)
-        if not markdown.strip():
-            # Nothing recovered from any page — treat as failure for the caller.
-            logger.error("Empty markdown produced by easyocr for %s", pdf_path.name)
-            return None
-
-        md_file = mdc_dir / f"{stem}.md"
         try:
-            # Write the final Markdown; UTF-8 keeps OCR text portable.
-            md_file.write_text(markdown, encoding="utf-8")
-        except Exception as e:
-            logger.error("Failed to write markdown for %s: %s", pdf_path.name, e)
-            return None
+            pages_md: list[str] = []
+            total = len(doc)
+            wanted = set(p - 1 for p in page_range) if page_range else None  # 1-indexed in -> 0-indexed out
+            for i in range(total):
+                if wanted is not None and i not in wanted:
+                    continue
+                try:
+                    # Render the page at the requested DPI (72.0 = 1x scale).
+                    bitmap = doc[i].render(scale=dpi / 72.0)
+                    w, h = bitmap.width, bitmap.height
+                    stride = bitmap.stride
+                    raw = bytes(bitmap.buffer)
+                    # bitmap rows are BGR (stride-padded); easyocr wants contiguous RGB
+                    import numpy as np
+                    buf = np.frombuffer(raw, dtype=np.uint8).reshape(h, stride)
+                    bgr = buf[:, : w * 3].reshape(h, w, 3)
+                    rgb = np.ascontiguousarray(bgr[:, :, ::-1])
+                    results = reader.readtext(rgb)
+                    lines = []
+                    for _bbox, text, conf in results:
+                        # Drop low-confidence detections — typically detector noise
+                        if conf is not None and conf < MIN_CONFIDENCE:
+                            continue
+                        lines.append(text)
+                    if lines:
+                        # Per-page Markdown chunk; pages joined with a blank line.
+                        pages_md.append("\n".join(lines))
+                    if progress_cb is not None:
+                        try:
+                            # Progress is a best-effort callback; never fail the page over it.
+                            progress_cb((i + 1) / total)
+                        except Exception:
+                            pass
+                except Exception as e:
+                    # Per-page failure is non-fatal: log and continue with remaining pages
+                    logger.warning("easyocr page %d failed: %s", i + 1, e)
+                    continue
+
+            markdown = "\n\n".join(pages_md)
+            if not markdown.strip():
+                # Nothing recovered from any page — treat as failure for the caller.
+                logger.error("Empty markdown produced by easyocr for %s", pdf_path.name)
+                return None
+
+            md_file = mdc_dir / f"{stem}.md"
+            try:
+                # Write the final Markdown; UTF-8 keeps OCR text portable.
+                md_file.write_text(markdown, encoding="utf-8")
+            except Exception as e:
+                logger.error("Failed to write markdown for %s: %s", pdf_path.name, e)
+                return None
+        finally:
+            getattr(doc, "close", lambda: None)()
         return md_file
 
 
