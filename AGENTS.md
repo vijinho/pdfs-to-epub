@@ -9,7 +9,7 @@ changes.
 
 ## Boundaries
 
-- Never push — commits stay local; leave the tree committed and tell the user it's ready. "Ready" = tests green + docs updated in the same commit + CHANGELOG entry added.
+- Push only when asked — commits stay local by default. "Ready" = tests green + docs updated in the same commit + CHANGELOG entry added.
 - Never add dependencies beyond what's needed; no new packages/services without asking.
 - Never remove the `sleep` in `wait_for_window` — it prevents a busy-loop that would spin the CPU/GPU during the pause window.
 - Never touch `sys.platform` in call sites — import from `pdfs_to_epub.platform`.
@@ -17,9 +17,9 @@ changes.
 
 ## Git workflow
 
-**Pushing is the end-user's job.** Agent shells have no push credentials (SSH `Permission denied`, no network to the remote) — commits stay local. See Boundaries.
+**Pushing:** commits stay local until the user asks. When asked, push to `origin` (`main`) — the remote is `git@github.com:vijinho/pdfs-to-epub.git`; use `git push` for the branch (or `gh` for GitHub-side inspection and PRs). See Boundaries.
 
-**Remote work with GitHub: use `gh` (read-only) for inspection, not for writes.** Prefer `gh` for read-only GitHub operations — viewing PRs, issues, checks, releases, repo metadata (`gh pr view`, `gh issue view`, `gh run list`, `gh release list`) — over raw git remotes/`git remote` calls. Do not attempt `gh pr create` or any write that requires a push. Git itself remains for local commits/branches/tags.
+**Remote work with GitHub: use `gh`.** `gh` is at `/home/linuxbrew/.linuxbrew/bin/gh` (not on PATH) — prepend it to PATH or use the full path. Inspect via `gh pr view` / `gh issue view` / `gh run list` / `gh release list`; pushes (`git push`) and GitHub writes (`gh pr create`, etc.) are permitted when the user asks. When the user asks to push, run `git push` (or the `gh` write) after the commit and report the result.
 
 1. **Before every change:** `git add <files you changed> && git commit -m "checkpoint: before <change>"` — never `git add -A` (sweeps in untracked artifacts). New files are staged by name in the checkpoint commit — never leave a new file untracked for the next commit.
 2. **After successful verification:** commit on `main` (`fix:`, `feat:`, `docs:`, `chore:`; reserve `checkpoint:` for pre-change checkpoints and `stable:` for verified releases tagged on `main`).

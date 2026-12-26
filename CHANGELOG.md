@@ -22,6 +22,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Changed
+- AGENTS.md: push-allowed rule (commits local by default; `gh`/`git push` permitted when user asks); `gh` path documented (`/home/linuxbrew/.linuxbrew/bin/gh`, not on PATH).
 - AGENTS.md refreshed: read-only gh rule, 'ready' definition, serial-PDF decision moved to Design reference.
 - docs/ brought up to date: testing.md snapshot (293 passed, 23 skipped, ~66% coverage; platform 31 tests; +bug_fixes/easyocr/setup_scripts rows), design.md (CI = lockfile+pip-audit, integration marker populated, easyocr backend registered), user-guide.md (--lang/--calibre/--setup/--verify rows; OCR backend in GUI settings).
 - CONTRIBUTING.md PR step aligned with the read-only `gh` rule in AGENTS.md: `gh` for read-only inspection (`gh pr view`/`gh issue view`/`gh run list`/`gh release list`), `gh pr create` as the one write, and agents don't open PRs.
