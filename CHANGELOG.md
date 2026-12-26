@@ -38,6 +38,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - `EpubJobTracker.wait_all` reported `-1` for a job that exited 0 after the deadline (kill_on_timeout=False); now reports the real exit code when it is a genuine int.
 - easyocr worker created the output subdirectory before easyocr init; on init failure an empty dir was left behind. Directory is now created after init.
 - epub-rebuild branch: skipped (already-built) EPUBs were not marked done; now set done + `epub_outcome(True)`.
+- B10/B11: CLI cross-PDF thread pool no longer reuses `--parallel` as both thread count and inference-worker count — new `--jobs` flag (default 1, validated [1, 64]) bounds the thread pool; `--parallel` stays inference-workers. Window cap now uses a live count (`window_count` + already-dispatched jobs) so `_wait_for_window` blocks mid-dispatch.
 
 ## v2.2.2 — tagged v2.2.2 (main) (2026-12-26)
 

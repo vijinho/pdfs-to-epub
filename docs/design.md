@@ -50,7 +50,7 @@ Start
   → print summary
 ```
 
-PDFs are processed **serially** in the GUI and **in a bounded cross-PDF thread pool** in the CLI (semaphore-bound, dispatch order preserved; results drained serially). The window cap (`_wait_for_window`) reads counts that update only at drain time, so it is not reliable mid-dispatch (see BUGS.md B11) — treat the run-during-hours window as unenforced until fixed.
+PDFs are processed **serially** in the GUI and **in a bounded cross-PDF thread pool** in the CLI (semaphore-bound by `--jobs`, default 1; dispatch order preserved; results drained serially). The window cap (`_wait_for_window`) reads a live count (`window_count` + already-dispatched jobs) so it blocks mid-dispatch.
 
 **CLI vs GUI at a glance:**
 
@@ -372,7 +372,8 @@ pdfs-to-epub [options] <source_dir> [output_dir]
 | Option | Environment variable | Default |
 |--------|---------------------|---------|
 | `--window <name>` | — (no env var; settings-based window via `settings.yaml`) | `off` (default), `default` (00:00–06:59) |
-| `--parallel <n>` | `SURYA_INFERENCE_PARALLEL`; also sets the cross-PDF thread-pool size in the CLI | auto-detected from VRAM |
+| `--parallel <n>` | `SURYA_INFERENCE_PARALLEL` | auto-detected from VRAM |
+| `--jobs <n>` | — | 1 (serial); >1 dispatches PDFs to a thread pool |
 | `--dpi <n>` | `IMAGE_DPI_HIGHRES` | 96 |
 | `--settings <path>` | — | `~/.config/pdfs-to-epub/settings.yaml` |
 | `--dry-run` | — | — (prints planned actions, no changes) |

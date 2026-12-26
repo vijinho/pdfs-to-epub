@@ -23,7 +23,7 @@ This OCR-converts every PDF (sorted, recursive), injects PDF metadata as YAML fr
 pdfs-to-epub samples/ output/
 ```
 
-CLI: files are dispatched to a cross-PDF thread pool bounded by `--parallel` (each run also sets the inference-worker count). GUI: files are processed serially (OCR is GPU-bound; speed is traded for quality). On re-run, `.progress.json` in the output folder decides: `done` skipped, `failed`/`pending` retried, untracked PDFs fall back to the Markdown-existence check.
+CLI: files are dispatched to a cross-PDF thread pool bounded by `--jobs` (default 1 = serial); `--parallel` stays the per-run inference-worker count. GUI: files are processed serially (OCR is GPU-bound; speed is traded for quality). On re-run, `.progress.json` in the output folder decides: `done` skipped, `failed`/`pending` retried, untracked PDFs fall back to the Markdown-existence check.
 
 **Covers** are emitted as `cover-<stem>.png` next to the Markdown (namespaced per PDF). A stale `cover.png` left by a pre-rename run is ignored and never reused — delete old covers manually if you want them gone.
 
@@ -38,6 +38,7 @@ Common options:
 | `--window off` | no pause (default) |
 | `--window default` | only run 00:00–06:59, then sleep until midnight |
 | `--parallel N` / `--dpi N` | override auto-detected OCR settings |
+| `--jobs N` | cross-PDF thread count (default 1 = serial) |
 | `--strict-epub` | fail the EPUB job if epubcheck reports ERROR/FATAL |
 | `--json` | machine-readable summary to stdout |
 | `--dry-run` | print planned actions, no changes |

@@ -50,12 +50,10 @@ BUGS.md = confirmed defects (severity sections, B-numbers); roadmap.md = improve
 
 ## B. High
 
-- [ ] B10 (R/8). Cross-PDF thread pool reuses `--parallel` as both thread count and inference-worker count — `_workers = max(1, parallel)` threads each calling `process_pdf(..., parallel=parallel, ...)` means `--parallel 8` launches 8 threads x 8 surya inference workers (64 concurrent), defeating the VRAM cap and the documented serial-by-default design. Repro: `pdfs-to-epub --parallel 8 folder/`. Expected vs actual: one inference-worker count (or a separate `--jobs`), actual: parallel^2. Decision (2026-12-26): user approved — add a separate `--jobs` flag for the cross-PDF thread count (default 1); `--parallel` stays the inference-worker count. Fix pending.
 
 
 ## C. Medium
 
-- [ ] B11 (R/6). Run-during-hours window check is bypassed during cross-PDF parallel dispatch — `window_count` and `skipped` are only incremented in `_handle` after the dispatch loop finishes, so `_wait_for_window` during dispatch always sees stale counts and never blocks. Repro: `pdfs-to-epub --window default folder/` with parallel > 1. Expected vs actual: window enforced mid-run, actual: never enforced during dispatch. Decision (2026-12-26): user approved — enforce the window check per dispatch with a live count. Fix pending.
 
 
 ## D. Low

@@ -125,7 +125,7 @@ See [docs/design.md](docs/design.md) — the unified design reference, plain-Eng
 
 **Rule:** any change to user-visible behavior (commands, options, flags, paths, defaults, output layout, window behavior, settings) must update the matching `docs/*.md` in the same commit — user-facing → `docs/user-guide.md`; design/architecture → `docs/design.md`; roadmap items → `docs/roadmap.md`. Docs-only changes don't need a behavior commit. A commit that changes behavior but leaves docs stale is not complete.
 
-**Design decision — cross-PDF parallelism (CLI):** `cli.py` dispatches PDFs to a semaphored thread pool bounded by a `_workers` count (`--parallel` value) so multiple surya_ocr runs proceed concurrently; each run still honours `--parallel` as the inference-worker count via `SURYA_INFERENCE_PARALLEL`. The GUI remains serial (one PDF at a time) — OCR is GPU-bound. Note the known caveat: run-during-hours window enforcement (`_wait_for_window`) is unreliable during parallel dispatch (counts only update in the drain phase) and `parallel` is currently reused as both thread count and inference-worker count (see BUGS.md B10/B11); a separate `--jobs` flag is the intended fix.
+**Design decision — cross-PDF parallelism (CLI):** `cli.py` dispatches PDFs to a semaphored thread pool bounded by `--jobs` (default 1, serial); each worker still honours `--parallel` as the inference-worker count via `SURYA_INFERENCE_PARALLEL` (default: auto-detected). The GUI remains serial (one PDF at a time). The window cap reads a live count (`window_count` + already-dispatched jobs) so it blocks mid-dispatch.
 
 ## Project structure
 

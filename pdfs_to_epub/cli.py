@@ -9,7 +9,7 @@ It does not do OCR or EPUB assembly itself; it wires the pieces together:
   - setup/doctor report, dry-run, JSON summary output
 
 Inputs: one source folder (or a single PDF file), optional output folder,
-optional settings.yaml, plus CLI flags (--window, --parallel, --dpi, --dry-run,
+optional settings.yaml, plus CLI flags (--window, --parallel, --jobs, --dpi, --dry-run,
 --json, --calibre, --setup, --snapshot, --verify, etc.).
 
 Outputs: organized Markdown files under the output dir, EPUBs saved next to the
@@ -257,6 +257,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Processing window: off (no pause, default), default (00:00–07:00)")
     parser.add_argument("--parallel", type=int, default=None,
                         help="SURYA_INFERENCE_PARALLEL (default: auto-detected)")
+    parser.add_argument("--jobs", type=int, default=None,
+                        help="Cross-PDF thread count (default: 1, serial)")
     parser.add_argument("--dpi", type=int, default=None,
                         help="IMAGE_DPI_HIGHRES (default: 96)")
     parser.add_argument("--settings", type=Path, default=None,
@@ -287,6 +289,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.parallel is not None:
             args.parallel = check_parallel(args.parallel)
+        if args.jobs is not None:
+            args.jobs = check_parallel(args.jobs, name="jobs")
         if args.dpi is not None:
             args.dpi = check_dpi(args.dpi)
         if args.lang:
@@ -577,11 +581,11 @@ def main(argv: list[str] | None = None) -> int:
     failures: list[dict] = []
     generated_markdowns: list[Path] = []
 
-    # ── Parallel work queue: bound OCR concurrency to `parallel` workers ──
+    # ── Parallel work queue: bound OCR concurrency to `jobs` threads ──
     # A semaphored daemon-thread pool, one thread per not-yet-done PDF.
-    # Main thread blocks on the semaphore before starting a (parallel+1)th
+    # Main thread blocks on the semaphore before starting a (jobs+1)th
     # thread; drain loop processes results in dispatch order.
-    _workers = max(1, parallel) if parallel else 1
+    _workers = max(1, args.jobs) if args.jobs else 1
     _sem = threading.Semaphore(_workers)
     _results: dict[str, dict] = {}
 
@@ -684,7 +688,11 @@ def main(argv: list[str] | None = None) -> int:
 
     for pdf in pdfs:
         rel_to_pdf[str(pdf.relative_to(source))] = pdf
-        _wait_for_window(window_end_hour, args.dry_run, window_count, total, skipped, settings_start)
+        # Live window count: window_count only advances in the rebuild branch
+        # (synchronously) and in the drain phase, so add the already-dispatched
+        # jobs that haven't reached the drain yet.
+        live_window = window_count + len(_handle_jobs)
+        _wait_for_window(window_end_hour, args.dry_run, live_window, total, skipped, settings_start)
         if _stop_requested:
             # User hit Ctrl-C during the window wait — exit the loop.
             _print("\nInterrupted — exiting.")
