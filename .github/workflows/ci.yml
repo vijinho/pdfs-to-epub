@@ -20,6 +20,15 @@ jobs:
           python-version: "3.12"
       - name: Install package
         run: pip install -e ".[dev,metadata,gui]"
+      # PySide6 imports Qt GUI libs at module load; headless runners need the
+      # runtime deps (libEGL etc.) present or the GUI test module fails to import.
+      - name: Install Qt runtime libs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxcb-cursor0 \
+            libxcb-xinerama0 libxcb-render-util0 libfontconfig1 libdbus-1-3
+      - name: Headless Qt
+        run: echo "QT_QPA_PLATFORM=offscreen" >> "$GITHUB_ENV"
       - name: Lint
         run: ruff check .
       - name: Run tests with coverage floor
