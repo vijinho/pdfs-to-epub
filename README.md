@@ -118,8 +118,9 @@ sudo apt-get install pandoc
 sudo apt-get install epubcheck
 
 # 4. llama-server (required by Surya 2.5) — llama.cpp ROCm build, on PATH.
-#    surya-ocr does not install it; build from llama.cpp and put it on PATH
-#    (the CLI checks for it at startup and prints the install hint).
+#    surya-ocr does not install it. Build from llama.cpp (cmake, ROCm backend):
+#    https://github.com/ggml-org/llama.cpp — put the binary on PATH.
+#    The CLI checks for it at startup and prints a build hint if it's missing.
 ```
 
 ### Apple Silicon (macOS, `darwin-arm64`)
@@ -215,10 +216,6 @@ pdfs-to-epub --parallel 4 --dpi 120 /path/to/pdfs
 
 Full guide — what the suite covers, the four layers (pure-logic real tests / end-to-end with OCR monkeypatched / integration-gated golden / skip-stubs), the coverage gate, and the rules: [docs/testing.md](docs/testing.md).
 
-## Internals
-
-Environment variables (values win over auto-detection), the 8-step pipeline (conda activation → hardware detection → requirements check → crash-resume → OCR → metadata injection → EPUB generation → cleanup), and the GUI's asset loading are developer internals — see [docs/design.md](docs/design.md).
-
 ## Running multiple instances
 
 Per output folder, not per machine — one active run per `<output_dir>` (second instance fails fast, dry-run unaffected); different folders may run concurrently. Not guarded: cross-folder resource contention (each instance loads the OCR models). Full details: [docs/design.md](docs/design.md) → Running multiple instances.
@@ -235,10 +232,6 @@ Patches welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 ## Versioning
 
 Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between releases are tracked in [CHANGELOG.md](CHANGELOG.md).
-
-## Design reference
-
-See [docs/design.md](docs/design.md) — a unified design reference covering both implementations, written in plain English pseudo-code (no programming language).
 
 ## Guides
 

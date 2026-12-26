@@ -146,7 +146,7 @@ def _setup_report() -> dict:
     except ImportError:
         # Optional rasterizer missing — record as optional-missing with an install hint.
         tools.append({"tool": "pypdfium2", "required": False, "status": "missing", "path": None, "hint": "pip install pypdfium2"})
-    _check("llama-server", False, "Install llama.cpp (ROCm) — see SURYA-UPGRADE.md Step 2")
+    _check("llama-server", False, "Build llama.cpp with ROCm: https://github.com/ggml-org/llama.cpp — put llama-server on PATH")
 
     return {
         "platform": detect_platform(),

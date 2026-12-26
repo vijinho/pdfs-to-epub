@@ -22,6 +22,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Changed
+- README: Internals + Design reference sections merged away (Guides carries the link); llama-server step shows the llama.cpp build URL; CLI llama-server hint now points at llama.cpp docs (SURYA-UPGRADE.md was deleted).
 - README: Windows contradiction fixed (out of scope per roadmap, was "experimental, stubbed"); `llama-server` install line added; roadmap/bug/design/testing links in Guides; "What you get" trimmed to 5 differentiating points; "Running multiple instances" detail moved to docs/design.md (README keeps a pointer); dropped the Surya 2→2.5 changelog one-liner; quick-start note (repo checkout + surya env); tone asides trimmed.
 - `docs/roadmap.md` leaned down: round labels and empty sections dropped; format spec moved to AGENTS.md → Roadmap discipline. Section A now covers streaming OCR, Windows and DRM/protected PDFs as by-design; Section B reseeded (PyPI publish, Docker, `--pages` range); items already implemented (CI, cover extraction) removed.
 - `pyproject.toml`: SPDX license metadata (`license = "MIT"` + `license-files`), dropped the deprecated `License ::` classifier, `setuptools>=77` in build requires. Wheel builds clean.
