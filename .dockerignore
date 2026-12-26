@@ -17,4 +17,4 @@ scripts/
 *.log
 samples/output/
 .progress.json
-settings.yaml
+settings.yml

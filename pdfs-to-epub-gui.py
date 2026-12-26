@@ -861,14 +861,14 @@ class MainWindow(QMainWindow):
         header.addWidget(self.btn_yaml)
         root.addLayout(header)
 
-        # settings.yaml editor pane (compact, collapsible)
-        self.yaml_group = QGroupBox("settings.yaml")
+        # settings.yml editor pane (compact, collapsible)
+        self.yaml_group = QGroupBox("settings.yml")
         self.yaml_group.setObjectName("yamlGroup")
         yaml_layout = QVBoxLayout(self.yaml_group)
         yaml_layout.setContentsMargins(8, 8, 8, 8)
         self.yaml_editor = QPlainTextEdit()
         self.yaml_editor.setObjectName("yamlEditor")
-        self.yaml_editor.setPlaceholderText("Loading settings.yaml…")
+        self.yaml_editor.setPlaceholderText("Loading settings.yml…")
         self.yaml_editor.setMaximumHeight(180)
         yaml_layout.addWidget(self.yaml_editor)
         yaml_btns = QHBoxLayout()
@@ -1200,7 +1200,7 @@ class MainWindow(QMainWindow):
             "Requires: the selected OCR backend (surya conda env for the surya backend), pandoc, python3.\n"
             "Optional: epubcheck, pypdfium2.")
 
-    # ── settings.yaml editor pane ──
+    # ── settings.yml editor pane ──
 
     def _yaml_path(self) -> Path:
         return Path(SETTINGS_FILE)
@@ -1209,7 +1209,7 @@ class MainWindow(QMainWindow):
         try:
             text = self._yaml_path().read_text(encoding="utf-8")
         except Exception:
-            text = "# settings.yaml not found yet — edit and Save to create it\n"
+            text = "# settings.yml not found yet — edit and Save to create it\n"
         self.yaml_editor.setPlainText(text)
 
     def _toggle_yaml_pane(self) -> None:
@@ -1231,10 +1231,10 @@ class MainWindow(QMainWindow):
             # Reload into the in-memory settings so the next convert uses the new file
             self.settings = load_settings()
             self._apply_fonts()
-            self._log(f"settings.yaml saved: {self._yaml_path()}")
+            self._log(f"settings.yml saved: {self._yaml_path()}")
         except Exception as e:
-            self._log(f"settings.yaml NOT saved: {e}")
-            QMessageBox.warning(self, "settings.yaml", f"Invalid YAML — not saved:\n{e}")
+            self._log(f"settings.yml NOT saved: {e}")
+            QMessageBox.warning(self, "settings.yml", f"Invalid YAML — not saved:\n{e}")
 
     # ── Conversion ──
 

@@ -1,13 +1,13 @@
-"""Shared settings.yaml handling for pdfs-to-epub.
+"""Shared settings.yml handling for pdfs-to-epub.
 
 Both the CLI (pdfs-to-epub.sh via `python3 -m pdfs_to_epub.pipeline --settings`) and the
-GUI (pdfs-to-epub-gui.py) read/write the same settings.yaml file. This module
+GUI (pdfs-to-epub-gui.py) read/write the same settings.yml file. This module
 is the single source of truth for the default settings dict, validation/normalization,
 load/save of the YAML file, and the JSON view the CLI consumes.
 
-Inputs: the settings.yaml file (see _default_settings_file) and optional
+Inputs: the settings.yml file (see _default_settings_file) and optional
 CLI/GUI override dicts. Outputs: a validated settings dict (defaults <-
-settings.yaml <- overrides) consumed by the CLI (via the JSON view from
+settings.yml <- overrides) consumed by the CLI (via the JSON view from
 cli_settings_json), the GUI, and resolve_context — the single place that
 produces the run context (backend, cores, dpi, output dir).
 
@@ -38,20 +38,20 @@ logger = logging.getLogger(__name__)
 
 
 def _default_settings_file() -> Path:
-    """Return the default settings.yaml path.
+    """Return the default settings.yml path.
 
-    Prefers the user config dir (~/.config/pdfs-to-epub/settings.yaml). Falls
-    back to the repo checkout's settings.yaml for development.
+    Prefers the user config dir (~/.config/pdfs-to-epub/settings.yml). Falls
+    back to the repo checkout's settings.yml for development.
     """
-    user_path = Path.home() / ".config" / "pdfs-to-epub" / "settings.yaml"
+    user_path = Path.home() / ".config" / "pdfs-to-epub" / "settings.yml"
     if user_path.exists():
         # User-installed settings win over any repo-local file.
         return user_path
     # Dev fallback: repo checkout (only when it looks like a checkout)
-    repo_path = Path(__file__).resolve().parent.parent / "settings.yaml"
+    repo_path = Path(__file__).resolve().parent.parent / "settings.yml"
     if repo_path.exists() and (Path(__file__).resolve().parent.parent / "pyproject.toml").exists():
         # Only treat the repo file as a checkout if pyproject.toml is present,
-        # avoiding accidental use of a stray settings.yaml in an unrelated tree.
+        # avoiding accidental use of a stray settings.yml in an unrelated tree.
         return repo_path
     return user_path
 
@@ -230,10 +230,10 @@ def save_settings(settings: dict, settings_file=None) -> None:
 
 
 def parse_settings(settings_file=None, overrides=None) -> dict:
-    """Parsed, validated settings: defaults <- settings.yaml <- CLI/GUI overrides.
+    """Parsed, validated settings: defaults <- settings.yml <- CLI/GUI overrides.
 
     Args:
-        settings_file: YAML path (default: ~/.config/pdfs-to-epub/settings.yaml
+        settings_file: YAML path (default: ~/.config/pdfs-to-epub/settings.yml
             or the repo checkout fallback).
         overrides: dict of {key: value} forced on top of the file values.
             None values are skipped; unknown keys are ignored.

@@ -167,6 +167,6 @@ runs under the default `offscreen` platform), or just the GUI tests:
 ## Dependency rules
 
 - CLI (`cli.py`, console script `pdfs-to-epub`): conda activation (`conda.ensure_surya_env`), window-pausing (`window_hours`), background EPUB jobs (`epub_jobs`). Everything else lives in `pipeline.py` (shared with the GUI). `pdfs-to-epub.sh` is a thin Bash shim.
-- GUI (`pdfs-to-epub-gui.py`): imports pipeline/hardware/metadata/epub; uses `settings.yaml`.
-- Both read the same `settings.yaml` for defaults; precedence: CLI option > env var > `settings.yaml` > auto-detection. `--settings <path>` selects the file (default `~/.config/pdfs-to-epub/settings.yaml`, repo checkout as dev fallback).   
+- GUI (`pdfs-to-epub-gui.py`): imports pipeline/hardware/metadata/epub; uses `settings.yml`.
+- Both read the same `settings.yml` for defaults; precedence: CLI option > env var > `settings.yml` > auto-detection. `--settings <path>` selects the file (default `~/.config/pdfs-to-epub/settings.yml`, repo checkout as dev fallback).   
 

@@ -17,7 +17,7 @@ module cohesion. Do NOT change observable behavior.
 - .progress.json schema and resume semantics
 - EPUB/Markdown output byte-for-byte (same Pandoc invocation, same front matter)
 - Public function signatures in pdfs_to_epub/pipeline.py and pdfs_to_epub/cli.py
-- settings.yaml schema
+- settings.yml schema
 
 ## Allowed changes
 - Extract duplicated logic (e.g., progress tracking, hardware detection,

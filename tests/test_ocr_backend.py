@@ -129,7 +129,7 @@ def test_cli_settings_json_includes_backend(tmp_path):
     """Tests cli settings json includes backend."""
     from pdfs_to_epub.settings import cli_settings_json
 
-    f = tmp_path / "settings.yaml"
+    f = tmp_path / "settings.yml"
     f.write_text("ocr_backend: surya\n")
     assert cli_settings_json(f)["ocr_backend"] == "surya"
 

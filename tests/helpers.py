@@ -11,7 +11,7 @@ tests need to drive the real pipeline without real subprocesses or Qt display.
 
 Pipeline position: these helpers sit at the top of the test stack. They
 occupy the same inputs the CLI/GUI would consume (a src/ dir of PDFs, a
-settings.yaml, a hardware_json dict, an OCR backend), then let the tests
+settings.yml, a hardware_json dict, an OCR backend), then let the tests
 exercise the real OCR -> Markdown -> EPUB chain with the external side
 effects (conda activation, EPUB/pandoc spawning) neutralized.
 
@@ -56,8 +56,8 @@ def write_md(out, stem, text="# done\n"):
 
 
 def settings_file(tmp_path, content="parallel: 1\ndpi: 96\nkeep_markdown: true\n"):
-    """Write a settings.yaml under tmp_path; return the path."""
-    f = tmp_path / "settings.yaml"
+    """Write a settings.yml under tmp_path; return the path."""
+    f = tmp_path / "settings.yml"
     f.write_text(content)  # Minimal valid settings: parallelism, dpi, keep-markdown toggle.
     return f
 

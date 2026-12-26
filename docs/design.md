@@ -60,7 +60,7 @@ PDFs are processed **serially** in the GUI and **in a bounded cross-PDF thread p
 | EPUB job | Background process | Background process (worker thread) |
 | Window pause | `wait_for_window` sleeps until the window next opens | Warning dialog (no sleep) |
 | Crash-resume | `.progress.json` per output folder | Same file, same rule |
-| Settings | Shared `settings.yaml` (CLI reads for defaults; GUI edits + persists) | `settings.yaml` |
+| Settings | Shared `settings.yml` (CLI reads for defaults; GUI edits + persists) | `settings.yml` |
 | PDF discovery | Directory scan (recursive, sorted) | Drag & drop / folder selection |
 | Error handling | `|| true` tolerant; failures logged | Signals emitted; failures logged |
 | Intermediate files | `keep_markdown: false` deletes this run's Markdown | Same (checkbox, default keep ✅) |
@@ -93,14 +93,14 @@ If you are rebuilding this project in another language, the contract is:
 
 **Facade contract (`run_full_pipeline`):** returns `{success, md_file, epub_file, metadata_error?, epub_error?}`. `success` is False when EPUB generation fails (surfaced as `epub_error`); metadata injection failure is tolerated and surfaces as `metadata_error` only. CLI path unaffected (background jobs tracked separately).
 
-**Settings precedence (highest first):** CLI flag > environment variable > `settings.yaml` > hardware auto-detection.
+**Settings precedence (highest first):** CLI flag > environment variable > `settings.yml` > hardware auto-detection.
 
 **Files the pipeline owns:**
 - `<output>/.progress.json` — per-PDF status, keyed by absolute PDF path; v2 adds a `timestamps` map (`{key: {created_at, finished_at}}`) beside `pdfs`/`failures`.
 - `<output>/.progress.lock` — flock guarding progress-file writes.
 - `<output>/<rel>/<base>/<base>.md` — Markdown + front matter (deleted at end of run when `keep_markdown: false`).
 - `<base>.epub` — the deliverable.
-- `settings.yaml` — `~/.config/pdfs-to-epub/settings.yaml` (repo checkout = dev fallback).
+- `settings.yml` — `~/.config/pdfs-to-epub/settings.yml` (repo checkout = dev fallback).
 
 **External tool contracts:**
 - OCR (`surya_ocr`): `surya_ocr <pdf> --output_dir <output>` (plus `SURYA_INFERENCE_PARALLEL`, `IMAGE_DPI_HIGHRES` envs; `--keep_server` when the conda server should stay alive). Produces `<output>/<base>/<base>.md` + results.json. Bounded by a 1 h timeout.
@@ -109,7 +109,7 @@ If you are rebuilding this project in another language, the contract is:
 
 **Exit codes:** 0 = success (including tolerated failures); 2 = usage error / unknown option; 1 = unexpected errors.
 
-**Full key list for `settings.yaml`:** `running_hours_enabled` (bool, false), `start_hour`/`stop_hour` (0–23, 0/8), `parallel` (1–64, auto), `dpi` (50–1200, 96), `output_dir` (string, empty = default), `save_logs` (bool, false), `log_file` (string, empty), `keep_markdown` (bool, true), `lang` (string, "en" — feeds the EPUB front-matter/language tag only; the surya backend has no language flag and ignores it for OCR; easyocr passes it to its Reader), `calibre` (bool, false), `strict_epub` (bool, false), `preserve_folders` (bool, false — legacy/ignored; layout now always namespaces by source parent), `ocr_backend` (string, "surya"), `theme` ("dark"/"light"), `font_sans`/`font_mono` (string, empty = default).
+**Full key list for `settings.yml`:** `running_hours_enabled` (bool, false), `start_hour`/`stop_hour` (0–23, 0/8), `parallel` (1–64, auto), `dpi` (50–1200, 96), `output_dir` (string, empty = default), `save_logs` (bool, false), `log_file` (string, empty), `keep_markdown` (bool, true), `lang` (string, "en" — feeds the EPUB front-matter/language tag only; the surya backend has no language flag and ignores it for OCR; easyocr passes it to its Reader), `calibre` (bool, false), `strict_epub` (bool, false), `preserve_folders` (bool, false — legacy/ignored; layout now always namespaces by source parent), `ocr_backend` (string, "surya"), `theme` ("dark"/"light"), `font_sans`/`font_mono` (string, empty = default).
 
 ---
 
@@ -155,7 +155,7 @@ Explicit CLI options, settings, and existing environment variables take preceden
 
 The pipeline never calls `surya_ocr` (or any other OCR engine) directly.
 It resolves an `OCRBackend` from the factory in `pdfs_to_epub/ocr.py` and calls
-`backend.run(...)`. Resolution order: `settings.yaml` `ocr_backend` key > `surya` (default). Unknown names fail fast
+`backend.run(...)`. Resolution order: `settings.yml` `ocr_backend` key > `surya` (default). Unknown names fail fast
 with a clear error (exit 2).
 
 `ocr.py` exposes the interface (`is_available()`, `run(pdf, output_dir, *,
@@ -328,7 +328,7 @@ computation, hardware auto-detection, summary — lives in `pdfs_to_epub/pipelin
 If the current time is outside the window, the script sleeps until the window next opens, then resumes. Two window sources:
 
 - **Named windows** (`--window`, default `off`): `default` (00:00–06:59), `off`/`none` (no pause). A named window always starts at midnight, so "outside" means the current hour ≥ the window's end hour and the sleep is until midnight.
-- **Settings window** (`--window off` with `running_hours_enabled` in `settings.yaml`): the window comes from `start_hour`/`stop_hour` (wraps midnight, e.g. 22–06). Inside-window check is `start <= hour < stop` (or the wrap); outside, the sleep is until the window next opens — not necessarily midnight.
+- **Settings window** (`--window off` with `running_hours_enabled` in `settings.yml`): the window comes from `start_hour`/`stop_hour` (wraps midnight, e.g. 22–06). Inside-window check is `start <= hour < stop` (or the wrap); outside, the sleep is until the window next opens — not necessarily midnight.
 
 The inside/outside predicate and the wait-until-open math live in `pdfs_to_epub/window_hours.py` (`in_window()`, `seconds_until_open()`, `settings_bounds()`) — shared by CLI and GUI.
 
@@ -337,7 +337,7 @@ The inside/outside predicate and the wait-until-open math live in `pdfs_to_epub/
 ```
 load .progress.json (key = absolute PDF path)
 resolve source (a single PDF file resolves to its parent folder) and output folder
-compute hardware defaults + settings defaults (precedence: CLI option > env var > settings.yaml > auto-detection)
+compute hardware defaults + settings defaults (precedence: CLI option > env var > settings.yml > auto-detection)
 for each PDF (sorted, recursive):
   wait_for_window(remaining)              # sleep until the window next opens if outside it
   skip-if-done:
@@ -371,11 +371,11 @@ pdfs-to-epub [options] <source_dir> [output_dir]
 
 | Option | Environment variable | Default |
 |--------|---------------------|---------|
-| `--window <name>` | — (no env var; settings-based window via `settings.yaml`) | `off` (default), `default` (00:00–06:59) |
+| `--window <name>` | — (no env var; settings-based window via `settings.yml`) | `off` (default), `default` (00:00–06:59) |
 | `--parallel <n>` | `SURYA_INFERENCE_PARALLEL` | auto-detected from VRAM |
 | `--jobs <n>` | — | 1 (serial); >1 dispatches PDFs to a thread pool |
 | `--dpi <n>` | `IMAGE_DPI_HIGHRES` | 96 |
-| `--settings <path>` | — | `~/.config/pdfs-to-epub/settings.yaml` |
+| `--settings <path>` | — | `~/.config/pdfs-to-epub/settings.yml` |
 | `--dry-run` | — | — (prints planned actions, no changes) |
 | `--pages 1-50,83` | — | — (1-indexed inclusive OCR range; default: all pages) |
 | `--verbose` | — | — (extra debug output) |
@@ -529,10 +529,10 @@ emit finished(converted, skipped, failed)
 | Sans font | combo (system + bundled) + preview label | `Sora` |
 | Mono font | combo (system + bundled) + preview label | `Intel One Mono` |
 
-Settings persist to `settings.yaml` on save and on close. The CLI reads the
-same `settings.yaml` for default values (parallel, DPI,
+Settings persist to `settings.yml` on save and on close. The CLI reads the
+same `settings.yml` for default values (parallel, DPI,
 output folder, `keep_markdown`, `theme`, `font_sans`, `font_mono`); precedence is
-CLI option > environment variable > `settings.yaml` > auto-detection. The default settings file is `~/.config/pdfs-to-epub/settings.yaml` (repo checkout `settings.yaml` is used as a dev fallback). The GUI does **not** sleep like the CLI — it shows a warning dialog when the current hour is outside the configured window (Start/Stop Hour 00–23); the CLI sleeps via `wait_for_window` until the window next opens.
+CLI option > environment variable > `settings.yml` > auto-detection. The default settings file is `~/.config/pdfs-to-epub/settings.yml` (repo checkout `settings.yml` is used as a dev fallback). The GUI does **not** sleep like the CLI — it shows a warning dialog when the current hour is outside the configured window (Start/Stop Hour 00–23); the CLI sleeps via `wait_for_window` until the window next opens.
 
 **Drag & drop / file selection:**
 - **Drop zone:** accepts `.pdf` files and folders. Folders are recursively scanned.
@@ -558,7 +558,7 @@ and fixed-width mono (log console).
 **Themes (dark / light):** custom stylesheet on the whole window; `dark` (default) and `light`.
 - Built from a single color dict (`THEMES` in `pdfs-to-epub-gui.py`); `build_qss(theme)` renders the app-level stylesheet.
 - Inline styles (info bar, drop zone, drop label, current-file label, log console) are theme-aware widgets, re-applied on change.
-- Header toggle (`☀ Light` / `🌙 Dark`) flips immediately + persists `theme` to `settings.yaml`.
+- Header toggle (`☀ Light` / `🌙 Dark`) flips immediately + persists `theme` to `settings.yml`.
 - Dark: `#2b2b2b` bg/`#e8e8e8` text; progress bar green fill; selected items dark green. Light: `#f3f3f3` bg/`#1e1e1e` text; white inputs; selected `#cde6cd`; log console `#fafafa`.
 
 **Log handling:** "Save logs to a file" (checkbox) + "Log file" (text + Browse).

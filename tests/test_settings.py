@@ -56,7 +56,7 @@ def test_validate_settings_non_dict_returns_defaults():
 
 def test_save_and_load_round_trip(tmp_path):
     """Tests save and load round trip."""
-    f = tmp_path / "settings.yaml"
+    f = tmp_path / "settings.yml"
     save_settings({"parallel": 8, "dpi": 150, "keep_markdown": False,
                    "theme": "light", "font_sans": "Sora", "run": 1},
                   settings_file=f)

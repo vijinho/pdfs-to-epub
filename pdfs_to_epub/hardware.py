@@ -11,7 +11,7 @@ surya_worker.py, verify.py and the GUI hardware bar.
 
 Pipeline position: runs right after conda activation and before the settings
 default-resolution stage (settings precedence: CLI flag > env var >
-settings.yaml > hardware auto-detection). Used for the --detect report, the
+settings.yml > hardware auto-detection). Used for the --detect report, the
 GPU-drift check in verify.py, and auto-detected worker counts.
 """
 

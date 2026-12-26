@@ -1,7 +1,7 @@
 """EasyOCR backend — runs easyocr per page and emits Markdown.
 
 Implements the OCRBackend contract (see ocr.py): same interface as the surya
-backend; selected via `ocr_backend: easyocr` in settings.yaml. easyocr is an
+backend; selected via `ocr_backend: easyocr` in settings.yml. easyocr is an
 optional dependency — when it (or its native deps) is missing, is_available()
 returns False and run() returns None, matching the backend contract.
 

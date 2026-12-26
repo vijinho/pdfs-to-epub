@@ -1,6 +1,6 @@
 output/
 samples/*.pdf
-settings.yaml
+settings.yml
 __pycache__/
 samples/output/
 samples/*.epub
