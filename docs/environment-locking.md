@@ -1,6 +1,6 @@
 # Environment Locking
 
-The pipeline depends on several external tools (marker_single, pandoc, python3,
+The pipeline depends on several external tools (surya_ocr, pandoc, python3,
 pypdfium2, epubcheck, conda, torch) that live *outside* the Python environment —
 on PATH, in a conda env, or in a system package manager. A `requirements.txt`
 can't capture all of that.
@@ -62,8 +62,8 @@ progress, to avoid interfering with a live job.
 ```bash
 ./pdfs-to-epub.sh --verify-restore
 # Example output:
-#   [DRIFT] marker_single 1.0.2 → 1.1.0
-#     → pip install --target /opt/tools marker-single==1.0.2
+#   [DRIFT] surya_ocr 1.0.2 → 1.1.0
+#     → pip install --target /opt/tools surya-ocr==1.0.2
 #   [DRIFT] pandoc not found
 #     → conda install -c conda-forge pandoc==3.1.3
 ```

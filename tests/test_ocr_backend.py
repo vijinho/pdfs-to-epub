@@ -104,8 +104,8 @@ def test_process_pdf_dispatches_through_backend(tmp_path):
         _BACKENDS.pop("fake", None)
 
 
-def test_validate_settings_marker_alias_falls_back_to_surya():
-    """Legacy "marker" backend is remapped to the registered "surya" backend."""
+def test_validate_settings_marker_falls_back_to_surya():
+    """Legacy "marker" name is not registered; falls back to the default backend."""
     from pdfs_to_epub.settings import validate_settings
 
     assert validate_settings({"ocr_backend": "marker"})["ocr_backend"] == "surya"

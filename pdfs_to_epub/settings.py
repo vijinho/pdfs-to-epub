@@ -139,9 +139,6 @@ def _parse_lang(v, default):
 
 def _parse_backend(v, default):
     """Coerce an OCR backend name; unknown names fall back to the default."""
-    # Legacy alias: pre-rename backend name "marker" -> "surya"
-    if isinstance(v, str) and v.strip().lower() == "marker":
-        v = "surya"
     from .ocr import available_backends
     name = (v or "").strip() if isinstance(v, str) else ""
     if name in available_backends():
@@ -261,10 +258,9 @@ def parse_settings(settings_file=None, overrides=None) -> dict:
         settings = validate_settings({**settings, **merged})
         backend_override = overrides.get("ocr_backend")
         if backend_override is not None:
-            # Preserve the raw backend name verbatim (with only alias resolution)
-            # so get_backend() can raise on an unknown name for CLI exit-code mapping.
-            from .ocr import _ALIASES
-            settings["ocr_backend"] = _ALIASES.get(str(backend_override).strip().lower(), str(backend_override))
+            # Preserve the raw backend name verbatim so get_backend() can raise
+            # on an unknown name for CLI exit-code mapping.
+            settings["ocr_backend"] = backend_override
     return settings
 
 

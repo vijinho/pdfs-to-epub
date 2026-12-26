@@ -85,7 +85,7 @@ def fake_backend(record=None, out_lines="# OCR\n"):
 
         def run(self, pdf_path, output_dir, *, parallel, dpi,
                 cpu_cores=None, keep_alive=True, progress_cb=None, page_range=None):
-            # Record the call marker when the caller asked for one — the marker
+            # Record the call when the caller asked for one — the token
             # is appended to `record` (a list) before the tuple is logged.
             if record is not None:
                 record.append("ocr")

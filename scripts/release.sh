@@ -110,8 +110,8 @@ s = open(p).read()
 date = "$(date +%Y-%m-%d)"
 matches = list(re.finditer(r"^## Unreleased\b[^\n]*\n", s, flags=re.M))
 assert len(matches) == 1, f"expected exactly one '## Unreleased' heading, found {len(matches)}"
-marker = matches[0].group(0)
-s = s.replace(marker, f"## $tag — tagged $tag (main) ({date})\n", 1)
+heading = matches[0].group(0)
+s = s.replace(heading, f"## $tag — tagged $tag (main) ({date})\n", 1)
 open(p, "w").write(s)
 PY
 

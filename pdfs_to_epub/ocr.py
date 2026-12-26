@@ -67,10 +67,6 @@ class OCRBackend(Protocol):
 
 _BACKENDS: dict[str, OCRBackend] = {}
 
-# Legacy backend names kept as aliases after the Marker → Surya rename.
-_ALIASES: dict[str, str] = {"marker": "surya"}
-
-
 def register_backend(backend: OCRBackend) -> OCRBackend:
     """Register a backend instance. Idempotent; overwrites by name."""
     _BACKENDS[backend.name] = backend  # keyed by backend.name so lookups match by canonical name
@@ -92,8 +88,6 @@ def get_backend(name: str | None = None) -> OCRBackend:
     """
     _ensure_default_backends()  # lazy-register defaults so get_backend works before any explicit registration
     key = name or "surya"  # fall back to the default backend when no name is given
-    # Legacy alias: pre-rename backend name "marker" -> "surya"
-    key = _ALIASES.get(key, key)
     try:
         return _BACKENDS[key]
     except KeyError:
@@ -108,8 +102,7 @@ def resolve_backend_name(settings: dict | None = None) -> str:
     if settings:
         name = settings.get("ocr_backend")
         if name:
-            # Normalize via alias map so legacy names resolve to their canonical equivalents
-            return _ALIASES.get(str(name), str(name))
+            return str(name)
     return "surya"
 
 

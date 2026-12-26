@@ -176,7 +176,7 @@ class StageContext:
 class _OcrFailed(Exception):
     """Internal control flow: the OCR backend returned None.
 
-    Raised by OcrStage instead of returning a falsy marker so the chain can
+    Raised by OcrStage instead of returning a falsy value so the chain can
     abort cleanly; caught in run_single_pdf / run_full_pipeline.
     """
 
