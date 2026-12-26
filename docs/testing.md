@@ -19,6 +19,10 @@ How the test suite is laid out, how to run it, and what the gate is.
 
 # the opt-in integration test (real pandoc + fixture) — skipped by default
 .venv/bin/python -m pytest tests/test_epub_integration.py -m integration
+
+# just the pytest-qt GUI widget tests (marker gui)
+.venv/bin/python -m pytest tests/test_gui_widgets.py
+.venv/bin/python -m pytest -m gui
 ```
 
 There is no pytest config beyond `testpaths = ["tests"]` and two markers
@@ -114,7 +118,7 @@ warning. Skips nothing; never starts OCR or pandoc.
 **4. Integration-gated golden test** — real subprocess, opt-in:
 `test_epub_integration.py` (3 tests, `@pytest.mark.integration`, needs pandoc).
 
-**Script tests** — `test_setup_scripts.py` (7) + `test_setup_scripts_isolated.py` (12) exercise `setup.sh` / `launch-gui.sh` / `scripts/ensure-env.sh` via subprocess (never creates envs, never installs).
+**Script tests** — `test_setup_scripts.py` (11) + `test_setup_scripts_isolated.py` (12) exercise `setup.sh` / `launch-gui.sh` / `pdfs-to-epub.sh` / `scripts/ensure-env.sh` / `scripts/lib/env.sh` via subprocess (never creates envs, never installs).
 
 **Not a layer — skip-stubs** — `test_stubs.py`: 23 tests that document *why* the GPU/conda/
 subprocess-bound code paths are not unit-testable. Each stub is `pytest.skip("<reason>")`
