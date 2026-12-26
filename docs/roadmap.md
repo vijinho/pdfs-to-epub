@@ -1,6 +1,6 @@
 # ROADMAP — possible future improvements
 
-Last reviewed: 2026-12-26 — items 6/7 shipped
+Last reviewed: 2026-12-26 — items 6/7/2 shipped
 
 Work items with no confirmed defect — improvements and optimizations, ordered roughly by impact. None are committed or promised; suggestions to evaluate.
 
@@ -70,7 +70,6 @@ Permanent design decisions — kept for context, not work items.
 ## B. Improvements
 
 - [ ] 1. (4/10) Docker / `docker-compose.yml` — `marker-pdf` + `pandoc` + `torch` is a painful manual install. Decision (2026-12-26): DECIDED — build it.
-- [ ] 2. (5/10) CI pipeline — GitHub Actions running ruff + pytest + the gui smoke test on push/PR (currently only the release gate runs ruff/pytest locally). Decision (2026-12-26): DECIDED — build it.
 - [ ] 3. (4/10) Parallel OCR via surya workers — surya is currently invoked serial per-PDF; a work queue across `parallel` would cut wall-clock for many-PDF batches. Decision (2026-12-26): DECIDED — build it.
 - [ ] 4. (3/10) Progress/logging viewer — live tail of the run's `progress.json`/log in a TUI or small web view (debugging long batches currently means reading files). Decision (2026-12-26): DECIDED — build it.
 - [ ] 5. (3/10) EPUB validation harness — `verify.py` exists; add a conformance suite (epubcheck) in CI so broken output fails early. Decision (2026-12-26): DECIDED — build it.

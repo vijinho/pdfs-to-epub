@@ -41,3 +41,5 @@ jobs:
         run: ruff check .
       - name: Run tests with coverage floor
         run: pytest --cov=pdfs_to_epub --cov-fail-under=50
+      - name: GUI smoke test
+        run: scripts/gui-smoke.sh
