@@ -56,7 +56,6 @@ BUGS.md = confirmed defects (severity sections, B-numbers); roadmap.md = improve
 
 ## D. Low
 
-- [ ] B6 (2/10) `scripts/release.sh` — version sed regex unescaped (dots act as wildcards) and the `"## Unreleased\n"` marker check is brittle. Decision (2026-12-26): DECIDED — Escape version in sed regex; tolerant Unreleased-marker check.
 
 ## E. Not bugs (by design / out of scope)
 

@@ -22,6 +22,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Fixed
+- B6: `release.sh` escapes the current version in the pyproject bump sed and matches the Unreleased heading with a tolerant regex.
 - B5: `inject_metadata` no longer refreshes the `meta.json` sidecar when front matter is already present and content is left untouched.
 - B4: CLI epub-rebuild branch is skipped entirely in dry-run mode so dry-run counts match what process_pdf reports.
 - B3: `SETTINGS_FILE` is now a lazy proxy resolving `_default_settings_file()` on each access instead of a value frozen at import time.

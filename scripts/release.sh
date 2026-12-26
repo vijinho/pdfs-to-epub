@@ -97,7 +97,8 @@ echo "== gate: pytest =="
 .venv/bin/python -m pytest tests/ -q
 
 # ── mutations ────────────────────────────────────────────────────────────
-sed -i "s/^version *= *\"$current\"/version = \"$next\"/" pyproject.toml
+current_escaped="$(printf '%s' "$current" | sed 's/[][\.^$*]/\\&/g')"
+sed -i "s/^version *= *\"$current_escaped\"/version = \"$next\"/" pyproject.toml
 [[ "$(sed -n 's/^version *= *\"\([^\"]*\)\".*/\1/p' pyproject.toml)" == "$next" ]] || {
     echo "Error: pyproject.toml bump failed" >&2; exit 1
 }
@@ -107,8 +108,9 @@ import re
 p = "CHANGELOG.md"
 s = open(p).read()
 date = "$(date +%Y-%m-%d)"
-marker = "## Unreleased\n"
-assert s.count(marker) == 1, f"expected exactly one '## Unreleased', found {s.count(marker)}"
+matches = list(re.finditer(r"^## Unreleased\b[^\n]*\n", s, flags=re.M))
+assert len(matches) == 1, f"expected exactly one '## Unreleased' heading, found {len(matches)}"
+marker = matches[0].group(0)
 s = s.replace(marker, f"## $tag — tagged $tag (main) ({date})\n", 1)
 open(p, "w").write(s)
 PY
