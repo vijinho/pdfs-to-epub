@@ -75,6 +75,10 @@ Named windows always start at midnight. A settings-based window (`--window off` 
   .venv/bin/python -c "from pdfs_to_epub.ocr import get_backend; print(get_backend('unlimited_ocr').is_available())"
   ```
 
+### Conda env with all backends
+
+Prefer one env over `.venv` + `surya` conda env? A single `pdfs-to-epub` conda env with ROCm torch, transformers, easyocr and surya-ocr works for every backend: [conda-env-setup.md](conda-env-setup.md). Both launchers (`launch-gui.sh`, `pdfs-to-epub.sh`) prefer this env when it exists (resolved by scanning the usual conda bases) — it is used for every backend, surya included. The `.venv`/`surya`-env fallbacks remain only as a last resort.
+
 ## Desktop GUI
 
 ```bash

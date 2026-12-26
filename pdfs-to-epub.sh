@@ -36,6 +36,18 @@ except Exception:
 fi
 
 # unlimited_ocr runs on the project .venv (ROCm torch), not the conda env
+# Prefer the all-backends conda env (surya + easyocr + unlimited_ocr in one env)
+ALL_ENV_PY=""
+for prefix in "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/miniforge3" "$HOME/mambaforge" "$HOME/.conda"; do
+    if [[ -x "$prefix/envs/pdfs-to-epub/bin/python3" ]]; then
+        ALL_ENV_PY="$prefix/envs/pdfs-to-epub/bin/python3"
+        break
+    fi
+done
+if [[ -n "$ALL_ENV_PY" ]]; then
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" exec "$ALL_ENV_PY" -m pdfs_to_epub.cli "$@"
+fi
+
 if [[ "$BACKEND" == "unlimited_ocr" && -x "$SCRIPT_DIR/.venv/bin/python" ]]; then
     PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" exec "$SCRIPT_DIR/.venv/bin/python" -m pdfs_to_epub.cli "$@"
 fi

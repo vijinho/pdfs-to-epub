@@ -37,6 +37,19 @@ for a in "${ENFORCE_ARGS[@]}"; do
     esac
 done
 
+# Prefer the all-backends conda env (surya + easyocr + unlimited_ocr in one env)
+ALL_ENV_PY=""
+for prefix in "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/miniforge3" "$HOME/mambaforge" "$HOME/.conda"; do
+    if [[ -x "$prefix/envs/pdfs-to-epub/bin/python3" ]]; then
+        ALL_ENV_PY="$prefix/envs/pdfs-to-epub/bin/python3"
+        break
+    fi
+done
+if [[ -n "$ALL_ENV_PY" ]]; then
+    export PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}"
+    exec "$ALL_ENV_PY" "$SCRIPT_DIR/pdfs-to-epub-gui.py" "${GUI_ARGS[@]}"
+fi
+
 if ! ENV_PY="$(bash "$SCRIPT_DIR/scripts/ensure-env.sh" "${ENFORCE_ARGS[@]}")"; then
     echo "Environment check failed — GUI not launched. Run './launch-gui.sh --no-install' for guidance." >&2
     exit 1
