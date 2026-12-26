@@ -1,6 +1,7 @@
 ---
 title: Golden Fixture Book
 author: pdfs-to-epub
+lang: en
 subject: Golden EPUB3 fixture for CI epubcheck
 ---
 
