@@ -87,6 +87,18 @@ def sanitize_markdown(md_file: Path) -> bool:
     # Images with empty src: pandoc emits src="../" (RSC-007). Keep the alt text.
     text = re.sub(r'!\[([^\]]*)\]\(\s*\)', _empty_img, text)
 
+    # Raw HTML <img> tags with no src attribute: pandoc passes them through
+    # verbatim and epubcheck rejects them (RSC-005). Keep the alt text as italics.
+    def _src_less_img(m):
+        tag = m.group(0)
+        if re.search(r'\bsrc\s*=', tag):
+            return tag  # has a src — leave it alone
+        alt = re.search(r'\balt\s*=\s*"([^"]*)"', tag) or re.search(r"\balt\s*=\s*'([^']*)'", tag)
+        a = alt.group(1).strip() if alt else ""
+        return f"*{a}*" if a else ""
+
+    text = re.sub(r'<img\b[^>]*?/?>', _src_less_img, text, flags=re.IGNORECASE)
+
     # Page-anchor spans inside headings: pandoc embeds them in TOC anchors,
     # producing spans with no text (RSC-005). Move them to a standalone
     # HTML-block line before the heading; they still define the fragment id.

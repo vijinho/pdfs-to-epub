@@ -143,3 +143,22 @@ def test_inline_formatting_kept_and_other_tags_stripped():
     assert "<a " not in md
     # text content survives
     assert "bold" in md and "underline" in md and "span" in md and "link" in md
+
+
+def test_sanitize_drops_img_without_src(tmp_path):
+    """Src-less raw <img> tags are dropped, alt kept as italics (RSC-005)."""
+    md = tmp_path / "img.md"
+    md.write_text('Table <img alt="Battery icon"/>\n<img alt="Eye icon"/>\n<img src="real.png" alt="kept"/>\n')
+    assert sanitize_markdown(md) is True
+    t = md.read_text()
+    assert '<img alt="Battery icon"/>' not in t
+    assert '*Battery icon*' in t
+    assert 'src="real.png"' in t
+
+
+def test_sanitize_drops_img_without_src_and_alt(tmp_path):
+    """Src-less <img> with no alt is dropped entirely."""
+    md = tmp_path / "img2.md"
+    md.write_text('Icon <img/>\nrest\n')
+    assert sanitize_markdown(md) is True
+    assert '<img' not in md.read_text()
