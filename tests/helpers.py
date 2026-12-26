@@ -84,7 +84,7 @@ def fake_backend(record=None, out_lines="# OCR\n"):
             return True  # Report availability so the pipeline does not fall back or error.
 
         def run(self, pdf_path, output_dir, *, parallel, dpi,
-                cpu_cores=None, keep_alive=True, progress_cb=None):
+                cpu_cores=None, keep_alive=True, progress_cb=None, page_range=None):
             # Record the call marker when the caller asked for one — the marker
             # is appended to `record` (a list) before the tuple is logged.
             if record is not None:

@@ -267,6 +267,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--strict-epub", action="store_true", help="Fail the EPUB job if epubcheck reports ERROR/FATAL")
     parser.add_argument("--lang", default=None, metavar="BCP47", help="EPUB language tag (default: en; settings lang key)")
     parser.add_argument("--calibre", action="store_true", help="Push finished EPUBs into the Calibre library")
+    parser.add_argument("--pages", type=str, default=None, metavar="RANGE",
+                        help="1-indexed inclusive page range to OCR (e.g. 1-50,83)")
     parser.add_argument("--setup", action="store_true", help="Check + report environment and exit")
     parser.add_argument("--snapshot", action="store_true",
                         help="Record the current environment into the lockfile and exit")
@@ -290,6 +292,10 @@ def main(argv: list[str] | None = None) -> int:
             args.settings = resolve_existing_file(args.settings, "settings")
         if args.lock is not None and not args.snapshot:
             args.lock = resolve_existing_file(args.lock, "lock")
+        if args.pages is not None:
+            from .validation import parse_pages_range
+            args.pages_raw = args.pages
+            args.pages = parse_pages_range(args.pages)
     except ValueError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 2
@@ -506,6 +512,19 @@ def main(argv: list[str] | None = None) -> int:
     if single_pdf is not None:
         # Single-file invocation — restrict to that exact PDF.
         pdfs = [p for p in pdfs if p == single_pdf]
+    # Validate the requested range against each PDF's page count (best-effort:
+    # skipped silently when pypdfium2 is unavailable — surya_ocr will reject it).
+    if args.pages:
+        try:
+            import pypdfium2 as pdfium
+            for p in pdfs:
+                n = len(pdfium.PdfDocument(str(p)))
+                if max(args.pages) > n:
+                    print(f"Error: --pages {args.pages_raw} exceeds {p.name} ({n} page(s))", file=sys.stderr)
+                    return 2
+        except Exception:
+            # Best-effort check only — an unreadable/missing PDF is surya's problem.
+            pass
     total = len(pdfs)
     if progress_corrupt(output):
         # Corrupt progress file — treat everything as untracked rather than crash.
@@ -593,6 +612,7 @@ def main(argv: list[str] | None = None) -> int:
             explicit_output, args.dry_run, args.verbose,
             backend=backend,
             lang=lang,
+            page_range=args.pages,
         )
 
         status = result["status"]

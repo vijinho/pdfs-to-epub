@@ -376,6 +376,7 @@ pdfs-to-epub [options] <source_dir> [output_dir]
 | `--dpi <n>` | `IMAGE_DPI_HIGHRES` | 96 |
 | `--settings <path>` | — | `~/.config/pdfs-to-epub/settings.yaml` |
 | `--dry-run` | — | — (prints planned actions, no changes) |
+| `--pages 1-50,83` | — | — (1-indexed inclusive OCR range; default: all pages) |
 | `--verbose` | — | — (extra debug output) |
 | `--version` | — | — (prints version, exits) |
 | `--json` | — | — (emits a machine-readable JSON summary to stdout) |
@@ -383,6 +384,8 @@ pdfs-to-epub [options] <source_dir> [output_dir]
 **Usage:**
 - `pdfs-to-epub samples/ <output_dir>` — convert all PDFs in `samples/`
 - `pdfs-to-epub --help` — show help, defaults, and requirements check
+
+**--pages implementation:** parsed by `validation.parse_pages_range` (1-indexed, inclusive, deduped, sorted), converted to surya_ocr's 0-indexed `--page_range` (`validation.pages_to_surya_string`), validated against each PDF's page count before conversion; results pages are re-mapped to original page numbers after OCR so images/quality/markdown stay correct.
 
 **Option parsing rules:**
 - Both `--opt value` and `--opt=value` are accepted.

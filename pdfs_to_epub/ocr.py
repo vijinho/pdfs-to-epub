@@ -59,6 +59,7 @@ class OCRBackend(Protocol):
         cpu_cores: int | None = None,
         keep_alive: bool = True,
         progress_cb: ProgressCb | None = None,
+        page_range: list[int] | None = None,
     ) -> Path | None:
         """Convert one PDF to Markdown. Returns the Markdown path, or None on failure."""
         ...

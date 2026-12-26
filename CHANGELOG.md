@@ -22,6 +22,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+
+- `--pages <range>` (1-indexed, inclusive, e.g. `1-50,83`) — restricts OCR to the given pages via surya_ocr's `--page_range`; results are re-mapped to original page numbers so images/quality/markdown stay correct.
 - Release workflow (`.github/workflows/release.yml`): pushing a `v*` tag runs the full suite (ruff + coverage floor), checks tag == `pyproject.toml` version, builds wheel/sdist, and publishes to PyPI via trusted publishing (OIDC, no stored token). `docs/releases.md` updated with the publish step, one-time trusted-publisher setup, and a manual fallback.
 - PyPI publish (done): `pdfs-to-epub` 2.1.0 uploaded to PyPI (wheel + sdist, twine check PASSED).
 

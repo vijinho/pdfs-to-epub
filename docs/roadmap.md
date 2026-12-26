@@ -17,5 +17,4 @@ Permanent design decisions — kept for context, not work items.
 ## B. Improvements
 
 - [ ] 1. (4/10) Docker / `docker-compose.yml` — `marker-pdf` + `pandoc` + `torch` is a painful manual install.
-- [ ] 2. (3/10) `--pages 1-50` range option — pairs with the existing resume/checkpoint system.
 

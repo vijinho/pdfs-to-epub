@@ -54,6 +54,7 @@ class EasyOcrBackend:
         keep_alive: bool = True,
         progress_cb=None,
         lang: str | None = None,
+        page_range: list[int] | None = None,
     ) -> Path | None:
         """Run easyocr over the PDF; write <output_dir>/<stem>/<stem>.md.
 
@@ -98,7 +99,10 @@ class EasyOcrBackend:
 
         pages_md: list[str] = []
         total = len(doc)
+        wanted = set(p - 1 for p in page_range) if page_range else None  # 1-indexed in -> 0-indexed out
         for i in range(total):
+            if wanted is not None and i not in wanted:
+                continue
             try:
                 # Render the page at the requested DPI (72.0 = 1x scale).
                 bitmap = doc[i].render(scale=dpi / 72.0)

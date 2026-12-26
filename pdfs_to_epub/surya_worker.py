@@ -299,6 +299,7 @@ def run_surya_single(
     keep_alive: bool = True,
     progress_cb=None,
     lang: str | None = None,
+    page_range: list[int] | None = None,
 ) -> Path | None:
     """Run surya_ocr on a single PDF file.
 
@@ -314,6 +315,8 @@ def run_surya_single(
         lang: BCP-47 language tag (e.g. "fr"). surya_ocr has no language flag,
             so this is accepted and surfaced via the EPUB metadata — the
             OCR language itself is detected by the backend.
+        page_range: Optional sorted 1-indexed page list — restricts OCR to
+            those pages (converted to surya_ocr's 0-indexed --page_range).
 
     Returns:
         Path to the generated Markdown file, or None if OCR failed.
@@ -340,6 +343,10 @@ def run_surya_single(
     mdc_dir.mkdir(parents=True, exist_ok=True)
 
     cmd = [ocr_path, str(pdf_path), "--output_dir", str(output_dir)]
+    if page_range:
+        # surya_ocr takes a 0-indexed comma string; our pages are 1-indexed.
+        from .validation import pages_to_surya_string
+        cmd += ["--page_range", pages_to_surya_string(page_range)]
     if keep_alive:
         cmd.append("--keep_server")  # leave OCR server running for batch efficiency
 
@@ -418,6 +425,16 @@ def run_surya_single(
         logger.error("Failed to parse results.json for %s: %s", pdf_path.name, e)
         return None
 
+    # surya_ocr renumbers results pages 1..N within the range; shift them back
+    # to original page numbers so images/quality/markdown reflect the source.
+    if page_range:
+        # results pages are numbered 1..N in processed order; map them back to
+        # the original PDF page numbers (results list order == processed order).
+        pages = sorted(results.get(stem) or [], key=lambda p: p.get("page", 0))
+        for i, page in enumerate(pages):
+            if i < len(page_range):
+                page["page"] = page_range[i]
+
     images = extract_block_images(results, stem, pdf_path, mdc_dir, dpi)
     markdown = _markdown_from_results(results, stem, images)
     if not markdown.strip():
@@ -468,6 +485,7 @@ class SuryaBackend:
         keep_alive: bool = True,
         progress_cb=None,
         lang: str | None = None,
+        page_range: list[int] | None = None,
     ) -> Path | None:
         """Run surya_ocr via the backend wrapper."""
         return run_surya_single(
@@ -479,6 +497,7 @@ class SuryaBackend:
             keep_alive,
             progress_cb,
             lang,
+            page_range,
         )
 
 

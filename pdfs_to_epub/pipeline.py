@@ -163,6 +163,7 @@ class StageContext:
     cpu_cores: int          # CPU cores for CPU fallback
     backend: object = None  # OCR backend name/instance; None = resolve configured default
     progress_cb: object = None  # optional page-progress callback
+    page_range: list[int] | None = None  # optional 1-indexed page restriction
     md_file: Path | None = None      # Markdown output path (set by _make_ctx)
     epub_file: Path | None = None    # EPUB output path (set by _make_ctx)
     ocr_result: Path | None = None   # set by OcrStage (the .md path)
@@ -200,6 +201,7 @@ class OcrStage:
             cpu_cores=ctx.cpu_cores,
             keep_alive=True,
             progress_cb=ctx.progress_cb,
+            page_range=ctx.page_range,
         )
         # Backend returning None means OCR failed; abort the chain via _OcrFailed.
         if result is None:
@@ -251,7 +253,7 @@ FULL_CHAIN = (OcrStage, MetadataStage, EpubStage)
 
 def _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores,
               backend=None, progress_cb=None, source_dir=None, explicit_output=None,
-              lang="en") -> StageContext:
+              lang="en", page_range=None) -> StageContext:
     """Build a StageContext from the caller's args (shared by run_single_pdf / run_full_pipeline)."""
     # Default source dir to the PDF's own directory (single-file invocations).
     source_dir = Path(source_dir) if source_dir is not None else Path(pdf_path).parent
@@ -268,6 +270,7 @@ def _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores,
         md_file=md_path_for(output_dir, source_dir, pdf_path),
         epub_file=epub_path_for(pdf_path, source_dir, output_dir, explicit_output),
         lang=lang,
+        page_range=page_range,
     )
 
 
@@ -289,6 +292,7 @@ def run_single_pdf(
     backend=None,
     lang: str = "en",
     explicit_output: bool = False,
+    page_range: list[int] | None = None,
 ) -> dict | None:
     """Run OCR on a single PDF via the OCR-only chain.
 
@@ -304,7 +308,8 @@ def run_single_pdf(
         Dictionary with result or None if failed.
     """
     ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores,
-                    backend=backend, progress_cb=progress_cb, lang=lang, explicit_output=explicit_output)
+                    backend=backend, progress_cb=progress_cb, lang=lang, explicit_output=explicit_output,
+                    page_range=page_range)
     try:
         _run_stages(ctx, OCR_ONLY_CHAIN)
     except _OcrFailed:
@@ -326,6 +331,7 @@ def run_full_pipeline(
     backend=None,
     lang: str = "en",
     explicit_output: bool = False,
+    page_range: list[int] | None = None,
 ) -> dict:
     """Run the full pipeline for a single PDF: OCR → metadata → EPUB.
 
@@ -340,7 +346,7 @@ def run_full_pipeline(
         Dictionary with conversion details.
     """
     ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores, backend=backend, lang=lang,
-                    explicit_output=explicit_output)
+                    explicit_output=explicit_output, page_range=page_range)
     try:
         # Ensure the EPUB output directory exists before the EpubStage writes.
         ctx.epub_file.parent.mkdir(parents=True, exist_ok=True)
@@ -617,6 +623,7 @@ def process_pdf(
     verbose: bool = False,
     backend=None,
     lang: str = "en",
+    page_range: list[int] | None = None,
 ) -> dict:
     """Run the per-PDF orchestration: skip check, OCR, metadata injection.
 
@@ -660,6 +667,7 @@ def process_pdf(
         dpi=dpi,
         cpu_cores=cpu_cores,
         keep_alive=True,
+        page_range=page_range,
     )
     if ocr_result is None:
         result["status"] = "failed"

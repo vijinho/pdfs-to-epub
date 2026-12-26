@@ -94,3 +94,54 @@ def resolve_existing_file(path, name: str, *, must_exist: bool = True) -> Path:
     if must_exist and not p.exists():
         raise ValueError(f"{name}: file not found: {p}")
     return p
+
+
+def parse_pages_range(value) -> list[int]:
+    """Parse a 1-indexed inclusive page range like "1-50,83" into a sorted,
+    de-duplicated list of 1-indexed page numbers. Raises ValueError on bad input.
+    """
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"pages: must be a non-empty range string (got {value!r})")
+    pages: set[int] = set()
+    for token in value.split(","):
+        token = token.strip()
+        if not token:
+            continue
+        if "-" in token:
+            parts = token.split("-", 1)
+            try:
+                start, end = int(parts[0]), int(parts[1])
+            except ValueError:
+                raise ValueError(f"pages: invalid range token {token!r}") from None
+            if start < 1 or end < start:
+                raise ValueError(f"pages: invalid range token {token!r} (need 1 <= start <= end)")
+            pages.update(range(start, end + 1))
+        else:
+            try:
+                n = int(token)
+            except ValueError:
+                raise ValueError(f"pages: invalid page token {token!r}") from None
+            if n < 1:
+                raise ValueError(f"pages: page numbers are 1-indexed (got {n})")
+            pages.add(n)
+    if not pages:
+        raise ValueError("pages: range selected no pages")
+    return sorted(pages)
+
+
+def pages_to_surya_string(pages: list[int]) -> str:
+    """Convert 1-indexed pages to surya_ocr's 0-indexed comma string ("0-49,82")."""
+    if not pages:
+        raise ValueError("pages: empty page list")
+    zeros = [p - 1 for p in pages]
+    tokens = []
+    i = 0
+    while i < len(zeros):
+        start = zeros[i]
+        end = zeros[i]
+        while i + 1 < len(zeros) and zeros[i + 1] == end + 1:
+            end = zeros[i + 1]
+            i += 1
+        tokens.append(f"{start}-{end}" if end > start else str(start))
+        i += 1
+    return ",".join(tokens)

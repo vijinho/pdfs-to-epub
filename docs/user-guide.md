@@ -43,6 +43,7 @@ Common options:
 | `--dry-run` | print planned actions, no changes |
 | `--lang <BCP47>` | EPUB language tag (default `en`; settings `lang` key) |
 | `--calibre` | push finished EPUBs into the Calibre library (settings `calibre`) |
+| `--pages 1-50,83` | 1-indexed inclusive page range to OCR (default: all pages) |
 | `--setup` | print the detected environment report and exit |
 | `--snapshot` / `--verify` / `--verify-restore` | environment drift check against `environment.lock` (`--lock <path>` to override) |
 
