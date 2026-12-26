@@ -55,7 +55,40 @@ def _default_settings_file() -> Path:
     return user_path
 
 
-SETTINGS_FILE = _default_settings_file()
+class _LazySettingsFile:
+    """Resolves SETTINGS_FILE on every access so import order / cwd changes
+    don't leave a stale path baked in at import time."""
+
+    def __fspath__(self):
+        return str(_default_settings_file())
+
+    def __str__(self):
+        return str(_default_settings_file())
+
+    def __repr__(self):
+        return f"_LazySettingsFile({str(_default_settings_file())!r})"
+
+    def exists(self):
+        return Path(self).exists()
+
+    def read_text(self, **kwargs):
+        return Path(self).read_text(**kwargs)
+
+    @property
+    def parent(self):
+        return Path(self).parent
+
+    def __eq__(self, other):
+        try:
+            return Path(self) == Path(other)
+        except Exception:
+            return False
+
+    def __hash__(self):
+        return hash(str(_default_settings_file()))
+
+
+SETTINGS_FILE = _LazySettingsFile()
 
 
 def _parse_int(v, lo, hi, default):

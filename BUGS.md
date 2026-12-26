@@ -56,7 +56,6 @@ BUGS.md = confirmed defects (severity sections, B-numbers); roadmap.md = improve
 
 ## D. Low
 
-- [ ] B3 (2/10) `SETTINGS_FILE` computed at import time in `settings.py` — stale after a cwd change post-import; tests see a stale path. Decision (2026-12-26): DECIDED — Lazy SETTINGS_FILE resolution at call time.
 - [ ] B4 (2/10) cli.py epub-rebuild branch increments `count`/`window_count` and prints `[EPUB-REBUILD]` in dry-run mode for PDFs process_pdf would skip anyway (dry-run status `dry-run`), mismatching summary counts. Decision (2026-12-26): DECIDED — Skip epub-rebuild branch entirely in dry-run mode.
 - [ ] B5 (2/10) `metadata.py` `inject_metadata` refreshes/writes the `meta.json` sidecar even when front matter exists and injection was skipped — can rewrite sidecars for hand-edited files. Decision (2026-12-26): DECIDED — Only write/refresh meta.json sidecar when injection actually happened.
 - [ ] B6 (2/10) `scripts/release.sh` — version sed regex unescaped (dots act as wildcards) and the `"## Unreleased\n"` marker check is brittle. Decision (2026-12-26): DECIDED — Escape version in sed regex; tolerant Unreleased-marker check.
