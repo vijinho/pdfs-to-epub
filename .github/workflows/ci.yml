@@ -34,7 +34,7 @@ jobs:
         # Minimal: pytest-qt is intentionally excluded — this job runs the
         # integration suite only and must not require a Qt binding.
         run: |
-          pip install -e . --no-deps
+          pip install -e .
           pip install pytest pytest-cov
       - name: epubcheck conformance suite
         # Limit collection to the integration-marked suite: the default testpaths pulls
