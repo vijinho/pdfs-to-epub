@@ -38,9 +38,10 @@ def delete_intermediate_markdown(markdown_paths) -> int:
             deleted += 1
         except OSError:
             pass
-    # Remove emptied <stem> folders (never anything containing EPUBs/covers)
+    # Remove emptied <stem> folders (never anything containing EPUBs/covers).
+    # Parents are NEVER rmdir'd — they may pre-exist (user-created) or contain
+    # unrelated files.
     for folder in folders:
         _rmdir_if_empty(folder)
-        _rmdir_if_empty(folder.parent)
     logger.info("Deleted %d intermediary markdown file(s)", deleted)
     return deleted

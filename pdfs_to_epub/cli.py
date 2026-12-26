@@ -328,7 +328,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from .cleanup import delete_intermediate_markdown
     from .json_utils import emit_json
-    from .pipeline import find_pdfs, md_path_for, process_pdf
+    from .pipeline import epub_path_for, find_pdfs, md_path_for, process_pdf
     from .progress import load_progress, set_status
     from .settings import resolve_context
 
@@ -456,12 +456,34 @@ def main(argv: list[str] | None = None) -> int:
         # fall back to the Markdown-existence check for untracked PDFs
         key = str(pdf)
         status = progress.get(key)
-        if status == "done" and md_path_for(output, source, pdf).exists():
+        md_exists = md_path_for(output, source, pdf).exists()
+        epub_file_early = epub_path_for(pdf, source, output, explicit_output)
+        epub_ok = epub_file_early.exists() and epub_file_early.stat().st_size > 0
+        if status == "done" and md_exists and epub_ok:
             skipped += 1
             per_pdf.append({"pdf": str(pdf.relative_to(source)), "status": "skipped"})
             _print()
             _print("━" * 64)
             _print(f"  [SKIPPED] {pdf.relative_to(source)} (already done)")
+            continue
+        epub_rebuild_needed = md_exists and not epub_ok and status in ("done", None)
+        if epub_rebuild_needed:
+            # Markdown exists but the EPUB is missing/stale — keep OCR skipped,
+            # re-run the EPUB stage only.
+            rel_early = str(pdf.relative_to(source))
+            count += 1
+            window_count += 1
+            total_converted += 1
+            if not args.dry_run:
+                set_status(output, key, "done")
+            per_pdf.append({"pdf": rel_early, "status": "epub-rebuilt"})
+            _print()
+            _print("━" * 64)
+            _print(f"  [EPUB-REBUILD] {rel_early} (OCR skipped — md exists)")
+            if not args.dry_run:
+                epub_tracker.add(_make_epub_bg(md_path_for(output, source, pdf), epub_file_early, strict_epub,
+                                               cover=cover_image(pdf, md_path_for(output, source, pdf).parent)), rel_early)
+                tracked_epubs[rel_early] = epub_file_early
             continue
         # Done-marked but the deliverable is gone (stale progress file) — fall
         # through and re-run; process_pdf re-checks Markdown existence too.
@@ -497,11 +519,27 @@ def main(argv: list[str] | None = None) -> int:
             continue
 
         if status == "skipped":
-            skipped += 1
-            set_status(output, key, "done")
-            per_pdf.append({"pdf": rel_path, "status": "skipped"})
-            _print(f"  [SKIPPED] {rel_path}")
-            tracked_epubs[rel_path] = Path(epub_file)
+            epub_file_path = Path(epub_file)
+            epub_ok_skip = epub_file_path.exists() and epub_file_path.stat().st_size > 0
+            if epub_ok_skip:
+                skipped += 1
+                set_status(output, key, "done")
+                per_pdf.append({"pdf": rel_path, "status": "skipped"})
+                _print(f"  [SKIPPED] {rel_path}")
+                tracked_epubs[rel_path] = epub_file_path
+                continue
+            # Markdown exists but EPUB is missing — rebuild EPUB only.
+            count += 1
+            window_count += 1
+            total_converted += 1
+            if not args.dry_run:
+                set_status(output, key, "done")
+            per_pdf.append({"pdf": rel_path, "status": "epub-rebuilt"})
+            _print(f"  [EPUB-REBUILD] {rel_path} (OCR skipped — md exists)")
+            if not args.dry_run:
+                epub_tracker.add(_make_epub_bg(Path(md_file), epub_file_path, strict_epub,
+                                              cover=cover_image(pdf, Path(md_file).parent)), rel_path)
+                tracked_epubs[rel_path] = epub_file_path
             continue
 
         if status == "failed":

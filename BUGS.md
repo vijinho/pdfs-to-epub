@@ -15,12 +15,11 @@ Separation from `docs/roadmap.md`: BUGS.md = confirmed defects (severity section
 
 ## C. Medium
 
-- B1 (5/10). Flat-mode duplicate stems overwrite each other — GUI flat mode maps two same-stem PDFs (different subfolders) to one `<output>/<stem>/<stem>.md` and one `<stem>/cover.png`; the second conversion silently clobbers the first. Repro: convert two subfolder PDFs with identical stems from the GUI with preserve-folders off. Expected vs actual: one md per PDF vs two PDFs → one md. Decision (2026-12-26): PENDING — needs product direction (namespace flat layout by source parent, or refuse duplicate stems).
-- B2 (3/10). md-existence skip defeats EPUB retry — cli.py (and the GUI worker) skip a PDF whose `.md` exists, so an EPUB job that failed on a previous run is never rebuilt; the summary reports SKIPPED even though the deliverable is missing. Repro: fail one EPUB job, re-run; the PDF is skipped. Expected vs actual: failed EPUB regenerated vs silent skip. Decision (2026-12-26): PENDING — needs product direction (re-run EPUB when the md exists but the EPUB is missing/failed).
+(empty — no open Medium bugs)
 
 ## D. Low
 
-- B3 (2/10). Cleanup rmdirs a pre-existing empty parent folder — cleanup.py:33-37 rmdirs `<stem>` parent and the output root's parents when empty, deleting folders the user created. Repro: keep_markdown=false, convert into `src/sub/`, delete; a pre-existing empty `src/sub/` is removed. Expected vs actual: only md-owned folders removed vs parent deletion. Decision (2026-12-26): PENDING — needs product direction (delete only md-owned folders).
+(empty — no open Low bugs)
 
 ## E. Not bugs (by design / out of scope)
 

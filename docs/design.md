@@ -94,7 +94,7 @@ If you are rebuilding this project in another language, the contract is:
 
 **Exit codes:** 0 = success (including tolerated failures); 2 = usage error / unknown option; 1 = unexpected errors.
 
-**Full key list for `settings.yaml`:** `running_hours_enabled` (bool, false), `start_hour`/`stop_hour` (0–23, 0/8), `parallel` (1–64, auto), `dpi` (50–1200, 96), `output_dir` (string, empty = default), `save_logs` (bool, false), `log_file` (string, empty), `keep_markdown` (bool, true), `lang` (string, "en"), `calibre` (bool, false), `strict_epub` (bool, false), `preserve_folders` (bool, false), `ocr_backend` (string, "surya"), `theme` ("dark"/"light"), `font_sans`/`font_mono` (string, empty = default).
+**Full key list for `settings.yaml`:** `running_hours_enabled` (bool, false), `start_hour`/`stop_hour` (0–23, 0/8), `parallel` (1–64, auto), `dpi` (50–1200, 96), `output_dir` (string, empty = default), `save_logs` (bool, false), `log_file` (string, empty), `keep_markdown` (bool, true), `lang` (string, "en"), `calibre` (bool, false), `strict_epub` (bool, false), `preserve_folders` (bool, false — legacy/ignored; layout now always namespaces by source parent), `ocr_backend` (string, "surya"), `theme` ("dark"/"light"), `font_sans`/`font_mono` (string, empty = default).
 
 ---
 
@@ -217,13 +217,14 @@ compute md_file = output_dir / <rel> / base / base.md   # <rel> = source subfold
 compute epub_file = <folder of the PDF> / base.epub
   (or: output_dir / <rel> / base / base.epub if an explicit output folder is given)
 
-# CLI / GUI differ only in the <rel> part of md_file (see Output layout):
-#   CLI: <rel> = source-relative subfolders (preserves source layout)
-#   GUI: <rel> = empty (flat) or source-relative subfolders when preserve_folders is on
+# CLI / GUI layouts are identical: <rel> = source-relative subfolders
+# (GUI always namespaces by source parent — same-stem PDFs in different
+# subfolders never collide)
 
-if Markdown file exists:
+if Markdown file exists and EPUB missing/failed:
+  # OCR skipped — re-run just the EPUB stage (CLI and GUI)
+elif Markdown file exists:
   skip count += 1
-  # CLI: still build the EPUB (in the background); GUI: skip entirely (no EPUB rebuild)
 else:
   run OCR (surya_ocr) on the PDF, output to the output folder
   if Markdown file exists:
@@ -279,7 +280,7 @@ CLI (preserves source subfolders):
 <source_dir>/output/book/book.md (intermediate)
 ```
 
-GUI (flat — no subfolder preservation): `<output_dir>/<base>/<base>.md`; EPUB next to source PDF (explicit output: `<output_dir>/<base>/<base>.epub`). GUI (preserve_folders): `<output_dir>/<rel>/<base>/<base>.md` — `<rel>` is the source-relative subfolder, mirroring the CLI.
+GUI (always namespaced by source parent): `<output_dir>/<rel>/<base>/<base>.md` — `<rel>` is the source-relative subfolder, mirroring the CLI. EPUB next to source PDF (explicit output: `<output_dir>/<rel>/<base>/<base>.epub`).
 
 ### CLI-specific design (`pdfs_to_epub/cli.py`)
 
@@ -424,7 +425,7 @@ for each PDF (indexed):
   if cancelled: break
   emit file_started(filename, index+1)
   base = the PDF's filename without extension
-  out_dir = output_dir / base                # the GUI FLATTENS subfolders (or output_dir / rel when preserve_folders)
+  out_dir = output_dir / rel                # both CLI and GUI namespace by source-relative subfolders
   md_file = out_dir / base / "<base>.md"     # <output>/<base>/<base>.md (flat) or <output>/<rel>/<base>/<base>.md
   epub_file = the PDF's folder / "<base>.epub"  # next to source PDF (explicit output: output folder)
 

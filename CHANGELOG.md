@@ -20,6 +20,10 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Fixed
+- B1 (flat-mode duplicate stems): GUI now namespaces the Markdown layout by source-relative parent (`<output>/<rel>/<stem>/<stem>.md`), same as the CLI — same-stem PDFs in different subfolders no longer collide. The `preserve_folders` checkbox and `_preserve_folders` no-op are gone (layout is always namespaced); the settings key is kept for backward compatibility.
+- B2 (md-existence skip defeated EPUB retry): both CLI and GUI now regenerate the EPUB when the Markdown exists but the EPUB is missing/stale, keeping OCR skipped; skip only when md AND non-empty EPUB exist.
+- B3 (cleanup rmdirs pre-existing empty parents): cleanup now deletes only md-owned `<stem>` folders and never rmdirs parents.
+
 - CLI `main()` now exits 1 when any OCR/EPUB step failed (was: always 0).
 - `run_full_pipeline`/`run_single_pdf` no longer force EPUB placement into the output folder: `explicit_output` now defaults to False (EPUB next to the source PDF, matching the CLI default contract); threaded through `run_pipeline` and `__main__`.
 - `pipeline.py` `__main__` no longer defaults `--output` to cwd (`Path(".")`); default is now `<source>/output` with `explicit_output=False`.
@@ -32,8 +36,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - `no_epubs` test helper returns rc=0 poll semantics (was a bare MagicMock, which now fails the new exit-code assertion).
 
 ### Added
-- BUGS.md: three product-decision defects (flat-mode duplicate stems, md-existence skip defeating EPUB retry, cleanup rmdir of pre-existing empty parents).
-- docs/roadmap.md: improvements section (bbox-scale fallback verification, `_first_heading` span-anchoring, toc O(n²), window/display cosmetics, epub skip sanity, future OCR backends, EPUB retry queue, progress-file hardening, cover namespacing, GUI polish).
+- docs/roadmap.md: improvements section (bbox-scale fallback verification, `_first_heading` span-anchoring, toc O(n²), window/display cosmetics, epub skip sanity, future OCR backends, GUI polish).
+- tests/test_bug_fixes.py: regression tests for the three tracked bugs (B1 layout namespacing, B2 EPUB-rebuild-on-missing, B3 parent-folder rmdir).
 
 ## v2.0.0 — tagged v2.0.0 (main) (2026-12-25)
 

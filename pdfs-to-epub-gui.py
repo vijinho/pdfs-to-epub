@@ -212,9 +212,6 @@ class ConversionWorker(QThread):
         from pdfs_to_epub.pipeline import common_ancestor
         return common_ancestor(self.pdfs)
 
-    def _preserve_folders(self) -> bool:
-        return bool(self.settings.get("preserve_folders"))
-
     def _rel_parent(self, pdf):
         """Source-relative parent of the PDF, or None if not under the source root."""
         try:
@@ -223,20 +220,24 @@ class ConversionWorker(QThread):
             return None
 
     def _md_path_for(self, pdf):
-        """Markdown path for a PDF — preserved layout when preserve_folders, flat otherwise."""
+        """Markdown path for a PDF.
+
+        Layout is always namespaced by the source-relative parent when the PDF
+        is under the source root (flat mode would collapse same-stem PDFs in
+        different subfolders onto one path); otherwise falls back to the
+        PDF's own folder so a lone PDF still lands in <output>/<stem>/.
+        """
         from pdfs_to_epub.pipeline import md_path_for
         rel = self._rel_parent(pdf)
-        if rel is not None and self._preserve_folders():
+        if rel is not None:
             return md_path_for(self.output_dir, self._source_dir(), Path(pdf).resolve())
-        # Flat mode: single-stem layout via md_path_for (source_dir = the PDF's
-        # own folder so rel.parent = "." → output/<stem>/<stem>.md), matching the
-        # OCR write path and the skip-check.
         return md_path_for(self.output_dir, Path(pdf).parent, Path(pdf).resolve())
 
     def _ocr_out_dir(self, pdf):
-        """Directory passed to the OCR stage: preserved subfolder or flat root."""
+        """Directory passed to the OCR stage — matches the md layout: preserved
+        subfolder (or the common-ancestor-relative path) or flat root."""
         rel = self._rel_parent(pdf)
-        if rel is not None and self._preserve_folders():
+        if rel is not None:
             return self.output_dir / rel
         return self.output_dir
 
@@ -293,21 +294,27 @@ class ConversionWorker(QThread):
                 # fall back to the Markdown-existence check for untracked PDFs
                 key = str(pdf)
                 status = progress.get(key)
-                if status == "done" and self._md_path_for(pdf).exists():
+                md_file = self._md_path_for(pdf)
+                md_exists = md_file.exists()
+                epub_file_early = self._epub_path_for(pdf)
+                epub_ok = epub_file_early.exists() and epub_file_early.stat().st_size > 0
+
+                if md_exists and epub_ok:
                     skipped += 1
                     self.log.emit(f"  [SKIP] {pdf.name} (already done)")
                     self.overall_progress.emit(idx, total)
                     continue
-                # Done-marked but the deliverable is gone (stale progress file) — fall through and re-run.
-
-                md_file = self._md_path_for(pdf)
-                if md_file.exists():
-                    # Markdown exists but no status — treat as done (current behavior)
-                    set_status(self.output_dir, key, "done")
-                    skipped += 1
-                    self.log.emit(f"  [SKIP] {pdf.name} (already converted)")
+                if md_exists and not epub_ok and status in ("done", None):
+                    # Markdown exists but EPUB is missing/stale — keep OCR skipped,
+                    # rebuild the EPUB only.
+                    set_status(self.output_dir, key, "pending")
+                    converted += 1
+                    self.log.emit(f"  [EPUB-REBUILD] {pdf.name} (OCR skipped — md exists)")
+                    self._make_epub(pdf, md_file, epub_file_early)
+                    pending_done.append((key, epub_file_early))
                     self.overall_progress.emit(idx, total)
                     continue
+                # Done-marked but the deliverable is gone (stale progress file) — fall through and re-run.
 
                 set_status(self.output_dir, key, "pending")
                 self.file_started.emit(str(pdf), idx)
@@ -381,9 +388,10 @@ class ConversionWorker(QThread):
         default → next to the source PDF."""
         from pdfs_to_epub.pipeline import epub_path_for
         explicit = bool(self.settings.get("output_dir"))
-        # Same source_dir rule as the Markdown layout: preserve_folders → the
-        # common ancestor (CLI mirror); flat → the PDF's own folder (flattened).
-        if self._preserve_folders() and self._rel_parent(pdf) is not None:
+        # Same source_dir rule as the Markdown layout (B1 fix — always
+        # source-relative so same-stem PDFs in different subfolders never collide).
+        rel = self._rel_parent(pdf)
+        if rel is not None:
             return epub_path_for(Path(pdf).resolve(), self._source_dir(), self.output_dir, explicit)
         return epub_path_for(Path(pdf).resolve(), Path(pdf).parent, self.output_dir, explicit)
 
@@ -496,9 +504,6 @@ class SettingsDialog(QDialog):
         self.keep_markdown.setChecked(settings.get("keep_markdown", True))
         form.addRow("", self.keep_markdown)
 
-        self.preserve_folders = QCheckBox("Preserve subfolder structure (like the CLI)")
-        self.preserve_folders.setChecked(settings.get("preserve_folders", False))
-        form.addRow("", self.preserve_folders)
 
         # Fonts (variable-width + fixed-width)
         families = sorted(available_families())
@@ -588,7 +593,6 @@ class SettingsDialog(QDialog):
             "save_logs": self.save_logs.isChecked(),
             "log_file": self.log_file_edit.text().strip(),
             "keep_markdown": self.keep_markdown.isChecked(),
-            "preserve_folders": self.preserve_folders.isChecked(),
             "ocr_backend": self.ocr_backend.currentText(),
             "lang": self.lang.text().strip() or "en",
             "font_sans": self.font_sans.currentText(),

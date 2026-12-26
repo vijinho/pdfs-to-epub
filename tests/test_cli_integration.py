@@ -122,10 +122,12 @@ def test_skip_path_does_not_call_process(monkeypatch, fake_pdf, settings_file, t
     fake_pdf("done.pdf")
     out_dir = tmp_path / "out"
 
-    # Existing progress entry AND deliverable → skipped before process_pdf is ever called
+    # Existing progress entry AND deliverable (md + EPUB) → skipped before process_pdf is ever called
     md = out_dir / "done" / "done.md"
     md.parent.mkdir(parents=True)
     md.write_text("# done\n")
+    epub = out_dir / "done" / "done.epub"   # explicit output: EPUB in the output folder
+    epub.write_bytes(b"epub")
     from pdfs_to_epub.progress import set_status
     set_status(out_dir, str(tmp_path / "src" / "done.pdf"), "done")
 

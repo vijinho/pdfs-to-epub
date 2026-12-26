@@ -72,6 +72,7 @@ def test_worker_skips_done_pdf(worker_setup):
     """Tests worker skips done pdf."""
     worker, calls, pdf, out_dir = worker_setup
     write_md(out_dir, pdf.stem, "# done\n")  # deliverable must exist for a true skip
+    (pdf.parent / f"{pdf.stem}.epub").write_bytes(b"epub")  # EPUB deliverable too
     from pdfs_to_epub.progress import set_status
     set_status(out_dir, str(pdf.resolve()), "done")
 
@@ -194,7 +195,9 @@ def test_worker_preserve_folders_layout(monkeypatch, tmp_path):
     assert (out_dir / "sub" / "book" / "book.md").exists()
     assert (out_dir / "other" / "x" / "x.md").exists()
 
-    # a second worker run finds the markdowns already on disk → both skipped
+    # a second worker run finds markdowns + EPUBs already on disk → both skipped
+    (pdf_a.parent / "book.epub").write_bytes(b"epub")
+    (pdf_b.parent / "x.epub").write_bytes(b"epub")
     worker2 = gui.ConversionWorker([pdf_a, pdf_b], out_dir, settings)
     finished2 = []
     worker2.finished.connect(lambda c, s, f: finished2.append((c, s, f)))

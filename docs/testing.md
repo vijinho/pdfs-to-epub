@@ -215,7 +215,7 @@ any step causes a traceback or a silent freeze, that is a bug.
 **Expected Result:** modal dialog opens titled "Settings" showing the saved values:
   running-hours checkbox+combos, parallel workers (1–64), OCR backend, language,
   DPI (50–1200), output folder, save-logs checkbox, keep-markdown,
-  preserve-folders, sans/mono font combos with live previews, log-file row
+  sans/mono font combos with live previews, log-file row
   (only visible when Save logs is checked).
 
 - [ ] **Running hours toggle.**
