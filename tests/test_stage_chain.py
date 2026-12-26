@@ -130,7 +130,8 @@ def test_run_full_pipeline_epub_failure_continues(tmp_path, monkeypatch):
     out.mkdir()
 
     result = run_full_pipeline(pdf, out, 1, 96, 1, explicit_output=True)
-    assert result["success"] is True
+    assert result["success"] is False
+    assert "epub_error" in result
     assert record == ["ocr", "meta", "inject", "epub"]
 
 

@@ -76,12 +76,14 @@ If you are rebuilding this project in another language, the contract is:
 3. If Markdown already exists: skip OCR. CLI still builds the EPUB in the background; the GUI skips the file entirely.
 4. Otherwise run the OCR backend (external tool) → Markdown appears in output folder.
 5. If Markdown appeared: inject metadata (YAML front matter) and launch a background EPUB job (pandoc).
-6. Record status in `.progress.json` (`pending` / `done` / `failed` + reasons map).
+6. Record status in `.progress.json` (`pending` / `done` / `failed` + reasons map + `timestamps` section: `created_at` on first pending, `finished_at` on done/failed, cleared on re-pending). Stale-but-done detection: a `done` status without `finished_at` is treated as untracked (no `stat` calls needed).
+
+**Facade contract (`run_full_pipeline`):** returns `{success, md_file, epub_file, metadata_error?, epub_error?}`. `success` is False when EPUB generation fails (surfaced as `epub_error`); metadata injection failure is tolerated and surfaces as `metadata_error` only. CLI path unaffected (background jobs tracked separately).
 
 **Settings precedence (highest first):** CLI flag > environment variable > `settings.yaml` > hardware auto-detection.
 
 **Files the pipeline owns:**
-- `<output>/.progress.json` — per-PDF status, keyed by absolute PDF path.
+- `<output>/.progress.json` — per-PDF status, keyed by absolute PDF path; v2 adds a `timestamps` map (`{key: {created_at, finished_at}}`) beside `pdfs`/`failures`.
 - `<output>/.progress.lock` — flock guarding progress-file writes.
 - `<output>/<rel>/<base>/<base>.md` — Markdown + front matter (deleted at end of run when `keep_markdown: false`).
 - `<base>.epub` — the deliverable.
@@ -94,7 +96,7 @@ If you are rebuilding this project in another language, the contract is:
 
 **Exit codes:** 0 = success (including tolerated failures); 2 = usage error / unknown option; 1 = unexpected errors.
 
-**Full key list for `settings.yaml`:** `running_hours_enabled` (bool, false), `start_hour`/`stop_hour` (0–23, 0/8), `parallel` (1–64, auto), `dpi` (50–1200, 96), `output_dir` (string, empty = default), `save_logs` (bool, false), `log_file` (string, empty), `keep_markdown` (bool, true), `lang` (string, "en"), `calibre` (bool, false), `strict_epub` (bool, false), `preserve_folders` (bool, false — legacy/ignored; layout now always namespaces by source parent), `ocr_backend` (string, "surya"), `theme` ("dark"/"light"), `font_sans`/`font_mono` (string, empty = default).
+**Full key list for `settings.yaml`:** `running_hours_enabled` (bool, false), `start_hour`/`stop_hour` (0–23, 0/8), `parallel` (1–64, auto), `dpi` (50–1200, 96), `output_dir` (string, empty = default), `save_logs` (bool, false), `log_file` (string, empty), `keep_markdown` (bool, true), `lang` (string, "en" — feeds the EPUB front-matter/language tag only; the surya backend has no language flag and ignores it for OCR; easyocr passes it to its Reader), `calibre` (bool, false), `strict_epub` (bool, false), `preserve_folders` (bool, false — legacy/ignored; layout now always namespaces by source parent), `ocr_backend` (string, "surya"), `theme` ("dark"/"light"), `font_sans`/`font_mono` (string, empty = default).
 
 ---
 

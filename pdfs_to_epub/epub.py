@@ -1,14 +1,31 @@
-"""EPUB generation using Pandoc."""
+"""EPUB generation using Pandoc.
 
-import logging
-import re
-import shutil
-import subprocess
-import time
-from pathlib import Path
+Pipeline position: the LAST stage of the pdfs-to-epub pipeline. Upstream
+modules (OCR/cleanup/metadata injection) produce a per-document Markdown
+file; this module converts that Markdown into an EPUB3 file via Pandoc and
+optionally validates the result with epubcheck.
 
-from .text_utils import clean_text
-from .toc import chapterize
+Inputs: a Markdown file (already sanitized for OCR artifacts) and,
+optionally, a cover image. Outputs: an EPUB3 file (written next to the
+Markdown by default) plus a list of human-readable log messages.
+
+Key guarantees:
+  - The source .md is never mutated: a scratch copy is built from.
+  - The build is skipped when a non-empty EPUB already exists and is newer
+    than the Markdown (incremental rebuilds).
+  - Transient Pandoc failures are retried with backoff; deterministic ones
+    are not.
+"""
+
+import logging  # structured log lines for the build (CLI prints messages to stdout)
+import re  # regex-based markdown/YAML front-matter cleaning
+import shutil  # used to check whether epubcheck is on PATH
+import subprocess  # run pandoc / epubcheck
+import time  # backoff sleep between pandoc retries
+from pathlib import Path  # path types for inputs/outputs
+
+from .text_utils import clean_text  # strips OCR markup from metadata values
+from .toc import chapterize  # demotes non-chapter headings so --split-level works
 
 logger = logging.getLogger(__name__)
 
@@ -26,15 +43,17 @@ def sanitize_markdown(md_file: Path) -> bool:
     Returns True if the file was modified.
     """
     try:
+        # Read with errors="replace" so malformed bytes don't abort the build.
         original = md_file.read_text(encoding="utf-8", errors="replace")
     except Exception:
+        # Unreadable/empty file: nothing to sanitize; treat as no-op.
         logger.debug('ignored exception', exc_info=True)
         return False
 
     def _empty_img(m):
         """Keep the alt text of an empty-src image (pandoc emits src='../' — RSC-007)."""
         alt = m.group(1).strip()
-        return f"*{alt}*" if alt else ""
+        return f"*{alt}*" if alt else ""  # keep alt as italics; drop it entirely if blank
 
     text = original
 
@@ -50,12 +69,13 @@ def sanitize_markdown(md_file: Path) -> bool:
             """Strip OCR markup from the front-matter title value (HTML tags + markdown links)."""
             hm = re.match(r'^(title:)\s*(.*)$', line)
             if not hm:
-                return line
+                return line  # non-title lines pass through untouched
             v = clean_text(hm.group(2))
             if not v:
-                return ""
+                return ""  # drop the title key entirely if it cleans to nothing
             return f"{hm.group(1)} {v}"
 
+        # Strip blank lines, then re-drop any title lines that cleaned to nothing.
         lines = [_clean_title(line) for line in body.splitlines() if line.strip()]
         lines = [line for line in lines if line]
         # Drop empty scalar keys (RSC-005) — but keep unknown keys intact.
@@ -77,8 +97,10 @@ def sanitize_markdown(md_file: Path) -> bool:
             hashes, rest = m.groups()
             ids = re.findall(r'<span id="(page-[^"]+)"', rest)
             if ids:
+                # Remove the span tags (both self-closing and paired forms).
                 rest = re.sub(r'<span id="page-[^"]+"(?:\s*/>|>\s*</span>)', '', rest).strip()
                 span_line = "".join(f'<span id="{i}"></span>' for i in ids)
+                # Separate the span line from surrounding content so pandoc treats it as a block.
                 if out and out[-1].strip():
                     out.append("")
                 out.append(span_line)
@@ -87,12 +109,14 @@ def sanitize_markdown(md_file: Path) -> bool:
                 continue
         out.append(line)
     text = "\n".join(out)
+
+    # Preserve the trailing newline if the original had one.
     if original.endswith("\n") and not text.endswith("\n"):
         text += "\n"
 
     if text == original:
-        return False
-    md_file.write_text(text, encoding="utf-8")
+        return False  # nothing changed — avoid a needless rewrite
+    md_file.write_text(text, encoding="utf-8")  # mutate the scratch file in place
     logger.info("Sanitized markdown (%s)", md_file.name)
     return True
 
@@ -122,11 +146,20 @@ def make_epub(
     Returns:
         Tuple of (success: bool, messages: list of log messages).
     """
-    messages = []
+    messages = []  # human-readable log lines, returned to callers for display
 
-    # Skip if the EPUB already exists (and is non-empty — a zero-byte file
-    # left behind by a killed build must not be treated as done)
-    if epub_file.exists() and epub_file.stat().st_size > 0:
+    # Guard: missing or empty source markdown — nothing to build.
+    if not md_file.exists() or md_file.stat().st_size == 0:
+        logger.error(f"[EPUB ✗] markdown missing/empty: {md_file}")
+        messages.append(f"[EPUB ✗] markdown missing/empty: {md_file}")
+        return False, messages
+
+    # Skip if the EPUB already exists, is non-empty (a zero-byte file left
+    # behind by a killed build must not be treated as done), and is not older
+    # than the Markdown it was built from (a stale EPUB must be rebuilt).
+    if (epub_file.exists() and epub_file.stat().st_size > 0
+            and epub_file.stat().st_mtime > md_file.stat().st_mtime):
+        # Fresh, non-empty EPUB newer than source: skip the expensive rebuild.
         logger.info(f"[EPUB SKIP] {epub_file.name}")
         messages.append(f"[EPUB SKIP] {epub_file.name}")
         return True, messages
@@ -142,17 +175,18 @@ def make_epub(
         build_file = _sanitize_and_chapterize(build_file)
         return _pandoc_build(build_file, epub_file, use_resource_path, toc_depth, split_level, strict_epub, cover, messages)
     finally:
+        # Always remove the scratch file, even if the build fails or raises.
         try:
             build_file.unlink()
         except OSError:
-            pass
+            pass  # best-effort cleanup; a stray temp file is not fatal
 
 
 def _sanitize_and_chapterize(build_file):
     """Sanitize + chapterize a scratch markdown file in place; returns its path."""
-    sanitize_markdown(build_file)
+    sanitize_markdown(build_file)  # strip OCR constructs pandoc would choke on
     md_text = build_file.read_text(encoding="utf-8")
-    build_file.write_text(chapterize(md_text), encoding="utf-8")
+    build_file.write_text(chapterize(md_text), encoding="utf-8")  # demote non-chapter headings
     return build_file
 
 
@@ -189,20 +223,20 @@ def _pandoc_build(md_file, epub_file, use_resource_path, toc_depth, split_level,
         """Classify a line: image, heading, page-anchor, text (for the heading-fix pass)."""
         t = text.lower()
         if "not found" in t or "not installed" in t or "invalid" in t or "usage" in t or ("cannot" in t and "resource" not in t):
-            return "deterministic"
+            return "deterministic"  # retrying would never help
         return "transient"
 
     max_attempts = 3
     backoff_seconds = 5
     result = None
-    seen = set()
+    seen = set()  # dedupe identical stdout/stderr lines across attempts
 
     def _add_output(text):
         """Append the epub-resource-path include lines to the document body."""
         for line in text.strip().split("\n"):
             line = line.strip()
             if not line or line in seen:
-                continue
+                continue  # skip blanks and lines already surfaced in earlier attempts
             seen.add(line)
             messages.append(line)
 
@@ -217,14 +251,14 @@ def _pandoc_build(md_file, epub_file, use_resource_path, toc_depth, split_level,
             _add_output(result.stdout + result.stderr)
 
             if result.returncode == 0:
-                break
+                break  # success — don't enter the retry path
 
             outcome = _classify(result.stdout + result.stderr)
             logger.error(f"pandoc exited with code {result.returncode} for {md_file.name} (attempt {attempt}/{max_attempts}): {outcome}")
             if outcome == "deterministic" or attempt >= max_attempts:
-                return False, messages
+                return False, messages  # no useful retry left
             logger.info(f"Retrying pandoc in {backoff_seconds}s…")
-            time.sleep(backoff_seconds)
+            time.sleep(backoff_seconds)  # linear backoff, doubled each retry
             backoff_seconds *= 2
             continue
         except subprocess.TimeoutExpired:
@@ -239,6 +273,7 @@ def _pandoc_build(md_file, epub_file, use_resource_path, toc_depth, split_level,
             messages.append(f"  [EPUB ✗] pandoc error: {e}")
             return False, messages
 
+    # Defensive: exhausted attempts without a successful run
     if result is None or result.returncode != 0:
         logger.error(f"pandoc failed after {max_attempts} attempts for {md_file.name}")
         return False, messages
@@ -265,7 +300,7 @@ def _pandoc_build(md_file, epub_file, use_resource_path, toc_depth, split_level,
                     if strict_epub and re.search(r"\b(ERROR|FATAL)\b", line):
                         epubcheck_errors.append(line.strip())
         except Exception as e:
-            logger.warning(f"epubcheck failed: {e}")
+            logger.warning(f"epubcheck failed: {e}")  # validation is best-effort
 
     if strict_epub and epubcheck_errors:
         for msg in epubcheck_errors:
@@ -292,7 +327,21 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    md_file = args.md_file.resolve()
+    from .validation import check_int_range, resolve_existing_file
+    try:
+        # Validate numeric ranges and that input/cover files exist before building.
+        args.toc_depth = check_int_range(args.toc_depth, 0, 9, "toc-depth")
+        args.split_level = check_int_range(args.split_level, 0, 9, "split-level")
+        md_file = resolve_existing_file(args.md_file, "md_file")
+        if args.output is not None:
+            args.output = args.output.expanduser()
+        if args.cover is not None:
+            args.cover = resolve_existing_file(args.cover, "cover")
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(2)  # CLI usage error exit code
+
+    # Default output: same folder as the input, .epub extension
     epub_file = (
         args.output.resolve()
         if args.output
@@ -302,4 +351,4 @@ if __name__ == "__main__":
     success, messages = make_epub(md_file, epub_file, use_resource_path=True, strict_epub=args.strict_epub, cover=args.cover)
 
     print("\n".join(messages))
-    sys.exit(0 if success else 1)
+    sys.exit(0 if success else 1)  # 0 on success, 1 on build failure

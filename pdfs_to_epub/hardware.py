@@ -1,4 +1,19 @@
-"""Hardware detection utilities."""
+"""Hardware detection utilities.
+
+Purpose: probe the local machine (CPU, RAM, VRAM, GPU vendor/name) and derive
+auto-detected parallel-worker / batch defaults for the pipeline.
+
+Inputs: none (reads /proc, cgroup files, nvidia-smi/rocm-smi/amdsmi/intel-smi
+binaries, and the PDFS_TO_EPUB_CGROUP_ROOT test override env var).
+
+Outputs: dicts/ints/strs consumed by pipeline.py, settings.py, cli.py,
+surya_worker.py, verify.py and the GUI hardware bar.
+
+Pipeline position: runs right after conda activation and before the settings
+default-resolution stage (settings precedence: CLI flag > env var >
+settings.yaml > hardware auto-detection). Used for the --detect report, the
+GPU-drift check in verify.py, and auto-detected worker counts.
+"""
 
 import logging
 import os
@@ -18,41 +33,51 @@ def detect_vram_mb() -> int:
     Returns:
         Total VRAM in megabytes, or 0 if no GPU detected.
     """
-    try:
-        # NVIDIA: query total memory via nvidia-smi
-        if shutil.which("nvidia-smi"):
+    # NVIDIA: query total memory via nvidia-smi (fall through on failure)
+    if shutil.which("nvidia-smi"):
+        try:
             out = subprocess.check_output(
                 ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
                 text=True, stderr=subprocess.DEVNULL
             )
+            # Take the first GPU's line; strip and parse the bare MB integer
             return int(out.strip().splitlines()[0].strip())
+        except Exception:
+            # Probe failed/malformed: log at debug and fall through to AMD probes
+            logger.debug("nvidia-smi probe failed, trying AMD", exc_info=True)
 
-        # AMD (ROCm): parse VRAM Total Memory from rocm-smi output
-        elif shutil.which("rocm-smi"):
+    # AMD (ROCm): parse VRAM Total Memory from rocm-smi output
+    if shutil.which("rocm-smi"):
+        try:
             out = subprocess.check_output(
                 ["rocm-smi", "--showmeminfo", "VRAM"], text=True, stderr=subprocess.DEVNULL
             )
             m = re.search(r"VRAM Total Memory \(B\):\s*(\d+)", out)
             if m:
+                # Bytes -> MiB
                 return int(int(m.group(1)) / 1048576)
+        except Exception:
+            logger.debug("rocm-smi probe failed", exc_info=True)
 
-        # AMD (amdsmi): same parsing via amdsmi
-        elif shutil.which("amdsmi"):
+    # AMD (amdsmi): same parsing via amdsmi
+    if shutil.which("amdsmi"):
+        try:
             out = subprocess.check_output(
                 ["amdsmi", "--showmeminfo"], text=True, stderr=subprocess.DEVNULL
             )
             m = re.search(r"VRAM Total Memory \(B\):\s*(\d+)", out)
             if m:
                 return int(int(m.group(1)) / 1048576)
-    except Exception:
-        logger.debug('ignored exception', exc_info=True)
-        pass
+        except Exception:
+            logger.debug("amdsmi probe failed", exc_info=True)
+    # No GPU probe succeeded: report 0 (callers treat 0 as CPU-only)
     return 0
 
 
 
 def _cgroup_root() -> Path:
     """Find the cgroup filesystem root (v1 or v2), honoring the test override."""
+    # Test override via env var; otherwise the standard mount point
     return Path(os.environ.get("PDFS_TO_EPUB_CGROUP_ROOT", "/sys/fs/cgroup"))
 
 
@@ -62,11 +87,13 @@ def _cgroup_self_path() -> str:
         with open("/proc/self/cgroup", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
+                # v2 unified hierarchy lines look like "0::/path"
                 if line.startswith("0::"):
                     return line[3:]
     except Exception:
         logger.debug('ignored exception', exc_info=True)
         pass
+    # Fallback to root cgroup if the v2 line is missing/unreadable
     return "/"
 
 
@@ -75,11 +102,14 @@ def _cgroup_v2_cpu_cores(root: Path, rel: str) -> int | None:
     try:
         with open(root / rel.lstrip("/") / "cpu.max", encoding="utf-8") as f:
             parts = f.read().split()
+        # "max" quota means no CPU limit; missing data also means unlimited
         if not parts or parts[0] == "max":
             return None
+        # Default period when the file omits it is the kernel default 100ms
         quota, period = int(parts[0]), int(parts[1]) if len(parts) > 1 else 100000
         if period <= 0:
             return None
+        # Ceil of quota/period expressed in cores; at least 1 core
         return max(1, -(-quota // period))  # ceil
     except Exception:
         logger.debug('ignored exception', exc_info=True)
@@ -91,6 +121,7 @@ def _cgroup_v2_memory_mb(root: Path, rel: str) -> int | None:
     try:
         with open(root / rel.lstrip("/") / "memory.max", encoding="utf-8") as f:
             val = f.read().strip()
+        # "max"/empty means unlimited
         if not val or val == "max":
             return None
         return int(val) // (1024 * 1024)
@@ -107,6 +138,7 @@ def _cgroup_v1_limits(root: Path) -> tuple[int | None, int | None]:
             entries = [line.strip() for line in f if line.strip()]
         for e in entries:
             fields = e.split(":")
+            # v1 lines: hierarchy:controller:path — skip v2 unified ("0") entries
             if len(fields) != 3 or fields[0] == "0":
                 continue
             _, controller, rel = fields
@@ -117,6 +149,7 @@ def _cgroup_v1_limits(root: Path) -> tuple[int | None, int | None]:
                         quota = int(f.read().strip())
                     with open(root / "cpu" / rel / "cpu.cfs_period_us") as f:
                         period = int(f.read().strip())
+                    # quota <= 0 means unlimited; require positive period too
                     if quota > 0 and period > 0:
                         cpu = max(1, -(-quota // period))
                 except Exception:
@@ -141,8 +174,10 @@ def _cgroup_limits() -> tuple[int | None, int | None]:
     """Combined cgroup-derived (cores, memory_mb) limits, v2 first then v1 fallback."""
     root = _cgroup_root()
     rel = _cgroup_self_path()
+    # Try v2 (unified hierarchy) first
     cpu = _cgroup_v2_cpu_cores(root, rel)
     mem = _cgroup_v2_memory_mb(root, rel)
+    # Fall back to v1 per-controller files for any component v2 couldn't provide
     if cpu is None or mem is None:
         v1_cpu, v1_mem = _cgroup_v1_limits(root)
         cpu = cpu if cpu is not None else v1_cpu
@@ -159,6 +194,7 @@ def detect_cpu_cores() -> int:
     """
     try:
         cpu, _ = _cgroup_limits()
+        # Cgroup limit wins over host core count
         if cpu:
             return cpu
         return os.cpu_count() or 1
@@ -176,6 +212,7 @@ def detect_ram_mb() -> int:
     """
     try:
         _, mem = _cgroup_limits()
+        # Cgroup limit wins over the host /proc/meminfo value
         if mem:
             return mem
         with open("/proc/meminfo", encoding="utf-8") as f:
@@ -215,6 +252,7 @@ def detect_gpu_vendor() -> str:
     Returns:
         GPU vendor string, or "unknown".
     """
+    # Prefer CLI probes (nvidia/amd/intel) before falling back to driver file
     if shutil.which("nvidia-smi") or shutil.which("nvcc"):
         return "nvidia"
     if shutil.which("rocm-smi") or shutil.which("rocminfo") or shutil.which("amdsmi"):
@@ -223,6 +261,7 @@ def detect_gpu_vendor() -> str:
         return "intel"
 
     try:
+        # Last resort: NVIDIA kernel driver exposes a device list file
         with open("/proc/driver/nvidia/gpu") as f:
             return f.read().strip()
     except Exception:
@@ -240,12 +279,18 @@ def detect_gpu_vendor_and_name() -> tuple[str, str]:
     """
     vendor = detect_gpu_vendor()
     try:
-        if vendor == "nvidia" and shutil.which("nvidia-smi"):
-            out = subprocess.check_output(
-                ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-                text=True, stderr=subprocess.DEVNULL
-            )
-            return ("nvidia", out.strip().strip().strip('"'))
+        if vendor == "nvidia":
+            if shutil.which("nvidia-smi"):
+                try:
+                    out = subprocess.check_output(
+                        ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+                        text=True, stderr=subprocess.DEVNULL
+                    )
+                    return ("nvidia", out.strip().strip().strip('"'))
+                except Exception:
+                    logger.debug("nvidia-smi name probe failed", exc_info=True)
+            # Vendor known (nvcc/driver present) but name unprobeable — report it.
+            return ("nvidia", "NVIDIA GPU")
         elif vendor == "amd":
             if shutil.which("rocm-smi"):
                 out = subprocess.check_output(
@@ -271,6 +316,9 @@ def detect_gpu_vendor_and_name() -> tuple[str, str]:
     except Exception:
         logger.debug('ignored exception', exc_info=True)
         pass
+    # Vendor detected but name unprobeable — report it instead of dropping to unknown.
+    if vendor in ("nvidia", "amd"):
+        return (vendor, "GPU")
     return ("unknown", "unknown")
 
 
@@ -311,9 +359,15 @@ def auto_parallel(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
         Recommended number of parallel workers.
     """
     if vram_mb is None or vram_mb == 0:
-        # No GPU: use CPU cores, capped at 4 for reasonable parallelism
-        return min(cpu_cores, 4)
+        # No GPU: CPU cores capped at 4, further scaled down on low-RAM boxes
+        n = min(cpu_cores, 4)
+        if ram_mb and ram_mb < 2048:
+            n = min(n, 1)
+        elif ram_mb and ram_mb < 8192:
+            n = min(n, 2)
+        return max(1, n)
 
+    # GPU VRAM-tier thresholds
     if vram_mb >= 16384:
         n = 8
     elif vram_mb >= 8192:

@@ -1,10 +1,21 @@
 """Shared pipeline logic for pdfs-to-epub.
 
-Both the CLI and GUI call functions from here.
-Pipeline:
-  1. OCR with surya_ocr (Surya 2.5, llama.cpp + ROCm)
-  2. Metadata injection (PDF metadata → YAML front matter)
-  3. EPUB generation (Markdown → EPUB3 via Pandoc)
+Purpose: single entry point used by both the CLI and the GUI so that OCR,
+metadata injection and EPUB generation behave identically in both front ends.
+
+Inputs : a directory of PDFs (source_dir) plus an output directory.
+Outputs: per-PDF Markdown under the output tree (preserving the source layout),
+plus EPUB files (next to the source PDF by default, or in the output folder
+when the output folder was given explicitly).
+
+Pipeline position (stage chain):
+  1. OCR with surya_ocr (Surya 2.5, llama.cpp + ROCm)  -> Markdown
+  2. Metadata injection (PDF metadata -> YAML front matter)
+  3. EPUB generation (Markdown -> EPUB3 via Pandoc)
+
+The CLI entry points are `main` (full conversion) and `cli_main` (orchestrated
+detect/list/single-PDF JSON modes). Stage chain: OcrStage, MetadataStage,
+EpubStage; OCR_ONLY_CHAIN composes only the OCR stage.
 
 Usage:
     python3 -m pdfs_to_epub.pipeline --source /path/to/pdfs --output /path/to/output
@@ -30,17 +41,22 @@ from .hardware import (
 from .json_utils import emit_json
 from .metadata import extract_pdf_meta, inject_metadata
 from .ocr import get_backend, resolve_backend_name
+from .validation import check_cpu_cores, check_dpi, check_parallel
 
+# Module-level logger; all pipeline messages go through it.
 logger = logging.getLogger(__name__)
 
 
 
 def _backend(backend=None):
     """Resolve a backend name/instance to an OCRBackend instance."""
+    # No backend given: resolve the configured default name and instantiate it.
     if backend is None:
         return get_backend(resolve_backend_name())
+    # String: treat as a backend name and instantiate.
     if isinstance(backend, str):
         return get_backend(backend)
+    # Already an instance: pass through unchanged.
     return backend
 
 
@@ -72,12 +88,12 @@ def run_pipeline(
                 "failed": <int>,
             }
     """
-    # Auto-detect parallelism from VRAM if not provided
+    # Auto-detect parallelism from VRAM if not provided (parallel == 0/unset).
     if not parallel:
         vram_mb = detect_vram_mb()
         parallel = auto_parallel(vram_mb, detect_cpu_cores(), detect_ram_mb())
 
-    # Auto-detect CPU cores if not provided
+    # Auto-detect CPU cores if not provided.
     if cpu_cores is None:
         cpu_cores = detect_cpu_cores()
 
@@ -96,6 +112,7 @@ def run_pipeline(
         if md_path_for(output_dir, source_dir, pdf).exists():
             skipped += 1
 
+    # Short-circuit: everything is already converted, nothing to do.
     if skipped == len(pdf_files):
         logger.info("All PDFs already converted. Skipping.")
         return {"total": len(pdf_files), "converted": 0, "skipped": len(pdf_files), "failed": 0}
@@ -114,6 +131,7 @@ def run_pipeline(
         else:
             result = run_full_pipeline(pdf, output_dir, parallel, dpi, cpu_cores, pipeline, explicit_output=explicit_output)
 
+        # A None result means OCR failed outright; a dict with success=False is a handled failure.
         if result is None:
             failed += 1
         elif result["success"]:
@@ -138,23 +156,28 @@ def run_pipeline(
 class StageContext:
     """Mutable carry object threaded through the stage chain."""
 
-    pdf_path: Path
-    output_dir: Path
-    parallel: int
-    dpi: int
-    cpu_cores: int
-    backend: object = None
-    progress_cb: object = None
-    md_file: Path | None = None
-    epub_file: Path | None = None
-    ocr_result: Path | None = None
-    metadata: dict | None = None
-    metadata_error: str | None = None
-    lang: str = "en"
+    pdf_path: Path          # input PDF
+    output_dir: Path        # intermediate Markdown/EPUB output root
+    parallel: int           # number of inference workers (GPU cores)
+    dpi: int                # OCR resolution
+    cpu_cores: int          # CPU cores for CPU fallback
+    backend: object = None  # OCR backend name/instance; None = resolve configured default
+    progress_cb: object = None  # optional page-progress callback
+    md_file: Path | None = None      # Markdown output path (set by _make_ctx)
+    epub_file: Path | None = None    # EPUB output path (set by _make_ctx)
+    ocr_result: Path | None = None   # set by OcrStage (the .md path)
+    metadata: dict | None = None     # set by MetadataStage
+    metadata_error: str | None = None  # set if front-matter injection failed
+    epub_error: str | None = None    # set if EPUB generation failed
+    lang: str = "en"        # front-matter language tag
 
 
 class _OcrFailed(Exception):
-    """Internal control flow: the OCR backend returned None."""
+    """Internal control flow: the OCR backend returned None.
+
+    Raised by OcrStage instead of returning a falsy marker so the chain can
+    abort cleanly; caught in run_single_pdf / run_full_pipeline.
+    """
 
 
 class OcrStage:
@@ -167,15 +190,18 @@ class OcrStage:
             "OCR: %s (DPI=%d, workers=%d, CPU cores=%d)",
             ctx.pdf_path.name, ctx.dpi, ctx.parallel, ctx.cpu_cores,
         )
+        # OCR runs into the parent of the per-PDF .md dir; keep_alive leaves the
+        # produced Markdown in place so later stages can read it.
         result = _backend(ctx.backend).run(
             ctx.pdf_path,
-            ctx.output_dir,
+            ctx.md_file.parent.parent,
             parallel=ctx.parallel,
             dpi=ctx.dpi,
             cpu_cores=ctx.cpu_cores,
             keep_alive=True,
             progress_cb=ctx.progress_cb,
         )
+        # Backend returning None means OCR failed; abort the chain via _OcrFailed.
         if result is None:
             logger.error("OCR failed for %s", ctx.pdf_path.name)
             raise _OcrFailed(ctx.pdf_path.name)
@@ -194,6 +220,7 @@ class MetadataStage:
         try:
             inject_metadata(ctx.md_file, metadata, lang=ctx.lang)
         except Exception as e:
+            # Best-effort: record the failure but keep going (conversion continues).
             logger.warning("metadata injection failed for %s: %s", ctx.pdf_path.stem, e)
             ctx.metadata_error = str(e)
         logger.info("Metadata injected: title=%s", metadata.get("title", "N/A"))
@@ -212,8 +239,9 @@ class EpubStage:
             make_epub(ctx.md_file, ctx.epub_file, use_resource_path=True, cover=cover)
             logger.info("EPUB generated: %s", ctx.epub_file.name)
         except Exception as e:
+            # Failures are logged and swallowed (conversion continues) but recorded.
+            ctx.epub_error = str(e)
             logger.warning("EPUB generation failed for %s: %s", ctx.pdf_path.stem, e)
-            # Continue anyway
 
 
 #: Stage lists by pipeline mode (mirrors the backend Strategy pattern).
@@ -225,9 +253,10 @@ def _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores,
               backend=None, progress_cb=None, source_dir=None, explicit_output=None,
               lang="en") -> StageContext:
     """Build a StageContext from the caller's args (shared by run_single_pdf / run_full_pipeline)."""
+    # Default source dir to the PDF's own directory (single-file invocations).
     source_dir = Path(source_dir) if source_dir is not None else Path(pdf_path).parent
     if explicit_output is None:
-        explicit_output = False
+        explicit_output = False  # default to non-explicit layout
     return StageContext(
         pdf_path=pdf_path,
         output_dir=output_dir,
@@ -245,6 +274,7 @@ def _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores,
 def _run_stages(ctx: StageContext, chain) -> StageContext:
     """Run a chain of stages in declared order."""
     for stage_cls in chain:
+        # Instantiate-then-call each stage in declared order.
         stage_cls()(ctx)
     return ctx
 
@@ -278,6 +308,10 @@ def run_single_pdf(
     try:
         _run_stages(ctx, OCR_ONLY_CHAIN)
     except _OcrFailed:
+        # Backend returned None during OCR; report failure to caller.
+        return None
+    except Exception as e:
+        logger.error("OCR stage failed for %s: %s", ctx.pdf_path.name, e)
         return None
     return {"success": True, "path": ctx.ocr_result}
 
@@ -307,21 +341,35 @@ def run_full_pipeline(
     """
     ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores, backend=backend, lang=lang,
                     explicit_output=explicit_output)
-    ctx.epub_file.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        # Ensure the EPUB output directory exists before the EpubStage writes.
+        ctx.epub_file.parent.mkdir(parents=True, exist_ok=True)
+    except Exception as e:
+        logger.error("Cannot create EPUB parent dir for %s: %s", ctx.pdf_path.name, e)
+        return {"success": False, "error": f"cannot create output dir: {e}"}
 
+    # "full" = OCR + metadata + EPUB; other modes stop after metadata.
     chain = FULL_CHAIN if pipeline == "full" else (OcrStage, MetadataStage)
     try:
         _run_stages(ctx, chain)
     except _OcrFailed:
         return {"success": False, "error": "OCR failed"}
+    except Exception as e:
+        logger.error("Pipeline failed for %s: %s", ctx.pdf_path.name, e)
+        return {"success": False, "error": str(e)}
 
     result = {
-        "success": True,
+        "success": ctx.epub_error is None,
         "md_file": str(ctx.md_file.relative_to(output_dir)),
         "epub_file": ctx.epub_file.name,
     }
+    # Surface metadata injection failure (if any) without failing the conversion.
     if ctx.metadata_error:
         result["metadata_error"] = ctx.metadata_error
+    # Surface EPUB failure: success flips to False so callers can tell OCR success
+    # from EPUB failure.
+    if ctx.epub_error:
+        result["epub_error"] = ctx.epub_error
     return result
 
 
@@ -354,6 +402,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pipeline", choices=("full", "ocr-only"), default="full",
                         help="full = OCR + metadata + EPUB; ocr-only = OCR only")
     args = parser.parse_args(argv)
+
+    # Validate numeric args (parallel only checked when non-zero; dpi always checked).
+    try:
+        if args.parallel:
+            args.parallel = check_parallel(args.parallel)
+        args.dpi = check_dpi(args.dpi)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 2
 
     # Validate source directory
     if not args.source.exists():
@@ -416,10 +473,12 @@ def _resolve_real(path: Path) -> Path:
     path = Path(os.path.normpath(path.expanduser()))
     parts: list[str] = []
     ancestor = path
+    # Walk up to the deepest ancestor that exists (path itself may not exist).
     while not ancestor.exists() and ancestor != ancestor.parent:
         parts.append(ancestor.name)
         ancestor = ancestor.parent
     real = ancestor.resolve()
+    # Re-append the not-yet-existing tail components.
     for part in reversed(parts):
         real = real / part
     return real
@@ -434,6 +493,7 @@ def resolve_output_dir(raw, source_dir: Path, *, explicit: bool = False) -> Path
     """
     source_dir = Path(source_dir)
     if raw is None or str(raw).strip() == "":
+        # Default: <resolved source>/output. Verify it stays inside source.
         resolved_source = source_dir.resolve()
         out = resolved_source / "output"
         if not out.is_relative_to(resolved_source):
@@ -460,13 +520,19 @@ def _is_system(path: Path) -> bool:
     path — the "src" folder marks the project root the user intends to
     write into.
     """
+    # The root "/" is refused outright (every absolute path is relative to it).
     if path == Path("/"):
         return True
     # External storage (drives mounted under /mnt) is never a safe output location.
     if path == Path("/mnt") or path.is_relative_to(Path("/mnt")):
         return True
-    if any(a.name == "src" for a in path.parents):
-        return False
+    # Workspace exception: an ancestor "src" marks a workspace tree only when the
+    # src ancestor is itself a known workspace root (~/src or /usr/local/src) —
+    # not any arbitrary "src" folder under a system directory.
+    home = Path.home()
+    for a in path.parents:
+        if a.name == "src" and (a == Path("/usr/local/src") or a.is_relative_to(home)):
+            return False
     return any(path == d or path.is_relative_to(d) for d in SYSTEM_DIRS)
 
 
@@ -474,6 +540,7 @@ def _check_inside(path: Path, root: Path, label: str) -> Path:
     """Refuse a computed path that escapes root. Returns path (absolute)."""
     path = Path(path)
     root = Path(root).resolve()
+    # Resolve both sides before comparing, so symlink/.. segments can't sneak a path out.
     if not path.resolve().is_relative_to(root):
         raise ValueError(f"{label} {path} escapes output directory {root}")
     return path
@@ -489,6 +556,8 @@ def find_pdfs(source_dir: Path) -> list[Path]:
     pdfs: list[Path] = []
     for root, dirs, files in os.walk(source_dir):
         root_path = Path(root)
+        # Remove symlinked directories from the walk list so recursion never
+        # follows links out of the source tree.
         for d in list(dirs):
             p = root_path / d
             if p.is_symlink():
@@ -507,6 +576,7 @@ def common_ancestor(paths):
     if not dirs:
         return Path.cwd()
     root = dirs[0]
+    # Shrink the root until every directory is contained in it.
     for d in dirs[1:]:
         while not d.is_relative_to(root):
             root = root.parent
@@ -516,6 +586,7 @@ def common_ancestor(paths):
 def md_path_for(output_dir: Path, source_dir: Path, pdf: Path) -> Path:
     """Return the Markdown path for a PDF: <output>/<rel_parent>/<stem>/<stem>.md."""
     rel = pdf.relative_to(source_dir)
+    # Preserve the source's relative layout under the output tree.
     path = Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.md"
     return _check_inside(path, output_dir, "markdown path")
 
@@ -530,6 +601,7 @@ def epub_path_for(pdf: Path, source_dir: Path, output_dir: Path, explicit_output
         rel = pdf.relative_to(source_dir)
         path = Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.epub"
         return _check_inside(path, output_dir, "epub path")
+    # Default: EPUB next to the source PDF.
     return pdf.parent / f"{pdf.stem}.epub"
 
 
@@ -560,6 +632,7 @@ def process_pdf(
     out_dir = output_dir / rel_path.parent
     md_file = out_dir / stem / f"{stem}.md"
     epub_file = epub_path_for(pdf, source_dir, output_dir, explicit_output)
+    # Skip check: a Markdown file already present means this PDF was converted.
     already_converted = md_file.exists()
 
     result = {
@@ -607,6 +680,7 @@ def process_pdf(
 
 def hardware_json() -> dict:
     """Return hardware detection + auto-detected defaults as a dict."""
+    # Imported lazily to keep module import light.
     from .hardware import auto_parallel, detect_hardware
 
     hw = detect_hardware()
@@ -661,6 +735,17 @@ def cli_main(argv: list[str] | None = None) -> int:
     parser.add_argument("--verbose", action="store_true", help="Print extra debug output")
     args = parser.parse_args(argv)
 
+    # Validate numeric args; 0 means "auto" and is skipped.
+    try:
+        if args.parallel:
+            args.parallel = check_parallel(args.parallel)
+        args.dpi = check_dpi(args.dpi)
+        if args.cpu_cores:
+            args.cpu_cores = check_cpu_cores(args.cpu_cores)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 2
+
     if args.detect:
         emit_json(hardware_json())
         return 0
@@ -674,6 +759,9 @@ def cli_main(argv: list[str] | None = None) -> int:
             print("Error: --source required for --list", file=sys.stderr)
             return 2
         source = args.source.resolve()
+        if not source.exists():
+            print(f"Error: source directory '{args.source}' does not exist.", file=sys.stderr)
+            return 2
         try:
             output = resolve_output_dir(args.output, source, explicit=bool(args.output))
         except ValueError as e:
@@ -689,16 +777,24 @@ def cli_main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.pdf:
+        # Single-PDF mode: needs both source and output.
         if not args.source or not args.output:
             print("Error: --pdf requires --source and --output", file=sys.stderr)
             return 2
         source = args.source.resolve()
+        if not source.exists():
+            print(f"Error: source directory '{args.source}' does not exist.", file=sys.stderr)
+            return 2
         try:
             output = resolve_output_dir(args.output, source, explicit=bool(args.explicit_output))
         except ValueError as e:
             print(f"Error: {e}", file=sys.stderr)
             return 2
         pdf = args.pdf.resolve()
+        if not pdf.is_file():
+            print(f"Error: --pdf not a file: {pdf}", file=sys.stderr)
+            return 2
+        # Auto-detect cores/parallelism when not given (0 means auto).
         cpu_cores = args.cpu_cores or detect_cpu_cores()
         parallel = args.parallel or auto_parallel(detect_vram_mb(), cpu_cores)
         try:

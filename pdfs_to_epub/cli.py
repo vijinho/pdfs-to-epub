@@ -1,9 +1,24 @@
 """pdfs-to-epub CLI — Convert PDFs to Markdown + EPUB3 books.
 
-Thin orchestration layer over pdfs_to_epub.pipeline:
+Purpose: the thin command-line orchestration layer over pdfs_to_epub.pipeline.
+It does not do OCR or EPUB assembly itself; it wires the pieces together:
   - conda activation (if surya_ocr is not already available)
   - window-pausing (sleep until midnight when outside the processing window)
   - background EPUB jobs (non-blocking, waited at the end)
+  - environment snapshot/verify/restore (lockfile-based doctor)
+  - setup/doctor report, dry-run, JSON summary output
+
+Inputs: one source folder (or a single PDF file), optional output folder,
+optional settings.yaml, plus CLI flags (--window, --parallel, --dpi, --dry-run,
+--json, --calibre, --setup, --snapshot, --verify, etc.).
+
+Outputs: organized Markdown files under the output dir, EPUBs saved next to the
+source PDF (default) or in the explicit output dir, a .progress.json resume file
+in the output dir, and a human-readable (or --json machine-readable) summary.
+
+Pipeline position: this is the entry point (`pdfs-to-epub` console script) that
+calls pipeline.process_pdf (OCR + metadata injection) and epub_jobs for EPUB
+builds; it sits above pipeline/ and below the console-script wrapper.
 
 Usage:
     pdfs-to-epub [options] <source_dir> [output_dir]
@@ -24,6 +39,12 @@ from pathlib import Path
 
 from .cover import cover_image
 from .epub_jobs import EpubJobTracker, make_epub_job
+from .validation import (
+    check_dpi,
+    check_lang,
+    check_parallel,
+    resolve_existing_file,
+)
 from .window_hours import in_window, seconds_until_open, settings_bounds
 
 logger = logging.getLogger(__name__)
@@ -32,7 +53,7 @@ CONDA_ENV = "surya"
 
 # Window name → end hour (exclusive). All windows start at midnight.
 WINDOWS = {
-    "default": 7,    # 00:00–06:59
+    "default": 7,    # 00:00–07:00 (exclusive end)
     "off": 24,       # no pause
     "none": 24,
 }
@@ -44,6 +65,7 @@ def _version() -> str:
         from importlib.metadata import version
         return version("pdfs-to-epub")
     except Exception:
+        # Not installed as a dist (e.g. running from a checkout) — fall through to git.
         logger.debug("importlib.metadata version failed", exc_info=True)
     try:
         out = subprocess.check_output(
@@ -53,6 +75,7 @@ def _version() -> str:
         if out:
             return out
     except Exception:
+        # git unavailable or not a repo — fall through to the fallback string.
         logger.debug("git describe failed", exc_info=True)
     return "unknown"
 
@@ -63,16 +86,20 @@ def _activate_conda() -> None:
     from .surya_worker import surya_ocr_path
 
     if os.environ.get("CONDA_DEFAULT_ENV") == CONDA_ENV:
+        # Already inside the surya env — no activation needed.
         return
     if surya_ocr_path():
+        # surya_ocr resolves from the current environment — nothing to do.
         return
     print(f"Not in conda env '{CONDA_ENV}' — attempting to activate…", file=sys.stderr)
     if ensure_surya_env():
         print(f"Activated conda env '{CONDA_ENV}'.", file=sys.stderr)
     else:
+        # Activation failed — continue anyway; the warning below flags the likely OCR failure.
         print("WARNING: could not activate conda env — continuing anyway.", file=sys.stderr)
         print(f"         Activate the env manually: conda activate {CONDA_ENV}", file=sys.stderr)
     if not surya_ocr_path():
+        # Final check: warn loudly because OCR will almost certainly fail.
         print("WARNING: surya_ocr not found — OCR will likely fail.", file=sys.stderr)
 
 
@@ -88,6 +115,7 @@ def _setup_report() -> dict:
         dj = hardware_json()
         hw = {"cores": dj["cores"], "ram_mb": dj["ram_mb"], "vram_mb": dj["vram_mb"], "gpu": dj["gpu_name"]}
     except Exception:
+        # Hardware probe is best-effort — report proceeds without CPU/GPU details.
         logger.debug("hardware probe failed", exc_info=True)
 
     tools = []
@@ -116,6 +144,7 @@ def _setup_report() -> dict:
         import pypdfium2  # noqa: F401
         tools.append({"tool": "pypdfium2", "required": False, "status": "ok", "path": None, "hint": ""})
     except ImportError:
+        # Optional rasterizer missing — record as optional-missing with an install hint.
         tools.append({"tool": "pypdfium2", "required": False, "status": "missing", "path": None, "hint": "pip install pypdfium2"})
     _check("llama-server", False, "Install llama.cpp (ROCm) — see SURYA-UPGRADE.md Step 2")
 
@@ -133,6 +162,7 @@ def _print_setup_report(report: dict) -> None:
     print(f"Platform:  {report['platform']}")
     print(f"Python:    {report['python']}")
     if report.get("cores"):
+        # Only print the hardware line when the probe succeeded.
         print(f"Hardware:  {report['cores']} cores, {report['ram_mb']} MB RAM, {report.get('gpu') or 'no GPU'} ({report.get('vram_mb') or 0} MB VRAM)")
     print()
     print(f"{'Tool':<16}{'Status':<10}{'Hint'}")
@@ -148,9 +178,11 @@ def _window_bounds(args_window: str, settings: dict) -> tuple[str, int, int | No
     running_hours, honor settings.start_hour/stop_hour instead of no window.
     """
     if args_window != "off":
+        # Explicit CLI window wins over settings — map to end hour, no settings start.
         return args_window, WINDOWS[args_window], None
     sb = settings_bounds(settings)
     if sb is not None:
+        # CLI left default but settings define a window — honor them.
         start, stop = sb
         return "settings", stop, start
     return args_window, WINDOWS[args_window], None
@@ -160,10 +192,12 @@ def _wait_for_window(window_end_hour: int, dry_run: bool, count: int, total: int
                      start_hour: int | None = None) -> None:
     """Sleep until the processing window opens if the current time is outside it."""
     if dry_run:
+        # Dry runs must never block — return immediately.
         return
     start = start_hour if start_hour is not None else 0
     now = datetime.now()
     if in_window(start, window_end_hour, now):
+        # Already inside the window — no sleep needed.
         return
     wait_secs: int | None = seconds_until_open(start, window_end_hour, now)
     if wait_secs is None:  # unreachable in practice — guard, keep never-None
@@ -172,7 +206,7 @@ def _wait_for_window(window_end_hour: int, dry_run: bool, count: int, total: int
     print(f"  [PAUSE] Converted {count} file(s) this window.")
     print(f"          {remaining} PDF(s) remaining in queue.")
     if start_hour is None:
-        print(f"          Outside processing window (00:00–{window_end_hour - 1:02d}:59). Sleeping {wait_secs // 3600}h {(wait_secs % 3600) // 60}m…")
+        print(f"          Outside processing window (00:00–{window_end_hour:02d}:00). Sleeping {wait_secs // 3600}h {(wait_secs % 3600) // 60}m…")
     else:
         print(f"          Outside processing window ({start_hour:02d}:00–{window_end_hour:02d}:00). Sleeping {wait_secs // 3600}h {(wait_secs % 3600) // 60}m…")
     _interruptible_sleep(wait_secs)
@@ -197,6 +231,7 @@ def _interruptible_sleep(wait_secs: int) -> None:
             time.sleep(step)
             remaining -= step
     finally:
+        # Restore original handlers so the loop can exit cleanly and Ctrl-C works normally afterwards.
         signal.signal(signal.SIGINT, old_int)
         signal.signal(signal.SIGTERM, old_term)
 
@@ -218,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("output_dir", type=Path, nargs="?", default=None,
                         help="Folder for Markdown files (default: <source>/output)")
     parser.add_argument("--window", choices=sorted(WINDOWS), default="off",
-                        help="Processing window: off (no pause, default), default (00:00–06:59)")
+                        help="Processing window: off (no pause, default), default (00:00–07:00)")
     parser.add_argument("--parallel", type=int, default=None,
                         help="SURYA_INFERENCE_PARALLEL (default: auto-detected)")
     parser.add_argument("--dpi", type=int, default=None,
@@ -243,17 +278,39 @@ def main(argv: list[str] | None = None) -> int:
                         help="Path to environment.lock (default: <repo root>/environment.lock)")
     args = parser.parse_args(argv)
 
+    # Validate every user-specified option value that reaches the pipeline/subprocess
+    try:
+        if args.parallel is not None:
+            args.parallel = check_parallel(args.parallel)
+        if args.dpi is not None:
+            args.dpi = check_dpi(args.dpi)
+        if args.lang:
+            args.lang = check_lang(args.lang)
+        if args.settings is not None:
+            args.settings = resolve_existing_file(args.settings, "settings")
+        if args.lock is not None and not args.snapshot:
+            args.lock = resolve_existing_file(args.lock, "lock")
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 2
+
+    # Reset the stop flag per invocation — _stop_requested is module-global state.
+    global _stop_requested
+    _stop_requested = False
+
     if args.version:
         print(f"pdfs-to-epub {_version()}")
         return 0
 
     if args.setup:
+        # Environment doctor: JSON for machines, human report otherwise.
         report = _setup_report()
         if args.json:
             from .json_utils import emit_json
             emit_json(report)
         else:
             _print_setup_report(report)
+        # Exit codes: 1 if anything required is missing, else 2 for optional-only, else 0.
         required_missing = any(t["required"] and t["status"] != "ok" for t in report["tools"])
         optional_missing = any(not t["required"] and t["status"] != "ok" for t in report["tools"])
         if required_missing:
@@ -263,6 +320,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.snapshot or args.verify or args.verify_restore:
+        # Lockfile tools (snapshot/verify/restore) — all bail out before the conversion work.
         from .verify import (
             LOCKFILE_NAME,
             load_lock,
@@ -279,6 +337,7 @@ def main(argv: list[str] | None = None) -> int:
                 data = probe_environment()
                 write_lock(lock_path, data)
             except Exception as e:
+                # Snapshot is best-effort — report failure and exit 2.
                 print(f"Error: could not snapshot environment: {e}", file=sys.stderr)
                 return 2
             print(f"Snapshot recorded: {lock_path}")
@@ -296,8 +355,10 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 output = load_settings(settings_file=args.settings).get("output_dir")
             except Exception:
+                # Settings load is best-effort — refuse-mid-run check simply falls back to None.
                 output = None
             if output:
+                # Refuse to print restore commands while a conversion is in progress — they would be misleading.
                 mid = mid_run_check(Path(output))
                 if mid:
                     print(f"Error: conversion appears in progress in {mid['output_dir']} ({mid['pending']} pending) — refusing to print restore commands.", file=sys.stderr)
@@ -314,9 +375,11 @@ def main(argv: list[str] | None = None) -> int:
             print("Environment matches lockfile.")
             return 0
         print(f"Environment drift ({result['status']}): {len(result['mismatches'])} mismatch(es)")
+        # Exit 1 for required drift, 2 for optional-only drift.
         return 1 if result["status"] == "drift" else 2
 
     if args.source_dir is None:
+        # No source given — print help and exit cleanly.
         parser.print_help()
         return 0
 
@@ -329,7 +392,7 @@ def main(argv: list[str] | None = None) -> int:
     from .cleanup import delete_intermediate_markdown
     from .json_utils import emit_json
     from .pipeline import epub_path_for, find_pdfs, md_path_for, process_pdf
-    from .progress import load_progress, set_status
+    from .progress import load_progress, progress_corrupt, set_status, stale_done_keys
     from .settings import resolve_context
 
     # Resolve source directory (must exist before the facade can resolve the output).
@@ -356,6 +419,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             overrides["parallel"] = int(env_parallel)
         except ValueError:
+            # Ignore a malformed env var — warn and fall back to auto-detect.
             print(f"Warning: ignoring invalid SURYA_INFERENCE_PARALLEL={env_parallel!r} — using auto", file=sys.stderr)
     if args.dpi is not None:
         overrides["dpi"] = args.dpi
@@ -383,6 +447,7 @@ def main(argv: list[str] | None = None) -> int:
     if backend_name == "surya":
         _activate_conda()
     elif not backend.is_available():
+        # Non-surya backend missing — warn but continue (backend may be usable another way).
         print(f"WARNING: OCR backend '{backend_name}' is not available — OCR will likely fail.", file=sys.stderr)
 
     cores = ctx["cores"]
@@ -404,6 +469,7 @@ def main(argv: list[str] | None = None) -> int:
             os.environ[var] = str(cores)
 
     if not args.dry_run:
+        # Create the output tree only when actually converting — dry-run touches nothing.
         output.mkdir(parents=True, exist_ok=True)
     window_name, window_end_hour, settings_start = _window_bounds(args.window, settings)
 
@@ -417,7 +483,7 @@ def main(argv: list[str] | None = None) -> int:
     if not explicit_output:
         _print("EPUBs:   same folder as source PDF (default)")
     if settings_start is None:
-        _print(f"Window:  {window_name} (00:00–{window_end_hour - 1:02d}:59)")
+        _print(f"Window:  {window_name} (00:00–{window_end_hour:02d}:00)")
     else:
         _print(f"Window:  settings ({settings_start:02d}:00–{window_end_hour:02d}:00)")
     _print()
@@ -425,10 +491,23 @@ def main(argv: list[str] | None = None) -> int:
     # Main processing loop
     pdfs = find_pdfs(source)
     if single_pdf is not None:
+        # Single-file invocation — restrict to that exact PDF.
         pdfs = [p for p in pdfs if p == single_pdf]
     total = len(pdfs)
-    progress = load_progress(output)
-    already = sum(1 for p in pdfs if md_path_for(output, source, p).exists())
+    if progress_corrupt(output):
+        # Corrupt progress file — treat everything as untracked rather than crash.
+        _print("WARNING: .progress.json is corrupt — treating all PDFs as untracked.")
+        progress = {}
+    else:
+        progress = load_progress(output)
+        stale = stale_done_keys(output, progress)
+        if stale:
+            # Done-marked but without a finished_at — treat as untracked.
+            _print(f"WARNING: {len(stale)} done-marked PDF(s) lack a finished_at — treating as untracked.")
+            for k in stale:
+                progress.pop(k, None)
+    # Count already-converted PDFs (non-empty Markdown file = treated as converted).
+    already = sum(1 for p in pdfs if (_m := md_path_for(output, source, p)).exists() and _m.stat().st_size > 0)
 
     _print("=== Phase 1: Converting PDFs to Markdown (OCR) ===")
     _print()
@@ -442,13 +521,16 @@ def main(argv: list[str] | None = None) -> int:
     total_converted = 0
     epub_tracker = EpubJobTracker(kill_on_timeout=True)
     tracked_epubs: dict[str, Path] = {}
+    rel_to_pdf: dict[str, Path] = {}
     per_pdf: list[dict] = []
     failures: list[dict] = []
     generated_markdowns: list[Path] = []
 
     for pdf in pdfs:
+        rel_to_pdf[str(pdf.relative_to(source))] = pdf
         _wait_for_window(window_end_hour, args.dry_run, window_count, total, skipped, settings_start)
         if _stop_requested:
+            # User hit Ctrl-C during the window wait — exit the loop.
             _print("\nInterrupted — exiting.")
             break
 
@@ -456,10 +538,12 @@ def main(argv: list[str] | None = None) -> int:
         # fall back to the Markdown-existence check for untracked PDFs
         key = str(pdf)
         status = progress.get(key)
-        md_exists = md_path_for(output, source, pdf).exists()
+        md_p = md_path_for(output, source, pdf)
+        md_exists = md_p.exists() and md_p.stat().st_size > 0
         epub_file_early = epub_path_for(pdf, source, output, explicit_output)
         epub_ok = epub_file_early.exists() and epub_file_early.stat().st_size > 0
         if status == "done" and md_exists and epub_ok:
+            # Fully done already — skip this PDF.
             skipped += 1
             per_pdf.append({"pdf": str(pdf.relative_to(source)), "status": "skipped"})
             _print()
@@ -488,7 +572,8 @@ def main(argv: list[str] | None = None) -> int:
         # Done-marked but the deliverable is gone (stale progress file) — fall
         # through and re-run; process_pdf re-checks Markdown existence too.
 
-        set_status(output, key, "pending")
+        if not args.dry_run:
+            set_status(output, key, "pending")
         result = process_pdf(
             pdf, source, output,
             parallel, dpi, cores,
@@ -507,6 +592,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if status == "dry-run":
             if result["already_converted"]:
+                # Dry run over an already-converted PDF — count as skipped.
                 skipped += 1
                 per_pdf.append({"pdf": rel_path, "status": "skipped"})
                 _print(f"  [DRY-RUN] would skip (already converted) and generate EPUB: {Path(epub_file).name}")
@@ -520,8 +606,10 @@ def main(argv: list[str] | None = None) -> int:
 
         if status == "skipped":
             epub_file_path = Path(epub_file)
-            epub_ok_skip = epub_file_path.exists() and epub_file_path.stat().st_size > 0
+            md_ok_skip = md_path_for(output, source, pdf).exists() and md_path_for(output, source, pdf).stat().st_size > 0
+            epub_ok_skip = epub_file_path.exists() and epub_file_path.stat().st_size > 0 and md_ok_skip
             if epub_ok_skip:
+                # Fully done — count as skipped and record EPUB for the Calibre pass.
                 skipped += 1
                 set_status(output, key, "done")
                 per_pdf.append({"pdf": rel_path, "status": "skipped"})
@@ -543,6 +631,7 @@ def main(argv: list[str] | None = None) -> int:
             continue
 
         if status == "failed":
+            # OCR failed — record failure and move on; no EPUB is produced.
             set_status(output, key, "failed")
             per_pdf.append({"pdf": rel_path, "status": "failed"})
             failures.append({"pdf": rel_path, "error": result.get("error", "OCR failed")})
@@ -565,23 +654,63 @@ def main(argv: list[str] | None = None) -> int:
     _print("━" * 64)
     _print()
     epub_failures = 0
+    epub_status: dict[str, str] = {}
+    epub_failure_msgs: dict[str, str] = {}
     if args.dry_run:
         _print("Dry run — no EPUB generation.")
     else:
         _print("Waiting for EPUB generation (up to 3 hours)…")
         epub_tracker_results = epub_tracker.wait_all()
         for rel, rc in epub_tracker_results:
-            if rc != 0:
+            if rc == 0:
+                epub_status[rel] = "built"
+            else:
                 epub_failures += 1
-                failures.append({"pdf": rel, "error": f"epub failed (exit {rc})"})
+                epub_failure_msgs[rel] = f"epub failed (exit {rc})"
+                epub_status[rel] = "failed"
+
+        # B7: requeue failed EPUB jobs with exponential backoff instead of leaving
+        # them unbuilt. Bounded (3 attempts, 10s/20s/40s) and best-effort.
+        if epub_failure_msgs:
+            for rel in list(epub_failure_msgs):
+                if args.dry_run:
+                    continue
+                pdf = rel_to_pdf.get(rel)
+                md_file = md_path_for(output, source, pdf) if pdf is not None else None
+                epub_file = tracked_epubs.get(rel)
+                if pdf is None or epub_file is None or not md_file.exists():
+                    # Cannot rebuild (missing input or paths) — keep the failure.
+                    continue
+                retried = False
+                for attempt in range(1, 4):
+                    backoff = 10 * (2 ** (attempt - 1))
+                    _print(f"  [EPUB-RETRY] {rel} (attempt {attempt}/3) — backing off {backoff}s")
+                    time.sleep(backoff)
+                    sub = EpubJobTracker(kill_on_timeout=True)
+                    sub.add(_make_epub_bg(md_file, epub_file, strict_epub,
+                                          cover=cover_image(pdf, md_file.parent)), rel)
+                    outcomes = sub.wait_all()
+                    if outcomes and outcomes[0][1] == 0:
+                        _print(f"  [EPUB-RETRY ✓] {rel}")
+                        epub_failure_msgs.pop(rel, None)
+                        epub_status[rel] = "built"
+                        retried = True
+                        break
+                if not retried:
+                    _print(f"  [EPUB-RETRY ✗] {rel} (still failing after 3 attempts)")
+            epub_failures = len(epub_failure_msgs)
+            for rel, msg in epub_failure_msgs.items():
+                failures.append({"pdf": rel, "error": msg})
         if epub_failures:
             print(f"WARNING: {epub_failures} EPUB job(s) failed.", file=sys.stderr)
 
         # C3: push finished EPUBs into the Calibre library
         if calibre and not args.dry_run:
             from .calibre import push_to_library
+            # Final outcomes from the post-retry epub_status map.
+            final_rc = {rel: (0 if st == "built" else 1) for rel, st in epub_status.items()}
             pushed = 0
-            for rel, rc in epub_tracker_results:
+            for rel, rc in final_rc.items():
                 if rc != 0:
                     continue
                 epub_path = tracked_epubs.get(rel)
@@ -627,13 +756,34 @@ def main(argv: list[str] | None = None) -> int:
             "failed": len(failures),
             "epub_failures": epub_failures,
             "window_count": window_count,
-            "per_pdf": per_pdf,
+            "per_pdf": _per_pdf_with_epub(per_pdf, epub_status, epub_failure_msgs),
             "failures": failures,
         })
 
     # Exit 1 when any OCR/EPUB step failed — callers (CI, piped consumers)
     # must not read a failure-laden run as success.
     return 1 if (failures or epub_failures) else 0
+
+
+def _per_pdf_with_epub(per_pdf: list[dict], epub_status: dict, epub_failures: dict) -> list[dict]:
+    """Attach a per-file EPUB outcome to each per_pdf entry."""
+    out = []
+    for entry in per_pdf:
+        rel = entry.get("pdf")
+        status = entry.get("status")
+        if status == "dry-run" or status == "pending":
+            epub = "pending"
+        elif status == "skipped":
+            epub = "skipped"
+        elif status == "failed":
+            epub = "skipped"  # OCR never completed; no EPUB outcome
+        elif status == "epub-rebuilt":
+            # EPUB-REBUILD files get the same outcome mapping as converted files.
+            epub = epub_status.get(rel, "failed" if rel in epub_failures else "built")
+        else:
+            epub = epub_status.get(rel, "failed" if rel in epub_failures else "built")
+        out.append({**entry, "epub": epub})
+    return out
 
 
 if __name__ == "__main__":

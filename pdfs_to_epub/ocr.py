@@ -1,5 +1,26 @@
 """OCR backend abstraction — pipeline talks to an OCRBackend, never to a vendor engine.
 
+Purpose:
+    Single seam between the pdfs-to-epub pipeline, CLI, and GUI on one side, and
+    concrete OCR engines (Surya by default, EasyOCR as an optional fallback) on the
+    other. Callers resolve a backend name once and pass it through; no surya-specific
+    imports live outside the backend modules.
+
+Inputs:
+    ``register_backend`` instances (SuryaBackend / EasyOcrBackend), a backend name
+    (settings file > default "surya", with legacy aliases), and a ``run`` call with
+    a PDF path plus output dir / parallel / dpi / cpu_cores / keep_alive / progress_cb.
+
+Outputs:
+    ``run()`` returns the Markdown path on success, or ``None`` on failure.
+    ``available_backends`` / ``get_backend`` / ``resolve_backend_name`` return
+    names and backend objects; ``register_backend`` returns the same instance.
+
+Pipeline position:
+    OCR is the stage that turns the source PDF into Markdown for the downstream
+    structure/review pipeline. This module selects and exposes the backend; nothing
+    here parses, cleans, or converts content.
+
 Adding a new engine means:
   1. Write a ``SuryaBackend``-style class in a ``<name>_backend.py`` module (or in
      ``ocr.py``) with the same interface.
@@ -51,13 +72,13 @@ _ALIASES: dict[str, str] = {"marker": "surya"}
 
 def register_backend(backend: OCRBackend) -> OCRBackend:
     """Register a backend instance. Idempotent; overwrites by name."""
-    _BACKENDS[backend.name] = backend
+    _BACKENDS[backend.name] = backend  # keyed by backend.name so lookups match by canonical name
     return backend
 
 
 def available_backends() -> list[str]:
     """Names of all registered backends."""
-    _ensure_default_backends()
+    _ensure_default_backends()  # populate registry before listing, even on first call
     return sorted(_BACKENDS)
 
 
@@ -68,13 +89,14 @@ def get_backend(name: str | None = None) -> OCRBackend:
         ValueError: if the name is not registered — list available via
             ``available_backends()``.
     """
-    _ensure_default_backends()
-    key = name or "surya"
+    _ensure_default_backends()  # lazy-register defaults so get_backend works before any explicit registration
+    key = name or "surya"  # fall back to the default backend when no name is given
     # Legacy alias: pre-rename backend name "marker" -> "surya"
     key = _ALIASES.get(key, key)
     try:
         return _BACKENDS[key]
     except KeyError:
+        # Surface a helpful error listing valid names rather than a bare KeyError
         raise ValueError(
             f"unknown OCR backend: {key!r} (available: {', '.join(available_backends())})"
         ) from None
@@ -85,6 +107,7 @@ def resolve_backend_name(settings: dict | None = None) -> str:
     if settings:
         name = settings.get("ocr_backend")
         if name:
+            # Normalize via alias map so legacy names resolve to their canonical equivalents
             return _ALIASES.get(str(name), str(name))
     return "surya"
 
@@ -92,7 +115,14 @@ def resolve_backend_name(settings: dict | None = None) -> str:
 def _ensure_default_backends() -> None:
     """Register built-in backends on first use (lazy import keeps surya_worker.py off the import path)."""
     if _BACKENDS:
-        return
+        return  # already initialized — no re-import or re-registration
     from .surya_worker import SuryaBackend
 
     register_backend(SuryaBackend())
+    try:
+        from .easyocr_worker import EasyOcrBackend
+
+        register_backend(EasyOcrBackend())
+    except Exception:
+        # EasyOCR is optional: a missing/unimportable worker must not break the Surya-only path
+        pass

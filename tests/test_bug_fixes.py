@@ -60,6 +60,8 @@ def test_cli_epub_rebuild_when_md_exists_epub_missing(monkeypatch, tmp_path, cap
     assert data["skipped"] == 0
     assert data["converted"] == 1  # EPUB rebuilt
     assert data["per_pdf"][0]["status"] == "epub-rebuilt"
+    # Per-file epub outcome present for rebuild files too.
+    assert data["per_pdf"][0]["epub"] in ("built", "failed", "skipped", "pending")
 
 
 def test_cli_skips_when_md_and_epub_exist(monkeypatch, tmp_path, capsys):

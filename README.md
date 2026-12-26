@@ -19,6 +19,8 @@ Under the hood, `pdfs-to-epub.sh` (Bash) and `pdfs-to-epub-gui.py` (PySide6) sha
 
 ## How it stacks up
 
+**Where this project sits:** the only tool that combines **Surya 2.5 + AMD GPU + batch-first workflow + dual output**. `epubOCR` is the closest in spirit (fidelity-first, confidence-aware) but is single-book and on the older Surya 2. `pdf-craft` is the most feature-rich (translation, 6.8k stars) but requires NVIDIA or a paid API. `pdf2epub3` is the best fit for born-digital PDFs, though it falls back to Tesseract for scans.
+
 | | **pdfs-to-epub** | [epubOCR](https://github.com/rivaborn/epubOCR) | [pdf-craft](https://github.com/oomol-lab/pdf-craft) | [pdf2epub3](https://github.com/girisandeep/pdf2epub) | [pdf2epub](https://github.com/jfensign/pdf2epub) |
 |---|---|---|---|---|---|
 | **OCR engine** | Surya 2.5 (VLM) | Surya 2 (VLM) + pluggable | DeepSeek OCR / Unlimited OCR | PyMuPDF (born-digital) + Tesseract/RapidOCR (scans) | Docling + OCRmyPDF |
@@ -34,9 +36,6 @@ Under the hood, `pdfs-to-epub.sh` (Bash) and `pdfs-to-epub-gui.py` (PySide6) sha
 | **Quality report** | ✅ Per-block confidence | ✅ Confidence → facsimile fallback | ❌ | ❌ | ✅ EPUBCheck gate |
 | **Translation** | ❌ | ❌ | ✅ | ❌ | ❌ |
 | **GUI** | ✅ PySide6 | ❌ | ❌ | ❌ | ❌ |
-| **License** | MIT | unknown | unknown | AGPL-3.0 | unknown |
-
-**Where this project sits:** the only tool that combines **Surya 2.5 + AMD GPU + batch-first workflow + dual output**. `epubOCR` is the closest in spirit (fidelity-first, confidence-aware) but is single-book and on the older Surya 2. `pdf-craft` is the most feature-rich (translation, 6.8k stars) but requires NVIDIA or a paid API. `pdf2epub3` is the best fit for born-digital PDFs, though it falls back to Tesseract for scans.
 
 ## What you get
 

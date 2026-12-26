@@ -18,7 +18,7 @@ changes.
 **Pushing is the end-user's job.** Agent shells have no push credentials (SSH `Permission denied`, no network to the remote) — commits stay local. See Boundaries.
 
 
-1. **Before every change:** `git add <files you changed> && git commit -m "checkpoint: before <change>"` — never `git add -A` (sweeps in untracked artifacts).
+1. **Before every change:** `git add <files you changed> && git commit -m "checkpoint: before <change>"` — never `git add -A` (sweeps in untracked artifacts). New files (modules, workflows, edits to untracked files) are staged by name in this same commit — a new file is never left untracked for the next commit; staged untracked ≠ committed, but nothing new may be left dangling.
 2. **After successful verification:** commit on `main` (`fix:`, `feat:`, `docs:`, `chore:`; reserve `checkpoint:` for pre-change checkpoints and `stable:` for verified releases tagged on `main`).
 3. **Docs check before committing** — verify every `docs/*.md` and top-level doc (`README.md`, `CONTRIBUTING.md`) matches the change (see `Design reference` → docs rule); update stale docs in the same commit.
 4. **Update `CHANGELOG.md`** — add entries to `## Unreleased` as you work.
@@ -32,14 +32,14 @@ changes.
 
 Every item in `docs/roadmap.md` carries a difficulty tag `(x/10)` after the number — `- [ ] 3. (5/10) <title>`, 10 = hardest. Estimate at add time, update on material scope change (1 module + test → 1–3; module + integration points → 4–6; multi-module restructure → 7–8; GPU/conda stack or external protocol → 8–10). Out-of-scope items (F) are tagged too — informational.
 
-When a commit addresses a roadmap item, **tick its box (`- [x]`) and remove the item from `docs/roadmap.md` in the same commit** — the done history lives in `CHANGELOG.md` (e.g. `fix: ...` entries). Note partial scope in the commit/CHANGELOG entry instead of the roadmap (e.g. "CLI report only; --fix pending"). Do not leave an implemented item unchecked; do not tick an item only partially done without flagging the gap in the box line.
+When a commit addresses a roadmap item, **tick its box (`- [x]`) and keep the item in `docs/roadmap.md` as the done history** — the matching `feat:`/`fix:` line goes in `CHANGELOG.md` at commit time. Note partial scope in the commit/CHANGELOG entry instead of the roadmap (e.g. "CLI report only; --fix pending"). Do not leave an implemented item unchecked; do not tick an item only partially done without flagging the gap in the box line.
 
 ## Conventions
 
 - **Repeated code blocks live in a shared library.** Never copy-paste the same logic into two files. Production reuse → a module in `pdfs_to_epub/` (e.g. `text_utils.py`, `epub_jobs.py`, `hardware.py`); test reuse → `tests/helpers.py` (shared fixtures: `touch_pdf`, `layout`, `write_md`, `settings_file`, `fake_hw`, `no_conda`/`no_epubs`/`no_gui_epubs`, `load_gui_module()` + `qapp()`). If two files reach for the same block, that block is a candidate for the library in the same commit.
 - **Every function and class carries a docstring** — top-level and nested; one line is fine; says *what* and, where the *why* isn't obvious, *why*. No empty docstrings. `ruff` does not check this; it is a review rule.
 - **Parallel processing.** `--parallel` is the inference-worker count inside surya_ocr (Surya 2.5), not cross-PDF parallelism — PDFs are processed serially by design (OCR is GPU-bound). Never add a cross-PDF `--parallel`; if needed, add a separate `--jobs` flag.
-- **Comments** document why, not what. Every working block of code committed must carry a docstring or comment; otherwise the commit is not complete.
+- **New/modified code blocks are fully commented and tested before commit.** Every new or modified block (function, class, module-level statement, shell stanza) carries a docstring/comment explaining why where the why is non-obvious, and has a real test that pins its behavior (or a named stub). A commit that adds or changes logic without a corresponding test, comment, or stub is not complete — no exceptions for "small" changes. Existing functions touched must stay docstring-complete; a modified function that loses its docstring is regressed code.
 - `CONDA_DEFAULT_ENV` is read-only (detect the active env).
 
 ## Tests
@@ -84,8 +84,8 @@ When blocked by a repeating condition (same error recurring, infinite loop, same
 ## Bug handling (BUGS.md)
 
 - `BUGS.md` is tracked in git — commit it normally. The durable record of fixed bugs is `CHANGELOG.md` (bug-fix entries) — never duplicate a fix in both.
-- Bugs are tracked one entry per bug (B1, B2, ...), unique number, grouped by severity (Critical/High/Medium/Low). Each item carries a `(N/10)` difficulty tag, `Repro:` / `Expected vs actual:` one-liners, and a `Decision (YYYY-MM-DD): ...` line.
-- When you find a bug: record it in BUGS.md (file, symptom, root cause) first — do not fix silently. When you fix it: remove the item in the same commit, add the matching `fix: ...` line under `## Unreleased` in `CHANGELOG.md`.
+- Bugs are tracked one entry per bug (B1, B2, ...), unique number, grouped by severity (Critical/High/Medium/Low). Each item carries a checkbox (`- [ ]` open / `- [x]` fixed-in-tree), a `(N/10)` difficulty tag, `Repro:` / `Expected vs actual:` one-liners, and a `Decision (YYYY-MM-DD): ...` line. Same checkbox discipline as `docs/roadmap.md`.
+- When you find a bug: record it in BUGS.md (file, symptom, root cause) first — do not fix silently. When you fix it: tick the box and keep the item in BUGS.md as the done history, add the matching `fix: ...` line under `## Unreleased` in `CHANGELOG.md` at commit time.
 - Non-fatal issues (e.g. epubcheck warnings) go under "Not bugs" or as a Medium entry — do not mark them fixed.
 - Boundary with `docs/roadmap.md`: BUGS.md = confirmed defects (severity sections, B-numbers). roadmap.md = improvements with no confirmed defect (theme sections). A roadmap item that fixes an existing bug cross-references the B-number and never re-lists the defect. An item that is really a confirmed defect belongs in BUGS.md, not roadmap.md.
 

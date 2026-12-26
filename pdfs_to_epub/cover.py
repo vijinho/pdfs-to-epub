@@ -1,45 +1,63 @@
 """Cover image extraction (B3) — render the first page via pypdfium2.
 
-No PIL/numpy dependency: the rendered bitmap is written directly as a PNG
-(scanline filter 0 + zlib compression), with BGR→RGB channel swap.
+Purpose: render the first page of a source PDF to a PNG cover image with no
+PIL/numpy dependency. The rendered bitmap is written directly as a PNG
+(scanline filter 0 + zlib compression), with a BGR→RGB channel swap.
+
+Inputs: a PDF path, an output directory, and a DPI (default 150).
+Output: a Path to the generated ``cover-<stem>.png`` inside ``out_dir``,
+or ``None`` if rendering fails (missing PDF, open/render error, zero pages,
+or unexpected channel count). Never raises.
+
+Pipeline position: cover extraction stage of the PDF→EPUB pipeline. Runs
+before assembly so the cover PNG can be embedded in the EPUB package;
+downstream steps treat ``None`` as "no cover" and proceed without one.
 """
 
+import logging
 import struct
 import zlib
 from pathlib import Path
 
 import pypdfium2 as pdfium
 
+logger = logging.getLogger(__name__)
+
 
 def _write_png(path: Path, bgr: bytes, width: int, height: int, stride: int | None = None) -> None:
     """Write raw BGR bitmap data as a PNG file (filter type 0, zlib)."""
+    # Default stride to exactly width*3 (no padding) when the caller omits it.
     stride = stride or width * 3
-    # Swap B and R channels per pixel (BGR → RGB)
+    # Swap B and R channels per pixel (BGR → RGB); allocate the output buffer up front.
     out = bytearray(height * width * 3)
     o = 0
     for y in range(height):
         row_start = y * stride
         row_end = row_start + width * 3
         for i in range(row_start, row_end, 3):
-            out[o] = bgr[i + 2]
-            out[o + 1] = bgr[i + 1]
-            out[o + 2] = bgr[i]
+            out[o] = bgr[i + 2]      # red (top byte of BGR) -> R
+            out[o + 1] = bgr[i + 1]  # green passes through unchanged
+            out[o + 2] = bgr[i]      # blue (bottom byte of BGR) -> B
             o += 3
 
+    # Prefix each scanline with filter byte 0 ("None") — required by the PNG spec.
     raw = bytearray()
     for y in range(height):
         raw.append(0)
         raw.extend(out[y * width * 3:(y + 1) * width * 3])
 
+    # Build one PNG chunk: length-prefixed data + CRC32 over tag+data.
     def chunk(tag, data):
         c = tag + data
         return struct.pack(">I", len(data)) + c + struct.pack(">I", zlib.crc32(c) & 0xffffffff)
 
+    # IHDR: width, height, bit depth 8, color type 2 (RGB), no interlace.
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
     png = (b"\x89PNG\r\n\x1a\n"
            + chunk(b"IHDR", ihdr)
            + chunk(b"IDAT", zlib.compress(bytes(raw)))
            + chunk(b"IEND", b""))
+    # Persist the assembled PNG; the caller treats this path as the cover asset.
     path.write_bytes(png)
 
 
@@ -51,20 +69,28 @@ def cover_image(pdf_path: Path, out_dir: Path, dpi: int = 150) -> Path | None:
     """
     try:
         pdf_path = Path(pdf_path)
+        # Bail out early for a missing file — no exception, just no cover.
         if not pdf_path.exists():
             return None
+        # Open the document; raises on corrupt/unreadable PDFs → caught below.
         doc = pdfium.PdfDocument(str(pdf_path))
+        # A pageless PDF has nothing to render; treat as failure.
         if len(doc) == 0:
             return None
+        # Render page 0; scale = dpi / 72 (PDF points are 72-per-inch).
         bitmap = doc[0].render(scale=dpi / 72.0)
+        # Only 3-channel (BGR) bitmaps are handled by _write_png; log and bail otherwise.
         if bitmap.n_channels != 3:
+            logger.warning("cover render returned %d channels for %s — no cover", bitmap.n_channels, pdf_path.name)
             return None
         w, h, stride = bitmap.width, bitmap.height, bitmap.stride
         bgr = bytes(bitmap.buffer)
+        # Ensure the output directory exists (create parents) before writing the PNG.
         out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
-        out = out_dir / "cover.png"
+        out = out_dir / f"cover-{pdf_path.stem}.png"
         _write_png(out, bgr, w, h, stride)
         return out
     except Exception:
+        # Deliberately broad: any open/render/write failure degrades to "no cover".
         return None

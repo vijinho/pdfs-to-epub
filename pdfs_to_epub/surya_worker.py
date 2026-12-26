@@ -1,26 +1,33 @@
 """Surya 2.5 OCR worker (surya_ocr CLI).
 
-Handles the surya_ocr subprocess, environment variables, results.json parsing
-and Markdown generation, and the <output_dir>/<stem>/<stem>.md layout. This is
-the reference implementation of the OCRBackend interface (see ocr.py);
-SuryaBackend is registered there as "surya". Module-level functions are
-re-exported by __init__.py and imported directly by pipeline/tests.
+Purpose: drive the `surya_ocr` subprocess on a single PDF, parse its results.json
+payload, render image blocks as PNGs, and emit one Markdown file per PDF under
+<output_dir>/<stem>/<stem>.md (plus quality.json and an images/ folder).
+
+Inputs: a PDF path, an output directory, parallel/dpi/cpu_cores/keep_alive
+controls. Outputs: <output_dir>/<stem>/<stem>.md (Path) or None on failure.
+
+Pipeline position: this is the OCR stage of the PDF→EPUB pipeline (see ocr.py).
+It is the reference implementation of the OCRBackend interface (SuryaBackend is
+registered there as "surya"); module-level functions are re-exported by
+__init__.py and imported directly by pipeline/tests. Consumed downstream by the
+markdown→EPUB stages; quality.json feeds QA reporting (B2).
 """
 
-import json
-import logging
-import os
-import re
-import shutil
-import signal
-import subprocess
-import sys
-import threading
-from pathlib import Path
+import json  # serialize quality.json; parse results.json
+import logging  # module-level logger for diagnostics
+import os  # environ manipulation + killpg for the hung subprocess group
+import re  # tag-stripping regex for inline-HTML cleanup
+import shutil  # shutil.which to locate surya_ocr on PATH
+import signal  # SIGKILL for timeout kill of the subprocess process group
+import subprocess  # Popen/run of the surya_ocr CLI
+import sys  # sys.stderr/sys.exit in the CLI entry point
+import threading  # reader thread draining subprocess stdout to avoid pipe-buffer deadlock
+from pathlib import Path  # path handling for pdf/output_dir
 
-from .conda import ensure_surya_env, find_env_bin
-from .cover import _write_png
-from .hardware import detect_cpu_cores, detect_ram_mb, detect_vram_mb
+from .conda import ensure_surya_env, find_env_bin  # conda env bootstrap + executable lookup
+from .cover import _write_png  # low-level PNG writer for block images
+from .hardware import detect_cpu_cores, detect_ram_mb, detect_vram_mb  # CLI auto-detect
 
 logger = logging.getLogger(__name__)
 
@@ -35,13 +42,13 @@ def surya_ocr_path() -> str | None:
     Returns:
         Absolute path to surya_ocr, or None if not found.
     """
-    ocr_path = shutil.which("surya_ocr")
+    ocr_path = shutil.which("surya_ocr")  # fast path: already on PATH
     if ocr_path:
         return ocr_path
 
-    env_bin = find_env_bin()
+    env_bin = find_env_bin()  # locate the conda env's bin dir
     if env_bin is not None:
-        candidate = env_bin / "surya_ocr"
+        candidate = env_bin / "surya_ocr"  # candidate location inside that env
         if candidate.exists():
             logger.info("Found surya_ocr at: %s", candidate)
             return str(candidate)
@@ -51,7 +58,7 @@ def surya_ocr_path() -> str | None:
 
 
 def ensure_surya_ocr() -> bool:
-    """Ensure surya_ocr is available in PATH."""
+    """Ensure surya_ocr is available in PATH (bootstraps the conda env if needed)."""
     return ensure_surya_env()
 
 
@@ -59,23 +66,25 @@ def ensure_surya_ocr() -> bool:
 
 # Inline tags kept in Markdown output (A2). Everything else is stripped.
 _KEEP_INLINE_TAGS = {"b", "i", "sup", "sub", "em", "strong"}
-_TAG_RE = re.compile(r"<(/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s[^<>]*)?)>")
+# Matches an opening, closing, self-closing or bare tag: <b>, </b>, <i/>, <em class="x">
+_TAG_RE = re.compile(r"<(/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s[^<>]*?)?)/?>")
 
 
 def _filter_inline_tags(html: str) -> str:
     """Keep only inline tags in _KEEP_INLINE_TAGS; strip every other tag."""
 
     def _repl(m):
+        # m.group(1): '/' for closing tag, '' for opening/self-closing
         closing, tag = m.group(1), m.group(2).lower()
         if tag not in _KEEP_INLINE_TAGS:
-            return ""
+            return ""  # drop disallowed tags entirely
         if closing:
-            return f"</{tag}>"
+            return f"</{tag}>"  # preserve closing tag
         if m.group(0).rstrip().endswith("/>"):
-            return f"<{tag}/>"
-        return f"<{tag}>"
+            return f"<{tag}/>"  # preserve self-closing form
+        return f"<{tag}>"  # opening tag
 
-    return _TAG_RE.sub(_repl, html)
+    return _TAG_RE.sub(_repl, html)  # strip/normalize every tag match
 
 
 def _clean_block_html(html: str) -> str:
@@ -85,9 +94,10 @@ def _clean_block_html(html: str) -> str:
     tags are stripped in both the parser and the fallback path.
     """
     try:
-        from surya.inference.parsers import clean_block_html
+        from surya.inference.parsers import clean_block_html  # prefer surya's own normalizer
         cleaned = clean_block_html(html)
     except Exception:
+        # surya may be absent (tests/CLI without env) — fall back to our tag strip
         logger.debug("clean_block_html unavailable, falling back to tag strip", exc_info=True)
         cleaned = html
     return _filter_inline_tags(cleaned).strip()
@@ -99,19 +109,20 @@ def quality_report(results: dict, stem: str, threshold: float = 0.80) -> dict:
     Returns a dict with stem, threshold, total_blocks, low_count and a list
     of low-confidence blocks (page + bbox + reading_order + label + confidence).
     """
-    pages = results.get(stem) or []
+    pages = results.get(stem) or []  # results keyed by stem; missing key -> no pages
     total = 0
     low = []
     for page in pages:
         pno = page.get("page", 0)
         for b in page.get("blocks", []):
             if b.get("skipped") or b.get("error"):
-                continue
+                continue  # excluded from confidence accounting
             conf = b.get("confidence")
             if conf is None:
-                continue
+                continue  # no confidence signal — do not count or flag
             total += 1
             if conf < threshold:
+                # Low-confidence block: record page, label (lowercased), confidence, bbox and reading order
                 low.append({
                     "page": pno,
                     "label": (b.get("label") or "").lower(),
@@ -125,6 +136,9 @@ def quality_report(results: dict, stem: str, threshold: float = 0.80) -> dict:
 
 
 _IMAGE_LABELS = {"picture", "diagram", "image"}
+
+# Stems whose page has already logged the missing-image_bbox warning (reset per run)
+_bbox_warned: set = set()
 
 
 def extract_block_images(results: dict, stem: str, pdf_path: Path, mdc_dir: Path, dpi: int = 96) -> dict:
@@ -144,31 +158,32 @@ def extract_block_images(results: dict, stem: str, pdf_path: Path, mdc_dir: Path
     """
     images: dict = {}
     try:
-        import pypdfium2 as pdfium
+        import pypdfium2 as pdfium  # optional dependency — skip images if missing
     except ImportError:
         logger.warning("pypdfium2 not available — skipping block images")
         return images
     pdf_path = Path(pdf_path)
     if not pdf_path.exists():
-        return images
+        return images  # nothing to render
     try:
-        doc = pdfium.PdfDocument(str(pdf_path))
+        doc = pdfium.PdfDocument(str(pdf_path))  # open the source PDF
     except Exception as e:
         logger.warning("Could not open %s for image extraction: %s", pdf_path.name, e)
         return images
-    scale = dpi / 72.0
+    scale = dpi / 72.0  # PDF points are 1/72 inch; scale converts to render pixels
     images_dir = Path(mdc_dir) / "images"
     for page in results.get(stem) or []:
         pno = page.get("page", 0)
         if not pno or pno < 1 or pno > len(doc):
-            continue
+            continue  # skip pages outside the rendered document
+        # Only image-labeled, non-errored blocks are rendered
         page_blocks = [b for b in page.get("blocks", [])
                        if (b.get("label") or "").lower() in _IMAGE_LABELS
                        and not b.get("error")]
         if not page_blocks:
             continue
         try:
-            bitmap = doc[pno - 1].render(scale=scale)
+            bitmap = doc[pno - 1].render(scale=scale)  # render at dpi-scaled resolution
         except Exception as e:
             logger.warning("Could not render page %d of %s: %s", pno, pdf_path.name, e)
             continue
@@ -176,15 +191,23 @@ def extract_block_images(results: dict, stem: str, pdf_path: Path, mdc_dir: Path
         # correct regardless of the dpi surya ran at (96-DPI pixels by default).
         image_bbox = page.get("image_bbox") or []
         ib_w = image_bbox[2] if len(image_bbox) == 4 else 0
-        bbox_scale = (bitmap.width / ib_w) if ib_w and ib_w > 0 else (dpi / 96.0)
-        for b in page_blocks:
+        if not ib_w or ib_w <= 0:
+            # No image_bbox — the bbox units are unverifiable, so guessing the
+            # scale (dpi/96.0) risks silently wrong crops. Skip this page
+            # loudly — but only warn once per run, not once per page.
+            if stem not in _bbox_warned:
+                _bbox_warned.add(stem)
+                logger.warning("%s: page %d has no image_bbox — skipping block images", pdf_path.name, pno)
+            continue
+        bbox_scale = bitmap.width / ib_w  # convert bbox pixels → rendered bitmap pixels
+        for img_idx, b in enumerate(page_blocks):
             bbox = b.get("bbox")
             if not bbox or len(bbox) != 4:
-                continue
+                continue  # malformed bbox — skip this block
             x0, y0, x1, y1 = bbox
             w, h = x1 - x0, y1 - y0
             if w <= 0 or h <= 0:
-                continue
+                continue  # degenerate box
             # surya's bbox can run a few px short of the actual framed image —
             # pad the window (clamped to the page) so edges are never clipped.
             pad = max(4, round(0.02 * max(w, h)))
@@ -193,17 +216,27 @@ def extract_block_images(results: dict, stem: str, pdf_path: Path, mdc_dir: Path
             pw = min(int((w + 2 * pad) * bbox_scale), bitmap.width - px)
             ph = min(int((h + 2 * pad) * bbox_scale), bitmap.height - py)
             if pw <= 0 or ph <= 0:
-                continue
+                continue  # window vanished after clamping — nothing to write
             # Rows are padded to stride — reassemble contiguous rows.
+            buf = bytes(bitmap.buffer)
             raw = bytearray()
             for row in range(ph):
                 base = (py + row) * bitmap.stride + px * 3
-                raw.extend(bytes(bitmap.buffer)[base: base + pw * 3])
+                raw.extend(buf[base: base + pw * 3])
             images_dir.mkdir(parents=True, exist_ok=True)
-            rel = f"images/p{pno}_{b.get('reading_order', 0)}.png"
+            order = b.get("reading_order", 0)
+            name = f"p{pno}_{order}.png"
+            if f"images/{name}" in images.values():
+                # Same filename twice — disambiguate rather than clobber.
+                n = 1
+                while f"p{pno}_{order}_{n}.png" in {rel.split('/', 1)[-1] for rel in images.values()}:
+                    n += 1
+                name = f"p{pno}_{order}_{n}.png"
+            key = (pno, img_idx)
+            rel = f"images/{name}"
             try:
-                _write_png(images_dir / f"p{pno}_{b.get('reading_order', 0)}.png", bytes(raw), pw, ph)
-                images[(pno, b.get("reading_order", 0))] = rel
+                _write_png(images_dir / name, bytes(raw), pw, ph)
+                images[key] = rel
             except Exception as e:
                 logger.warning("Could not render block %s page %d: %s", b.get("label"), pno, e)
     return images
@@ -218,38 +251,42 @@ def _markdown_from_results(results: dict, stem: str, images: dict | None = None)
     """
     pages = results.get(stem) or []
     out_parts: list[str] = []
-    for page in sorted(pages, key=lambda p: p.get("page", 0)):
+    for page in sorted(pages, key=lambda p: p.get("page", 0)):  # document order
         pno = page.get("page", 0)
+        # blocks emitted in reading order
         blocks = sorted(page.get("blocks", []), key=lambda b: b.get("reading_order", 0))
+        img_idx = -1  # running index over rendered image blocks this page
         for b in blocks:
             label = (b.get("label") or "").lower()
             if label in _IMAGE_LABELS:
                 # Picture/Diagram blocks are skipped by the OCR stage by design;
-                # still emit them when an image was rendered.
+                # errored blocks never render — match extract_block_images' filter.
                 if b.get("error"):
                     continue
+                img_idx += 1
                 if images is None:
-                    continue
-                rel = images.get((pno, b.get("reading_order", 0)))
+                    continue  # no images map — drop the block
+                rel = images.get((pno, img_idx))
                 if rel:
                     out_parts.append(f"![page {pno} image]({rel})")
                 continue
             if b.get("skipped") or b.get("error"):
-                continue
+                continue  # excluded blocks never appear in markdown
             html = (b.get("html") or "").strip()
             if not html:
-                continue
+                continue  # nothing to emit
             if label in ("table", "equation"):
                 # tables and math arrive as inline HTML; pass through verbatim
                 out_parts.append(html)
             else:
                 text = _clean_block_html(html)
                 if not text:
-                    continue
+                    continue  # HTML cleaned to nothing
                 if label in ("sectionheader", "pageheader", "header"):
-                    out_parts.append(f"# {text}")
+                    out_parts.append(f"# {text}")  # promote headers to Markdown H1
                 else:
                     out_parts.append(text)
+    # Trailing newline only when there is content
     return "\n\n".join(out_parts) + ("\n" if out_parts else "")
 
 
@@ -281,11 +318,12 @@ def run_surya_single(
     Returns:
         Path to the generated Markdown file, or None if OCR failed.
     """
-    env = os.environ.copy()
+    env = os.environ.copy()  # inherit process env, override tesseract/surya knobs
     if parallel > 0:
-        env["SURYA_INFERENCE_PARALLEL"] = str(parallel)
-    env["IMAGE_DPI_HIGHRES"] = str(dpi)
+        env["SURYA_INFERENCE_PARALLEL"] = str(parallel)  # explicit worker count
+    env["IMAGE_DPI_HIGHRES"] = str(dpi)  # render resolution for OCR input images
     if cpu_cores is not None:
+        # Cap thread pools so CPU fallback doesn't oversubscribe cores
         env["OMP_NUM_THREADS"] = str(cpu_cores)
         env["MKL_NUM_THREADS"] = str(cpu_cores)
         env["OPENBLAS_NUM_THREADS"] = str(cpu_cores)
@@ -297,22 +335,24 @@ def run_surya_single(
         return None
 
     stem = pdf_path.stem
+    _bbox_warned.clear()  # reset per-run warning dedup for this PDF's stem
     mdc_dir = output_dir / stem
     mdc_dir.mkdir(parents=True, exist_ok=True)
 
     cmd = [ocr_path, str(pdf_path), "--output_dir", str(output_dir)]
     if keep_alive:
-        cmd.append("--keep_server")
+        cmd.append("--keep_server")  # leave OCR server running for batch efficiency
 
     logger.info("Running surya_ocr: %s", " ".join(cmd))
 
     proc = None
     try:
+        # start_new_session => own process group so we can kill the whole tree on timeout
         proc = subprocess.Popen(
             cmd,
             env=env,
             stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
+            stderr=subprocess.STDOUT,  # merge stderr into stdout for a single stream
             text=True,
             errors="replace",
             start_new_session=True,
@@ -325,13 +365,14 @@ def run_surya_single(
                 for line in proc.stdout:
                     output_lines.append(line)
             except Exception:
-                pass
+                pass  # reader exits on pipe close / proc death
 
         t = threading.Thread(target=_reader_thread, daemon=True)
         t.start()
         try:
-            proc.wait(timeout=3600)
+            proc.wait(timeout=3600)  # 1-hour cap on the OCR run
         except subprocess.TimeoutExpired:
+            # Timeout: kill the whole process group (fallback to plain kill)
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
             except Exception:
@@ -339,15 +380,9 @@ def run_surya_single(
                     proc.kill()
                 except Exception:
                     pass
-            try:
-                if proc.stdout:
-                    while True:
-                        line = proc.stdout.readline()
-                        if not line:
-                            break
-                        output_lines.append(line)
-            except Exception:
-                pass
+            # Timeout: output is discarded (we return None), so no drain — just
+            # reap the child and give the reader thread a chance to exit.
+            t.join(timeout=2)
             try:
                 proc.wait(timeout=10)
             except Exception:
@@ -405,7 +440,7 @@ def run_surya_single(
 
     if progress_cb is not None:
         try:
-            progress_cb(1.0)
+            progress_cb(1.0)  # report completion fraction
         except Exception:
             logger.debug("progress_cb raised", exc_info=True)
 
@@ -449,7 +484,7 @@ class SuryaBackend:
 
 def _auto_parallel() -> int:
     """Detected inference-worker count for the current machine."""
-    from .hardware import auto_parallel
+    from .hardware import auto_parallel  # local import: hardware pulls heavy deps
     return auto_parallel(detect_vram_mb(), detect_cpu_cores(), detect_ram_mb())
 
 
@@ -486,11 +521,25 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
+    from .validation import check_cpu_cores, check_dpi, check_parallel
+    try:
+        # Validate explicit user overrides; only validate when provided
+        if args.parallel:
+            args.parallel = check_parallel(args.parallel)
+        args.dpi = check_dpi(args.dpi)
+        if args.cpu_cores is not None:
+            args.cpu_cores = check_cpu_cores(args.cpu_cores)
+        if not args.pdf_path.is_file():
+            raise ValueError(f"pdf_path: not a file: {args.pdf_path}")
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(2)
+
     output_dir = args.output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    cpu_cores = args.cpu_cores or detect_cpu_cores()
-    parallel = args.parallel or _auto_parallel()
+    cpu_cores = args.cpu_cores or detect_cpu_cores()  # auto-detect when not provided
+    parallel = args.parallel or _auto_parallel()       # auto-detect workers when 0/absent
 
     md_file = run_surya_single(
         args.pdf_path.resolve(),

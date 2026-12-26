@@ -76,7 +76,7 @@ def _image_payload():
 def test_image_blocks_emit_embed_and_survive_skip_flag():
     """Picture blocks are skip-marked by OCR by design; embeds must still be emitted."""
     from pdfs_to_epub.surya_worker import _markdown_from_results
-    images = {(1, 1): "images/p1_1.png"}
+    images = {(1, 0): "images/p1_1.png"}
     md = _markdown_from_results(_image_payload(), "doc", images)
     assert "![page 1 image](images/p1_1.png)" in md
     assert "kept" in md

@@ -7,6 +7,13 @@ the EPUB job completes. This module owns the deletion rule so the two never drif
     the same <stem> folder), deleting two PDFs sharing a stem dedupes the folder,
   - an emptied outer <stem> folder is rmdir'd only if it is empty,
   - anything still containing EPUBs/covers is left alone.
+
+Inputs: a list/iterable of generated Markdown file paths (str or Path).
+Outputs: the number of Markdown files deleted (sidecar diagnostics are removed
+too); the <stem> folder is removed only when empty afterwards.
+
+Pipeline position: runs last, after the EPUB build, to strip intermediary
+artifacts from the output tree when keep_markdown is false.
 """
 
 import logging
@@ -18,17 +25,22 @@ logger = logging.getLogger(__name__)
 def _rmdir_if_empty(path: Path) -> None:
     """Remove `path` only if it is a directory left empty by the md deletion."""
     try:
+        # Only rmdir when the directory still exists and holds nothing — this
+        # preserves EPUBs/covers and unrelated files in the same folder.
         if path.is_dir() and not any(path.iterdir()):
             path.rmdir()
     except OSError:
+        # Race or permission issue — the folder is left in place; harmless.
         pass
 
 
 def delete_intermediate_markdown(markdown_paths) -> int:
-    """Delete the generated Markdown files for the given paths.
+    """Delete the generated Markdown files (and their sidecars) for the given paths.
 
     Returns the number of files deleted.
     """
+    # Collect unique parent folders up front so each <stem> folder is checked
+    # once, even if two Markdown files shared the same folder.
     folders = {Path(md).parent for md in markdown_paths}
     deleted = 0
     for md in markdown_paths:
@@ -37,7 +49,15 @@ def delete_intermediate_markdown(markdown_paths) -> int:
             md.unlink()
             deleted += 1
         except OSError:
+            # Missing/locked file — skip rather than abort the whole cleanup.
             pass
+        # Sidecar diagnostics are intermediary too — delete them with the md.
+        for sidecar in ("results.json", "quality.json"):
+            try:
+                (md.parent / sidecar).unlink()
+            except OSError:
+                # Sidecar may not exist — that is fine.
+                pass
     # Remove emptied <stem> folders (never anything containing EPUBs/covers).
     # Parents are NEVER rmdir'd — they may pre-exist (user-created) or contain
     # unrelated files.

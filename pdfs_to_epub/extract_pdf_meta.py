@@ -19,7 +19,11 @@ def main():
     if len(sys.argv) < 2:
         print("Usage: extract_pdf_meta.py <pdf>", file=sys.stderr)
         sys.exit(2)
-    front = front_matter_for(Path(sys.argv[1]))
+    pdf = Path(sys.argv[1]).expanduser()
+    if not pdf.is_file():
+        print(f"Error: {pdf} is not a file", file=sys.stderr)
+        sys.exit(2)
+    front = front_matter_for(pdf)
     print("---")
     print(yaml.safe_dump(front, allow_unicode=True).rstrip())
     print("---")

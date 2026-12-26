@@ -19,7 +19,64 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+### Added
+- `.progress.json` v2: `timestamps` map (`created_at` on first pending, `finished_at` on done/failed, cleared on re-pending); `load_timestamps()` + `stale_done_keys()` helpers — CLI and GUI treat done-marked-without-`finished_at` as untracked (with a warning).
+- CI: GitHub Actions workflow (`pytest` + `ruff check .` + coverage floor 50% on push/PR).
+- `tests/test_easyocr.py` (8 tests: availability, missing-pdf, Reader init failure, happy path, low-confidence filter, progress callback) and `test_launcher_bat_and_command_reference_existing_gui`.
+- easyocr OCR backend wired behind the registry (`ocr_backend: easyocr`); surya remains the default. Optional dependency — `is_available()` is False and `run()` returns None when easyocr is not installed.
+- CLI: failed background EPUB jobs are requeued with exponential backoff (10s/20s/40s, max 3 attempts) instead of being left unbuilt.
+- GUI: compact settings.yaml editor pane (✎ YAML button, collapsible pane with Save/Reload).
+- GUI `_first_heading`-style skip sanity: corrupt `.progress.json` is treated as untracked with a warning (CLI and GUI).
+
+### Changed
+- `run_full_pipeline` facade: `epub_error` surfaced in the result dict and `success` flips to False on EPUB failure (metadata injection failure stays tolerated, surfaced as `metadata_error`). Contract test updated.
+- GUI EPUB-REBUILD branch emits `file_started`/`file_done` (elapsed + idx) symmetrically with the re-run path; per-file ETA/bar now covers rebuild files.
+- CLI `_per_pdf_with_epub`: explicit `epub-rebuilt` branch (same outcome mapping as converted files).
+- Covers are namespaced per-stem (`cover-<stem>.png`) — same-stem sources never collide.
+- `make_epub` skip gate also requires a non-empty input `.md` (not just a non-empty EPUB).
+- CLI window/display strings print exclusive-end semantics (`00:00–07:00`, not `00:00–06:59`).
+- `_first_heading` regex anchored — orphaned/markup-leading lines (hoisted `<span id="page-N-M">`) are skipped.
+- `toc.py` chapterize uses a position dict instead of O(n²) `order.index`.
+- bbox-scale fallback removed: missing `image_bbox` logs a warning and skips block-image render for that page (the `dpi/96.0` guess was unverified and wrong at non-96 DPI).
+
+
 ### Fixed
+- ruff: 13 pre-existing lint errors fixed (import sorting across `cli.py`/`pdfs-to-epub-gui.py`/`progress.py`/tests, `cover.py` E402, `cli.py` B007 unused loop var).
+- Bug-hunt round 2:
+  - cli: Calibre push builds final outcomes from the post-retry `epub_status` map (rebuilt-via-retry EPUBs are pushed; was using initial rc which skipped them).
+  - cli: dry-run per_pdf entries report `epub: "pending"` (were false-positive "built").
+  - hardware: `detect_vram_mb` falls through to rocm/amdsmi when nvidia-smi is present-but-broken (was returning 0); `detect_gpu_vendor_and_name()` reports `("nvidia", "NVIDIA GPU")` for nvcc-only/name-probe-failure boxes instead of dropping to ("unknown","unknown").
+  - progress: `ProgressStore.save()` only overwrites keys actually mutated by the store (dirty set), so other writers' flips are no longer clobbered.
+  - epub: freshness skip requires the EPUB strictly newer than the Markdown; missing/empty Markdown now returns `(False, [msg])` instead of crashing.
+  - calibre: `calibre_available(library=...)` requires a real directory.
+  - surya_worker: tag-strip regex handles self-closing tags (`<br/>`, `<hr/>`); image embeds keyed by `(page, ordinal)` so same-reading_order blocks don't overwrite each other (first block's image no longer orphaned); test updated accordingly.
+  - epub_jobs: timed-out non-killed jobs get a bounded reap attempt.
+  - GUI: normal-branch launch failure decrements converted, increments failed, emits epub_outcome/failed, and sets status failed; outcomes loop emits `failed` to the UI for EPUB build failures (files reach the Failed list); Re-queue re-enables at run end via force flag; failed-list revalidation requires non-empty md+epub; ETA uses cumulative done count instead of the per-file index.
+- Roadmap C1 (lang note): docs/user-guide.md + docs/design.md document that `lang` feeds the EPUB language tag only; surya ignores it (no language flag), easyocr passes it to its Reader. GUI logs a warning at conversion start when surya + non-English lang.
+- Roadmap C2: cleanup deletes `results.json`/`quality.json` sidecars alongside the .md.
+- Roadmap C3: GUI worker emits `epub_outcome` per file; file list item colors green/red by per-file EPUB result.
+- Roadmap C4: surya missing-image_bbox warning now logs once per run, not once per page.
+- Roadmap C5: Re-queue/Add/Clear buttons disabled while a conversion is in flight.
+- Roadmap C6: `--json` per_pdf entries carry an `epub` field (built/skipped/failed/pending).
+- Roadmap C8: launcher smoke test asserts per-platform command + file existence.
+
+- Bug-hunt fixes:
+  - pipeline: nested-subfolder PDFs now pass the source-relative output dir to the OCR backend (was writing flat `<output>/<stem>/` while metadata/EPUB used the nested path — empty EPUBs for subfolder sources).
+  - pipeline: `_is_system()` no longer exempts any path with a `src` ancestor (e.g. `/etc/src/x`); the workspace exception now only applies under `~/src` or `/usr/local/src`.
+  - pipeline: `run_single_pdf`/`run_full_pipeline` catch any stage exception (not just `_OcrFailed`) and return a failure result instead of crashing the batch; EPUB parent mkdir failure is handled.
+  - cli: `--dry-run` no longer writes a `pending` status to .progress.json; `main()` resets `_stop_requested` at entry; Calibre push uses post-retry final outcomes (retried-from-failing EPUBs are pushed).
+  - epub: skip gate requires the EPUB to be not-older than the Markdown (stale EPUBs are rebuilt).
+  - cover: non-3-channel renders log a warning instead of silently returning None.
+  - epub_jobs: jobs killed on timeout are now reaped (no zombies).
+  - surya_worker: hoisted `bytes(bitmap.buffer)` out of the row loop; (page, reading_order) collisions get unique image filenames; timeout path no longer double-appends/drains stdout.
+  - easyocr_worker: honors the `lang` parameter; contiguous RGB view passed to readtext.
+  - toc: headings inside fenced code blocks are no longer rewritten.
+  - hardware: `detect_gpu_vendor_and_name()` reports `("nvidia", "NVIDIA GPU")` for nvcc-only boxes (was `("unknown", "unknown")`, breaking GPU-drift detection); `auto_parallel()` uses ram_mb for CPU-only systems.
+  - calibre: `calibre_available(library=...)` honors the library argument.
+  - platform: windows `launcher_command()` returns `./launch-gui.bat` like every other platform.
+  - progress: `ProgressStore.save()` merges into on-disk state under lock (no clobbering by other writers); `_atomic_save` logs failures at warning level.
+  - settings: verbatim `ocr_backend` overrides are alias-normalized (`marker` → `surya`).
+  - GUI: `_make_epub` reports launch success; `pending_done` only tracks launched jobs; failed EPUB builds no longer count as converted and set status `failed` (was silently marked `done`); failed list re-validates md+epub existence on repopulate; `_start_conversion` catches any exception from output-dir resolution; ETA label no longer no-ops on a prefix the format fn never emits.
 - B1 (flat-mode duplicate stems): GUI now namespaces the Markdown layout by source-relative parent (`<output>/<rel>/<stem>/<stem>.md`), same as the CLI — same-stem PDFs in different subfolders no longer collide. The `preserve_folders` checkbox and `_preserve_folders` no-op are gone (layout is always namespaced); the settings key is kept for backward compatibility.
 - B2 (md-existence skip defeated EPUB retry): both CLI and GUI now regenerate the EPUB when the Markdown exists but the EPUB is missing/stale, keeping OCR skipped; skip only when md AND non-empty EPUB exist.
 - B3 (cleanup rmdirs pre-existing empty parents): cleanup now deletes only md-owned `<stem>` folders and never rmdirs parents.

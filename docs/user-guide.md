@@ -23,6 +23,10 @@ pdfs-to-epub samples/ output/
 
 Files are processed **serially** (OCR is GPU-bound; speed is traded for quality). On re-run, `.progress.json` in the output folder decides: `done` skipped, `failed`/`pending` retried, untracked PDFs fall back to the Markdown-existence check.
 
+**Covers** are emitted as `cover-<stem>.png` next to the Markdown (namespaced per PDF). A stale `cover.png` left by a pre-rename run is ignored and never reused — delete old covers manually if you want them gone.
+
+**Progress v2**: `.progress.json` records `created_at` (first attempt) and `finished_at` (terminal) per file. A `done`-marked PDF without a `finished_at` is treated as untracked (warned as stale, re-processed).
+
 Defaults come from `settings.yaml` (same file the GUI uses). Precedence: CLI option > environment variable > `settings.yaml` > auto-detection. Default file: `~/.config/pdfs-to-epub/settings.yaml` (repo `settings.yaml` as dev fallback).
 
 Common options:
@@ -54,6 +58,11 @@ Settings dialog: run-during-hours toggle + Start/Stop hours, parallel workers,
 DPI, output folder, save logs, keep intermediary Markdown
 (default on), sans/mono fonts, dark/light theme. Settings persist to
 `settings.yaml`.
+
+Note on the `lang` key (BCP-47, e.g. "fr"): it feeds the EPUB front-matter
+language tag only — the **surya** backend does not use it for OCR (it has no
+language flag; OCR language is detected by the backend). For non-English OCR,
+use `ocr_backend: easyocr`, which passes `lang` to the Reader.
 
 ## Troubleshooting (FAQ)
 

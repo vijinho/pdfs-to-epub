@@ -1,4 +1,26 @@
-"""PDF metadata extraction using pypdfium2."""
+"""PDF metadata extraction and YAML front-matter injection (pypdfium2).
+
+Purpose:
+    Best-effort extraction of a PDF's intrinsic metadata (title, author,
+    subject, creator, dates) and its serialization as YAML front matter
+    prepended to the Markdown file produced by OCR, so Pandoc/epubcheck
+    see a valid title/date/lang instead of a bare document.
+
+Inputs:
+    PDF path (extract_pdf_meta / front_matter_for), a metadata dict, and a
+    Markdown file path (inject_metadata).
+
+Outputs:
+    extract_pdf_meta -> dict of lowercased metadata keys.
+    parse_pdf_date -> ISO "YYYY-MM-DD" string (or "").
+    front_matter_for -> dict ready for yaml.safe_dump.
+    inject_metadata -> writes front matter + sidecar meta.json next to the
+                       Markdown file.
+
+Pipeline position:
+    Stage 2 of pipeline.py ("Metadata injection"), between OCR and EPUB
+    generation. The Markdown must exist on disk before injection.
+"""
 
 import json
 import logging
@@ -10,6 +32,7 @@ import yaml
 from pypdfium2 import PdfDocument
 
 from .text_utils import clean_text as _clean_text
+from .validation import clean_lang as _clean_lang
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +69,7 @@ def parse_pdf_date(meta: dict) -> str:
     for key in ("creationdate", "moddate"):
         v = meta.get(key)
         if v:
+            # PDF date format: D:YYYYMMDDHHmmSS... — grab first 8 digits
             m = re.match(r"D:(\d{4})(\d{2})(\d{2})", str(v))
             if m:
                 return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
@@ -61,17 +85,22 @@ def front_matter_for(pdf_path: Path, metadata: dict | None = None, lang: str = "
     """
     pdf_path = Path(pdf_path)
     if metadata is None:
+        # Lazy extraction: only open the PDF when no dict was supplied
         metadata = extract_pdf_meta(pdf_path)
     stem = pdf_path.stem
+    # Title fallback chain: PDF title → stem with separators → "Untitled"
     title = metadata.get("title") or stem.replace("_", " ").replace("-", " ") or "Untitled"
     title = _clean_text(title)
-    front = {"title": title, "lang": lang or "en"}
+    # Sanitize title via text_utils (strips HTML spans/markdown links); normalize lang tag
+    front = {"title": title, "lang": _clean_lang(lang, "en")}
+    # Date: parseable PDF date wins; otherwise today (ISO) so Pandoc always sees a date
     front["date"] = parse_pdf_date(metadata) or date.today().isoformat()
     for key in ("author", "subject", "creator"):
         value = metadata.get(key)
         if value and str(value).strip():
             v = _clean_text(value)
             if v:
+                # Only write non-empty, cleaned values (skip whitespace-only entries)
                 front[key] = v
     return front
 
@@ -81,10 +110,16 @@ def front_matter_for(pdf_path: Path, metadata: dict | None = None, lang: str = "
 def _first_heading(md_file: Path) -> str:
     """Return the text of the first Markdown heading in the file, or ""."""
     try:
+        # errors="replace": never fail on OCR-mangled bytes
         for line in md_file.read_text(encoding="utf-8", errors="replace").splitlines():
             m = re.match(r"^\s*#{1,6}\s+(.*)", line)
             if m:
-                return m.group(1).strip()
+                text = m.group(1).strip()
+                # Skip orphaned/markup-leading lines (sanitize hoists
+                # <span id="page-N-M"> above the heading) — require a plain heading.
+                if not text or text.startswith("<") or "<span" in text:
+                    continue
+                return text
     except Exception:
         logger.debug('ignored exception', exc_info=True)
         pass
@@ -105,9 +140,11 @@ def inject_metadata(md_file: Path, metadata: dict, lang: str = "en") -> None:
     # Title fallback: metadata title → first heading → filename stem → "Untitled".
     front_matter = front_matter_for(md_file, metadata, lang=lang)
     if not metadata.get("title"):
+        # No PDF title — try the first clean Markdown heading (better than a bare stem)
         heading = _first_heading(md_file)
         if heading:
             front_matter["title"] = _clean_text(heading)
+    # Assemble YAML block as --- delimited front matter
     header = "---\n" + yaml.safe_dump(front_matter, allow_unicode=True) + "---\n\n"
 
     existing = md_file.read_text(encoding="utf-8", errors="replace") if md_file.exists() else ""
@@ -125,6 +162,7 @@ def inject_metadata(md_file: Path, metadata: dict, lang: str = "en") -> None:
     # Strip XML-invalid control characters so Pandoc/epubcheck don't fail
     cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", existing)
     if cleaned != existing:
+        # Control characters removed — rewrite the file before anything else
         md_file.write_text(cleaned, encoding="utf-8")
     if existing.lstrip().startswith("---"):
         # Already has front matter; leave content untouched
@@ -136,6 +174,12 @@ if __name__ == "__main__":
     import sys
 
     # CLI entry point: print the extracted metadata as JSON
-    pdf = sys.argv[1] if len(sys.argv) > 1 else "sample.pdf"
-    result = extract_pdf_meta(Path(pdf))
+    if len(sys.argv) < 2:
+        print("Usage: python -m pdfs_to_epub.metadata <pdf>", file=sys.stderr)
+        sys.exit(2)
+    pdf = Path(sys.argv[1]).expanduser()
+    if not pdf.is_file():
+        print(f"Error: {pdf} is not a file", file=sys.stderr)
+        sys.exit(2)
+    result = extract_pdf_meta(pdf)
     print(json.dumps(result))

@@ -88,3 +88,35 @@ def test_set_status_failed_without_reason_records_nothing(tmp_path):
     """Tests set status failed without reason records nothing."""
     set_status(tmp_path, "/abs/a.pdf", "failed")
     assert load_failures(tmp_path) == {}
+
+
+def test_set_status_stamps_timestamps(tmp_path):
+    """pending stamps created_at; done stamps finished_at; re-pending clears finished_at."""
+    from pdfs_to_epub.progress import load_timestamps, set_status
+    set_status(tmp_path, "k", "pending")
+    ts = load_timestamps(tmp_path)
+    assert "created_at" in ts["k"] and "finished_at" not in ts["k"]
+    set_status(tmp_path, "k", "done")
+    ts = load_timestamps(tmp_path)
+    assert "finished_at" in ts["k"]
+    set_status(tmp_path, "k", "pending")
+    ts = load_timestamps(tmp_path)
+    assert ts["k"].get("finished_at") is None
+
+
+def test_stale_done_keys_flags_missing_timestamp(tmp_path):
+    """done-marked key without finished_at is stale (treated untracked)."""
+    # Simulate a pre-v2 progress file: pdfs but no timestamps.
+    import json
+
+    from pdfs_to_epub.progress import stale_done_keys
+    (tmp_path / ".progress.json").write_text(json.dumps({"pdfs": {"k1": "done"}, "failures": {}}))
+    assert stale_done_keys(tmp_path, {"k1": "done"}) == {"k1"}
+
+
+def test_stale_done_keys_clean_when_finished_at_present(tmp_path):
+    """done-marked with finished_at is not stale."""
+    from pdfs_to_epub.progress import set_status, stale_done_keys
+    set_status(tmp_path, "k", "pending")
+    set_status(tmp_path, "k", "done")
+    assert stale_done_keys(tmp_path, {"k": "done"}) == set()
