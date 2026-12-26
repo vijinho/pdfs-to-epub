@@ -22,6 +22,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Fixed
+- B7: `requirements.in`/`requirements-lock.txt` now pin runtime deps only (PyYAML, pypdfium2, PySide6); dev tools live in the `dev` extra and CI installs `.[dev]`. surya-ocr documented as setup.sh/conda-env-only.
 - B6: `release.sh` escapes the current version in the pyproject bump sed and matches the Unreleased heading with a tolerant regex.
 - B5: `inject_metadata` no longer refreshes the `meta.json` sidecar when front matter is already present and content is left untouched.
 - B4: CLI epub-rebuild branch is skipped entirely in dry-run mode so dry-run counts match what process_pdf reports.

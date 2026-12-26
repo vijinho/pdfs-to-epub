@@ -61,5 +61,4 @@ BUGS.md = confirmed defects (severity sections, B-numbers); roadmap.md = improve
 
 ## F. Documentation inconsistencies (docs vs code)
 
-- [ ] B7 (2/10) `requirements.in` pins dev tools (pytest, ruff, coverage) as top-level requirements while `pyproject.toml` puts them in `[project.optional-dependencies] dev`; `requirements.in` omits `surya-ocr` though `setup.sh` installs it. Decision (2026-12-26): DECIDED — Move dev tools to dev extra; align requirements.in; document surya-ocr install.
 - [ ] B8 (2/10) Duplicated launchers with different semantics — `launch-gui.command` (byte-identical copy of `.sh`) vs `.sh` vs `.bat` differ in arg handling. Decision (2026-12-26): DECIDED — Make launch-gui.command a thin wrapper over launch-gui.sh.   

@@ -26,6 +26,8 @@ jobs:
         run: |
           pip install -r requirements-lock.txt
           pip install -e . --no-deps
+          # Dev tools (ruff/pytest/pytest-cov) live in the `dev` extra only.
+          pip install -e '.[dev]' 
       # PySide6 imports Qt GUI libs at module load; headless runners need the
       # runtime deps (libEGL etc.) present or the GUI test module fails to import.
       - name: Install Qt runtime libs

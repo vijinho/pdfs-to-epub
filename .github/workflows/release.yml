@@ -23,6 +23,8 @@ jobs:
         run: |
           pip install -r requirements-lock.txt
           pip install -e . --no-deps
+          # Dev tools (ruff/pytest/pytest-cov) live in the `dev` extra only.
+          pip install -e '.[dev]' 
       - name: Install Qt runtime libs
         run: |
           sudo apt-get update

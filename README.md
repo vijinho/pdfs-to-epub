@@ -123,6 +123,15 @@ sudo apt-get install epubcheck
 #    The CLI checks for it at startup and prints a build hint if it's missing.
 ```
 
+> **Python packaging notes**
+> - `requirements.in` (and its lockfile `requirements-lock.txt`) pins the
+>   *runtime* deps only: `PyYAML`, `pypdfium2`, `PySide6`. Dev tools
+>   (`pytest`, `ruff`, `pytest-cov`) live in the `dev` extra — install with
+>   `pip install -e '.[dev]'` (used by CI).
+> - `surya-ocr` is intentionally not in `requirements.in`: it is installed by
+>   `./setup.sh` into the `surya` conda env (see below), which also brings
+>   the `surya_ocr` binary and the llama-server Metal/ROCm build.
+
 ### Apple Silicon (macOS, `darwin-arm64`)
 
 Same steps as Linux, except:
