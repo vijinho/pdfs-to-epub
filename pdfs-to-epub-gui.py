@@ -427,10 +427,6 @@ class ConversionWorker(QThread):
                 self.log.emit(f"  [DONE] {pdf.name} ({elapsed:.1f}s)")
                 self.file_done.emit(str(pdf), True, elapsed, idx)
 
-                # Prefer the path reported by the pipeline over our computed one
-                actual_md = Path(result.get("path")) if result and result.get("path") else md_file
-                md_file = actual_md
-
                 # Inject PDF metadata, then launch the EPUB build as a background job
                 self._inject_metadata(pdf, md_file)
                 self.markdown_created.emit(str(md_file))

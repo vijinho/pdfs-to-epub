@@ -22,6 +22,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Fixed
+- B1: GUI worker no longer overrides the computed md path with the pipeline-reported path — metadata injection, EPUB build and status all key off `_md_path_for()`.
 - GUI Settings dialog defaulted `running_hours_enabled` to True (and hours combos visible), contradicting the shared DEFAULTS (False) and README. Now defaults False.
 - GUI treated an already-built EPUB (`_make_epub` skip) as a failure: phantom "EPUB build failed" records and miscounted conversions. Skipped builds now count as done.
 - `run_full_pipeline` could raise an uncaught `ValueError` from `md_file.relative_to(output_dir)` for out-of-tree layouts; now falls back to the absolute path.
