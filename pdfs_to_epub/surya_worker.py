@@ -28,6 +28,7 @@ from pathlib import Path  # path handling for pdf/output_dir
 from .conda import ensure_surya_env, find_env_bin  # conda env bootstrap + executable lookup
 from .cover import _write_png  # low-level PNG writer for block images
 from .hardware import detect_cpu_cores, detect_ram_mb, detect_vram_mb  # CLI auto-detect
+from .validation import pages_to_surya_string  # 1-indexed pages -> 0-indexed surya --page_range
 
 logger = logging.getLogger(__name__)
 
@@ -290,6 +291,19 @@ def _markdown_from_results(results: dict, stem: str, images: dict | None = None)
     return "\n\n".join(out_parts) + ("\n" if out_parts else "")
 
 
+def _remap_page_numbers(results: dict, stem: str, page_range: list[int]) -> None:
+    """Rewrite results[stem][i]["page"] to the original 1-indexed page.
+
+    surya_ocr numbers its output pages 1..N in processed order; the caller's
+    page_range lists the original pages in the same order. Results list order
+    is assumed to equal processed order (surya processes sequentially).
+    """
+    pages = sorted(results.get(stem) or [], key=lambda p: p.get("page", 0))
+    for i, page in enumerate(pages):
+        if i < len(page_range):
+            page["page"] = page_range[i]
+
+
 def run_surya_single(
     pdf_path: Path,
     output_dir: Path,
@@ -345,7 +359,6 @@ def run_surya_single(
     cmd = [ocr_path, str(pdf_path), "--output_dir", str(output_dir)]
     if page_range:
         # surya_ocr takes a 0-indexed comma string; our pages are 1-indexed.
-        from .validation import pages_to_surya_string
         cmd += ["--page_range", pages_to_surya_string(page_range)]
     if keep_alive:
         cmd.append("--keep_server")  # leave OCR server running for batch efficiency
@@ -430,10 +443,7 @@ def run_surya_single(
     if page_range:
         # results pages are numbered 1..N in processed order; map them back to
         # the original PDF page numbers (results list order == processed order).
-        pages = sorted(results.get(stem) or [], key=lambda p: p.get("page", 0))
-        for i, page in enumerate(pages):
-            if i < len(page_range):
-                page["page"] = page_range[i]
+        _remap_page_numbers(results, stem, page_range)
 
     images = extract_block_images(results, stem, pdf_path, mdc_dir, dpi)
     markdown = _markdown_from_results(results, stem, images)

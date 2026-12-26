@@ -53,3 +53,26 @@ def test_cli_rejects_bad_pages(monkeypatch, tmp_path, capsys):
     touch_pdf(tmp_path / "src" / "b.pdf")
     rc = main(["--pages", "0-5", str(tmp_path / "src"), str(tmp_path / "out")])
     assert rc == 2
+
+
+def test_remap_page_numbers_maps_results_to_original_pages():
+    """surya renumbers pages 1..N in processed order; remap restores original numbers."""
+    from pdfs_to_epub.surya_worker import _remap_page_numbers
+    results = {"book": [{"page": 1}, {"page": 2}, {"page": 3}]}
+    _remap_page_numbers(results, "book", [10, 20, 30])
+    assert [p["page"] for p in results["book"]] == [10, 20, 30]
+
+
+def test_remap_page_numbers_noncontiguous_range():
+    """Remap survives a non-contiguous range (e.g. 1,83 → 0-indexed 0,82)."""
+    from pdfs_to_epub.surya_worker import _remap_page_numbers
+    results = {"book": [{"page": 1}, {"page": 2}]}
+    _remap_page_numbers(results, "book", [1, 83])
+    assert [p["page"] for p in results["book"]] == [1, 83]
+
+
+def test_remap_page_numbers_tolerates_missing_results():
+    """Missing/empty results payload is a no-op, not a crash."""
+    from pdfs_to_epub.surya_worker import _remap_page_numbers
+    _remap_page_numbers({"other": [{"page": 1}]}, "book", [1, 2])
+    assert True

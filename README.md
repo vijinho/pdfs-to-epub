@@ -39,7 +39,7 @@ Under the hood, `pdfs-to-epub.sh` (Bash) and `pdfs-to-epub-gui.py` (PySide6) sha
 | **EPUBCheck gate** | ⚠️ Optional (`--strict-epub`) | ❌ | ❌ | ❌ | ✅ Always-on, failures quarantine |
 | **Watch / inbox mode** | ❌ (one-shot batch) | ❌ (per-book) | ❌ | ❌ | ✅ Docker watch service + quarantine |
 | **Verification depth** | ⚠️ Per-block confidence | ✅ Fidelity verifier + degeneracy guards + cross-engine consensus | ❌ | ❌ | ⚠️ EPUBCheck + report |
-| **Excerpt / page-window** | ❌ Whole books only | ❌ | ❌ | ❌ | ✅ `--start-page N` / `--max-pages M` |
+| **Excerpt / page-window** | ✅ `--pages 1-50,83` | ❌ | ❌ | ❌ | ✅ `--start-page N` / `--max-pages M` |
 | **Per-book report artifact** | ⚠️ JSON summary + `.progress.json` | ⚠️ manifest + page-image manifest | ❌ | ❌ | ✅ `.report.md` / `.report.json` + `.metadata.json` |
 | **Translation** | ❌ | ❌ | ✅ | ❌ | ❌ |
 | **GUI** | ✅ PySide6 | ❌ | ❌ | ❌ | ❌ |
@@ -189,6 +189,7 @@ Precedence: CLI option > env var > `settings.yaml` > auto-detection. Default fil
 | `--verbose` | Print extra debug output (env vars, per-PDF actions) | — |
 | `--version` | Print the version and exit | — |
 | `--json` | Emit a machine-readable JSON summary (`total`/`converted`/`skipped`/`failed`/`window_count` + per-PDF status + failures) to stdout; human output suppressed, warnings to stderr | — |
+| `--pages 1-50,83` | 1-indexed inclusive range to OCR (default: all pages) | — |
 | `--strict-epub` | Fail the EPUB job if epubcheck reports ERROR/FATAL (also via `strict_epub` in settings.yaml) | off |
 | `--help` | Show help (including debug info) | — |
 
