@@ -271,6 +271,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pages", type=str, default=None, metavar="RANGE",
                         help="1-indexed inclusive page range to OCR (e.g. 1-50,83)")
     parser.add_argument("--setup", action="store_true", help="Check + report environment and exit")
+    parser.add_argument("--watch", action="store_true",
+                        help="Live-tail .progress.json in the output dir (Ctrl-C to exit); positional arg = output dir")
     parser.add_argument("--snapshot", action="store_true",
                         help="Record the current environment into the lockfile and exit")
     parser.add_argument("--verify", action="store_true",
@@ -384,6 +386,21 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Environment drift ({result['status']}): {len(result['mismatches'])} mismatch(es)")
         # Exit 1 for required drift, 2 for optional-only drift.
         return 1 if result["status"] == "drift" else 2
+
+    if args.watch:
+        # Live-tail mode: positional positional is the output dir.
+        output_watch = args.source_dir
+        if output_watch is None:
+            print("Error: --watch needs an output directory as the positional argument.", file=sys.stderr)
+            parser.print_help()
+            return 2
+        from .viewer import watch
+        try:
+            watch(Path(output_watch))
+        except Exception as e:
+            print(f"Error: watch failed: {e}", file=sys.stderr)
+            return 2
+        return 0
 
     if args.source_dir is None:
         # No source given — print help and exit cleanly.

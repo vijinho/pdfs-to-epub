@@ -188,6 +188,15 @@ The GUI re-reads `.progress.json` per output folder each run: `done` PDFs are sk
 pdfs-to-epub [options] <source_dir> [output_dir]
 ```
 
+**Live progress tail** — watch a run from another terminal:
+
+```bash
+pdfs-to-epub --watch <output_dir>
+```
+
+Renders a live TUI: progress bar, done/pending/failed counts, failure reasons
+(with timestamps) and files currently in flight. Ctrl-C to exit.
+
 Or from a repo checkout (no install required):
 
 ```bash

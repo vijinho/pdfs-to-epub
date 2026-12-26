@@ -42,6 +42,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## v2.2.2 — tagged v2.2.2 (main) (2026-12-26)
 
 ### Added
+- Progress viewer: `pdfs_to_epub/viewer.py` + `pdfs-to-epub --watch <output_dir>` TUI — live bar, done/pending/failed counts, failure reasons with timestamps, in-flight files.
 - Parallel OCR: CLI batch loop dispatches per-PDF OCR to a daemon-thread work queue bounded by `--parallel` (semaphore), drains results in dispatch order; main thread blocks on the semaphore so at most `parallel` surya subprocesses run at once.
 - Docker: `Dockerfile` + `docker-compose.yml` + `.dockerignore` and a README section — headless CLI container (surya-ocr + pandoc + torch).
 - `scripts/release.sh` — one command automated release: preflight (on main, clean tree, non-empty `## Unreleased`, tag absent) → bump pyproject → rename CHANGELOG section → ruff+pytest gate → commit/tag/push → `gh run watch` → PyPI 200 check → GitHub release object. `--dry-run` previews the plan without mutating.
