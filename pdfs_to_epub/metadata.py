@@ -148,25 +148,21 @@ def inject_metadata(md_file: Path, metadata: dict, lang: str = "en") -> None:
     header = "---\n" + yaml.safe_dump(front_matter, allow_unicode=True) + "---\n\n"
 
     existing = md_file.read_text(encoding="utf-8", errors="replace") if md_file.exists() else ""
-    # Sidecar next to the Markdown (kept for compatibility) — only when front
-    # matter is actually written, so a re-injected file does not duplicate it.
-    if not existing.lstrip().startswith("---"):
-        (md_file.parent / "meta.json").write_text(json.dumps(metadata), encoding="utf-8")
-    else:
-        # Front matter already present — refresh the sidecar so it does not
-        # go stale next to a hand-edited file.
-        try:
-            (md_file.parent / "meta.json").write_text(json.dumps(metadata), encoding="utf-8")
-        except OSError:
-            logger.debug("sidecar update failed", exc_info=True)
+    if existing.lstrip().startswith("---"):
+        # Front matter already present — leave content untouched; do not
+        # refresh the sidecar either (it may belong to a hand-edited file).
+        return
     # Strip XML-invalid control characters so Pandoc/epubcheck don't fail
     cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", existing)
     if cleaned != existing:
         # Control characters removed — rewrite the file before anything else
         md_file.write_text(cleaned, encoding="utf-8")
-    if existing.lstrip().startswith("---"):
-        # Already has front matter; leave content untouched
-        return
+    # Sidecar next to the Markdown (kept for compatibility) — only when front
+    # matter is actually injected.
+    try:
+        (md_file.parent / "meta.json").write_text(json.dumps(metadata), encoding="utf-8")
+    except OSError:
+        logger.debug("sidecar update failed", exc_info=True)
     md_file.write_text(header + cleaned, encoding="utf-8")
 
 

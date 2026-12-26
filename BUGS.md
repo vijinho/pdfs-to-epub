@@ -56,7 +56,6 @@ BUGS.md = confirmed defects (severity sections, B-numbers); roadmap.md = improve
 
 ## D. Low
 
-- [ ] B5 (2/10) `metadata.py` `inject_metadata` refreshes/writes the `meta.json` sidecar even when front matter exists and injection was skipped — can rewrite sidecars for hand-edited files. Decision (2026-12-26): DECIDED — Only write/refresh meta.json sidecar when injection actually happened.
 - [ ] B6 (2/10) `scripts/release.sh` — version sed regex unescaped (dots act as wildcards) and the `"## Unreleased\n"` marker check is brittle. Decision (2026-12-26): DECIDED — Escape version in sed regex; tolerant Unreleased-marker check.
 
 ## E. Not bugs (by design / out of scope)
