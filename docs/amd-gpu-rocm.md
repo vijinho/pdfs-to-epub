@@ -5,6 +5,8 @@ This guide walks through wiring the `unlimited_ocr` backend onto an AMD GPU
 real trial and error on an RX 7900 XTX: ROCm system setup, a venv-only torch,
 the model weights, and the gotchas that actually bite.
 
+> This is the **venv-based** unlimited_ocr path (the launchers' fallback). For all three backends in one `pdfs-to-epub` conda env, see [conda-env-setup.md](conda-env-setup.md).
+
 ## 1. Prerequisites
 
 - An AMD GPU with a Linux kernel driver that supports it (RX 6700 XT / 7700 XT /

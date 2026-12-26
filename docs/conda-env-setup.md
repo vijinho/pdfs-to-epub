@@ -75,10 +75,23 @@ conda run -n pdfs-to-epub python -m pdfs_to_epub.cli --ocr-backend unlimited_ocr
 
 The `unlimited_ocr` backend still honors the `UNLIMITED_OCR_MODEL` env var (default `baidu/Unlimited-OCR`).
 
+## Model weights (unlimited_ocr)
+
+The `unlimited_ocr` model (~6 GB, `baidu/Unlimited-OCR` or `baidu/Unlimited-OCR-2`) downloads from Hugging Face on first `run()` — not at install time. If the `hf-xet` backend stalls the download (progress sticks at a few hundred MB, process sleeps with tiny RSS), retry with plain HTTP:
+
+```bash
+HF_HUB_DISABLE_XET=1 conda run -n pdfs-to-epub python -m pdfs_to_epub.cli --ocr-backend unlimited_ocr /path/to/pdfs
+```
+
+The model weights are cached per-process per GPU run; `--parallel`/`--jobs` are ignored for this backend. To use the SR-SWA v2 model instead of the default v1:
+
+```bash
+export UNLIMITED_OCR_MODEL=baidu/Unlimited-OCR-2
+```
+
 ## Known limits / gotchas
 
 - GPU must be free: real inference needs ~6+ GB VRAM. Another process holding most of the card → `HIP out of memory ... 0 bytes free`. Check `/opt/rocm/bin/amd-smi`. Availability checks pass but runs fail.
-- `unlimited_ocr` multi-page requests go through one cached model per process; `--parallel`/`--jobs` are ignored.
 - Surya's `-9` SIGKILL (a llama-server context/slot issue) is a known separate problem — this env does not fix it.
 
 ## Launcher behavior
