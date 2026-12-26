@@ -32,7 +32,7 @@ changes.
 
 Every item in `docs/roadmap.md` carries a difficulty tag `(x/10)` after the number — `- [ ] 3. (5/10) <title>`, 10 = hardest. Estimate at add time, update on material scope change (1 module + test → 1–3; module + integration points → 4–6; multi-module restructure → 7–8; GPU/conda stack or external protocol → 8–10). Out-of-scope items (F) are tagged too — informational.
 
-When a commit addresses a roadmap item, **tick its box (`- [x]`) and keep the item in `docs/roadmap.md` as the done history** — the matching `feat:`/`fix:` line goes in `CHANGELOG.md` at commit time. Note partial scope in the commit/CHANGELOG entry instead of the roadmap (e.g. "CLI report only; --fix pending"). Do not leave an implemented item unchecked; do not tick an item only partially done without flagging the gap in the box line.
+When a commit addresses a roadmap item, **tick its box (`- [x]`) and remove the item from `docs/roadmap.md` in the same commit** — the done history lives in `CHANGELOG.md` (e.g. `fix: ...` entries). Note partial scope in the commit/CHANGELOG entry instead of the roadmap (e.g. "CLI report only; --fix pending"). Do not leave an implemented item unchecked; do not tick an item only partially done without flagging the gap in the box line.
 
 ## Conventions
 
@@ -85,7 +85,7 @@ When blocked by a repeating condition (same error recurring, infinite loop, same
 
 - `BUGS.md` is tracked in git — commit it normally. The durable record of fixed bugs is `CHANGELOG.md` (bug-fix entries) — never duplicate a fix in both.
 - Bugs are tracked one entry per bug (B1, B2, ...), unique number, grouped by severity (Critical/High/Medium/Low). Each item carries a checkbox (`- [ ]` open / `- [x]` fixed-in-tree), a `(N/10)` difficulty tag, `Repro:` / `Expected vs actual:` one-liners, and a `Decision (YYYY-MM-DD): ...` line. Same checkbox discipline as `docs/roadmap.md`.
-- When you find a bug: record it in BUGS.md (file, symptom, root cause) first — do not fix silently. When you fix it: tick the box and keep the item in BUGS.md as the done history, add the matching `fix: ...` line under `## Unreleased` in `CHANGELOG.md` at commit time.
+- When you find a bug: record it in BUGS.md (file, symptom, root cause) first — do not fix silently. When you fix it: tick the box, remove the item in the same commit, add the matching `fix: ...` line under `## Unreleased` in `CHANGELOG.md`.
 - Non-fatal issues (e.g. epubcheck warnings) go under "Not bugs" or as a Medium entry — do not mark them fixed.
 - Boundary with `docs/roadmap.md`: BUGS.md = confirmed defects (severity sections, B-numbers). roadmap.md = improvements with no confirmed defect (theme sections). A roadmap item that fixes an existing bug cross-references the B-number and never re-lists the defect. An item that is really a confirmed defect belongs in BUGS.md, not roadmap.md.
 
