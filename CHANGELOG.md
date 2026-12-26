@@ -19,7 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v2.2.1 — tagged v2.2.1 (main) (2026-12-26)
 
 ### Fixed
 - Bare `pip install pdfs-to-epub` (no extras) crashed at import time — `cover.py`/`metadata.py` imported pypdfium2 at module top level while pypdfium2 is an optional extra. Both now lazy-import inside the function that renders/extracts. Regression test in tests/test_imports.py.
