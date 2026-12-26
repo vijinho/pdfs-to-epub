@@ -140,6 +140,21 @@ Same steps as Linux, except:
 - `pandoc`/`epubcheck` via `brew install pandoc` / `brew install epubcheck`.
 - Linux-specific probes (`rocm-smi`/`amdsmi`, ROCm-specific docs) do not apply; `pdfs_to_epub/platform.py` dispatches `darwin` → `macos`, and the GUI/CLI fall back to plain llama.cpp. Apple Silicon is verified via this docs page; there is no `--platform darwin-arm64` flag yet (docs-only first).
 
+## Docker (optional)
+
+A headless container wraps the CLI (OCR → Markdown → EPUB). The PySide6 GUI
+stays on the host — it needs a display.
+
+```bash
+docker compose run --rm pdfs-to-epub            # converts ./samples → ./output
+# or directly:
+docker build -t pdfs-to-epub . && docker run --rm -v "$PWD/samples:/data/input:ro" -v "$PWD/output:/data/output" pdfs-to-epub /data/input /data/output
+```
+
+GPU passthrough (ROCm/CUDA): install the NVIDIA Container Toolkit and uncomment
+the `deploy:` block in `docker-compose.yml`; the stock PyPI `surya-ocr` wheel
+then uses the host GPU. CPU-only is the default.
+
 ## Usage
 
 ### Desktop GUI (recommended)

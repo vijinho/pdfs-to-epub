@@ -1,0 +1,24 @@
+# pdfs-to-epub — containerized conversion.
+#
+#   docker compose run --rm pdfs-to-epub /data/input /data/output
+#
+# Mounts a host folder as /data/input (PDFs) and /data/output (EPUBs+Markdown).
+# GPU passthrough (optional): install the NVIDIA Container Toolkit and uncomment
+# the runtime line below — surya-ocr on ROCm/CUDA then uses the host GPU.
+services:
+  pdfs-to-epub:
+    build: .
+    image: pdfs-to-epub:latest
+    # runtime: nvidia (GPU) — uncomment after `nvidia-container-toolkit` install
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+    volumes:
+      - ./samples:/data/input:ro
+      - ./output:/data/output
+    # CPU-only conversion by default; override per-call:
+    command: ["/data/input", "/data/output"]
