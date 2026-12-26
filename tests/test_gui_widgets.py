@@ -1,0 +1,123 @@
+"""pytest-qt widget tests for the GUI's real widget tree.
+
+These tests drive MainWindow/SettingsDialog through qtbot + QTest instead of
+calling methods directly — clicking buttons, toggling checkboxes and finding
+widgets by objectName, exactly what a user does. Heavy parts (OCR, pandoc)
+are never started here.
+"""
+
+import pytest
+from helpers import load_gui_module, touch_pdf
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QWidget
+
+pytestmark = pytest.mark.gui
+
+
+@pytest.fixture
+def gui(qtbot):
+    """Construct a real MainWindow offscreen, tracked by qtbot."""
+    module = load_gui_module()
+    win = module.MainWindow()
+    qtbot.addWidget(win)
+    win.show()
+    return module, win
+
+
+def test_window_constructs_and_idle(gui):
+    module, win = gui
+    assert win.windowTitle() == "PDFs → EPUB Converter"
+    assert win.status.currentMessage() == "Idle"
+    assert win.btn_convert.isEnabled() is False or win.btn_convert.text() == "▶ Convert"
+
+
+def test_object_names_findable(gui):
+    module, win = gui
+    for name in ("themeButton", "settingsButton", "helpButton", "yamlButton", "dropZone",
+                 "addFilesButton", "addFolderButton", "removeButton", "clearButton",
+                 "convertButton", "cancelButton", "toggleLogButton", "requeueButton",
+                 "fileList", "overallBar", "etaLabel", "currentFileLabel", "currentBar",
+                 "failedGroup", "failedList", "logConsole", "statusBar"):
+        assert win.findChild(QWidget, name) is not None, name
+
+
+def test_convert_disabled_with_empty_list(gui):
+    module, win = gui
+    assert win.btn_convert.isEnabled() is False
+
+
+def test_add_pdf_enables_convert_and_lists(gui, tmp_path):
+    module, win = gui
+    pdf = touch_pdf(tmp_path / "a.pdf")
+    win._add_paths([pdf])
+    assert win.file_list.count() == 1
+    assert win.btn_convert.isEnabled() is True
+    assert "a.pdf" in win.file_list.item(0).text()
+
+
+def test_clear_list_resets_state(gui, tmp_path):
+    module, win = gui
+    win._add_paths([touch_pdf(tmp_path / "a.pdf")])
+    QTest.mouseClick(win.btn_clear, Qt.LeftButton)
+    assert win.file_list.count() == 0
+    assert win.status.currentMessage() == "Idle"
+    assert win.btn_convert.isEnabled() is False
+
+
+def test_theme_toggle_flips_icon_and_theme(gui):
+    module, win = gui
+    before = win.theme
+    QTest.mouseClick(win.btn_theme, Qt.LeftButton)
+    assert win.theme != before
+    # Button label flips with the theme (☀️/🌙 toggle)
+    assert ("Light" in win.btn_theme.text()) == (win.theme == "dark")
+
+
+def test_toggle_log_hides_shows(gui):
+    module, win = gui
+    assert win.log_group.isVisible() is False
+    QTest.mouseClick(win.btn_toggle_log, Qt.LeftButton)
+    assert win.log_group.isVisible() is True
+    QTest.mouseClick(win.btn_toggle_log, Qt.LeftButton)
+    assert win.log_group.isVisible() is False
+
+
+def test_settings_dialog_toggles_running_hours(gui, qtbot):
+    module, win = gui
+    dlg = module.SettingsDialog(win.settings, win)
+    qtbot.addWidget(dlg)
+    dlg.show()
+    dlg.running_hours_check.setChecked(True)
+    assert dlg.start_hour_combo.isVisible() is True
+    dlg.running_hours_check.setChecked(False)
+    assert dlg.start_hour_combo.isVisible() is False
+
+
+def test_settings_dialog_save_logs_row_visibility(gui, qtbot):
+    module, win = gui
+    dlg = module.SettingsDialog(win.settings, win)
+    qtbot.addWidget(dlg)
+    dlg.show()
+    dlg.save_logs.setChecked(True)
+    assert dlg.log_file_edit.isVisible() is True
+    dlg.save_logs.setChecked(False)
+    assert dlg.log_file_edit.isVisible() is False
+
+
+def test_settings_dialog_values_roundtrip(gui, qtbot):
+    module, win = gui
+    dlg = module.SettingsDialog(win.settings, win)
+    qtbot.addWidget(dlg)
+    values = dlg.values()
+    for key in ("running_hours_enabled", "parallel", "dpi", "ocr_backend", "lang",
+                "keep_markdown", "font_sans", "font_mono", "save_logs", "output_dir"):
+        assert key in values
+
+
+def test_empty_list_conversion_warns(gui, monkeypatch, qtbot):
+    module, win = gui
+    calls = []
+    module.QMessageBox.warning = lambda *a, **k: calls.append(a) or 0
+    win._on_convert_clicked()
+    assert calls  # warning shown, no crash

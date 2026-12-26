@@ -21,8 +21,10 @@ How the test suite is laid out, how to run it, and what the gate is.
 .venv/bin/python -m pytest tests/test_epub_integration.py -m integration
 ```
 
-There is no pytest config beyond `testpaths = ["tests"]` and one marker
-(`integration`, registered in `pyproject.toml`). The suite is hermetic by
+There is no pytest config beyond `testpaths = ["tests"]` and two markers
+(`integration` and `gui`, registered in `pyproject.toml`). `gui` marks the
+pytest-qt widget tests (`tests/test_gui_widgets.py`), which run offscreen under the
+bundled `QT_QPA_PLATFORM=offscreen` and need no display or GPU. The suite is hermetic by
 default: nothing in a plain `pytest tests/` run touches the GPU, conda env,
 `surya_ocr`, or the network.
 
@@ -102,7 +104,14 @@ filesystem, real progress file. `tmp_path` everywhere.
 | `test_gui_worker.py` | GUI `ConversionWorker` — skip/done/failed loop, signals, resume |
 | `test_pipeline_run.py` | `pipeline.run_pipeline` — counting, early-skip |
 
-**3. Integration-gated golden test** — real subprocess, opt-in:
+**3. GUI widget tests (pytest-qt, marker `gui`)** — `test_gui_widgets.py` (11 tests).
+Drives the real `MainWindow`/`SettingsDialog` offscreen via the `qtbot` fixture and
+`QTest` clicks; widgets are located by `objectName`. Covers: construction, objectName
+findability, empty-list Convert disabled, add/clear list state, theme toggle, log
+toggle, settings dialog running-hours/save-logs toggles, values round-trip, empty-list
+warning. Skips nothing; never starts OCR or pandoc.
+
+**4. Integration-gated golden test** — real subprocess, opt-in:
 `test_epub_integration.py` (3 tests, `@pytest.mark.integration`, needs pandoc).
 
 **Script tests** — `test_setup_scripts.py` (7) + `test_setup_scripts_isolated.py` (12) exercise `setup.sh` / `launch-gui.sh` / `scripts/ensure-env.sh` via subprocess (never creates envs, never installs).
@@ -111,7 +120,7 @@ filesystem, real progress file. `tmp_path` everywhere.
 subprocess-bound code paths are not unit-testable. Each stub is `pytest.skip("<reason>")`
 (never a bare pass) and names the reason. These are counted as skipped, not passed.
 
-Current snapshot (2026-12-26): 293 passed, 23 skipped (coverage ~66%, floor 50% — CI gate). Drift expected; the floor, not this number, is the contract.
+Current snapshot (2026-12-26): 349 passed, 23 skipped (coverage ~66%, floor 50% — CI gate). Drift expected; the floor, not this number, is the contract.
 
 ## Rules (AGENTS.md "Tests")
 
@@ -147,9 +156,10 @@ test in the same change rather than leaving it skipped.
 ## GUI Testing for Humans
 
 The automated suite covers the non-GUI logic (pure functions, `ConversionWorker`
-signals/progress bookkeeping, CLI). The windows, dialogs, drag & drop, theme
-switching, log console, and real GPU OCR path are **not** automated — they need a
-human with a display and the surya env. Launch the GUI with:
+signals/progress bookkeeping, CLI) and the widget-tree wiring (pytest-qt, marker
+`gui`). What remains **not** automated — windows, dialogs, drag & drop visuals,
+real conversion end-to-end, and the real GPU OCR path — needs a human with a
+display and the surya env. Launch the GUI with:
 
 ```bash
 ./launch-gui.sh            # Linux

@@ -70,8 +70,14 @@ Full layout, commands, grouping, coverage gate and keep/remove rules:
   values justified independently of the implementation, (4) adds distinct value.
   Fails any → fix the assertion or delete the test. Stubs: never bare `pass`; name a
   concrete reason; promote a stub to a real test when it becomes possible.
-- **GUI Testing for Humans** (`## GUI Testing for Humans`) — the manual GUI checklist.
-  Not machine-testable; it is the verification path for GUI features.
+- **GUI widget tests** (`tests/test_gui_widgets.py`, marker `gui`) — pytest-qt: real
+  MainWindow/SettingsDialog offscreen, objectName-findable widgets, QTest input
+  simulation. Covers wiring/state/layout invariants (button enablement, theme
+  toggle, dialog toggles) — not the conversion pipeline (that stays with
+  `test_gui_worker.py`) nor real OCR.
+- **GUI Testing for Humans** (`## GUI Testing for Humans`) — the remaining manual
+  checklist (drag & drop visuals, running-hours gate, real conversion, log output).
+  Not machine-testable end-to-end; it is the verification path for GUI features.
 
 Hard rules (same as docs/testing.md):
 - Every function in `pdfs_to_epub/` has a real test or a stub (`pytest.skip("<reason>")`);
@@ -148,6 +154,13 @@ tests/          pytest suite; docs/ user-guide.md · design.md · testing.md · 
 Run/usage details live in README.md; GUI details in docs/user-guide.md.
 
 ## Testing the GUI headless
+
+pytest-qt widget tests (`tests/test_gui_widgets.py`, marker `gui`) drive the real
+widget tree (MainWindow/SettingsDialog) via `qtbot` + `QTest` — widgets are found by
+`objectName` (tagged in `pdfs-to-epub-gui.py`). Heavy parts (OCR/pandoc) are not
+started. Run the full suite with plain `.venv/bin/python -m pytest tests/` (the file
+runs under the default `offscreen` platform), or just the GUI tests:
+`.venv/bin/python -m pytest tests/test_gui_widgets.py`.
 
 Run `scripts/gui-smoke.sh` — it sets `QT_QPA_PLATFORM=offscreen`, imports the GUI via
 `importlib.util` (hyphen in the filename prevents `import`), constructs `MainWindow`, and

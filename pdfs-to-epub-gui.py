@@ -554,12 +554,14 @@ class SettingsDialog(QDialog):
 
         # Running-hours gate: restricts conversion to a daily window (wrap-aware)
         self.running_hours_check = QCheckBox("Run During Set Hours?")
+        self.running_hours_check.setObjectName("runningHoursCheck")
         self.running_hours_check.setChecked(settings.get("running_hours_enabled", False))
         self.running_hours_check.toggled.connect(self._toggle_running_hours)
         form.addRow("", self.running_hours_check)
 
         # Start hour of the allowed window (00–23, shown as zero-padded text)
         self.start_hour_combo = QComboBox()
+        self.start_hour_combo.setObjectName("startHourCombo")
         self.start_hour_combo.addItems([f"{h:02d}" for h in range(24)])
         self.start_hour_combo.setCurrentText(f"{settings.get('start_hour', 0):02d}")
         self.start_hour_combo.setVisible(settings.get("running_hours_enabled", False))
@@ -567,6 +569,7 @@ class SettingsDialog(QDialog):
 
         # Stop hour of the allowed window (midnight-wrap handled by in_window)
         self.stop_hour_combo = QComboBox()
+        self.stop_hour_combo.setObjectName("stopHourCombo")
         self.stop_hour_combo.addItems([f"{h:02d}" for h in range(24)])
         self.stop_hour_combo.setCurrentText(f"{settings.get('stop_hour', 8):02d}")
         self.stop_hour_combo.setVisible(settings.get("running_hours_enabled", False))
@@ -574,6 +577,7 @@ class SettingsDialog(QDialog):
 
         # OCR parallel worker count (1–64)
         self.parallel = QSpinBox()
+        self.parallel.setObjectName("parallelSpin")
         self.parallel.setRange(1, 64)
         self.parallel.setValue(settings["parallel"])
         form.addRow("Parallel workers:", self.parallel)
@@ -581,6 +585,7 @@ class SettingsDialog(QDialog):
         from pdfs_to_epub.ocr import available_backends
         # Available OCR engines (from the shared ocr module)
         self.ocr_backend = QComboBox()
+        self.ocr_backend.setObjectName("ocrBackendCombo")
         self.ocr_backend.addItems(available_backends())
         cur_backend = settings.get("ocr_backend", "surya")
         idx = self.ocr_backend.findText(cur_backend)
@@ -589,11 +594,13 @@ class SettingsDialog(QDialog):
 
         # Target language for metadata tagging (surya backend ignores it — see run() warning)
         self.lang = QLineEdit(settings.get("lang", "en") or "en")
+        self.lang.setObjectName("langEdit")
         self.lang.setPlaceholderText("e.g. en, fr, de")
         form.addRow("Language:", self.lang)
 
         # DPI for OCR rasterization; uncommon values already saved are preserved
         self.dpi = QComboBox()
+        self.dpi.setObjectName("dpiCombo")
         self.dpi.addItems(["50", "64", "96", "128", "150", "200", "300", "400", "500", "600", "1200"])
         cur_dpi = str(settings["dpi"])
         idx = self.dpi.findText(cur_dpi)
@@ -607,8 +614,10 @@ class SettingsDialog(QDialog):
 
         # Optional explicit output folder; empty = default (next to the source PDF)
         self.output_edit = QLineEdit(settings.get("output_dir", ""))
+        self.output_edit.setObjectName("outputEdit")
         self.output_edit.setPlaceholderText("(default: <source>/output)")
         self.btn_browse = QPushButton("Browse…")
+        self.btn_browse.setObjectName("browseOutputButton")
         self.btn_browse.clicked.connect(self._browse_output)
         out_row = QHBoxLayout()
         out_row.addWidget(self.output_edit)
@@ -617,11 +626,13 @@ class SettingsDialog(QDialog):
 
         # Persist a timestamped log file for the run
         self.save_logs = QCheckBox("Save logs to a file")
+        self.save_logs.setObjectName("saveLogsCheck")
         self.save_logs.setChecked(settings.get("save_logs", False))
         form.addRow("Save logs:", self.save_logs)
 
         # Keep (or delete after conversion) the intermediate .md files
         self.keep_markdown = QCheckBox("Keep intermediary markdown files")
+        self.keep_markdown.setObjectName("keepMarkdownCheck")
         self.keep_markdown.setChecked(settings.get("keep_markdown", True))
         form.addRow("", self.keep_markdown)
 
@@ -630,20 +641,24 @@ class SettingsDialog(QDialog):
         families = sorted(available_families())
         # Sans-serif (variable-width) font for the UI
         self.font_sans = QComboBox()
+        self.font_sans.setObjectName("fontSansCombo")
         default_sans_fam = resolve_font(settings.get("font_sans"), default_sans())
         self.font_sans.addItems([default_sans_fam] + [f for f in families if f != default_sans_fam])
         self.font_sans.setCurrentText(default_sans_fam)
         self.font_preview_sans = QLabel("PDF → EPUB Converter 0123456789")
+        self.font_preview_sans.setObjectName("fontPreviewSans")
         self.font_preview_sans.setFont(QFont(default_sans_fam, 13, QFont.Bold))
         form.addRow("Sans font:", self.font_sans)
         form.addRow("", self.font_preview_sans)
 
         # Monospace font for code/log-like areas
         self.font_mono = QComboBox()
+        self.font_mono.setObjectName("fontMonoCombo")
         default_mono_fam = resolve_font(settings.get("font_mono"), default_mono())
         self.font_mono.addItems([default_mono_fam] + [f for f in families if f != default_mono_fam])
         self.font_mono.setCurrentText(default_mono_fam)
         self.font_preview_mono = QLabel("PDF → EPUB Converter 0123456789")
+        self.font_preview_mono.setObjectName("fontPreviewMono")
         self.font_preview_mono.setFont(QFont(default_mono_fam, 9))
         form.addRow("Mono font:", self.font_mono)
         form.addRow("", self.font_preview_mono)
@@ -652,8 +667,10 @@ class SettingsDialog(QDialog):
 
         # Prefix for the timestamped log file (empty = default next to first PDF)
         self.log_file_edit = QLineEdit(settings.get("log_file", ""))
+        self.log_file_edit.setObjectName("logFileEdit")
         self.log_file_edit.setPlaceholderText("(default: <source>/pdfs-to-epub.log)")
         self.btn_log_browse = QPushButton("Browse…")
+        self.btn_log_browse.setObjectName("browseLogButton")
         self.btn_log_browse.clicked.connect(self._browse_log_file)
         log_row = QHBoxLayout()
         log_row.addWidget(self.log_file_edit)
@@ -814,26 +831,31 @@ class MainWindow(QMainWindow):
         header = QHBoxLayout()
         # Title + settings/help buttons (theme toggle, settings, help, YAML pane)
         self.title_label = QLabel("PDF → EPUB Converter")
+        self.title_label.setObjectName("titleLabel")
         title = self.title_label
         title.setFont(QFont("Sans", 20, QFont.Bold))
         header.addWidget(title)
         header.addStretch()
 
         self.btn_theme = QPushButton("☀ Light" if self.theme == "dark" else "🌙 Dark")
+        self.btn_theme.setObjectName("themeButton")
         self.btn_theme.setFixedWidth(88)
         self.btn_theme.clicked.connect(self._toggle_theme)
         header.addWidget(self.btn_theme)
 
         self.btn_settings = QPushButton("⚙ Settings")
+        self.btn_settings.setObjectName("settingsButton")
         self.btn_settings.clicked.connect(self._open_settings)
         header.addWidget(self.btn_settings)
 
         self.btn_help = QPushButton("?")
+        self.btn_help.setObjectName("helpButton")
         self.btn_help.setFixedWidth(32)
         self.btn_help.clicked.connect(self._show_help)
         header.addWidget(self.btn_help)
 
         self.btn_yaml = QPushButton("✎ YAML")
+        self.btn_yaml.setObjectName("yamlButton")
         self.btn_yaml.setFixedWidth(88)
         self.btn_yaml.clicked.connect(self._toggle_yaml_pane)
         header.addWidget(self.btn_yaml)
@@ -841,17 +863,21 @@ class MainWindow(QMainWindow):
 
         # settings.yaml editor pane (compact, collapsible)
         self.yaml_group = QGroupBox("settings.yaml")
+        self.yaml_group.setObjectName("yamlGroup")
         yaml_layout = QVBoxLayout(self.yaml_group)
         yaml_layout.setContentsMargins(8, 8, 8, 8)
         self.yaml_editor = QPlainTextEdit()
+        self.yaml_editor.setObjectName("yamlEditor")
         self.yaml_editor.setPlaceholderText("Loading settings.yaml…")
         self.yaml_editor.setMaximumHeight(180)
         yaml_layout.addWidget(self.yaml_editor)
         yaml_btns = QHBoxLayout()
         self.btn_yaml_save = QPushButton("Save")
+        self.btn_yaml_save.setObjectName("yamlSaveButton")
         self.btn_yaml_save.clicked.connect(self._save_yaml)
         yaml_btns.addWidget(self.btn_yaml_save)
         self.btn_yaml_reload = QPushButton("Reload")
+        self.btn_yaml_reload.setObjectName("yamlReloadButton")
         self.btn_yaml_reload.clicked.connect(self._load_yaml)
         yaml_btns.addWidget(self.btn_yaml_reload)
         yaml_btns.addStretch()
@@ -870,10 +896,12 @@ class MainWindow(QMainWindow):
         info = QLabel(f"CPU: {cores} cores  |  RAM: {ram} MB  |  GPU: {gpu} ({vram} MB VRAM)")
         self._register_theme_widget(info, lambda: f"color: {theme_colors(self.theme)['muted']}; font-size: 11px;")
         self.info_label = info
+        self.info_label.setObjectName("infoLabel")
         root.addWidget(info)
 
         # Drop zone
         self.drop_zone = DroppableFrame(parent=None, theme=self.theme)
+        self.drop_zone.setObjectName("dropZone")
         # Drop zone is re-styled via its own _restyle() (theme stored on the widget)
         self._register_theme_widget(self.drop_zone, lambda: None)
         # Drag & drop area
@@ -890,33 +918,41 @@ class MainWindow(QMainWindow):
         btn_row = QHBoxLayout()
         # Add/Remove/Clear/Convert/Cancel/Show Log buttons
         self.btn_add_files = QPushButton("Add PDFs…")
+        self.btn_add_files.setObjectName("addFilesButton")
         self.btn_add_files.clicked.connect(self._add_files)
         btn_row.addWidget(self.btn_add_files)
         self.btn_add_folder = QPushButton("Add Folder…")
+        self.btn_add_folder.setObjectName("addFolderButton")
         self.btn_add_folder.clicked.connect(self._add_folder)
         btn_row.addWidget(self.btn_add_folder)
         self.btn_remove = QPushButton("Remove")
+        self.btn_remove.setObjectName("removeButton")
         self.btn_remove.clicked.connect(self._remove_selected)
         btn_row.addWidget(self.btn_remove)
         self.btn_clear = QPushButton("Clear List")
+        self.btn_clear.setObjectName("clearButton")
         self.btn_clear.clicked.connect(self._clear_list)
         btn_row.addWidget(self.btn_clear)
         btn_row.addStretch()
         # Convert button — styled green; toggles pause/resume while running
         self.btn_convert = QPushButton("▶ Convert")
+        self.btn_convert.setObjectName("convertButton")
         self.btn_convert.setFont(QFont("Sans", 12, QFont.Bold))  # family swapped by _apply_fonts
         self.btn_convert.setStyleSheet("background: #2ea02e; color: white; padding: 8px 22px; border-radius: 6px; border: 1px solid #2ea02e;")
         self.btn_convert.clicked.connect(self._on_convert_clicked)
         btn_row.addWidget(self.btn_convert)
         self.btn_cancel = QPushButton("Cancel")
+        self.btn_cancel.setObjectName("cancelButton")
         self.btn_cancel.setEnabled(False)
         self.btn_cancel.clicked.connect(self._cancel_conversion)
         btn_row.addWidget(self.btn_cancel)
         self.btn_toggle_log = QPushButton("Show Log")
+        self.btn_toggle_log.setObjectName("toggleLogButton")
         self.btn_toggle_log.setFixedWidth(110)
         self.btn_toggle_log.clicked.connect(self._toggle_log)
         btn_row.addWidget(self.btn_toggle_log)
         self.btn_requeue = QPushButton("Re-queue Failed")
+        self.btn_requeue.setObjectName("requeueButton")
         self.btn_requeue.setEnabled(False)
         self.btn_requeue.clicked.connect(self._requeue_failed)
         btn_row.addWidget(self.btn_requeue)
@@ -924,6 +960,7 @@ class MainWindow(QMainWindow):
 
         # File list + per-file progress
         self.file_list = _FileListWidget()
+        self.file_list.setObjectName("fileList")
         # List of PDFs to convert
         self.file_list.setMaximumHeight(160)
         self.file_list.setStyleSheet("font-size: 11px;")
@@ -933,6 +970,7 @@ class MainWindow(QMainWindow):
 
         # Overall progress
         self.overall_bar = QProgressBar()
+        self.overall_bar.setObjectName("overallBar")
         # Overall progress bar (max set to file count at run start)
         self.overall_bar.setValue(0)
         self.overall_bar.setFormat("Overall: %p% (%v / %m)")
@@ -940,16 +978,19 @@ class MainWindow(QMainWindow):
         bar_row = QHBoxLayout()
         bar_row.addWidget(self.overall_bar, stretch=1)
         self.eta_label = QLabel("ETA: —")
+        self.eta_label.setObjectName("etaLabel")
         self._register_theme_widget(self.eta_label, lambda: f"color: {theme_colors(self.theme)['muted']}; font-size: 11px;")
         bar_row.addWidget(self.eta_label)
         root.addLayout(bar_row)
 
         # Current file progress
         self.current_label = QLabel("No file selected")
+        self.current_label.setObjectName("currentFileLabel")
         # Per-file progress indicator (label + bar)
         self._register_theme_widget(self.current_label, lambda: f"color: {theme_colors(self.theme)['text']};")
         root.addWidget(self.current_label)
         self.current_bar = QProgressBar()
+        self.current_bar.setObjectName("currentBar")
         self.current_bar.setRange(0, 100)
         self.current_bar.setValue(0)
         self.current_bar.setMinimumHeight(14)
@@ -957,8 +998,10 @@ class MainWindow(QMainWindow):
 
         # Failed-files listing
         self.failed_group = QGroupBox("Failed")
+        self.failed_group.setObjectName("failedGroup")
         failed_layout = QVBoxLayout(self.failed_group)
         self.failed_list = QListWidget()
+        self.failed_list.setObjectName("failedList")
         self.failed_list.setMaximumHeight(140)
         self.failed_list.setSelectionMode(QListWidget.ExtendedSelection)
         failed_layout.addWidget(self.failed_list)
@@ -970,11 +1013,13 @@ class MainWindow(QMainWindow):
         # Hidden log console (toggled by Show Log button)
         log_layout = QVBoxLayout(log_group)
         self.log_view = QTextEdit()
+        self.log_view.setObjectName("logConsole")
         self.log_view.setReadOnly(True)  # log output is append-only
         self.log_view.setFont(QFont("Monospace", 9))
         self._register_theme_widget(self.log_view, lambda: f"background: {theme_colors(self.theme)['log_bg']}; color: {theme_colors(self.theme)['log_text']};")
         log_layout.addWidget(self.log_view)
         self.log_group = log_group
+        self.log_group.setObjectName("logGroup")
         self.log_view_visible = False
         # Log hidden by default; toggled by Show Log
         log_group.setVisible(False)
@@ -984,6 +1029,7 @@ class MainWindow(QMainWindow):
 
         # Status bar
         self.status = QStatusBar()
+        self.status.setObjectName("statusBar")
         # Bottom status bar — single line feedback (Idle/Converting/Done/...)
         self.setStatusBar(self.status)
         self.status.showMessage("Idle")
