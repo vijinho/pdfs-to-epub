@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# Automated release: bump version, rename CHANGELOG section, commit, tag,
+# push, watch the release workflow, and verify the release is live on PyPI.
+#
+# Usage:
+#   scripts/release.sh <major|minor|patch> [--dry-run]
+#
+# Examples:
+#   scripts/release.sh patch          # 2.2.1 -> 2.2.2
+#   scripts/release.sh minor --dry-run
+#
+# Behavior:
+#   - Preconditions: on main, no uncommitted tracked changes, CHANGELOG has a
+#     non-empty "## Unreleased" section, tag v<next> does not exist yet.
+#   - Steps: bump pyproject.toml version -> rename CHANGELOG section ->
+#     ruff + pytest gate -> commit -> tag -> push -> gh watch -> PyPI check.
+#   - --dry-run: does every preflight/computation, prints the plan, exits 0
+#     before any mutation (no commit, no tag, no push).
+#   - gh is optional (best-effort watch + GitHub release); the tag push is the
+#     hard trigger. If gh is missing, the script prints how to verify manually.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR/.."
+
+DRY_RUN=0
+BUMP=""
+for arg in "$@"; do
+    case "$arg" in
+        --dry-run) DRY_RUN=1 ;;
+        major|minor|patch) BUMP="$arg" ;;
+        *) echo "Usage: $0 <major|minor|patch> [--dry-run]" >&2; exit 2 ;;
+    esac
+done
+if [[ -z "$BUMP" ]]; then
+    echo "Usage: $0 <major|minor|patch> [--dry-run]" >&2
+    exit 2
+fi
+
+# ── gh discovery (optional) ─────────────────────────────────────────────
+GH="$(command -v gh || true)"
+if [[ -z "$GH" && -x /home/linuxbrew/.linuxbrew/bin/gh ]]; then
+    GH=/home/linuxbrew/.linuxbrew/bin/gh
+fi
+[[ -n "$GH" ]] && export PATH="$(dirname "$GH"):$PATH"
+
+# ── preconditions ────────────────────────────────────────────────────────
+branch="$(git rev-parse --abbrev-ref HEAD)"
+[[ "$branch" == "main" ]] || { echo "Error: must be on main (on: $branch)" >&2; exit 1; }
+
+if [[ -n "$(git status --porcelain=v1 | grep -v '^??')" ]]; then
+    echo "Error: uncommitted tracked changes — commit or stash first (see git status)" >&2
+    exit 1
+fi
+
+# ── version + CHANGELOG parsing (fail loudly, never guess) ──────────────
+current="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' pyproject.toml)"
+[[ -n "$current" ]] || { echo "Error: could not read version from pyproject.toml" >&2; exit 1; }
+
+# Unreleased section must exist and carry at least one substantive line.
+section="$(awk '/^## Unreleased/{found=1; next} /^## /{if(found) exit} found' CHANGELOG.md)"
+[[ -n "$section" ]] || { echo "Error: CHANGELOG.md has no '## Unreleased' section" >&2; exit 1; }
+echo "$section" | grep -qE '[^[:space:]]' || { echo "Error: CHANGELOG '## Unreleased' section is empty" >&2; exit 1; }
+
+# ── compute next version (semver) ───────────────────────────────────────
+IFS=. read -r major minor patch <<< "$current"
+case "$BUMP" in
+    major) major=$((major + 1)); minor=0; patch=0 ;;
+    minor) minor=$((minor + 1)); patch=0 ;;
+    patch) patch=$((patch + 1)) ;;
+esac
+next="$major.$minor.$patch"
+tag="v$next"
+
+if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+    echo "Error: tag $tag already exists" >&2
+    exit 1
+fi
+
+# ── show the plan ────────────────────────────────────────────────────────
+echo "Release: $current -> $next ($BUMP)"
+echo "  pyproject.toml: version = \"$current\" -> \"$next\""
+echo "  CHANGELOG.md:   '## Unreleased' -> '## $tag — tagged $tag (main) ($(date +%Y-%m-%d))'"
+echo "  gates: ruff check . + pytest tests/"
+echo "  push: origin main + tag $tag (triggers release.yml)"
+
+if [[ "$DRY_RUN" == 1 ]]; then
+    echo "DRY RUN — stopping before any mutation."
+    exit 0
+fi
+
+# ── mutations ────────────────────────────────────────────────────────────
+sed -i "s/^version *= *\"$current\"/version = \"$next\"/" pyproject.toml
+[[ "$(sed -n 's/^version *= *\"\([^\"]*\)\".*/\1/p' pyproject.toml)" == "$next" ]] || {
+    echo "Error: pyproject.toml bump failed" >&2; exit 1
+}
+
+python3 - <<PY
+import re
+p = "CHANGELOG.md"
+s = open(p).read()
+date = "$(date +%Y-%m-%d)"
+marker = "## Unreleased\n"
+assert s.count(marker) == 1, f"expected exactly one '## Unreleased', found {s.count(marker)}"
+s = s.replace(marker, f"## $tag — tagged $tag (main) ({date})\n", 1)
+open(p, "w").write(s)
+PY
+
+# ── gates: ruff + tests (pre-release bar) ───────────────────────────────
+echo "== gate: ruff =="
+.venv/bin/ruff check .
+echo "== gate: pytest =="
+.venv/bin/python -m pytest tests/ -q
+
+# ── commit, tag, push ────────────────────────────────────────────────────
+git add pyproject.toml CHANGELOG.md
+git commit -m "chore: release prep for $tag
+
+Rename Unreleased into $tag; bump pyproject $current -> $next."
+git push origin main
+
+git tag "$tag"
+git push origin "$tag"
+
+# ── watch + verify ───────────────────────────────────────────────────────
+if [[ -z "$GH" ]]; then
+    echo
+    echo "gh not found — tag pushed. Watch the release manually:"
+    echo "  https://github.com/vijinho/pdfs-to-epub/actions/workflows/release.yml"
+    exit 0
+fi
+
+run_id="$(gh run list --workflow=release.yml --limit 20 --json databaseId,headBranch \
+    --jq ".[] | select(.headBranch == \"$tag\") | .databaseId" | head -1)"
+if [[ -z "$run_id" ]]; then
+    echo "Could not find the release.yml run for $tag — check the Actions tab." >&2
+    exit 1
+fi
+
+echo "Watching workflow run $run_id ($tag)…"
+gh run watch "$run_id" --exit-status
+
+echo "== verify PyPI =="
+for attempt in $(seq 1 30); do
+    if [[ "$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/project/pdfs-to-epub/$next/")" == "200" ]]; then
+        echo "✓ $next is live on PyPI"
+        break
+    fi
+    sleep 10
+    if [[ "$attempt" == 30 ]]; then
+        echo "PyPI page for $next never showed 200 — check https://pypi.org/project/pdfs-to-epub/$next/" >&2
+        exit 1
+    fi
+done
+
+# ── GitHub release object (best-effort) ──────────────────────────────────
+if ! gh release view "$tag" >/dev/null 2>&1; then
+    gh release create "$tag" --verify-tag --title "$tag" --generate-notes \
+        || echo "Note: gh release create failed — check the Releases tab manually." >&2
+fi
+
+echo "✓ $tag released"

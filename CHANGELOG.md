@@ -19,6 +19,14 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
+## Unreleased
+
+### Added
+- `scripts/release.sh` — one command automated release: preflight (on main, clean tree, non-empty `## Unreleased`, tag absent) → bump pyproject → rename CHANGELOG section → ruff+pytest gate → commit/tag/push → `gh run watch` → PyPI 200 check → GitHub release object. `--dry-run` previews the plan without mutating.
+
+### Changed
+- `docs/releases.md`: release flow now one command (`scripts/release.sh <major|minor|patch>`), not 4 manual steps.
+
 ## v2.2.1 — tagged v2.2.1 (main) (2026-12-26)
 
 ### Fixed

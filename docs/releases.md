@@ -16,6 +16,21 @@ If unsure, treat it as MINOR rather than PATCH.
 
 `pyproject.toml` is the single source of truth for the version; `CHANGELOG.md` and the git tag are derived from it.
 
+## Release flow (one command)
+
+```bash
+scripts/release.sh <major|minor|patch> [--dry-run]
+```
+
+The script does the whole flow, no manual steps: preflight (on `main`, no uncommitted
+tracked changes, `## Unreleased` section present and non-empty, tag absent) → bump
+`pyproject.toml` → rename `## Unreleased` in `CHANGELOG.md` to the new version section
+→ ruff + pytest gate → commit → `git tag vX.Y.Z` → push `main` + tag (triggers
+`release.yml`) → `gh run watch` → PyPI 200 check → GitHub release object (best-effort,
+skipped when `gh` is missing). `--dry-run` prints the plan and exits before any
+mutation. If the release workflow fails or PyPI never shows the new version, the
+script exits 1 — fix forward with a PATCH release (never re-tag a published version).
+
 ## Pre-release checklist
 
 1. Verify clean `git status` (no stale tracked artifacts) and full test suite (`pytest tests/`).
