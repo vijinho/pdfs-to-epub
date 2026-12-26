@@ -247,8 +247,6 @@ def test_jobs_flag_dispatches_and_converts(monkeypatch, fake_pdf, settings_file,
     fake_pdf("a.pdf")
     fake_pdf("b.pdf")
     out_dir = tmp_path / "out"
-    md_a = out_dir / "a" / "a.md"
-    md_b = out_dir / "b" / "b.md"
 
     def fake_process(pdf, source, output, *a, **k):
         stem = pdf.stem
