@@ -131,8 +131,13 @@ if [[ -z "$GH" ]]; then
     exit 0
 fi
 
-run_id="$("$GH" run list --workflow=release.yml --limit 20 --json databaseId,headBranch \
-    --jq ".[] | select(.headBranch == \"$tag\") | .databaseId" | head -1)"
+run_id=""
+for attempt in $(seq 1 24); do
+    run_id="$("$GH" run list --workflow=release.yml --limit 20 --json databaseId,headBranch \
+        --jq ".[] | select(.headBranch == \"$tag\") | .databaseId" | head -1)"
+    [[ -n "$run_id" ]] && break
+    sleep 5
+done
 if [[ -z "$run_id" ]]; then
     echo "Could not find the release.yml run for $tag — check the Actions tab." >&2
     exit 1
