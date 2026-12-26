@@ -389,3 +389,12 @@ if __name__ == "__main__":
     # CLI entry point: print detected hardware as JSON
     hw = detect_hardware()
     print(json.dumps(hw, indent=2))
+
+
+def hardware_summary() -> dict:
+    """Detect hardware and return display-ready values (incl. no-GPU fallback)."""
+    hw = detect_hardware()
+    gpu = hw.get("gpu_name") or ""
+    if gpu in ("unknown", ""):
+        gpu = "no GPU"
+    return {**hw, "gpu_display": gpu}

@@ -26,12 +26,11 @@ Usage:
 """
 
 import json
-import os
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .json_utils import load_json
+from .json_utils import load_json, save_json
 
 PROGRESS_FILE = ".progress.json"  # status/failure record kept in the output folder
 LOCK_FILE = ".progress.lock"      # flock target used to serialize read-modify-write cycles
@@ -82,15 +81,7 @@ def _atomic_save(path: Path, data: dict) -> None:
     or the new file, never a torn one. Failures are logged, not raised, so a
     progress write never crashes the pipeline.
     """
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)  # ensure parent exists
-    tmp = path.with_name(path.name + ".tmp")  # sibling tmp keeps rename on the same filesystem
-    try:
-        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        os.replace(tmp, path)  # atomic swap into place
-    except Exception:
-        import logging
-        logging.getLogger(__name__).warning("progress save failed for %s", path, exc_info=True)
+    save_json(Path(path), data)
 
 
 def _read_all(output_dir: Path) -> dict:
@@ -119,10 +110,7 @@ def load_progress(output_dir: Path) -> dict:
     Returns only the pdfs status mapping (key -> valid status), which is what
     the pipeline uses to decide what to skip on resume.
     """
-    data = load_json(Path(output_dir) / PROGRESS_FILE, default=None)
-    if isinstance(data, dict) and isinstance(data.get("pdfs"), dict):
-        return {k: v for k, v in data["pdfs"].items() if v in VALID_STATUSES}
-    return {}
+    return _read_all(output_dir)["pdfs"]
 
 
 def save_progress(output_dir: Path, pdfs: dict) -> None:
@@ -138,6 +126,16 @@ def save_progress(output_dir: Path, pdfs: dict) -> None:
         _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
 
 
+def _apply_timestamps(ts: dict, status: str, now: str) -> None:
+    """Apply the pending/done/failed timestamp semantics to one key's ts dict."""
+    if status == "pending" and "created_at" not in ts:
+        ts["created_at"] = now  # first attempt stamp
+    if status in ("done", "failed"):
+        ts["finished_at"] = now  # terminal stamp
+    if status == "pending":
+        ts.pop("finished_at", None)  # new attempt: clear stale terminal stamp
+
+
 def set_status(output_dir: Path, key: str, status: str, reason: str | None = None) -> None:
     """Update one PDF's status and save.
 
@@ -151,12 +149,7 @@ def set_status(output_dir: Path, key: str, status: str, reason: str | None = Non
         data = _read_all(output_dir)
         data["timestamps"] = data.get("timestamps", {})
         ts = data["timestamps"].setdefault(key, {})
-        if status == "pending" and "created_at" not in ts:
-            ts["created_at"] = now  # first attempt stamp
-        if status in ("done", "failed"):
-            ts["finished_at"] = now  # terminal stamp
-        if status == "pending":
-            ts.pop("finished_at", None)  # new attempt: clear stale terminal stamp
+        _apply_timestamps(ts, status, now)
         data["pdfs"][key] = status
         if status == "failed" and reason:
             data["failures"][key] = reason  # record reason for failed PDF
@@ -167,10 +160,7 @@ def set_status(output_dir: Path, key: str, status: str, reason: str | None = Non
 
 def load_timestamps(output_dir: Path) -> dict:
     """Load per-file {created_at, finished_at} timestamps ({key: {...}})."""
-    data = load_json(Path(output_dir) / PROGRESS_FILE, default=None)
-    if isinstance(data, dict) and isinstance(data.get("timestamps"), dict):
-        return {k: v for k, v in data["timestamps"].items() if isinstance(v, dict)}
-    return {}
+    return _read_all(output_dir)["timestamps"]
 
 
 def stale_done_keys(output_dir: Path, progress: dict) -> set:
@@ -189,10 +179,7 @@ def stale_done_keys(output_dir: Path, progress: dict) -> set:
 
 def load_failures(output_dir: Path) -> dict:
     """Load failure reasons from .progress.json ({key: reason})."""
-    data = load_json(Path(output_dir) / PROGRESS_FILE, default=None)
-    if isinstance(data, dict) and isinstance(data.get("failures"), dict):
-        return {k: str(v) for k, v in data["failures"].items() if isinstance(v, str)}
-    return {}
+    return _read_all(output_dir)["failures"]
 
 
 def save_failures(output_dir: Path, failures: dict) -> None:
@@ -243,6 +230,7 @@ class ProgressStore:
         Merges into the on-disk file (read under lock) so writes made by
         other writers since this store was initialized are not clobbered.
         """
+        now = datetime.now(timezone.utc).isoformat()
         with _locked_progress(self.output_dir):
             data = _read_all(self.output_dir)  # re-read under lock: pick up concurrent changes
             for key in self._dirty:
@@ -254,19 +242,30 @@ class ProgressStore:
                 else:
                     data["failures"].pop(key, None)  # clear stale reason for non-failed status
                 # Mirror set_status timestamp semantics on the store path.
-                import datetime as _dt
                 ts = data.setdefault("timestamps", {}).setdefault(key, {})
-                now = _dt.datetime.now(_dt.timezone.utc).isoformat()
-                st = self.pdfs[key]
-                if st == "pending" and "created_at" not in ts:
-                    ts["created_at"] = now
-                if st in ("done", "failed"):
-                    ts["finished_at"] = now
-                if st == "pending":
-                    ts.pop("finished_at", None)
+                _apply_timestamps(ts, self.pdfs[key], now)
             _atomic_save(self.output_dir / PROGRESS_FILE, data)
             self._dirty.clear()  # everything persisted — future saves are no-ops
 
     def __len__(self) -> int:
         """Number of tracked PDFs."""
         return len(self.pdfs)
+
+
+def load_resume_progress(output_dir: Path) -> tuple[dict, list[str]]:
+    """Load the resume map: done/pending/failed + drop stale done-keys.
+
+    A corrupt .progress.json is treated as untracked (empty map). Done-keys
+    missing finished_at are dropped from the map (and returned so the caller
+    can log them) — they are treated as untracked, matching the pipeline's
+    resume semantics.
+
+    Returns (progress, stale_keys).
+    """
+    if progress_corrupt(output_dir):
+        return {}, []
+    progress = load_progress(output_dir)
+    stale = stale_done_keys(output_dir, progress)
+    for k in stale:
+        progress.pop(k, None)
+    return progress, sorted(stale)

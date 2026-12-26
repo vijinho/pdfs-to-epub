@@ -1,0 +1,6 @@
+"""Shared literals for the pdfs-to-epub pipeline."""
+
+CONDA_ENV = "surya"
+DEFAULT_DPI = 96
+COVER_DPI = 150
+PANDOC_TIMEOUT_S = 1800

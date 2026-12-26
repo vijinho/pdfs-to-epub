@@ -26,6 +26,7 @@ from pathlib import Path
 
 import yaml
 
+from .constants import DEFAULT_DPI
 from .hardware import (
     auto_parallel,
     detect_cpu_cores,
@@ -91,53 +92,44 @@ class _LazySettingsFile:
 SETTINGS_FILE = _LazySettingsFile()
 
 
-def _parse_int(v, lo, hi, default):
+def _parse_int(v, lo: int, hi: int, default: int):
     """Best-effort int within [lo, hi]; return default for anything else."""
+    from .validation import check_int_range
     try:
-        n = int(v)
-        if lo <= n <= hi:
-            # Value is a valid integer in range — accept it.
-            return n
-    except Exception:
-        # Any conversion failure (None, non-numeric, bad type) is non-fatal.
-        logger.debug('ignored exception', exc_info=True)
-    # Out-of-range or unparseable: fall back to the caller's default.
-    return default
+        return check_int_range(v, lo, hi, "settings value")
+    except ValueError:
+        return default
 
 
-def _parse_int_loose(v):
+def _parse_int_loose(v):  # returns int | None
     """Best-effort int with no range check; None on failure."""
+    from .validation import check_int_range
     try:
-        return int(v)
-    except Exception:
-        logger.debug('ignored exception', exc_info=True)
+        return check_int_range(v, -(2**31), 2**31, "settings value")
+    except ValueError:
         return None
 
 
-def _parse_bool(v, default):
+def _parse_bool(v, default: bool):
     """Coerce a setting value to bool; strings parse as truthy/falsy tokens."""
-    if isinstance(v, bool):
-        return v
-    if isinstance(v, str):
-        # String settings are mapped via a small token set; anything else is falsy.
-        return v.strip().lower() in ("true", "yes", "1", "on")
-    return default
+    from .validation import check_bool
+    return check_bool(v, default)
 
 
-def _parse_str(v, default):
+def _parse_str(v, default: str):
     """Coerce a setting value to a stripped string."""
     if isinstance(v, str):
         return v.strip()
     return default
 
 
-def _parse_lang(v, default):
+def _parse_lang(v, default: str):
     """Coerce to a validated BCP-47 tag; invalid values fall back to default."""
     from .validation import clean_lang
     return clean_lang(v, default)
 
 
-def _parse_backend(v, default):
+def _parse_backend(v, default: str):
     """Coerce an OCR backend name; unknown names fall back to the default."""
     from .ocr import available_backends
     name = (v or "").strip() if isinstance(v, str) else ""
@@ -151,7 +143,7 @@ DEFAULTS = {
     "start_hour": 0,
     "stop_hour": 8,
     "parallel": 1,
-    "dpi": 96,
+    "dpi": DEFAULT_DPI,
     "output_dir": "",
     "save_logs": False,
     "log_file": "",
@@ -179,7 +171,7 @@ def default_settings() -> dict:
     }
 
 
-def validate_settings(raw) -> dict:
+def validate_settings(raw: dict) -> dict:
     """Validate a loaded settings dict; fall back to defaults for invalid values."""
     defaults = default_settings()
     if not isinstance(raw, dict):
@@ -264,8 +256,9 @@ def parse_settings(settings_file=None, overrides=None) -> dict:
     return settings
 
 
-def resolve_context(source_dir, output_dir=None, *, settings_file=None,
-                    overrides=None, explicit_output=None, settings=None) -> dict:
+def resolve_context(source_dir: Path, output_dir=None, *, settings_file=None,
+                    overrides: dict | None = None, explicit_output: bool | None = None,
+                    settings: dict | None = None) -> dict:
     """Shared option-resolution facade (D10 + D11).
 
     Resolves the full run context in one call: hardware defaults, settings,

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from .paths import flat_md_path
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +97,7 @@ class EasyOcrBackend:
             return None
 
         # Output layout: one subdirectory per PDF, holding the Markdown file.
-        mdc_dir = Path(output_dir) / stem
+        mdc_dir = flat_md_path(output_dir, stem).parent
         mdc_dir.mkdir(parents=True, exist_ok=True)
 
         try:
@@ -158,4 +159,5 @@ class EasyOcrBackend:
 
 def _auto_parallel() -> int:
     # EasyOCR is effectively serial; report 1 so callers don't over-subscribe.
-    return 1
+    from .ocr import auto_parallel_for
+    return auto_parallel_for("easyocr")

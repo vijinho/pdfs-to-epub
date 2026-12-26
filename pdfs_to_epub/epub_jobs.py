@@ -26,12 +26,25 @@ import time
 from pathlib import Path
 
 
-def _kill_proc(proc) -> None:
+def _kill_proc(proc: subprocess.Popen | None) -> None:
     """Best-effort kill of a background job (tolerate already-exited processes)."""
     try:
         proc.kill()  # terminate the process; no-op if it already exited
     except Exception:
         pass  # already dead/exited — nothing to do; callers must not crash on kill
+
+
+def launch_epub_job(md_file: Path, epub_file: Path, strict_epub: bool = False,
+                    cover: Path | None = None):
+    """Launch a background EPUB build; skip when the EPUB already exists non-empty.
+
+    Returns (Popen, "launched") or (None, "skipped"). Callers that need to
+    distinguish "already built" from "spawned" use the status directly.
+    """
+    if Path(epub_file).exists() and Path(epub_file).stat().st_size > 0:
+        return None, "skipped"
+    proc = make_epub_job(md_file, epub_file, strict_epub, cover=cover)
+    return proc, "launched"
 
 
 def make_epub_job(md_file: Path, epub_file: Path, strict_epub: bool = False,
@@ -66,19 +79,19 @@ class EpubJobTracker:
         self._kill_on_timeout = kill_on_timeout
         # Insertion-ordered list of (proc, key); order of outcomes is preserved
         # by recording the original order in wait_all and re-sorting at the end.
-        self._jobs: list[tuple[subprocess.Popen, object]] = []
+        self._jobs: list[tuple[subprocess.Popen, str]] = []
 
     def __len__(self) -> int:
         """Number of live (unwaited) jobs."""
         return len(self._jobs)
 
-    def add(self, proc: subprocess.Popen, key: object) -> None:
+    def add(self, proc: subprocess.Popen, key: str) -> None:
         """Register a Popen so wait_all/kill_all can track it."""
         # Store the key alongside the proc so outcomes can be attributed to the
         # caller's label (CLI rel_path / GUI epub_file name), not the process.
         self._jobs.append((proc, key))
 
-    def kill_all(self) -> list[tuple[object, int]]:
+    def kill_all(self) -> list[tuple[str, int]]:
         """Abort every tracked job (non-blocking) and report outcomes.
 
         A job that already exited keeps its return code; a live job is
@@ -102,7 +115,7 @@ class EpubJobTracker:
             outcomes.append((key, rc))
         return outcomes
 
-    def wait_all(self, timeout: float = 3 * 3600) -> list[tuple[object, int]]:
+    def wait_all(self, timeout: float = 3 * 3600) -> list[tuple[str, int]]:
         """Wait for every tracked job (concurrent); return [(key, returncode)] in insertion order.
 
         Polls every tracked job so a finished job returns immediately instead of

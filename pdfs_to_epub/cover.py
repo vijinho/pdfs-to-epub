@@ -19,7 +19,42 @@ import struct
 import zlib
 from pathlib import Path
 
+from .constants import COVER_DPI
+
 logger = logging.getLogger(__name__)
+
+
+
+
+def rasterize_page(doc, page_index: int, dpi: int = COVER_DPI):
+    """Render one page of an open pypdfium2 doc; return the bitmap or None.
+
+    Only 3-channel (BGR) bitmaps are handled downstream; anything else → None.
+    Never raises.
+    """
+    try:
+        bitmap = doc[page_index].render(scale=dpi / 72.0)
+    except Exception:
+        return None
+    if bitmap.n_channels != 3:
+        return None
+    return bitmap
+
+
+def crop_bitmap_rows(buffer: bytes, width: int, height: int, stride: int,
+                     px: int, py: int, pw: int, ph: int) -> bytes:
+    """Crop a (stride-padded) BGR region out of a rendered bitmap into one contiguous buffer.
+
+    Rows are reassembled contiguously so _write_png can write the crop without
+    stride bookkeeping. Returns empty bytes when pw/ph <= 0.
+    """
+    if pw <= 0 or ph <= 0:
+        return b""
+    raw = bytearray()
+    for row in range(ph):
+        base = (py + row) * stride + px * 3
+        raw.extend(buffer[base: base + pw * 3])
+    return bytes(raw)
 
 
 def _write_png(path: Path, bgr: bytes, width: int, height: int, stride: int | None = None) -> None:
@@ -59,7 +94,7 @@ def _write_png(path: Path, bgr: bytes, width: int, height: int, stride: int | No
     path.write_bytes(png)
 
 
-def cover_image(pdf_path: Path, out_dir: Path, dpi: int = 150) -> Path | None:
+def cover_image(pdf_path: Path, out_dir: Path, dpi: int = COVER_DPI) -> Path | None:
     """Render the first page of a PDF to a PNG cover.
 
     Returns the PNG path, or None if rendering fails (missing PDF, pypdfium2
@@ -81,10 +116,8 @@ def cover_image(pdf_path: Path, out_dir: Path, dpi: int = 150) -> Path | None:
             if len(doc) == 0:
                 return None
             # Render page 0; scale = dpi / 72 (PDF points are 72-per-inch).
-            bitmap = doc[0].render(scale=dpi / 72.0)
-            # Only 3-channel (BGR) bitmaps are handled by _write_png; log and bail otherwise.
-            if bitmap.n_channels != 3:
-                logger.warning("cover render returned %d channels for %s — no cover", bitmap.n_channels, pdf_path.name)
+            bitmap = rasterize_page(doc, 0, dpi)
+            if bitmap is None:
                 return None
             w, h, stride = bitmap.width, bitmap.height, bitmap.stride
             bgr = bytes(bitmap.buffer)

@@ -30,11 +30,18 @@ def load_json(path: Path, default=None):
 
 
 def save_json(path: Path, data) -> None:
-    """Save data as JSON to a path (creates the folder). Errors are ignored."""
+    """Save data as JSON to a path (creates the folder). Errors are ignored.
+
+    Writes atomically (tmp file + rename on the same filesystem) so readers
+    never see a partial file.
+    """
+    import os
     try:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
     except Exception:
         logger.debug('ignored exception', exc_info=True)
         pass

@@ -62,3 +62,13 @@ class RunLock:
     def __exit__(self, *exc):
         self.release()
         return False
+
+
+def acquire_run_lock(output_dir: Path) -> RunLock | None:
+    """Take the per-output-dir run lock; return the held lock or None if held elsewhere.
+
+    The returned RunLock must be kept alive for the run's duration (the fd
+    is what pins the flock); call .release() (or let the process exit) at the end.
+    """
+    lock = RunLock(output_dir)
+    return lock if lock.acquire() else None

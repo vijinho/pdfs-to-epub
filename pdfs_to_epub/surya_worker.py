@@ -25,10 +25,12 @@ import sys  # sys.stderr/sys.exit in the CLI entry point
 import threading  # reader thread draining subprocess stdout to avoid pipe-buffer deadlock
 from pathlib import Path  # path handling for pdf/output_dir
 
+from .constants import DEFAULT_DPI
 from .conda import ensure_surya_env, find_env_bin  # conda env bootstrap + executable lookup
-from .cover import _write_png  # low-level PNG writer for block images
-from .hardware import detect_cpu_cores, detect_ram_mb, detect_vram_mb  # CLI auto-detect
-from .validation import pages_to_surya_string  # 1-indexed pages -> 0-indexed surya --page_range
+from .cover import _write_png, crop_bitmap_rows, rasterize_page
+from .paths import flat_md_path  # low-level PNG writer for block images
+from .hardware import detect_cpu_cores  # CLI auto-detect
+from .validation import pages_to_surya_string, add_ocr_args  # 1-indexed pages -> 0-indexed surya --page_range
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +41,7 @@ logger = logging.getLogger(__name__)
 _current_proc: subprocess.Popen | None = None
 
 
-def _set_current_proc(proc) -> None:
+def _set_current_proc(proc: subprocess.Popen | None) -> None:
     """Track (or clear) the current surya_ocr subprocess."""
     global _current_proc
     _current_proc = proc
@@ -101,7 +103,7 @@ _TAG_RE = re.compile(r"<(/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s[^<>]*?)?)/?>")
 def _filter_inline_tags(html: str) -> str:
     """Keep only inline tags in _KEEP_INLINE_TAGS; strip every other tag."""
 
-    def _repl(m):
+    def _repl(m):  # regex match object
         # m.group(1): '/' for closing tag, '' for opening/self-closing
         closing, tag = m.group(1), m.group(2).lower()
         if tag not in _KEEP_INLINE_TAGS:
@@ -169,6 +171,48 @@ _IMAGE_LABELS = {"picture", "diagram", "image"}
 _bbox_warned: set = set()
 
 
+def _render_block_image(bmp, bbox, bbox_scale, pno, order, images_dir, images, stem_label):
+    """Crop one block's window from the page bitmap and write it as a PNG.
+
+    Returns the relative image path ("images/<name>.png") or None when the block
+    is unusable (malformed bbox / degenerate window / write failure).
+    """
+    if not bbox or len(bbox) != 4:
+        return None  # malformed bbox — skip this block
+    x0, y0, x1, y1 = bbox
+    w, h = x1 - x0, y1 - y0
+    if w <= 0 or h <= 0:
+        return None  # degenerate box
+    # surya's bbox can run a few px short of the actual framed image —
+    # pad the window (clamped to the page) so edges are never clipped.
+    pad = max(4, round(0.02 * max(w, h)))
+    px = max(0, int((x0 - pad) * bbox_scale))
+    py = max(0, int((y0 - pad) * bbox_scale))
+    pw = min(int((w + 2 * pad) * bbox_scale), bmp.width - px)
+    ph = min(int((h + 2 * pad) * bbox_scale), bmp.height - py)
+    if pw <= 0 or ph <= 0:
+        return None  # window vanished after clamping — nothing to write
+    # Rows are padded to stride — reassemble contiguous rows.
+    raw = crop_bitmap_rows(bytes(bmp.buffer), bmp.width, bmp.height, bmp.stride,
+                           px, py, pw, ph)
+    images_dir.mkdir(parents=True, exist_ok=True)
+    name = f"p{pno}_{order}.png"
+    if f"images/{name}" in images.values():
+        # Same filename twice — disambiguate rather than clobber.
+        n = 1
+        taken = {rel.split('/', 1)[-1] for rel in images.values()}
+        while f"p{pno}_{order}_{n}.png" in taken:
+            n += 1
+        name = f"p{pno}_{order}_{n}.png"
+    rel = f"images/{name}"
+    try:
+        _write_png(images_dir / name, bytes(raw), pw, ph)
+        return rel
+    except Exception as e:
+        logger.warning("Could not render block %s page %d: %s", stem_label, pno, e)
+        return None
+
+
 def extract_block_images(results: dict, stem: str, pdf_path: Path, mdc_dir: Path, dpi: int = 96) -> dict:
     """Render Picture/Diagram blocks as PNGs next to the Markdown file.
 
@@ -198,7 +242,6 @@ def extract_block_images(results: dict, stem: str, pdf_path: Path, mdc_dir: Path
     except Exception as e:
         logger.warning("Could not open %s for image extraction: %s", pdf_path.name, e)
         return images
-    scale = dpi / 72.0  # PDF points are 1/72 inch; scale converts to render pixels
     images_dir = Path(mdc_dir) / "images"
     try:
         for page in results.get(stem) or []:
@@ -211,10 +254,8 @@ def extract_block_images(results: dict, stem: str, pdf_path: Path, mdc_dir: Path
                            and not b.get("error")]
             if not page_blocks:
                 continue
-            try:
-                bitmap = doc[pno - 1].render(scale=scale)  # render at dpi-scaled resolution
-            except Exception as e:
-                logger.warning("Could not render page %d of %s: %s", pno, pdf_path.name, e)
+            bitmap = rasterize_page(doc, pno - 1, dpi)  # render at dpi-scaled resolution
+            if bitmap is None:
                 continue
             # Calibrate the bbox space from the page's image_bbox so the crop is
             # correct regardless of the dpi surya ran at (96-DPI pixels by default).
@@ -230,44 +271,12 @@ def extract_block_images(results: dict, stem: str, pdf_path: Path, mdc_dir: Path
                 continue
             bbox_scale = bitmap.width / ib_w  # convert bbox pixels → rendered bitmap pixels
             for img_idx, b in enumerate(page_blocks):
-                bbox = b.get("bbox")
-                if not bbox or len(bbox) != 4:
-                    continue  # malformed bbox — skip this block
-                x0, y0, x1, y1 = bbox
-                w, h = x1 - x0, y1 - y0
-                if w <= 0 or h <= 0:
-                    continue  # degenerate box
-                # surya's bbox can run a few px short of the actual framed image —
-                # pad the window (clamped to the page) so edges are never clipped.
-                pad = max(4, round(0.02 * max(w, h)))
-                px = max(0, int((x0 - pad) * bbox_scale))
-                py = max(0, int((y0 - pad) * bbox_scale))
-                pw = min(int((w + 2 * pad) * bbox_scale), bitmap.width - px)
-                ph = min(int((h + 2 * pad) * bbox_scale), bitmap.height - py)
-                if pw <= 0 or ph <= 0:
-                    continue  # window vanished after clamping — nothing to write
-                # Rows are padded to stride — reassemble contiguous rows.
-                buf = bytes(bitmap.buffer)
-                raw = bytearray()
-                for row in range(ph):
-                    base = (py + row) * bitmap.stride + px * 3
-                    raw.extend(buf[base: base + pw * 3])
-                images_dir.mkdir(parents=True, exist_ok=True)
-                order = b.get("reading_order", 0)
-                name = f"p{pno}_{order}.png"
-                if f"images/{name}" in images.values():
-                    # Same filename twice — disambiguate rather than clobber.
-                    n = 1
-                    while f"p{pno}_{order}_{n}.png" in {rel.split('/', 1)[-1] for rel in images.values()}:
-                        n += 1
-                    name = f"p{pno}_{order}_{n}.png"
-                key = (pno, img_idx)
-                rel = f"images/{name}"
-                try:
-                    _write_png(images_dir / name, bytes(raw), pw, ph)
-                    images[key] = rel
-                except Exception as e:
-                    logger.warning("Could not render block %s page %d: %s", b.get("label"), pno, e)
+                rel = _render_block_image(
+                    bitmap, b.get("bbox"), bbox_scale, pno,
+                    b.get("reading_order", 0), images_dir, images, b.get("label"))
+                if rel is None:
+                    continue
+                images[(pno, img_idx)] = rel
     finally:
         getattr(doc, "close", lambda: None)()
     return images
@@ -334,6 +343,74 @@ def _remap_page_numbers(results: dict, stem: str, page_range: list[int]) -> None
             page["page"] = page_range[i]
 
 
+def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600):
+    """Spawn surya_ocr, drain stdout, kill on timeout.
+
+    Returns (combined_output, exit_code) on successful launch, or None when the
+    process could not be started / died before exit / timed out (logged inside).
+    """
+    proc = None
+    try:
+        # start_new_session => own process group so we can kill the whole tree on timeout
+        proc = subprocess.Popen(
+            cmd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,  # merge stderr into stdout for a single stream
+            text=True,
+            errors="replace",
+            start_new_session=True,
+        )
+        _set_current_proc(proc)
+        output_lines: list[str] = []
+
+        def _reader_thread():
+            """Drain stdout line-by-line into output_lines."""
+            try:
+                for line in proc.stdout:
+                    output_lines.append(line)
+            except Exception:
+                pass  # reader exits on pipe close / proc death
+
+        t = threading.Thread(target=_reader_thread, daemon=True)
+        t.start()
+        try:
+            proc.wait(timeout=timeout)  # 1-hour cap on the OCR run
+        except subprocess.TimeoutExpired:
+            # Timeout: kill the whole process group (fallback to plain kill)
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+            # Timeout: output is discarded (we return None), so no drain — just
+            # reap the child and give the reader thread a chance to exit.
+            t.join(timeout=2)
+            try:
+                proc.wait(timeout=10)
+            except Exception:
+                pass
+            t.join(timeout=5)
+            logger.warning("surya_ocr timed out after %ds for %s", timeout, pdf_name)
+            _set_current_proc(None)
+            return None
+        t.join(timeout=5)
+
+        _set_current_proc(None)
+        output = "".join(output_lines)
+        return output, proc.returncode
+    except FileNotFoundError:
+        _set_current_proc(None)
+        logger.error("Error: surya_ocr executable not found")
+        return None
+    except Exception as e:
+        _set_current_proc(None)
+        logger.error("surya_ocr error: %s", e)
+        return None
+
+
 def run_surya_single(
     pdf_path: Path,
     output_dir: Path,
@@ -383,7 +460,7 @@ def run_surya_single(
 
     stem = pdf_path.stem
     _bbox_warned.clear()  # reset per-run warning dedup for this PDF's stem
-    mdc_dir = output_dir / stem
+    mdc_dir = flat_md_path(output_dir, stem).parent
     mdc_dir.mkdir(parents=True, exist_ok=True)
 
     cmd = [ocr_path, str(pdf_path), "--output_dir", str(output_dir)]
@@ -395,71 +472,14 @@ def run_surya_single(
 
     logger.info("Running surya_ocr: %s", " ".join(cmd))
 
-    proc = None
-    try:
-        # start_new_session => own process group so we can kill the whole tree on timeout
-        proc = subprocess.Popen(
-            cmd,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,  # merge stderr into stdout for a single stream
-            text=True,
-            errors="replace",
-            start_new_session=True,
-        )
-        _set_current_proc(proc)
-        output_lines: list[str] = []
-
-        def _reader_thread():
-            """Drain stdout line-by-line into output_lines."""
-            try:
-                for line in proc.stdout:
-                    output_lines.append(line)
-            except Exception:
-                pass  # reader exits on pipe close / proc death
-
-        t = threading.Thread(target=_reader_thread, daemon=True)
-        t.start()
-        try:
-            proc.wait(timeout=3600)  # 1-hour cap on the OCR run
-        except subprocess.TimeoutExpired:
-            # Timeout: kill the whole process group (fallback to plain kill)
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except Exception:
-                try:
-                    proc.kill()
-                except Exception:
-                    pass
-            # Timeout: output is discarded (we return None), so no drain — just
-            # reap the child and give the reader thread a chance to exit.
-            t.join(timeout=2)
-            try:
-                proc.wait(timeout=10)
-            except Exception:
-                pass
-            t.join(timeout=5)
-            logger.warning("surya_ocr timed out after 1 hour for %s", pdf_path.name)
-            _set_current_proc(None)
-            return None
-        t.join(timeout=5)
-
-        _set_current_proc(None)
-
-        output = "".join(output_lines)
-        if proc.returncode != 0:
-            logger.warning("surya_ocr exit code %d: %s", proc.returncode, output.strip())
-            return None
-
-        logger.info("surya_ocr succeeded for %s", pdf_path.name)
-    except FileNotFoundError:
-        _set_current_proc(None)
-        logger.error("Error: surya_ocr executable not found")
+    output = _run_ocr_subprocess(cmd, env, pdf_path.name)
+    if output is None:
         return None
-    except Exception as e:
-        _set_current_proc(None)
-        logger.error("surya_ocr error: %s", e)
+    if output[1] != 0:
+        logger.warning("surya_ocr exit code %d: %s", output[1], output[0].strip())
         return None
+    logger.info("surya_ocr succeeded for %s", pdf_path.name)
+    output = output[0]
 
     # results.json lands at <output_dir>/<stem>/results.json
     results_json = mdc_dir / "results.json"
@@ -549,8 +569,8 @@ class SuryaBackend:
 
 def _auto_parallel() -> int:
     """Detected inference-worker count for the current machine."""
-    from .hardware import auto_parallel  # local import: hardware pulls heavy deps
-    return auto_parallel(detect_vram_mb(), detect_cpu_cores(), detect_ram_mb())
+    from .ocr import auto_parallel_for
+    return auto_parallel_for("surya")
 
 
 def process_batch(
@@ -579,8 +599,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run OCR with surya_ocr")
     parser.add_argument("pdf_path", type=Path, help="Path to the input PDF")
     parser.add_argument("--output_dir", type=Path, required=True, help="Output directory")
-    parser.add_argument("--parallel", type=int, default=0, help="Inference workers (0 = auto)")
-    parser.add_argument("--dpi", type=int, default=96, help="OCR DPI")
+    add_ocr_args(parser, dpi_default=DEFAULT_DPI)
     parser.add_argument("--cpu-cores", type=int, default=None, help="CPU cores (auto if omitted)")
     parser.add_argument("--no-keep-alive", action="store_true", help="Stop the inference server after this PDF")
 

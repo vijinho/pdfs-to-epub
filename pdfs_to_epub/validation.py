@@ -145,3 +145,23 @@ def pages_to_surya_string(pages: list[int]) -> str:
         tokens.append(f"{start}-{end}" if end > start else str(start))
         i += 1
     return ",".join(tokens)
+
+
+def add_ocr_args(parser, *, parallel_default=0, dpi_default=None):
+    """Add the shared OCR CLI args: --parallel (0 = auto) and --dpi."""
+    parser.add_argument("--parallel", type=int, default=parallel_default,
+                        help="Inference workers (0 = auto)")
+    parser.add_argument("--dpi", type=int, default=dpi_default,
+                        help="OCR DPI")
+
+
+def check_bool(value, default=False) -> bool:
+    """Coerce a value to bool; strings parse as truthy/falsy tokens.
+
+    Pure coercion: never raises — anything unparseable falls back to default.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in ("true", "yes", "1", "on")
+    return default

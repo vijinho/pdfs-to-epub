@@ -38,6 +38,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from .constants import CONDA_ENV
 from .cover import cover_image
 from .epub_jobs import EpubJobTracker, make_epub_job
 from .validation import (
@@ -49,8 +50,6 @@ from .validation import (
 from .window_hours import in_window, seconds_until_open, settings_bounds
 
 logger = logging.getLogger(__name__)
-
-CONDA_ENV = "surya"
 
 # Window name → end hour (exclusive). All windows start at midnight.
 WINDOWS = {
@@ -121,7 +120,7 @@ def _setup_report() -> dict:
 
     tools = []
 
-    def _check(name, required, hint, cmd=None):
+    def _check(name: str, required: bool, hint: str, cmd=None):
         """Record one tool's presence (or absence) in the tools list."""
         path = shutil.which(cmd or name)
         tools.append({"tool": name, "required": required, "status": "ok" if path else "missing",
@@ -219,7 +218,7 @@ _stop_requested = False
 def _interruptible_sleep(wait_secs: int) -> None:
     """Sleep in short intervals, honoring SIGINT/SIGTERM so Ctrl-C exits promptly."""
     global _stop_requested
-    def _handler(sig, frame):
+    def _handler(sig: int, frame) -> None:
         """Flag stop requested while the user waits out a --window interval."""
         global _stop_requested
         _stop_requested = True
@@ -417,10 +416,11 @@ def main(argv: list[str] | None = None) -> int:
         if not args.json:
             print(*a, **kw)
 
-    from .cleanup import delete_intermediate_markdown
+    from .cleanup import delete_intermediate_markdown, should_cleanup
     from .json_utils import emit_json
-    from .pipeline import epub_path_for, find_pdfs, md_path_for, process_pdf
-    from .progress import load_progress, progress_corrupt, set_status, stale_done_keys
+    from .pipeline import epub_path_for, find_pdfs, md_path_for, md_exists_nonempty, process_pdf
+    from .progress import load_resume_progress, progress_corrupt, set_status
+    from .ocr import backend_unavailable_warning
     from .settings import resolve_context
 
     # Resolve source directory (must exist before the facade can resolve the output).
@@ -474,9 +474,9 @@ def main(argv: list[str] | None = None) -> int:
     backend_name = ctx["backend_name"]
     if backend_name == "surya":
         _activate_conda()
-    elif not backend.is_available():
+    elif (warn := backend_unavailable_warning(backend_name, backend=backend)):
         # Non-surya backend missing — warn but continue (backend may be usable another way).
-        print(f"WARNING: OCR backend '{backend_name}' is not available — OCR will likely fail.", file=sys.stderr)
+        print(warn, file=sys.stderr)
 
     cores = ctx["cores"]
     ram = ctx["ram_mb"]
@@ -497,11 +497,11 @@ def main(argv: list[str] | None = None) -> int:
     # process exit, which is what releases the flock.
     _run_lock = None
     if not args.dry_run:
-        from .run_lock import RunLock
-        _run_lock = RunLock(output)
-        if not _run_lock.acquire():
+        from .run_lock import acquire_run_lock
+        _run_lock = acquire_run_lock(output)
+        if _run_lock is None:
             print(f"Error: output folder is locked by another instance: {output}", file=sys.stderr)
-            print(f"       (lock file: {_run_lock.lock_path})", file=sys.stderr)
+            print(f"       (lock file: {output / '.run.lock'})", file=sys.stderr)
             return 1
 
     # Thread counts — respect existing env vars, otherwise use all cores
@@ -549,20 +549,14 @@ def main(argv: list[str] | None = None) -> int:
             # Best-effort check only — an unreadable/missing PDF is surya's problem.
             pass
     total = len(pdfs)
+    # Corrupt progress file → empty map; done-keys without finished_at are dropped.
+    progress, stale = load_resume_progress(output)
     if progress_corrupt(output):
-        # Corrupt progress file — treat everything as untracked rather than crash.
         _print("WARNING: .progress.json is corrupt — treating all PDFs as untracked.")
-        progress = {}
-    else:
-        progress = load_progress(output)
-        stale = stale_done_keys(output, progress)
-        if stale:
-            # Done-marked but without a finished_at — treat as untracked.
-            _print(f"WARNING: {len(stale)} done-marked PDF(s) lack a finished_at — treating as untracked.")
-            for k in stale:
-                progress.pop(k, None)
+    elif stale:
+        _print(f"WARNING: {len(stale)} done-marked PDF(s) lack a finished_at — treating as untracked.")
     # Count already-converted PDFs (non-empty Markdown file = treated as converted).
-    already = sum(1 for p in pdfs if (_m := md_path_for(output, source, p)).exists() and _m.stat().st_size > 0)
+    already = sum(1 for p in pdfs if md_exists_nonempty(md_path_for(output, source, p)))
 
     _print("=== Phase 1: Converting PDFs to Markdown (OCR) ===")
     _print()
@@ -589,7 +583,7 @@ def main(argv: list[str] | None = None) -> int:
     _sem = threading.Semaphore(_workers)
     _results: dict[str, dict] = {}
 
-    def _dispatch(pdf, key):
+    def _dispatch(pdf: Path, key: str):
         def _work():
             try:
                 _results[key] = process_pdf(
@@ -612,7 +606,7 @@ def main(argv: list[str] | None = None) -> int:
     _threads: list[threading.Thread] = []
     _handle_jobs: list[tuple] = []  # (pdf, key) in dispatch order
 
-    def _handle(pdf, key):
+    def _handle(pdf: Path, key: str):
         nonlocal count, skipped, window_count, total_converted
         result = _results.get(key)
         if result is None:
@@ -643,7 +637,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if status == "skipped":
             epub_file_path = Path(epub_file)
-            md_ok_skip = md_path_for(output, source, pdf).exists() and md_path_for(output, source, pdf).stat().st_size > 0
+            md_ok_skip = md_exists_nonempty(md_path_for(output, source, pdf))
             epub_ok_skip = epub_file_path.exists() and epub_file_path.stat().st_size > 0 and md_ok_skip
             if epub_ok_skip:
                 # Fully done — count as skipped and record EPUB for the Calibre pass.
@@ -703,7 +697,7 @@ def main(argv: list[str] | None = None) -> int:
         key = str(pdf)
         status = progress.get(key)
         md_p = md_path_for(output, source, pdf)
-        md_exists = md_p.exists() and md_p.stat().st_size > 0
+        md_exists = md_exists_nonempty(md_p)
         epub_file_early = epub_path_for(pdf, source, output, explicit_output)
         epub_ok = epub_file_early.exists() and epub_file_early.stat().st_size > 0
         if status == "done" and md_exists and epub_ok:
@@ -821,7 +815,7 @@ def main(argv: list[str] | None = None) -> int:
                 _print(f"   Calibre:           pushed {pushed} EPUB(s) into library")
 
     # Delete intermediary Markdown for files created this run, unless kept
-    if not keep_markdown and not args.dry_run and generated_markdowns:
+    if should_cleanup(keep_markdown, args.dry_run, generated_markdowns):
         deleted = delete_intermediate_markdown(generated_markdowns)
         _print(f"Deleted {deleted} intermediary markdown folder(s).")
 

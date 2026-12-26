@@ -34,7 +34,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-CONDA_ENV = "surya"
+from .constants import CONDA_ENV
 
 #: Launcher script per platform (repo-root-relative).
 _LAUNCHER_NAMES = {

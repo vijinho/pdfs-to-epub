@@ -1,0 +1,94 @@
+"""Path helpers: discovery, containment, and output-layout resolution.
+
+One owner for the path computations shared by the CLI, the GUI and the
+pipeline stage chain: finding PDFs, locating the Markdown/EPUB output for a
+PDF, and the containment guard applied to both.
+"""
+
+import logging
+import os
+from pathlib import Path
+
+# Log under the pipeline logger namespace so existing handlers/tests see the lines.
+logger = logging.getLogger("pdfs_to_epub.pipeline")
+
+
+def _check_inside(path: Path, root: Path, label: str) -> Path:
+    """Refuse a computed path that escapes root. Returns path (absolute)."""
+    path = Path(path)
+    root = Path(root).resolve()
+    # Resolve both sides before comparing, so symlink/.. segments can't sneak a path out.
+    if not path.resolve().is_relative_to(root):
+        raise ValueError(f"{label} {path} escapes output directory {root}")
+    return path
+
+
+def find_pdfs(source_dir: Path) -> list[Path]:
+    """Return all PDFs under source_dir (recursive, case-insensitive, sorted).
+
+    Symlinked directories are skipped (logged) — recursive discovery must not
+    follow links into trees outside the source.
+    """
+    source_dir = Path(source_dir)
+    pdfs: list[Path] = []
+    for root, dirs, files in os.walk(source_dir):
+        root_path = Path(root)
+        # Remove symlinked directories from the walk list so recursion never
+        # follows links out of the source tree.
+        for d in list(dirs):
+            p = root_path / d
+            if p.is_symlink():
+                logger.info("skipping symlinked directory: %s", p)
+                dirs.remove(d)
+        for filename in files:
+            p = root_path / filename
+            if p.is_file() and p.suffix.lower() == ".pdf":
+                pdfs.append(p)
+    return sorted(pdfs)
+
+
+def common_ancestor(paths: list) -> Path:
+    """Common ancestor directory of `paths` — the source root for the preserved layout."""
+    dirs = [Path(p).resolve().parent for p in paths]
+    if not dirs:
+        return Path.cwd()
+    root = dirs[0]
+    # Shrink the root until every directory is contained in it.
+    for d in dirs[1:]:
+        while not d.is_relative_to(root):
+            root = root.parent
+    return root
+
+
+def md_exists_nonempty(path: Path) -> bool:
+    """True when the Markdown file exists and is non-empty."""
+    path = Path(path)
+    try:
+        return path.exists() and path.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def md_path_for(output_dir: Path, source_dir: Path, pdf: Path) -> Path:
+    """Return the Markdown path for a PDF: <output>/<rel_parent>/<stem>/<stem>.md."""
+    rel = pdf.relative_to(source_dir)
+    # Preserve the source's relative layout under the output tree.
+    path = Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.md"
+    return _check_inside(path, output_dir, "markdown path")
+
+
+def epub_path_for(pdf: Path, source_dir: Path, output_dir: Path, explicit_output: bool) -> Path:
+    """Return the EPUB path for a PDF.
+
+    Explicit output folder → EPUB next to the Markdown (in the output folder).
+    Default → EPUB next to the source PDF.
+    """
+    if explicit_output:
+        rel = pdf.relative_to(source_dir)
+        path = Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.epub"
+        return _check_inside(path, output_dir, "epub path")
+    # Default: EPUB next to the source PDF.
+    return pdf.parent / f"{pdf.stem}.epub"
+def flat_md_path(output_dir: Path, stem: str) -> Path:
+    """Return the flat <output>/<stem>/<stem>.md path (no source layout)."""
+    return Path(output_dir) / stem / f"{stem}.md"

@@ -2,6 +2,9 @@
 
 import re
 
+# Matches a CommonMark heading (1-6 hashes) with the heading text kept verbatim.
+HEADING_RE = re.compile(r"^\s*#{1,6}\s+(.*)")
+
 
 def clean_text(value) -> str:
     """Strip OCR raw markup from a metadata string.

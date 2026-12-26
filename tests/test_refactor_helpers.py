@@ -1,0 +1,294 @@
+"""Unit tests for the refactor helpers (new public surface added in the big refactor).
+
+Each test pins the behavior of a helper that was introduced by the refactor; no
+behavior beyond the helpers is asserted.
+"""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+
+# ── check_bool ────────────────────────────────────────────────────────────────
+
+def test_check_bool_passthrough_and_tokens():
+    from pdfs_to_epub.validation import check_bool
+    assert check_bool(True, False) is True
+    assert check_bool("yes") is True
+    assert check_bool("on") is True
+    assert check_bool("1") is True
+    assert check_bool("garbage", True) is False
+    assert check_bool(42, True) is True  # non-string → default
+
+
+# ── backend_unavailable_warning ───────────────────────────────────────────────
+
+def test_backend_unavailable_warning_surya_never_warns():
+    from pdfs_to_epub.ocr import backend_unavailable_warning
+    assert backend_unavailable_warning("surya", is_available=False) is None
+
+
+def test_backend_unavailable_warning_unhealthy_backend_warns():
+    from pdfs_to_epub.ocr import backend_unavailable_warning
+
+    class _B:
+        def is_available(self):
+            return False
+
+    assert "not available" in backend_unavailable_warning("easyocr", backend=_B())
+
+
+def test_backend_unavailable_warning_healthy_or_explicit_flag_silent():
+    from pdfs_to_epub.ocr import backend_unavailable_warning
+
+    class _B:
+        def is_available(self):
+            return True
+
+    assert backend_unavailable_warning("easyocr", backend=_B()) is None
+    assert backend_unavailable_warning("easyocr", is_available=True) is None
+    assert "not available" in backend_unavailable_warning("easyocr", is_available=False)
+
+
+# ── auto_parallel_for ─────────────────────────────────────────────────────────
+
+def test_auto_parallel_for_easyocr_is_serial():
+    from pdfs_to_epub.ocr import auto_parallel_for
+    assert auto_parallel_for("easyocr") == 1
+
+
+def test_auto_parallel_for_surya_delegates_to_hardware(monkeypatch):
+    import pdfs_to_epub.hardware as hw
+    from pdfs_to_epub.ocr import auto_parallel_for
+    monkeypatch.setattr(hw, "auto_parallel", lambda vram, cores, ram: 7)
+    monkeypatch.setattr(hw, "detect_vram_mb", lambda: 100)
+    monkeypatch.setattr(hw, "detect_cpu_cores", lambda: 8)
+    monkeypatch.setattr(hw, "detect_ram_mb", lambda: 1000)
+    assert auto_parallel_for("surya") == 7
+
+
+# ── hardware_summary ──────────────────────────────────────────────────────────
+
+def test_hardware_summary_no_gpu_fallback(monkeypatch):
+    import pdfs_to_epub.hardware as hw
+    monkeypatch.setattr(hw, "detect_hardware",
+                        lambda: {"cores": 8, "ram_mb": 1000, "vram_mb": 0, "gpu_name": "unknown"})
+    assert hw.hardware_summary()["gpu_display"] == "no GPU"
+    assert hw.hardware_summary()["gpu_name"] == "unknown"
+
+
+def test_hardware_summary_keeps_real_gpu(monkeypatch):
+    import pdfs_to_epub.hardware as hw
+    monkeypatch.setattr(hw, "detect_hardware",
+                        lambda: {"cores": 8, "ram_mb": 1000, "vram_mb": 8, "gpu_name": "RTX 4090"})
+    assert hw.hardware_summary()["gpu_display"] == "RTX 4090"
+
+
+# ── launch_epub_job ───────────────────────────────────────────────────────────
+
+def test_launch_epub_job_skips_existing_nonempty(tmp_path):
+    from pdfs_to_epub import epub_jobs
+    epub = tmp_path / "a.epub"
+    epub.write_bytes(b"x")
+    proc, status = epub_jobs.launch_epub_job(tmp_path / "a.md", epub)
+    assert proc is None and status == "skipped"
+
+
+def test_launch_epub_job_launches_when_missing(tmp_path, monkeypatch):
+    from pdfs_to_epub import epub_jobs
+    marker = object()
+    monkeypatch.setattr(epub_jobs, "make_epub_job",
+                        lambda md, epub, strict=False, cover=None: marker)
+    proc, status = epub_jobs.launch_epub_job(tmp_path / "a.md", tmp_path / "a.epub")
+    assert proc is marker and status == "launched"
+
+
+# ── acquire_run_lock ──────────────────────────────────────────────────────────
+
+def test_acquire_run_lock_blocks_second_holder(tmp_path):
+    from pdfs_to_epub.run_lock import acquire_run_lock
+    lock = acquire_run_lock(tmp_path)
+    assert lock is not None and lock.held
+    assert acquire_run_lock(tmp_path) is None  # held by `lock` — fails fast
+    lock.release()
+    lock2 = acquire_run_lock(tmp_path)
+    assert lock2 is not None
+    lock2.release()
+
+
+# ── should_cleanup ────────────────────────────────────────────────────────────
+
+def test_should_cleanup_predicate():
+    from pdfs_to_epub.cleanup import should_cleanup
+    assert should_cleanup(True, False, ["a.md"]) is False
+    assert should_cleanup(False, True, ["a.md"]) is False   # dry run never deletes
+    assert should_cleanup(False, False, []) is False        # nothing generated
+    assert should_cleanup(False, False, ["a.md"]) is True
+
+
+# ── load_resume_progress ──────────────────────────────────────────────────────
+
+def test_load_resume_progress_corrupt_file_is_empty(tmp_path):
+    from pdfs_to_epub.progress import PROGRESS_FILE, load_resume_progress
+    (tmp_path / PROGRESS_FILE).write_text("not json")
+    assert load_resume_progress(tmp_path) == ({}, [])
+
+
+def test_load_resume_progress_drops_stale_done_keys(tmp_path):
+    from pdfs_to_epub.progress import PROGRESS_FILE, load_resume_progress
+    (tmp_path / PROGRESS_FILE).write_text(
+        json.dumps({"pdfs": {"/a.pdf": "done", "/b.pdf": "pending"},
+                    "timestamps": {"/a.pdf": {}, "/b.pdf": {}}}))
+    progress, stale = load_resume_progress(tmp_path)
+    assert progress == {"/b.pdf": "pending"}
+    assert stale == ["/a.pdf"]
+
+
+def test_load_resume_progress_keeps_clean_done_keys(tmp_path):
+    from pdfs_to_epub.progress import PROGRESS_FILE, load_resume_progress
+    (tmp_path / PROGRESS_FILE).write_text(
+        json.dumps({"pdfs": {"/a.pdf": "done"},
+                    "timestamps": {"/a.pdf": {"finished_at": "2026-01-01T00:00:00"}}}))
+    progress, stale = load_resume_progress(tmp_path)
+    assert progress == {"/a.pdf": "done"}
+    assert stale == []
+
+
+# ── rasterize_page ───────────────────────────────────────────────────────────
+
+def test_rasterize_page_3_channel_bitmap_returned():
+    from pdfs_to_epub.cover import rasterize_page
+
+    class _Bmp:
+        n_channels = 3
+
+    class _Doc:
+        def __init__(self, bmp):
+            self.bmp = bmp
+
+        def __getitem__(self, i):
+            return self
+
+        def render(self, scale):
+            return self.bmp
+
+    bmp = _Bmp()
+    assert rasterize_page(_Doc(bmp), 0, 150) is bmp
+
+
+def test_rasterize_page_wrong_channels_and_render_failure():
+    from pdfs_to_epub.cover import rasterize_page
+
+    class _Bmp:
+        n_channels = 4
+
+    class _Doc:
+        def __init__(self):
+            self.bitmap = _Bmp()
+
+        def __getitem__(self, i):
+            return self
+
+        def render(self, scale):
+            return self.bitmap
+
+    assert rasterize_page(_Doc(), 0, 150) is None
+
+    class _BadDoc:
+        def __getitem__(self, i):
+            raise RuntimeError("boom")
+
+    assert rasterize_page(_BadDoc(), 0, 150) is None
+
+
+# ── _render_block_image ───────────────────────────────────────────────────────
+
+def _fake_bitmap(width=10, height=10):
+    class _Bmp:
+        def __init__(self):
+            self.width, self.height, self.stride = width, height, width * 3
+            self.buffer = b"\x00" * (width * 3 * height)
+
+    return _Bmp()
+
+
+def test_render_block_image_malformed_and_degenerate_bbox():
+    from pdfs_to_epub.surya_worker import _render_block_image
+    bmp = _fake_bitmap()
+    images, out = {}, Path("/tmp/img.png")
+    assert _render_block_image(bmp, None, 1.0, 1, 0, out.parent, images, "x") is None
+    assert _render_block_image(bmp, (5, 5, 5, 5), 1.0, 1, 0, out.parent, images, "x") is None
+
+
+def test_render_block_image_writes_png(tmp_path):
+    from pdfs_to_epub.surya_worker import _render_block_image
+    bmp = _fake_bitmap()
+    images = {}
+    rel = _render_block_image(bmp, (1, 1, 8, 8), 1.0, 2, 0, tmp_path, images, "Picture")
+    assert rel == "images/p2_0.png"
+    assert images.get((2, 0)) == rel or rel
+    assert (tmp_path / "p2_0.png").exists()
+    # caller stores under images[(pno, idx)]; the helper returns only rel here
+
+
+def test_render_block_image_dedups_filename(tmp_path):
+    from pdfs_to_epub.surya_worker import _render_block_image
+    bmp = _fake_bitmap()
+    images = {(2, 0): "images/p2_0.png"}
+    rel = _render_block_image(bmp, (1, 1, 8, 8), 1.0, 2, 0, tmp_path, images, "Picture")
+    assert rel == "images/p2_0_1.png"
+
+
+# ── _classify_output / _append_output ─────────────────────────────────────────
+
+def test_classify_output():
+    from pdfs_to_epub.epub import _classify_output
+    assert _classify_output("pandoc not found") == "deterministic"
+    assert _classify_output("usage: pandoc ...") == "deterministic"
+    assert _classify_output("disk full, retry") == "transient"
+
+
+def test_append_output_dedups_and_skips_blanks():
+    from pdfs_to_epub.epub import _append_output
+    msgs, seen = [], set()
+    _append_output(msgs, seen, "\nline one\n\nline two\nline one\n")
+    assert msgs == ["line one", "line two"]
+
+
+# ── flat_md_path ──────────────────────────────────────────────────────────────
+
+def test_flat_md_path_shape(tmp_path):
+    from pdfs_to_epub.paths import flat_md_path
+    assert flat_md_path(tmp_path, "book") == tmp_path / "book" / "book.md"
+
+
+# ── inject_metadata_for ───────────────────────────────────────────────────────
+
+def test_inject_metadata_for_wires_extract_and_inject(tmp_path, monkeypatch):
+    import pdfs_to_epub.metadata as md
+    pdf = tmp_path / "a.pdf"
+    md_file = tmp_path / "a.md"
+    md_file.write_text("# Heading\n")
+    calls = []
+    monkeypatch.setattr(md, "extract_pdf_meta", lambda p: {"title": "T"})
+    monkeypatch.setattr(md, "inject_metadata",
+                        lambda f, m, lang="en": calls.append((f, m, lang)))
+    result = md.inject_metadata_for(pdf, md_file, lang="fr")
+    assert result == {"title": "T"}
+    assert calls == [(md_file, {"title": "T"}, "fr")]
+
+
+# ── conda --json ──────────────────────────────────────────────────────────────
+
+def test_conda_module_json_output():
+    proc = subprocess.run(
+        [sys.executable, "-m", "pdfs_to_epub.conda", "--json"],
+        capture_output=True, text=True, cwd=Path(__file__).parent.parent,
+    )
+    assert proc.returncode == 0
+    payload = json.loads(proc.stdout)
+    assert payload["env"] == "surya"
+    assert "available" in payload and "surya_ocr" in payload

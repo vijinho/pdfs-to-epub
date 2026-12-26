@@ -13,7 +13,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-CONDA_ENV = "surya"
+from .constants import CONDA_ENV
 
 _CONDA_HOMES = (
     "miniconda3",
@@ -118,3 +118,21 @@ def ensure_surya_env(env: str = CONDA_ENV) -> bool:
     if shutil.which("surya_ocr"):
         return True
     return activate_conda_env(env)
+
+
+if __name__ == "__main__":
+    import argparse
+    import json
+    import sys
+
+    parser = argparse.ArgumentParser(description="Conda env check for surya (shared by launchers)")
+    parser.add_argument("--json", action="store_true", help="Print env status as JSON and exit")
+    args = parser.parse_args()
+
+    from .surya_worker import surya_ocr_path
+
+    status = {"env": CONDA_ENV, "surya_ocr": surya_ocr_path(), "available": bool(surya_ocr_path())}
+    if args.json:
+        print(json.dumps(status))
+    else:
+        print(f"env: {status['env']}  surya_ocr: {status['surya_ocr'] or '(not found)'}", file=sys.stderr)

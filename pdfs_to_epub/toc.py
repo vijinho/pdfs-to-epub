@@ -20,9 +20,8 @@ Output: the same markdown with non-chapter headings demoted to `##`. Text is
 
 import re
 
-# Matches a CommonMark heading: 1-6 leading '#'s, then whitespace, then the
-# heading text (kept verbatim; normalization happens later).
-_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
+from .text_utils import HEADING_RE
+
 
 
 def _normalize(text: str) -> str:
@@ -53,9 +52,9 @@ def chapterize(text: str, max_chapters: int = 12) -> str:
         # Skip headings inside fenced code blocks — they are literal text, not structure.
         if in_fence:
             continue
-        m = _HEADING_RE.match(line)
+        m = HEADING_RE.match(line)
         if m:
-            t = _normalize(m.group(2))
+            t = _normalize(m.group(1))
             # Skip headings whose normalized text is empty (e.g. a bare "#");
             # they carry no chapter identity and must not be rewritten.
             if t:

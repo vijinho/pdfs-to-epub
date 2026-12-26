@@ -28,6 +28,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from .constants import COVER_DPI, DEFAULT_DPI
 from .cover import cover_image
 from .epub import make_epub
 
@@ -40,15 +41,24 @@ from .hardware import (
 )
 from .json_utils import emit_json
 from .metadata import extract_pdf_meta, inject_metadata
+from .paths import (
+    flat_md_path,
+    _check_inside,
+    common_ancestor,
+    epub_path_for,
+    find_pdfs,
+    md_exists_nonempty,
+    md_path_for,
+)
 from .ocr import get_backend, resolve_backend_name
-from .validation import check_cpu_cores, check_dpi, check_parallel
+from .validation import check_cpu_cores, check_dpi, check_parallel, add_ocr_args
 
 # Module-level logger; all pipeline messages go through it.
 logger = logging.getLogger(__name__)
 
 
 
-def _backend(backend=None):
+def _backend(backend: object | None = None):
     """Resolve a backend name/instance to an OCRBackend instance."""
     # No backend given: resolve the configured default name and instantiate it.
     if backend is None:
@@ -237,7 +247,7 @@ class EpubStage:
         logger.info("Step 3: Generating EPUB...")
         try:
             # B3: render first page as the EPUB cover (no CLI flag; first page only)
-            cover = cover_image(ctx.pdf_path, ctx.md_file.parent, dpi=150)
+            cover = cover_image(ctx.pdf_path, ctx.md_file.parent, dpi=COVER_DPI)
             make_epub(ctx.md_file, ctx.epub_file, use_resource_path=True, cover=cover)
             logger.info("EPUB generated: %s", ctx.epub_file.name)
         except Exception as e:
@@ -251,9 +261,10 @@ OCR_ONLY_CHAIN = (OcrStage,)
 FULL_CHAIN = (OcrStage, MetadataStage, EpubStage)
 
 
-def _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores,
-              backend=None, progress_cb=None, source_dir=None, explicit_output=None,
-              lang="en", page_range=None) -> StageContext:
+def _make_ctx(pdf_path: Path, output_dir: Path, parallel: int, dpi: int, cpu_cores: int,
+              backend=None, progress_cb=None, source_dir: Path | None = None,
+              explicit_output: bool | None = None, lang: str = "en",
+              page_range: list[int] | None = None) -> StageContext:
     """Build a StageContext from the caller's args (shared by run_single_pdf / run_full_pipeline)."""
     # Default source dir to the PDF's own directory (single-file invocations).
     source_dir = Path(source_dir) if source_dir is not None else Path(pdf_path).parent
@@ -274,7 +285,7 @@ def _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores,
     )
 
 
-def _run_stages(ctx: StageContext, chain) -> StageContext:
+def _run_stages(ctx: StageContext, chain: tuple) -> StageContext:
     """Run a chain of stages in declared order."""
     for stage_cls in chain:
         # Instantiate-then-call each stage in declared order.
@@ -402,9 +413,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="Source directory containing the PDFs")
     parser.add_argument("--output", type=Path, default=None,
                         help="Output directory (default: <source>/output)")
-    parser.add_argument("--parallel", type=int, default=0,
-                        help="Inference workers (0 = auto)")
-    parser.add_argument("--dpi", type=int, default=96, help="OCR DPI")
+    add_ocr_args(parser, dpi_default=DEFAULT_DPI)
     parser.add_argument("--pipeline", choices=("full", "ocr-only"), default="full",
                         help="full = OCR + metadata + EPUB; ocr-only = OCR only")
     args = parser.parse_args(argv)
@@ -490,7 +499,7 @@ def _resolve_real(path: Path) -> Path:
     return real
 
 
-def resolve_output_dir(raw, source_dir: Path, *, explicit: bool = False) -> Path:
+def resolve_output_dir(raw: str | Path | None, source_dir: Path, *, explicit: bool = False) -> Path:
     """Resolve the output directory, refusing system/root-owned paths.
 
     raw is the configured/given output path (None/empty → default
@@ -542,75 +551,6 @@ def _is_system(path: Path) -> bool:
     return any(path == d or path.is_relative_to(d) for d in SYSTEM_DIRS)
 
 
-def _check_inside(path: Path, root: Path, label: str) -> Path:
-    """Refuse a computed path that escapes root. Returns path (absolute)."""
-    path = Path(path)
-    root = Path(root).resolve()
-    # Resolve both sides before comparing, so symlink/.. segments can't sneak a path out.
-    if not path.resolve().is_relative_to(root):
-        raise ValueError(f"{label} {path} escapes output directory {root}")
-    return path
-
-
-def find_pdfs(source_dir: Path) -> list[Path]:
-    """Return all PDFs under source_dir (recursive, case-insensitive, sorted).
-
-    Symlinked directories are skipped (logged) — recursive discovery must not
-    follow links into trees outside the source.
-    """
-    source_dir = Path(source_dir)
-    pdfs: list[Path] = []
-    for root, dirs, files in os.walk(source_dir):
-        root_path = Path(root)
-        # Remove symlinked directories from the walk list so recursion never
-        # follows links out of the source tree.
-        for d in list(dirs):
-            p = root_path / d
-            if p.is_symlink():
-                logger.info("skipping symlinked directory: %s", p)
-                dirs.remove(d)
-        for filename in files:
-            p = root_path / filename
-            if p.is_file() and p.suffix.lower() == ".pdf":
-                pdfs.append(p)
-    return sorted(pdfs)
-
-
-def common_ancestor(paths):
-    """Common ancestor directory of `paths` — the source root for the preserved layout."""
-    dirs = [Path(p).resolve().parent for p in paths]
-    if not dirs:
-        return Path.cwd()
-    root = dirs[0]
-    # Shrink the root until every directory is contained in it.
-    for d in dirs[1:]:
-        while not d.is_relative_to(root):
-            root = root.parent
-    return root
-
-
-def md_path_for(output_dir: Path, source_dir: Path, pdf: Path) -> Path:
-    """Return the Markdown path for a PDF: <output>/<rel_parent>/<stem>/<stem>.md."""
-    rel = pdf.relative_to(source_dir)
-    # Preserve the source's relative layout under the output tree.
-    path = Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.md"
-    return _check_inside(path, output_dir, "markdown path")
-
-
-def epub_path_for(pdf: Path, source_dir: Path, output_dir: Path, explicit_output: bool) -> Path:
-    """Return the EPUB path for a PDF.
-
-    Explicit output folder → EPUB next to the Markdown (in the output folder).
-    Default → EPUB next to the source PDF.
-    """
-    if explicit_output:
-        rel = pdf.relative_to(source_dir)
-        path = Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.epub"
-        return _check_inside(path, output_dir, "epub path")
-    # Default: EPUB next to the source PDF.
-    return pdf.parent / f"{pdf.stem}.epub"
-
-
 def process_pdf(
     pdf: Path,
     source_dir: Path,
@@ -637,7 +577,7 @@ def process_pdf(
     rel_path = pdf.relative_to(source_dir)
     stem = pdf.stem
     out_dir = output_dir / rel_path.parent
-    md_file = out_dir / stem / f"{stem}.md"
+    md_file = flat_md_path(out_dir, stem)
     epub_file = epub_path_for(pdf, source_dir, output_dir, explicit_output)
     # Skip check: a Markdown file already present means this PDF was converted.
     already_converted = md_file.exists()
@@ -735,8 +675,7 @@ def cli_main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pdf", type=Path, help="Single PDF to process")
     parser.add_argument("--source", type=Path, help="Source directory")
     parser.add_argument("--output", type=Path, help="Output directory")
-    parser.add_argument("--parallel", type=int, default=0, help="Inference workers (0 = auto)")
-    parser.add_argument("--dpi", type=int, default=96, help="OCR DPI")
+    add_ocr_args(parser, dpi_default=DEFAULT_DPI)
     parser.add_argument("--cpu-cores", type=int, default=0, help="CPU cores (0 = auto)")
     parser.add_argument("--explicit-output", action="store_true", help="Output folder was explicitly given")
     parser.add_argument("--dry-run", action="store_true", help="Print planned actions without doing them")

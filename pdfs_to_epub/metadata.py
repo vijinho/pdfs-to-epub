@@ -30,6 +30,7 @@ from pathlib import Path
 
 import yaml
 
+from .text_utils import HEADING_RE as _HEADING_RE_SHARED
 from .text_utils import clean_text as _clean_text
 from .validation import clean_lang as _clean_lang
 
@@ -112,7 +113,7 @@ def _first_heading(md_file: Path) -> str:
     try:
         # errors="replace": never fail on OCR-mangled bytes
         for line in md_file.read_text(encoding="utf-8", errors="replace").splitlines():
-            m = re.match(r"^\s*#{1,6}\s+(.*)", line)
+            m = _HEADING_RE_SHARED.match(line)
             if m:
                 text = m.group(1).strip()
                 # Skip orphaned/markup-leading lines (sanitize hoists
@@ -179,3 +180,15 @@ if __name__ == "__main__":
         sys.exit(2)
     result = extract_pdf_meta(pdf)
     print(json.dumps(result))
+
+
+def inject_metadata_for(pdf_path: Path, md_file: Path, lang: str = "en") -> dict:
+    """Shared front-matter path: extract PDF metadata, inject into the Markdown file.
+
+    Returns the metadata dict that was injected (for logging/context). Raises only
+    on extract_pdf_meta-level failures (injection itself is best-effort inside
+    inject_metadata).
+    """
+    metadata = extract_pdf_meta(pdf_path)
+    inject_metadata(md_file, metadata, lang=lang)
+    return metadata

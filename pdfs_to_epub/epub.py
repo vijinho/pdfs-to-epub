@@ -24,6 +24,7 @@ import subprocess  # run pandoc / epubcheck
 import time  # backoff sleep between pandoc retries
 from pathlib import Path  # path types for inputs/outputs
 
+from .constants import PANDOC_TIMEOUT_S
 from .text_utils import clean_text  # strips OCR markup from metadata values
 from .toc import chapterize  # demotes non-chapter headings so --split-level works
 
@@ -50,38 +51,12 @@ def sanitize_markdown(md_file: Path) -> bool:
         logger.debug('ignored exception', exc_info=True)
         return False
 
-    def _empty_img(m):
-        """Keep the alt text of an empty-src image (pandoc emits src='../' — RSC-007)."""
-        alt = m.group(1).strip()
-        return f"*{alt}*" if alt else ""  # keep alt as italics; drop it entirely if blank
-
     text = original
 
     # Front matter written before the inject_metadata fix may carry junk.
     # Drop empty scalar keys and strip OCR markup from the title — a raw
     # HTML span or markdown link inside the title is rendered by pandoc as
     # an empty span in nav.xhtml and as a duplicate page-anchor id (RSC-005).
-    def _clean_fm(m):
-        """Drop empty scalar keys and strip OCR markup from the front-matter title."""
-        header, body, footer = m.group(1), m.group(2), m.group(3)
-
-        def _clean_title(line):
-            """Strip OCR markup from the front-matter title value (HTML tags + markdown links)."""
-            hm = re.match(r'^(title:)\s*(.*)$', line)
-            if not hm:
-                return line  # non-title lines pass through untouched
-            v = clean_text(hm.group(2))
-            if not v:
-                return ""  # drop the title key entirely if it cleans to nothing
-            return f"{hm.group(1)} {v}"
-
-        # Strip blank lines, then re-drop any title lines that cleaned to nothing.
-        lines = [_clean_title(line) for line in body.splitlines() if line.strip()]
-        lines = [line for line in lines if line]
-        # Drop empty scalar keys (RSC-005) — but keep unknown keys intact.
-        lines = [line for line in lines if not re.match(r'^(?:subject|author|creator|producer):\s*(?:""|\'\'|)\s*$', line)]
-        return header + "\n".join(lines) + "\n" + footer
-
     text = re.sub(r'\A(---\n)(.*?)(---\n)', _clean_fm, text, flags=re.DOTALL)
 
     # Images with empty src: pandoc emits src="../" (RSC-007). Keep the alt text.
@@ -89,14 +64,6 @@ def sanitize_markdown(md_file: Path) -> bool:
 
     # Raw HTML <img> tags with no src attribute: pandoc passes them through
     # verbatim and epubcheck rejects them (RSC-005). Keep the alt text as italics.
-    def _src_less_img(m):
-        tag = m.group(0)
-        if re.search(r'\bsrc\s*=', tag):
-            return tag  # has a src — leave it alone
-        alt = re.search(r'\balt\s*=\s*"([^"]*)"', tag) or re.search(r"\balt\s*=\s*'([^']*)'", tag)
-        a = alt.group(1).strip() if alt else ""
-        return f"*{a}*" if a else ""
-
     text = re.sub(r'<img\b[^>]*?/?>', _src_less_img, text, flags=re.IGNORECASE)
 
     # Page-anchor spans inside headings: pandoc embeds them in TOC anchors,
@@ -194,7 +161,63 @@ def make_epub(
             pass  # best-effort cleanup; a stray temp file is not fatal
 
 
-def _sanitize_and_chapterize(build_file):
+
+
+def _classify_output(text: str) -> str:
+    """Classify pandoc output as deterministic (never worth retrying) or transient."""
+    t = text.lower()
+    if "not found" in t or "not installed" in t or "invalid" in t or "usage" in t or ("cannot" in t and "resource" not in t):
+        return "deterministic"
+    return "transient"
+
+
+def _append_output(messages: list, seen: set, text: str) -> None:
+    """Append non-blank, non-duplicate lines of `text` to the messages list."""
+    for line in text.strip().split("\n"):
+        line = line.strip()
+        if not line or line in seen:
+            continue
+        seen.add(line)
+        messages.append(line)
+
+
+def _empty_img(m: re.Match):
+    """Keep the alt text of an empty-src image (pandoc emits src='../' — RSC-007)."""
+    alt = m.group(1).strip()
+    return f"*{alt}*" if alt else ""  # keep alt as italics; drop it entirely if blank
+
+
+def _clean_title_line(line: str) -> str:
+    """Strip OCR markup from the front-matter title value (HTML tags + markdown links)."""
+    hm = re.match(r'^(title:)\s*(.*)$', line)
+    if not hm:
+        return line  # non-title lines pass through untouched
+    v = clean_text(hm.group(2))
+    if not v:
+        return ""  # drop the title key entirely if it cleans to nothing
+    return f"{hm.group(1)} {v}"
+
+
+def _clean_fm(m: re.Match):
+    """Drop empty scalar keys and strip OCR markup from the front-matter title."""
+    header, body, footer = m.group(1), m.group(2), m.group(3)
+    lines = [_clean_title_line(line) for line in body.splitlines() if line.strip()]
+    lines = [line for line in lines if line]
+    # Drop empty scalar keys (RSC-005) — but keep unknown keys intact.
+    lines = [line for line in lines if not re.match(r'^(?:subject|author|creator|producer):\s*(?:""|\'\'|)\s*$', line)]
+    return header + "\n".join(lines) + "\n" + footer
+
+
+def _src_less_img(m: re.Match):
+    tag = m.group(0)
+    if re.search(r'\bsrc\s*=', tag):
+        return tag  # has a src — leave it alone
+    alt = re.search(r'\balt\s*=\s*"([^"]*)"', tag) or re.search(r"\balt\s*=\s*'([^']*)'", tag)
+    a = alt.group(1).strip() if alt else ""
+    return f"*{a}*" if a else ""
+
+
+def _sanitize_and_chapterize(build_file: Path) -> Path:
     """Sanitize + chapterize a scratch markdown file in place; returns its path."""
     sanitize_markdown(build_file)  # strip OCR constructs pandoc would choke on
     md_text = build_file.read_text(encoding="utf-8")
@@ -202,7 +225,7 @@ def _sanitize_and_chapterize(build_file):
     return build_file
 
 
-def _pandoc_build(md_file, epub_file, use_resource_path, toc_depth, split_level, strict_epub, cover, messages):
+def _pandoc_build(md_file: Path, epub_file: Path, use_resource_path: bool, toc_depth: int, split_level: int, strict_epub: bool, cover: Path | None, messages: list):
     """Run pandoc on the scratch markdown file.
 
     Returns (success, messages). Side effects: appends log lines to `messages`.
@@ -231,26 +254,10 @@ def _pandoc_build(md_file, epub_file, use_resource_path, toc_depth, split_level,
     # Retry transient failures (e.g. disk full, temporary resource exhaustion)
     # with backoff. Deterministic failures (timeout, pandoc missing, invalid
     # input) are not retried.
-    def _classify(text):
-        """Classify a line: image, heading, page-anchor, text (for the heading-fix pass)."""
-        t = text.lower()
-        if "not found" in t or "not installed" in t or "invalid" in t or "usage" in t or ("cannot" in t and "resource" not in t):
-            return "deterministic"  # retrying would never help
-        return "transient"
-
     max_attempts = 3
     backoff_seconds = 5
     result = None
     seen = set()  # dedupe identical stdout/stderr lines across attempts
-
-    def _add_output(text):
-        """Append the epub-resource-path include lines to the document body."""
-        for line in text.strip().split("\n"):
-            line = line.strip()
-            if not line or line in seen:
-                continue  # skip blanks and lines already surfaced in earlier attempts
-            seen.add(line)
-            messages.append(line)
 
     for attempt in range(1, max_attempts + 1):
         try:
@@ -258,14 +265,14 @@ def _pandoc_build(md_file, epub_file, use_resource_path, toc_depth, split_level,
                 cmd,
                 capture_output=True,
                 text=True,
-                timeout=1800,  # 30 min timeout per EPUB
+                timeout=PANDOC_TIMEOUT_S,  # 30 min timeout per EPUB
             )
-            _add_output(result.stdout + result.stderr)
+            _append_output(messages, seen, result.stdout + result.stderr)
 
             if result.returncode == 0:
                 break  # success — don't enter the retry path
 
-            outcome = _classify(result.stdout + result.stderr)
+            outcome = _classify_output(result.stdout + result.stderr)
             logger.error(f"pandoc exited with code {result.returncode} for {md_file.name} (attempt {attempt}/{max_attempts}): {outcome}")
             if outcome == "deterministic" or attempt >= max_attempts:
                 return False, messages  # no useful retry left

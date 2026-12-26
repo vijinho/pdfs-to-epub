@@ -120,3 +120,29 @@ def _ensure_default_backends() -> None:
     except Exception:
         # EasyOCR is optional: a missing/unimportable worker must not break the Surya-only path
         pass
+
+
+def backend_unavailable_warning(backend_name: str, is_available: bool | None = None, backend=None) -> str | None:
+    """Warning text for a non-surya backend that is unavailable (None = no warning).
+
+    The surya backend is handled by the caller (conda env bootstrap); every
+    other backend gets a one-line warning here so the CLI and GUI never drift.
+    """
+    if backend_name == "surya":
+        return None
+    ok = is_available if is_available is not None else (backend.is_available() if backend is not None else False)
+    if ok:
+        return None
+    return f"WARNING: OCR backend '{backend_name}' is not available — OCR will likely fail."
+
+
+def auto_parallel_for(backend_name: str) -> int:
+    """Auto-detect inference workers for a backend (0-ish input = auto).
+
+    EasyOCR is effectively serial (returns 1); surya derives from VRAM/CPU.
+    Uses lazy hardware imports to keep this module lightweight.
+    """
+    if backend_name == "easyocr":
+        return 1
+    from .hardware import auto_parallel, detect_cpu_cores, detect_ram_mb, detect_vram_mb
+    return auto_parallel(detect_vram_mb(), detect_cpu_cores(), detect_ram_mb())

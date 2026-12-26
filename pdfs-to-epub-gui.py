@@ -80,21 +80,15 @@ from PySide6.QtWidgets import (
 )
 
 # Shared pipeline helpers — kept in the package so CLI and GUI stay consistent
-from pdfs_to_epub.cleanup import delete_intermediate_markdown
+from pdfs_to_epub.cleanup import delete_intermediate_markdown, should_cleanup
 from pdfs_to_epub.cover import cover_image
-from pdfs_to_epub.epub_jobs import EpubJobTracker, make_epub_job
+from pdfs_to_epub.epub_jobs import EpubJobTracker, launch_epub_job
 from pdfs_to_epub.eta import eta_seconds, format_eta, rolling_avg  # ETA math for the progress label
-from pdfs_to_epub.hardware import (
-    detect_cpu_cores,
-    detect_gpu_vendor_and_name,
-    detect_ram_mb,
-    detect_vram_mb,
-)
-from pdfs_to_epub.metadata import extract_pdf_meta, inject_metadata
+from pdfs_to_epub.metadata import inject_metadata_for
 from pdfs_to_epub.settings import SETTINGS_FILE, load_settings, save_settings
 from pdfs_to_epub.window_hours import in_window
 
-CONDA_ENV = "surya"  # conda env that provides surya_ocr (only needed for the surya backend)
+from pdfs_to_epub.constants import CONDA_ENV  # conda env that provides surya_ocr (only needed for the surya backend)
 
 # ─── Themes ───────────────────────────────────────────────────────────────────
 
@@ -310,13 +304,12 @@ class ConversionWorker(QThread):
     def run(self) -> None:
         """Run the conversion pipeline using the shared pdfs_to_epub.pipeline module."""
         from pdfs_to_epub.hardware import detect_cpu_cores
-        from pdfs_to_epub.ocr import get_backend, resolve_backend_name
+        from pdfs_to_epub.ocr import get_backend, resolve_backend_name, backend_unavailable_warning
         from pdfs_to_epub.pipeline import run_single_pdf
         from pdfs_to_epub.progress import (
-            load_progress,
+            load_resume_progress,
             progress_corrupt,
             set_status,
-            stale_done_keys,
         )
 
         backend = get_backend(resolve_backend_name(self.settings))  # OCR engine for this run
@@ -340,14 +333,11 @@ class ConversionWorker(QThread):
         cpu_cores = detect_cpu_cores()  # used for OCR parallelism
         pending_done = []  # (key, epub_file) pairs waiting on background EPUB builds
         # Resume support: load prior progress; a corrupt file is treated as empty
+        progress, stale = load_resume_progress(self.output_dir)
         if progress_corrupt(self.output_dir):
             self.log.emit("WARNING: .progress.json is corrupt — treating all PDFs as untracked.")
-            progress = {}
         else:
-            progress = load_progress(self.output_dir)
-            stale = stale_done_keys(self.output_dir, progress)
             for k in stale:
-                progress.pop(k, None)
                 self.log.emit(f"WARNING: done-marked {Path(k).name} lacks finished_at — treating as untracked")
         self.log.emit(f"Processing {total} PDF(s) with parallel workers: {self.settings['parallel']}")
         # Main conversion loop
@@ -505,8 +495,7 @@ class ConversionWorker(QThread):
     def _inject_metadata(self, pdf: Path, md_file: Path) -> None:
         """Inject PDF metadata as YAML front-matter into the Markdown file."""
         try:
-            metadata = extract_pdf_meta(pdf)
-            inject_metadata(md_file, metadata, lang=self.settings.get("lang", "en") or "en")
+            inject_metadata_for(pdf, md_file, lang=self.settings.get("lang", "en") or "en")
             self.log.emit("  metadata injected")
         except Exception as e:
             # Non-fatal: conversion still proceeds without front-matter
@@ -517,14 +506,14 @@ class ConversionWorker(QThread):
 
         Returns "launched", "skipped" (already built) or "failed".
         """
-        if epub_file.exists() and epub_file.stat().st_size > 0:
-            # Already built — do not relaunch; treat as done, not a failure
-            self.log.emit(f"  [EPUB SKIP] {epub_file.name}")
-            return "skipped"
         self.log.emit(f"  Building EPUB: {epub_file.name}")
         try:
             epub_file.parent.mkdir(parents=True, exist_ok=True)
-            proc = make_epub_job(md_file, epub_file, bool(self.settings.get("strict_epub")), cover=cover_image(pdf, md_file.parent))
+            proc, status = launch_epub_job(md_file, epub_file, bool(self.settings.get("strict_epub")), cover=cover_image(pdf, md_file.parent))
+            if status == "skipped":
+                # Already built — do not relaunch; treat as done, not a failure
+                self.log.emit(f"  [EPUB SKIP] {epub_file.name}")
+                return "skipped"
             self._epub_jobs.add(proc, epub_file)  # tracked so cancel/wait_all can act on it
             return "launched"
         except Exception as e:
@@ -870,14 +859,13 @@ class MainWindow(QMainWindow):
         root.addWidget(self.yaml_group)
 
         # Hardware info bar
-        cores = detect_cpu_cores()
         # Show CPU/RAM/GPU summary (best-effort; empty GPU shown as "no GPU")
-        ram = detect_ram_mb()
-        vram = detect_vram_mb()
-        gpu = detect_gpu_vendor_and_name()[1]
-        if gpu in ("unknown", ""):
-            # No GPU detected — show a placeholder instead of an empty string
-            gpu = "no GPU"
+        from pdfs_to_epub.hardware import hardware_summary
+        summary = hardware_summary()
+        cores = summary["cores"]
+        ram = summary["ram_mb"]
+        vram = summary["vram_mb"]
+        gpu = summary["gpu_display"]
         info = QLabel(f"CPU: {cores} cores  |  RAM: {ram} MB  |  GPU: {gpu} ({vram} MB VRAM)")
         self._register_theme_widget(info, lambda: f"color: {theme_colors(self.theme)['muted']}; font-size: 11px;")
         self.info_label = info
@@ -1261,10 +1249,9 @@ class MainWindow(QMainWindow):
 
         # Per-output-dir run lock: refuse to run when another instance (CLI
         # or another GUI window) is already converting into this folder.
-        from pdfs_to_epub.run_lock import RunLock
-        self._run_lock = RunLock(out)
-        if not self._run_lock.acquire():
-            self._run_lock = None
+        from pdfs_to_epub.run_lock import acquire_run_lock
+        self._run_lock = acquire_run_lock(out)
+        if self._run_lock is None:
             QMessageBox.warning(
                 self, "Output folder locked",
                 f"Another instance is already converting into {out}.\n"
@@ -1506,7 +1493,8 @@ class MainWindow(QMainWindow):
 
     def _apply_keep_markdown(self) -> None:
         """Delete (or keep) the intermediary Markdown files per settings."""
-        if self.settings.get("keep_markdown", True):
+        keep = self.settings.get("keep_markdown", True)
+        if not should_cleanup(keep, False, self._generated_markdowns):
             self._log("Keeping intermediary markdown files.")
             return
         self._delete_intermediary_markdown()
@@ -1608,13 +1596,13 @@ def main() -> None:
     theme = settings.get("theme", "dark")
     app.setStyleSheet(build_qss(theme))
 
-    from pdfs_to_epub.ocr import get_backend, resolve_backend_name
+    from pdfs_to_epub.ocr import get_backend, resolve_backend_name, backend_unavailable_warning
     backend_name = resolve_backend_name(load_settings())
     if backend_name == "surya":
         _ensure_surya_in_path()  # needed so surya_ocr is found
-    elif not get_backend(backend_name).is_available():
+    elif (warn := backend_unavailable_warning(backend_name, backend=get_backend(backend_name))):
         # Non-surya backend missing — warn but let the user still try
-        print(f"WARNING: OCR backend '{backend_name}' is not available", file=sys.stderr)
+        print(warn, file=sys.stderr)
     win = MainWindow()
     win.show()
     sys.exit(app.exec())  # Qt event loop (normal exit = 0)

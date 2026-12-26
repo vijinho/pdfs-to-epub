@@ -65,3 +65,8 @@ def delete_intermediate_markdown(markdown_paths) -> int:
         _rmdir_if_empty(folder)
     logger.info("Deleted %d intermediary markdown file(s)", deleted)
     return deleted
+
+
+def should_cleanup(keep_markdown: bool, dry_run: bool, generated_markdowns) -> bool:
+    """True when intermediary Markdown should be deleted after the run."""
+    return not keep_markdown and not dry_run and bool(generated_markdowns)

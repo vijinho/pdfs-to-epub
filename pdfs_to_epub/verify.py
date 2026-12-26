@@ -60,8 +60,8 @@ def _which(name: str) -> str | None:
     return shutil.which(name)
 
 
-def _pandoc_version(path: str | None) -> str | None:
-    """`pandoc --version` first line, or None on failure."""
+def _tool_version(path: str | None, pattern: str) -> str | None:
+    """Run `<tool> --version` and regex the version out of the first line."""
     if not path:
         return None
     try:
@@ -70,22 +70,18 @@ def _pandoc_version(path: str | None) -> str | None:
         )
     except Exception:
         return None
-    m = re.search(r"(\d+\.\d+(?:\.\d+)?(?:\.\d+)?)", out)
+    m = re.search(pattern, out)
     return m.group(1) if m else None
+
+
+def _pandoc_version(path: str | None) -> str | None:
+    """`pandoc --version` first line, or None on failure."""
+    return _tool_version(path, r"(\d+\.\d+(?:\.\d+)?(?:\.\d+)?)")
 
 
 def _epubcheck_version(path: str | None) -> str | None:
     """`epubcheck --version` first line, or None on failure."""
-    if not path:
-        return None
-    try:
-        out = subprocess.check_output(
-            [path, "--version"], stderr=subprocess.DEVNULL, text=True, timeout=10
-        )
-    except Exception:
-        return None
-    m = re.search(r"(\d+\.\d+\.\d+)", out)
-    return m.group(1) if m else None
+    return _tool_version(path, r"(\d+\.\d+\.\d+)")
 
 
 def probe_environment() -> dict:
