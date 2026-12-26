@@ -18,8 +18,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Audit dependencies
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements-lock.txt
       - name: Install package
-        run: pip install -e ".[dev,metadata,gui]"
+        run: |
+          pip install -r requirements-lock.txt
+          pip install -e . --no-deps
       # PySide6 imports Qt GUI libs at module load; headless runners need the
       # runtime deps (libEGL etc.) present or the GUI test module fails to import.
       - name: Install Qt runtime libs
