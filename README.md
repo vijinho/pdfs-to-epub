@@ -126,7 +126,7 @@ sudo apt-get install epubcheck
 > **Python packaging notes**
 > - `requirements.in` (and its lockfile `requirements-lock.txt`) pins the
 >   *runtime* deps only: `PyYAML`, `pypdfium2`, `PySide6`. Dev tools
->   (`pytest`, `ruff`, `pytest-cov`) live in the `dev` extra — install with
+>   (`pytest`, `pytest-qt`, `ruff`, `pytest-cov`) live in the `dev` extra — install with
 >   `pip install -e '.[dev]'` (used by CI).
 > - `surya-ocr` is intentionally not in `requirements.in`: it is installed by
 >   `./setup.sh` into the `surya` conda env (see below), which also brings
@@ -248,9 +248,10 @@ pdfs-to-epub --parallel 4 --dpi 120 /path/to/pdfs
 
 ```bash
 .venv/bin/python -m pytest tests/    # hermetic; no conda env needed
+.venv/bin/python -m pytest -m gui    # pytest-qt widget tests (marker gui)
 ```
 
-Full guide — what the suite covers, the four layers (pure-logic real tests / end-to-end with OCR monkeypatched / integration-gated golden / skip-stubs), the coverage gate, and the rules: [docs/testing.md](docs/testing.md).
+Full guide — what the suite covers, the layers (pure-logic real tests / end-to-end with OCR monkeypatched / pytest-qt GUI widget tests / integration-gated golden / skip-stubs), the coverage gate, and the rules: [docs/testing.md](docs/testing.md).
 
 ## Running multiple instances
 

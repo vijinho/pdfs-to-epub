@@ -11,7 +11,7 @@ Requires Python 3.10+.
 ```bash
 python -m venv .venv
 .venv/bin/pip install -e .
-.venv/bin/pip install pytest ruff
+.venv/bin/pip install pytest pytest-qt ruff
 ```
 
 Run the hermetic test suite (no GPU, no conda env needed):
@@ -40,6 +40,9 @@ Open an issue before starting large changes so the approach can be agreed. Inclu
    bash -n pdfs-to-epub.sh
    python3 -m py_compile pdfs-to-epub-gui.py pdfs_to_epub/extract_pdf_meta.py
    ```
+
+   `pytest tests/` includes the pytest-qt GUI widget tests (marker `gui`), which
+   run offscreen and need no display or GPU.
 
    plus a successful conversion run (`[EPUB ✓]`).
 6. Open a PR against `main` via `gh pr create` — `gh` is the supported path for anything GitHub-side: read-only inspection via `gh pr view` / `gh issue view` / `gh run list` / `gh release list`, PR creation as the one write. Agents do **not** open PRs — they leave the tree committed and the human owner opens the PR. Keep generated files (`output/`, `samples/*.pdf`) out of commits.

@@ -580,5 +580,5 @@ Function names, timeouts and retry schedules kept out of the main sections (they
 
 `pytest tests/` is green before any `pdfs_to_epub/` change commits. No automated
 test of real OCR (needs the surya env + GPU); the `integration` marker is
-opt-in and populated by `test_epub_integration.py` (3 tests — sanitize→epub golden, epubcheck ERROR/FATAL gate). Suite layout, grouping, coverage gate and
+opt-in and populated by `test_epub_integration.py` (3 tests — sanitize→epub golden, epubcheck ERROR/FATAL gate). GUI widget tests (`tests/test_gui_widgets.py`, marker `gui`, pytest-qt) drive the real MainWindow/SettingsDialog offscreen via `qtbot` + `QTest`; widgets are found by `objectName` tagged in `pdfs-to-epub-gui.py`. Suite layout, grouping, coverage gate and
 rules: [docs/testing.md](testing.md).
