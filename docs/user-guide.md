@@ -23,7 +23,7 @@ This OCR-converts every PDF (sorted, recursive), injects PDF metadata as YAML fr
 pdfs-to-epub samples/ output/
 ```
 
-Files are processed **serially** (OCR is GPU-bound; speed is traded for quality). On re-run, `.progress.json` in the output folder decides: `done` skipped, `failed`/`pending` retried, untracked PDFs fall back to the Markdown-existence check.
+CLI: files are dispatched to a cross-PDF thread pool bounded by `--parallel` (each run also sets the inference-worker count). GUI: files are processed serially (OCR is GPU-bound; speed is traded for quality). On re-run, `.progress.json` in the output folder decides: `done` skipped, `failed`/`pending` retried, untracked PDFs fall back to the Markdown-existence check.
 
 **Covers** are emitted as `cover-<stem>.png` next to the Markdown (namespaced per PDF). A stale `cover.png` left by a pre-rename run is ignored and never reused — delete old covers manually if you want them gone.
 
@@ -41,6 +41,7 @@ Common options:
 | `--strict-epub` | fail the EPUB job if epubcheck reports ERROR/FATAL |
 | `--json` | machine-readable summary to stdout |
 | `--dry-run` | print planned actions, no changes |
+| `--watch <output_dir>` | live-tail `.progress.json` in the output folder (TUI, Ctrl-C to exit) — positional arg is the output dir, not a source folder |
 | `--lang <BCP47>` | EPUB language tag (default `en`; settings `lang` key) |
 | `--calibre` | push finished EPUBs into the Calibre library (settings `calibre`) |
 | `--pages 1-50,83` | 1-indexed inclusive page range to OCR (default: all pages) |

@@ -215,7 +215,7 @@ Precedence: CLI option > env var > `settings.yaml` > auto-detection. Default fil
 | Option | Description | Default |
 |--------|-------------|---------|
 | `--window <name>` | `off` (no pause), `default` (00:00–06:59) | `off` |
-| `--parallel <n>` | `SURYA_INFERENCE_PARALLEL` | auto-detected (8 ≥16 GB VRAM, 4 ≥8 GB, 2 ≥4 GB, `min(cpu_cores,4)` no GPU) |
+| `--parallel <n>` | `SURYA_INFERENCE_PARALLEL`; also the cross-PDF thread-pool size in the CLI | auto-detected (8 ≥16 GB VRAM, 4 ≥8 GB, 2 ≥4 GB, `min(cpu_cores,4)` no GPU) |
 | `--dpi <n>` | `IMAGE_DPI_HIGHRES` | `96` |
 | `--settings <path>` | Path to the settings.yaml file to read defaults from | `~/.config/pdfs-to-epub/settings.yaml` |
 | `--dry-run` | Print what would be done without doing it | — |
@@ -223,6 +223,7 @@ Precedence: CLI option > env var > `settings.yaml` > auto-detection. Default fil
 | `--version` | Print the version and exit | — |
 | `--json` | Emit a machine-readable JSON summary (`total`/`converted`/`skipped`/`failed`/`window_count` + per-PDF status + failures) to stdout; human output suppressed, warnings to stderr | — |
 | `--pages 1-50,83` | 1-indexed inclusive range to OCR (default: all pages) | — |
+| `--watch <output_dir>` | Live-tail `.progress.json` (Ctrl-C to exit); positional arg = output dir | — |
 | `--strict-epub` | Fail the EPUB job if epubcheck reports ERROR/FATAL (also via `strict_epub` in settings.yaml) | off |
 | `--help` | Show help (including debug info) | — |
 
