@@ -84,13 +84,16 @@ class EpubJobTracker:
         blocking on a still-running earlier job; jobs exceeding the shared timeout
         are reported as -1 (and killed when kill_on_timeout is set).
         """
-        outcomes: list[tuple[object, int]] = []
         if not self._jobs:
-            return outcomes
+            return []
         deadline = time.monotonic() + timeout
         pending = list(self._jobs)
         self._jobs = []
         remaining = {id(proc): (proc, key) for proc, key in pending}
+        outcomes: dict[int, tuple[object, int]] = {}
+        insertion_order = []
+        for proc, key in pending:
+            insertion_order.append((id(proc), key))
         while remaining:
             for pid, (proc, key) in list(remaining.items()):
                 try:
@@ -99,14 +102,14 @@ class EpubJobTracker:
                     rc = -1
                 if rc is not None:
                     del remaining[pid]
-                    outcomes.append((key, rc))
+                    outcomes[pid] = (key, rc)
             if not remaining:
                 break
             if time.monotonic() >= deadline:
-                for proc, key in remaining.values():
+                for proc, key in list(remaining.values()):
                     if self._kill_on_timeout:
                         _kill_proc(proc)
-                    outcomes.append((key, -1))
+                    outcomes[id(proc)] = (key, -1)
                 break
             time.sleep(0.1)
-        return outcomes
+        return [outcomes[pid] for pid, _ in insertion_order if pid in outcomes]

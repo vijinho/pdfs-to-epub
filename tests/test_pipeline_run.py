@@ -23,7 +23,7 @@ def test_counts_converted_failed_and_skipped(monkeypatch, layout):
     write_md(out, "a")  # already converted
     calls = []
 
-    def fake_full(pdf, output_dir, parallel, dpi, cores, pipeline_name):
+    def fake_full(pdf, output_dir, parallel, dpi, cores, pipeline_name, **kw):
         """Test helper: fake_full."""
         calls.append(pdf.stem)
         if pdf.stem == "b":
@@ -77,7 +77,7 @@ def test_ocr_only_pipeline_uses_single_path(monkeypatch, layout):
     (src / "c.PDF").unlink()
     single = []
 
-    def fake_single(pdf, output_dir, parallel, dpi, cores):
+    def fake_single(pdf, output_dir, parallel, dpi, cores, **kw):
         """Test helper: fake_single."""
         single.append(pdf.stem)
         return {"success": True, "path": "x"}

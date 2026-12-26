@@ -14,8 +14,12 @@ logger = logging.getLogger(__name__)
 
 
 def calibre_available(library: Path | None = None) -> bool:
-    """True when a calibre CLI is resolvable."""
-    return shutil.which("calibredb") is not None or shutil.which("calibre") is not None
+    """True when the calibredb CLI is resolvable.
+
+    `calibre` (the GUI launcher) does not support `add` with a library path,
+    so it is deliberately not accepted as the add path.
+    """
+    return shutil.which("calibredb") is not None
 
 
 def push_to_library(epub_path: Path, library: Path | None = None) -> bool:
@@ -33,9 +37,9 @@ def push_to_library(epub_path: Path, library: Path | None = None) -> bool:
         if not epub_path.exists():
             logger.warning("Calibre: EPUB not found: %s", epub_path)
             return False
-        cli = shutil.which("calibredb") or shutil.which("calibre")
+        cli = shutil.which("calibredb")
         if cli is None:
-            logger.warning("Calibre: CLI not found (calibredb/calibre)")
+            logger.warning("Calibre: calibredb not found in PATH (the calibre GUI launcher is not supported)")
             return False
 
         if library is None:

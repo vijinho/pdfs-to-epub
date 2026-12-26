@@ -124,8 +124,9 @@ def make_epub(
     """
     messages = []
 
-    # Skip if the EPUB already exists
-    if epub_file.exists():
+    # Skip if the EPUB already exists (and is non-empty — a zero-byte file
+    # left behind by a killed build must not be treated as done)
+    if epub_file.exists() and epub_file.stat().st_size > 0:
         logger.info(f"[EPUB SKIP] {epub_file.name}")
         messages.append(f"[EPUB SKIP] {epub_file.name}")
         return True, messages
@@ -218,7 +219,7 @@ def _pandoc_build(md_file, epub_file, use_resource_path, toc_depth, split_level,
             if result.returncode == 0:
                 break
 
-            outcome = _classify(result.stderr)
+            outcome = _classify(result.stdout + result.stderr)
             logger.error(f"pandoc exited with code {result.returncode} for {md_file.name} (attempt {attempt}/{max_attempts}): {outcome}")
             if outcome == "deterministic" or attempt >= max_attempts:
                 return False, messages

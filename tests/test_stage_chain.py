@@ -83,7 +83,7 @@ def test_run_full_pipeline_full_shape_and_order(tmp_path, monkeypatch):
     out = tmp_path / "out"
     out.mkdir()
 
-    result = run_full_pipeline(pdf, out, 1, 96, 1)
+    result = run_full_pipeline(pdf, out, 1, 96, 1, explicit_output=True)
     assert result["success"] is True
     assert result["md_file"] == "book/book.md"
     assert result["epub_file"] == "book.epub"
@@ -113,7 +113,7 @@ def test_run_full_pipeline_ocr_failure_skips_metadata_and_epub(tmp_path, monkeyp
     out = tmp_path / "out"
     out.mkdir()
 
-    result = run_full_pipeline(pdf, out, 1, 96, 1)
+    result = run_full_pipeline(pdf, out, 1, 96, 1, explicit_output=True)
     assert result["success"] is False
     assert result["error"] == "OCR failed"
     assert record == ["ocr"]
@@ -129,7 +129,7 @@ def test_run_full_pipeline_epub_failure_continues(tmp_path, monkeypatch):
     out = tmp_path / "out"
     out.mkdir()
 
-    result = run_full_pipeline(pdf, out, 1, 96, 1)
+    result = run_full_pipeline(pdf, out, 1, 96, 1, explicit_output=True)
     assert result["success"] is True
     assert record == ["ocr", "meta", "inject", "epub"]
 

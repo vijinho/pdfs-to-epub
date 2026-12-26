@@ -92,8 +92,15 @@ def no_epubs(monkeypatch):
     from unittest.mock import MagicMock
 
     import pdfs_to_epub.cli as cli
-    monkeypatch.setattr(cli, "_make_epub_bg",
-                        lambda md, epub, strict_epub=False, cover=None: MagicMock(wait=lambda *a, **k: 0, returncode=0))
+    def fake_job():
+        """Test helper: fake_job."""
+        job = MagicMock()
+        job.poll.return_value = 0
+        job.wait.return_value = 0
+        job.returncode = 0
+        return job
+
+    monkeypatch.setattr(cli, "_make_epub_bg", lambda md, epub, strict_epub=False, cover=None: fake_job())
 
 
 def no_gui_epubs(gui, monkeypatch):

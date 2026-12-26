@@ -107,7 +107,7 @@ def test_failed_path_records_failure(monkeypatch, fake_pdf, settings_file, tmp_p
     rc = main(["--json", "--settings", str(settings_file),
                str(tmp_path / "src"), str(tmp_path / "out")])
     data = json.loads(capsys.readouterr().out)
-    assert rc == 0
+    assert rc == 1
     assert data["failed"] == 1
     assert data["failures"][0]["error"] == "OCR boom"
     from pdfs_to_epub.progress import load_progress

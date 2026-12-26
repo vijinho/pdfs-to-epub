@@ -593,7 +593,9 @@ def main(argv: list[str] | None = None) -> int:
             "failures": failures,
         })
 
-    return 0
+    # Exit 1 when any OCR/EPUB step failed — callers (CI, piped consumers)
+    # must not read a failure-laden run as success.
+    return 1 if (failures or epub_failures) else 0
 
 
 if __name__ == "__main__":

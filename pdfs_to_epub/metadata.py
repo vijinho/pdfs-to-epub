@@ -115,6 +115,13 @@ def inject_metadata(md_file: Path, metadata: dict, lang: str = "en") -> None:
     # matter is actually written, so a re-injected file does not duplicate it.
     if not existing.lstrip().startswith("---"):
         (md_file.parent / "meta.json").write_text(json.dumps(metadata), encoding="utf-8")
+    else:
+        # Front matter already present — refresh the sidecar so it does not
+        # go stale next to a hand-edited file.
+        try:
+            (md_file.parent / "meta.json").write_text(json.dumps(metadata), encoding="utf-8")
+        except OSError:
+            logger.debug("sidecar update failed", exc_info=True)
     # Strip XML-invalid control characters so Pandoc/epubcheck don't fail
     cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", existing)
     if cleaned != existing:

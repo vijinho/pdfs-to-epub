@@ -51,6 +51,7 @@ def run_pipeline(
     dpi: int,
     cpu_cores: int | None = None,
     pipeline: str = "full",
+    explicit_output: bool = False,
 ) -> dict:
     """
     Run the PDF to EPUB conversion pipeline.
@@ -109,9 +110,9 @@ def run_pipeline(
     # Process PDFs sequentially (OCR is GPU-bound; parallelism is handled inside surya_ocr)
     for pdf in unconverted:
         if pipeline == "ocr-only":
-            result = run_single_pdf(pdf, output_dir, parallel, dpi, cpu_cores)
+            result = run_single_pdf(pdf, output_dir, parallel, dpi, cpu_cores, explicit_output=explicit_output)
         else:
-            result = run_full_pipeline(pdf, output_dir, parallel, dpi, cpu_cores, pipeline)
+            result = run_full_pipeline(pdf, output_dir, parallel, dpi, cpu_cores, pipeline, explicit_output=explicit_output)
 
         if result is None:
             failed += 1
@@ -148,6 +149,7 @@ class StageContext:
     epub_file: Path | None = None
     ocr_result: Path | None = None
     metadata: dict | None = None
+    metadata_error: str | None = None
     lang: str = "en"
 
 
@@ -189,7 +191,11 @@ class MetadataStage:
         """MetadataStage: extract PDF metadata and inject it into the markdown front matter."""
         logger.info("Step 2: Extracting metadata...")
         metadata = extract_pdf_meta(ctx.pdf_path)
-        inject_metadata(ctx.md_file, metadata, lang=ctx.lang)
+        try:
+            inject_metadata(ctx.md_file, metadata, lang=ctx.lang)
+        except Exception as e:
+            logger.warning("metadata injection failed for %s: %s", ctx.pdf_path.stem, e)
+            ctx.metadata_error = str(e)
         logger.info("Metadata injected: title=%s", metadata.get("title", "N/A"))
         ctx.metadata = metadata
 
@@ -221,7 +227,7 @@ def _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores,
     """Build a StageContext from the caller's args (shared by run_single_pdf / run_full_pipeline)."""
     source_dir = Path(source_dir) if source_dir is not None else Path(pdf_path).parent
     if explicit_output is None:
-        explicit_output = bool(output_dir)
+        explicit_output = False
     return StageContext(
         pdf_path=pdf_path,
         output_dir=output_dir,
@@ -252,6 +258,7 @@ def run_single_pdf(
     progress_cb=None,
     backend=None,
     lang: str = "en",
+    explicit_output: bool = False,
 ) -> dict | None:
     """Run OCR on a single PDF via the OCR-only chain.
 
@@ -267,7 +274,7 @@ def run_single_pdf(
         Dictionary with result or None if failed.
     """
     ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores,
-                    backend=backend, progress_cb=progress_cb, lang=lang)
+                    backend=backend, progress_cb=progress_cb, lang=lang, explicit_output=explicit_output)
     try:
         _run_stages(ctx, OCR_ONLY_CHAIN)
     except _OcrFailed:
@@ -284,6 +291,7 @@ def run_full_pipeline(
     pipeline: str = "full",
     backend=None,
     lang: str = "en",
+    explicit_output: bool = False,
 ) -> dict:
     """Run the full pipeline for a single PDF: OCR → metadata → EPUB.
 
@@ -297,7 +305,8 @@ def run_full_pipeline(
     Returns:
         Dictionary with conversion details.
     """
-    ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores, backend=backend, lang=lang)
+    ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores, backend=backend, lang=lang,
+                    explicit_output=explicit_output)
     ctx.epub_file.parent.mkdir(parents=True, exist_ok=True)
 
     chain = FULL_CHAIN if pipeline == "full" else (OcrStage, MetadataStage)
@@ -306,11 +315,14 @@ def run_full_pipeline(
     except _OcrFailed:
         return {"success": False, "error": "OCR failed"}
 
-    return {
+    result = {
         "success": True,
         "md_file": str(ctx.md_file.relative_to(output_dir)),
         "epub_file": ctx.epub_file.name,
     }
+    if ctx.metadata_error:
+        result["metadata_error"] = ctx.metadata_error
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -334,8 +346,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--source", type=Path, default=Path("."),
                         help="Source directory containing the PDFs")
-    parser.add_argument("--output", type=Path, default=Path("."),
-                        help="Output directory for Markdown files")
+    parser.add_argument("--output", type=Path, default=None,
+                        help="Output directory (default: <source>/output)")
     parser.add_argument("--parallel", type=int, default=0,
                         help="Inference workers (0 = auto)")
     parser.add_argument("--dpi", type=int, default=96, help="OCR DPI")
@@ -350,7 +362,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # Resolve and validate output directory
     try:
-        args.output = resolve_output_dir(str(args.output), args.source, explicit=True)
+        explicit_output = args.output is not None
+        args.output = resolve_output_dir(str(args.output) if args.output else None, args.source, explicit=explicit_output)
     except ValueError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
@@ -365,6 +378,7 @@ def main(argv: list[str] | None = None) -> int:
         args.parallel,
         args.dpi,
         pipeline=args.pipeline,
+        explicit_output=explicit_output,
     )
 
     # Print summary

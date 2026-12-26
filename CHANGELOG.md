@@ -17,6 +17,24 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
+## Unreleased
+
+### Fixed
+- CLI `main()` now exits 1 when any OCR/EPUB step failed (was: always 0).
+- `run_full_pipeline`/`run_single_pdf` no longer force EPUB placement into the output folder: `explicit_output` now defaults to False (EPUB next to the source PDF, matching the CLI default contract); threaded through `run_pipeline` and `__main__`.
+- `pipeline.py` `__main__` no longer defaults `--output` to cwd (`Path(".")`); default is now `<source>/output` with `explicit_output=False`.
+- `run_full_pipeline` now propagates `metadata_error` in the result dict (was silently swallowed, unlike `process_pdf`).
+- `make_epub` skip gate now treats zero-byte/stale EPUBs as non-done and rebuilds.
+- `EpubJobTracker.wait_all()` returns outcomes in insertion order, not poll order.
+- `_classify` retry check now looks at stdout+stderr, not stderr only (stdout-only pandoc errors no longer waste 15s of retry backoff).
+- `inject_metadata` refreshes the `meta.json` sidecar even when front matter already exists (was: stale sidecar left next to a hand-edited file).
+- Calibre integration requires `calibredb` specifically (the `calibre` GUI launcher does not support `add` with a library path).
+- `no_epubs` test helper returns rc=0 poll semantics (was a bare MagicMock, which now fails the new exit-code assertion).
+
+### Added
+- BUGS.md: three product-decision defects (flat-mode duplicate stems, md-existence skip defeating EPUB retry, cleanup rmdir of pre-existing empty parents).
+- docs/roadmap.md: improvements section (bbox-scale fallback verification, `_first_heading` span-anchoring, toc O(n²), window/display cosmetics, epub skip sanity, future OCR backends, EPUB retry queue, progress-file hardening, cover namespacing, GUI polish).
+
 ## v2.0.0 — tagged v2.0.0 (main) (2026-12-25)
 
 ### Removed
