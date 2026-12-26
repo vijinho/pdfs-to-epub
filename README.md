@@ -276,6 +276,7 @@ Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between releases are tracked
 - [docs/testing.md](docs/testing.md) — test suite layout, coverage gate.
 - [docs/environment-locking.md](docs/environment-locking.md) — environment snapshot/verify/restore workflow.
 - [docs/roadmap.md](docs/roadmap.md) — planned improvements + out-of-scope decisions.
+- [docs/refactoring-guide.md](docs/refactoring-guide.md) - a guide/prompt that can be used for refactoring the project.
 - [BUGS.md](BUGS.md) — confirmed defects.
 
 ## Project structure
