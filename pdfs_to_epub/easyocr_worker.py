@@ -13,7 +13,7 @@ file at <output_dir>/<stem>/<stem>.md, or None on any failure (missing
 dependency, unreadable PDF, empty OCR result, write failure) — the caller
 treats None as "backend unavailable/failed" and falls through or surfaces the
 error. `keep_alive`/`parallel`/`cpu_cores` are accepted for contract
-compatibility but unused: easyocr here is gpu=False and single-threaded.
+compatibility but unused: easyocr is single-threaded, GPU-accelerated.
 """
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ class EasyOcrBackend:
         Returns the Markdown path, or None on any failure (missing easyocr,
         missing pypdfium2, unreadable PDF, empty OCR result).
 
-        Note: easyocr is single-threaded and GPU-less here (gpu=False);
+        Note: easyocr is single-threaded; it uses the GPU when torch reports CUDA available.
         `parallel`/`cpu_cores` are accepted for contract compatibility but
         are unused.
         """
@@ -71,6 +71,7 @@ class EasyOcrBackend:
             # Import lazily so the module imports fine when easyocr is absent.
             import easyocr
             import pypdfium2 as pdfium
+            import torch
         except ImportError as e:
             logger.error("easyocr backend unavailable: %s", e)
             return None
@@ -87,15 +88,24 @@ class EasyOcrBackend:
 
         stem = pdf_path.stem
 
-        reader = None
+        # Prefer the GPU when torch reports CUDA available (ROCm); fall back to
+        # CPU if the GPU reader fails to initialize.
+        use_gpu = torch.cuda.is_available()
         try:
-            # gpu=False: keep the backend dependency-light; easyocr loads its
-            # detection/recognition models lazily on first use.
-            reader = easyocr.Reader([lang or "en"], gpu=False)
+            reader = easyocr.Reader([lang or "en"], gpu=use_gpu)
         except Exception as e:
-            getattr(doc, "close", lambda: None)()
-            logger.error("Failed to initialize easyocr: %s", e)
-            return None
+            if not use_gpu:
+                getattr(doc, "close", lambda: None)()
+                logger.error("Failed to initialize easyocr: %s", e)
+                return None
+            logger.warning("GPU easyocr init failed (%s) — falling back to CPU", e)
+            try:
+                reader = easyocr.Reader([lang or "en"], gpu=False)
+                use_gpu = False
+            except Exception as e2:
+                getattr(doc, "close", lambda: None)()
+                logger.error("Failed to initialize easyocr: %s", e2)
+                return None
 
         # Output layout: one subdirectory per PDF, holding the Markdown file.
         mdc_dir = flat_md_path(output_dir, stem).parent
@@ -119,7 +129,17 @@ class EasyOcrBackend:
                     buf = np.frombuffer(raw, dtype=np.uint8).reshape(h, stride)
                     bgr = buf[:, : w * 3].reshape(h, w, 3)
                     rgb = np.ascontiguousarray(bgr[:, :, ::-1])
-                    results = reader.readtext(rgb)
+                    try:
+                        results = reader.readtext(rgb)
+                    except Exception as e:
+                        msg = str(e).lower()
+                        if use_gpu and ("out of memory" in msg or "hip" in msg or "cuda" in msg):
+                            logger.warning("GPU OCR failed (%s) — falling back to CPU", e)
+                            reader = easyocr.Reader([lang or "en"], gpu=False)
+                            use_gpu = False
+                            results = reader.readtext(rgb)
+                        else:
+                            raise
                     lines = []
                     for _bbox, text, conf in results:
                         # Drop low-confidence detections — typically detector noise
