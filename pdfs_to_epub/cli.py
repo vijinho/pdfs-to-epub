@@ -292,6 +292,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="OCR backend override (default: settings ocr_backend key); use --list-backends to see registered names")
     parser.add_argument("--watch", action="store_true",
                         help="Live-tail .progress.json in the output dir (Ctrl-C to exit); positional arg = output dir")
+    parser.add_argument("--check", action="store_true",
+                        help="Probe the environment, list missing tools, exit (never writes files)")
     parser.add_argument("--snapshot", action="store_true",
                         help="Record the current environment into the lockfile and exit")
     parser.add_argument("--verify", action="store_true",
@@ -379,6 +381,17 @@ def main(argv: list[str] | None = None) -> int:
                 mark = "*" if r["default"] else " "
                 print(f" {mark}{r['name']:<16}{'available' if r['available'] else 'unavailable'}")
         return 0
+
+    if args.check:
+        from .verify import probe_missing
+        missing = probe_missing()
+        for m in missing:
+            print(f"[{m['kind'].upper()}] {m['key']} — missing")
+        if not missing:
+            print("Environment OK — all tools present.")
+            return 0
+        print(f"Environment incomplete: {len(missing)} missing")
+        return 1
 
     if args.snapshot or args.verify or args.verify_restore:
         # Lockfile tools (snapshot/verify/restore) — all bail out before the conversion work.

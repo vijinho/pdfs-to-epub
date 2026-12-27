@@ -35,6 +35,20 @@ if [[ "${#ENFORCE_ARGS[@]}" -gt 0 ]]; then
     case "${ENFORCE_ARGS[0]}" in
         --no-auto) ENFORCE_ARGS=("--no-install") ;;
     esac
+    if [[ "${ENFORCE_ARGS[0]}" == "--check" ]]; then
+        # Report only (never installs): env report, then a tool-probe probe.
+        bash "$SCRIPT_DIR/scripts/ensure-env.sh" --check || true
+        # Resolve the env python for the probe (same all-env-then-surya layout
+        # as the launch path; the probe never installs and never launches).
+        CHECK_PY=""
+        for prefix in "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/miniforge3" "$HOME/mambaforge" "$HOME/.conda"; do
+            if [[ -x "$prefix/envs/pdfs-to-epub/bin/python3" ]]; then CHECK_PY="$prefix/envs/pdfs-to-epub/bin/python3"; break; fi
+            if [[ -x "$prefix/envs/surya/bin/python3" ]]; then CHECK_PY="$prefix/envs/surya/bin/python3"; break; fi
+        done
+        [[ -z "$CHECK_PY" && -x "$SCRIPT_DIR/.venv/bin/python" ]] && CHECK_PY="$SCRIPT_DIR/.venv/bin/python"
+        [[ -z "$CHECK_PY" ]] && CHECK_PY="python3"
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" exec "$CHECK_PY" -m pdfs_to_epub.cli --check
+    fi
     exec bash "$SCRIPT_DIR/scripts/ensure-env.sh" "${ENFORCE_ARGS[@]}"
 fi
 

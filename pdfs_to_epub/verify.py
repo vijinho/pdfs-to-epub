@@ -147,6 +147,28 @@ def _extract_version(tool: dict) -> str | None:
     return None
 
 
+def probe_missing(live: dict | None = None) -> list[dict]:
+    """Report tools that are missing or unavailable (never writes anything).
+
+    Required tools first, then optional. A tool counts as missing when its
+    version/path is absent — python/surya/pypdfium2/pandoc (required) plus
+    conda_env/epubcheck (optional). GPU is best-effort-probed and skipped.
+    """
+    live = live or probe_environment()
+    missing: list[dict] = []
+    for key in REQUIRED_KEYS:
+        tool = _get_tool(live, key)
+        if not _extract_version(tool):
+            missing.append({"key": key, "kind": "required"})
+    for key in OPTIONAL_KEYS:
+        if key == "gpu":
+            continue  # GPU probe is best-effort — never a hard failure
+        tool = _get_tool(live, key)
+        if not _extract_version(tool) and not tool.get("path"):
+            missing.append({"key": key, "kind": "optional"})
+    return missing
+
+
 def diff_environment(lock: dict, live: dict) -> list[dict]:
     """Compare lock vs live. Returns [{key, kind, detail}] mismatches (kind = required|optional)."""
     mismatches: list[dict] = []

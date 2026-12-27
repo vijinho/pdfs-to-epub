@@ -229,3 +229,38 @@ def test_verify_restore_prints_no_sudo(tmp_path, fake_probes, capsys):
     out = capsys.readouterr().out
     assert "pip install --upgrade" in out
     assert "sudo" not in out.lower()
+
+
+def test_probe_missing_reports_required_and_optional(fake_probes, monkeypatch):
+    """probe_missing: tool with no version/path is reported with its kind."""
+    from pdfs_to_epub.verify import probe_missing
+
+    # All tools present -> no missing
+    assert probe_missing() == []
+
+    # pandoc + surya missing -> both reported as required
+    monkeypatch.setattr(verify, "_which", lambda name: {"epubcheck": "/usr/local/bin/epubcheck"}.get(name))
+    monkeypatch.setattr(verify, "_pkg_version", lambda name: "4.30.3" if name == "pypdfium2" else None)
+    missing = probe_missing()
+    keys = [m["key"] for m in missing]
+    assert "surya_ocr" in keys and "pandoc" in keys
+    for m in missing:
+        if m["key"] in ("surya_ocr", "pandoc"):
+            assert m["kind"] == "required"
+
+
+def test_probe_missing_skips_gpu(fake_probes, monkeypatch):
+    """GPU probe is best-effort — it is never reported as missing."""
+    from pdfs_to_epub.verify import probe_missing
+
+    monkeypatch.setattr(verify, "_pkg_version", lambda name: "4.30.3" if name == "pypdfium2" else None)
+    monkeypatch.setattr(verify, "_which", lambda name: {"surya_ocr": "/x/surya_ocr", "pandoc": "/usr/bin/pandoc"}.get(name))
+    # GPU probe is best-effort-probed in probe_environment via hardware import —
+    # patch it to raise to keep the test hermetic.
+
+    def _boom(*a, **k):
+        raise RuntimeError("no GPU")
+
+    monkeypatch.setattr("pdfs_to_epub.hardware.detect_gpu_vendor_and_name", _boom, raising=False)
+    missing = probe_missing()
+    assert all(m["key"] != "gpu" for m in missing)
