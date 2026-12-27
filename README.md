@@ -78,7 +78,7 @@ further engines: a new backend = one `SuryaBackend`-style class + one
 | RAM | 4 GB | 16 GB+ | CPU-only: <2 GB → 1 worker, <8 GB → 2, else min(cores, 4) |
 | CPU cores | 2 | 8+ | Caps parallel workers |
 | Disk | several GB | — | miniconda env + Surya 2.5 model weights + llama.cpp ROCm build + pandoc + output space |
-| OS | Linux (Ubuntu 22.04+) | Linux | macOS experimental (see Platform support); Windows not supported (see roadmap) |
+| OS | Linux (Ubuntu 22.04+) | Linux | macOS verified (see Platform support); Windows not supported (see roadmap) |
 
 - **AMD (ROCm)** — primary path: `rocm-smi`/`amdsmi` probe, `llama-server` ROCm build in the `surya` env. RX 6700 XT / 7700 XT / 7900XTX (≥8 GB VRAM) is a sensible sweet spot.
 - **NVIDIA** — `nvidia-smi` probe; tested path.
@@ -90,7 +90,7 @@ further engines: a new backend = one `SuryaBackend`-style class + one
 ## Platform support
 
 - **Linux** — fully tested; `pdfs_to_epub/platform.py` delegates to Linux probes (`/proc`, `nvidia-smi`/`rocm-smi`/`amdsmi`, conda). This is the reference platform.
-- **macOS** — experimental. `sysctl`/`system_profiler`/`nvidia-smi` probes and a `launch-gui.command` launcher; untested.
+- **macOS** — verified working (2026-12-27, M1 Pro): `sysctl`/`system_profiler`/`nvidia-smi` probes, `launch-gui.command` launcher, `surya` conda env (python 3.12), PySide6 GUI. See [docs/setup-macos.md](docs/setup-macos.md).
 - **Windows** — not supported. The pipeline is POSIX-only; platform shims raise `UnsupportedPlatformError` by design (see `docs/roadmap.md` § A). The GUI launcher (`launch-gui.bat`) prints an experimental banner.
 - **FreeBSD** — experimental, stubbed (detected via `os.uname()`).
 - Dispatch lives in `pdfs_to_epub/platform.py`; call sites never touch `sys.platform` directly.
@@ -130,7 +130,7 @@ Same steps as Linux, except:
 - Install miniconda via `brew install --cask miniconda`.
 - `surya_ocr` runs via llama.cpp with the Metal backend (not ROCm) — the conda env ships the `llama-server` metal build. No ROCm wheels, no `rocminfo`.
 - `pandoc`/`epubcheck` via `brew install pandoc` / `brew install epubcheck`.
-- Linux-specific probes (`rocm-smi`/`amdsmi`, ROCm-specific docs) do not apply; `pdfs_to_epub/platform.py` dispatches `darwin` → `macos`, and the GUI/CLI fall back to plain llama.cpp. Apple Silicon is verified via this docs page; there is no `--platform darwin-arm64` flag yet (docs-only first).
+- Linux-specific probes (`rocm-smi`/`amdsmi`, ROCm-specific docs) do not apply; `pdfs_to_epub/platform.py` dispatches `darwin` → `macos`, and the GUI/CLI fall back to plain llama.cpp. Apple Silicon is verified (2026-12-27); full macOS layout, traps and checklist: [docs/setup-macos.md](docs/setup-macos.md). There is no `--platform darwin-arm64` flag yet (docs-only first).
 
 ## Docker (optional)
 

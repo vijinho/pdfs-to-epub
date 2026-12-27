@@ -45,7 +45,12 @@ if [[ "${#ENFORCE_ARGS[@]}" -gt 0 ]]; then
             if [[ -x "$prefix/envs/pdfs-to-epub/bin/python3" ]]; then CHECK_PY="$prefix/envs/pdfs-to-epub/bin/python3"; break; fi
             if [[ -x "$prefix/envs/surya/bin/python3" ]]; then CHECK_PY="$prefix/envs/surya/bin/python3"; break; fi
         done
-        [[ -z "$CHECK_PY" && -x "$SCRIPT_DIR/.venv/bin/python" ]] && CHECK_PY="$SCRIPT_DIR/.venv/bin/python"
+        # .venv is a last resort: only use it if it actually works (a broken venv
+        # with dangling bin/python, e.g. a stale symlink on macOS, must not be probed)
+        if [[ -z "$CHECK_PY" && -x "$SCRIPT_DIR/.venv/bin/python" ]] \
+           && "$SCRIPT_DIR/.venv/bin/python" -c "import sys" &>/dev/null; then
+            CHECK_PY="$SCRIPT_DIR/.venv/bin/python"
+        fi
         [[ -z "$CHECK_PY" ]] && CHECK_PY="python3"
         PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" exec "$CHECK_PY" -m pdfs_to_epub.cli --check
     fi

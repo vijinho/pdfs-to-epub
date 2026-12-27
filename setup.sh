@@ -23,6 +23,10 @@ echo "Takes a few minutes on first run (downloads the OCR engine)."
 # shellcheck source=scripts/lib/env.sh
 source "$SCRIPT_DIR/scripts/lib/env.sh"
 
+PLATFORM="$(uname -s 2>/dev/null || echo unknown)"
+IS_MAC=0
+[[ "$PLATFORM" == "Darwin" ]] && IS_MAC=1
+
 hr "Step 1 — checking tools"
 env_find_conda
 env_resolve_python
@@ -37,10 +41,14 @@ MSG
 fi
 
 if ! command -v pandoc &>/dev/null; then
-    cat >&2 <<'MSG'
+    if [[ "$IS_MAC" == "1" ]]; then
+        INSTALL_HINT="brew install pandoc"
+    else
+        INSTALL_HINT="sudo apt install pandoc   (Debian/Ubuntu)"
+    fi
+    cat >&2 <<MSG
 ERROR: pandoc (the EPUB builder) is not installed.
-      Install it with:  sudo apt install pandoc   (Debian/Ubuntu)
-      or:                brew install pandoc        (macOS)
+      Install it with:  $INSTALL_HINT
       Then re-run:  ./setup.sh
 MSG
     exit 1
@@ -76,6 +84,10 @@ if ! env_missing; then
 fi
 
 hr "All done!"
+if [[ "$IS_MAC" == "1" ]]; then
+    echo "Note: macOS — the working env is the conda 'surya' env (python 3.12), NOT .venv (broken)."
+    echo "      epubcheck is optional; only optional missing items are expected from --check."
+fi
 echo "Next:"
-echo "  ./launch-gui.sh          # open the desktop app"
+echo "  $([[ "$IS_MAC" == "1" ]] && echo "./launch-gui.command" || echo "./launch-gui.sh")     # open the desktop app"
 echo "  ./pdfs-to-epub.sh <dir>  # convert a folder of PDFs from the command line"
