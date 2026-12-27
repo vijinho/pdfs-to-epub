@@ -22,6 +22,18 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- Roadmap 4: `--check` probe-only mode wired into CLI + `launch-gui.sh --check` (verify tools, print missing, exit 1).
+- Roadmap 5: `reconcile_progress()` — single pass reconciling md/epub existence into progress, reused by CLI and GUI resume paths.
+- Roadmap 6: `--json` failures carry numeric `code` (0 success / 1 OCR / 2 EPUB / 3 skipped) alongside the human-readable message.
+- Roadmap 7: `--backend`/`--ocr-backend` flag persists the chosen backend into `settings.yml` (single `ocr_backend` key; rest of file preserved); fallback-chain test for unknown/unavailable/available backends.
+- Roadmap 8: per-source-tree cover-image cache in `pipeline.py` (`cover_for()`), reused by the GUI.
+- Roadmap 9: `progress.prune_stale()` — stale-entry sweep at run start.
+- Roadmap 10: CLI/GUI worker drain joins threads and flushes `.progress.json` on Ctrl-C drain.
+- Roadmap 11: `settings.migrate_settings()` + `docs/settings.md` schema table.
+- Roadmap 12: GUI split into `gui/` package (themes/fonts/worker/settings_panel/widgets/app); thin `pdfs-to-epub-gui.py` entry re-exports same public names.
+- Roadmap 13: `cleanup.py` — `.tmp`/locks/stray-progress sweep with `--dry-run`.
+- Roadmap 14: `bench.py` + `benchmarks/history.jsonl` — benchmark suite.
+- Roadmap 15: static-asset test + `docker run --rm <img> --check` smoke path.
 - `docs/security.md` — security audit rules (validation/escaping, secrets, file-system, deps, logging, subprocess, OCR content); referenced from AGENTS.md and README.md.
 - `.progress.json` `epub_done` key — source of truth for EPUB build outcomes (key present = built, absent = legacy fallback); CLI and GUI record it, `resolve_resume` skips on it (absent = fall back to md+epub existence).
 - `preserve_folders` setting (default True = preserved source-layout) wired through `paths.py`/`pipeline.py` (CLI + GUI): False = flat `<output>/<stem>/<stem>.md` layout. GUI "Preserve folder structure" checkbox; flat-layout GUI test.
@@ -29,6 +41,10 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - `progress.resolve_resume()` — single resume-time deliverable-check owner (done_skip/rebuild) consumed by the CLI; `hardware.parallel_default()` — single hardware-derived worker-count entry point used by ocr/settings/pipeline; `epub_jobs.launch_epub_job()` — shared skip-on-exists EPUB spawn now used by the CLI (incl. retry path) and the GUI.
 - CLI `--list-backends` (list registered backends + availability + default; `--json` for machines) and `--ocr-backend NAME` (override the backend for a single run) — re-added for scriptability; both are read-only/selection knobs, not registry changes.
 - Unlimited OCR backend (`unlimited_ocr`): Baidu's `baidu/Unlimited-OCR` in the OCR stage — multi-page documents parsed in one `infer_multi` request (cross-page context), single pages via `infer`, per-page fallback when the model lacks `infer_multi`; GPU-only (torch + transformers, bf16), model cached per process, `UNLIMITED_OCR_MODEL` env var selects the model (e.g. `baidu/Unlimited-OCR-2`); serial inference (no `--parallel`). Registered in `ocr.py` defaults; shows up in the GUI backend dropdown and settings validation; 9 contract tests in tests/test_unlimited_ocr.py.
+
+### Changed
+- PySide6 pin bumped 6.6.3.1 → 6.12.1 (6.6.3.1 stubs incompatible with mypy 2.x); `requirements-lock.txt` regenerated.
+- GUI entry `pdfs-to-epub-gui.py` split into `gui/` package (internal refactor; entry file unchanged in behavior).
 
 ### Fixed
 - `verify.py`: dict-extractor `_tool_version` shadowed by the path-based one — `probe_environment()` crashed (TypeError) and `--snapshot`/`--verify` broke; renamed to `_extract_version`.
