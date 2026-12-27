@@ -355,3 +355,60 @@ def cli_settings_json(settings_file=None) -> dict:
         # Boolean from bool or string token; default true when unset.
         "keep_markdown": raw.get("keep_markdown", True) if isinstance(raw.get("keep_markdown"), bool) else (str(raw.get("keep_markdown", "true")).strip().lower() not in ("false", "no", "0", "off")),
     }
+
+
+SCHEMA_VERSION = 1  # bump when the settings schema changes; migrate_settings() converges older files
+
+
+def _resolve_settings_path(settings_file=None) -> Path:
+    """Resolve the settings path (explicit arg wins, else default file)."""
+    return Path(settings_file) if settings_file else Path(SETTINGS_FILE)
+
+
+def _read_raw(path: Path) -> dict:
+    """Load raw YAML front-matter; {} on any failure."""
+    import yaml
+    try:
+        if path.exists():
+            raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            return raw if isinstance(raw, dict) else {}
+    except Exception:
+        pass
+    return {}
+
+
+def _write_raw(path: Path, raw: dict) -> None:
+    """Atomically write raw YAML (tmp + rename); never raises."""
+    import yaml
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(yaml.safe_dump(raw, default_flow_style=False), encoding="utf-8")
+        tmp.replace(path)
+    except Exception:
+        logger.debug("settings write failed", exc_info=True)
+
+
+
+def persist_backend(name: str, settings_file=None) -> None:
+    """Persist ocr_backend into settings.yml (writes the single key, keeps the rest)."""
+    path = _resolve_settings_path(settings_file)
+    raw = _read_raw(path)
+    raw["ocr_backend"] = name
+    _write_raw(path, raw)
+
+
+def migrate_settings(settings_file=None) -> dict:
+    """Idempotent settings-file migration (item 11).
+
+    Drops unknown keys, fills missing keys with defaults, rewrites the file
+    atomically, and stamps a schema version. Returns the migrated settings.
+    Never raises — best-effort persistence.
+    """
+    path = _resolve_settings_path(settings_file)
+    raw = _read_raw(path)
+    known = {k: v for k, v in raw.items() if k in DEFAULTS}
+    merged = {**default_settings(), **known}
+    merged["_version"] = SCHEMA_VERSION
+    _write_raw(path, merged)
+    return validate_settings(merged)

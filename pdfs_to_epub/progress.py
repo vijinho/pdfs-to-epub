@@ -339,3 +339,81 @@ def resolve_resume(output_dir: Path, source_dir: Path, pdf: Path,
         "done_skip": done_skip,
         "rebuild": rebuild,
     }
+
+
+def _deliverables_ok(pdf: Path, source: Path, output: Path,
+                     preserve_folders: bool, explicit_output: bool) -> bool:
+    """True when both the Markdown and EPUB deliverables for `pdf` exist and are nonempty."""
+    from .paths import epub_path_for, md_exists_nonempty, md_path_for
+    md = md_path_for(output, source, pdf, preserve_folders)
+    epub = epub_path_for(pdf, source, output, explicit_output, preserve_folders)
+    md_ok = md_exists_nonempty(md)
+    try:
+        epub_ok = epub.exists() and epub.stat().st_size > 0
+    except OSError:
+        epub_ok = False
+    return md_ok and epub_ok
+
+
+def reconcile_progress(progress: dict, source: Path, output: Path,
+                       preserve_folders: bool = True,
+                       explicit_output: bool = False) -> tuple[dict, list[str]]:
+    """Single pass: drop "done" marks whose deliverables are gone.
+
+    Returns (progress, stale_keys) — `progress` has stale done-keys removed,
+    and `stale_keys` lists exactly the keys that were dropped so the caller
+    can log them. Uses the same md/epub existence rules as resolve_resume so
+    CLI and GUI never drift (replaces the old two-step stale re-scan).
+    """
+    if not progress:
+        return {}, []
+    source = Path(source)
+    keep: dict = {}
+    stale: list[str] = []
+    for key, st in progress.items():
+        if st != "done":
+            keep[key] = st
+            continue
+        try:
+            ok = _deliverables_ok(Path(key), source, output, preserve_folders, explicit_output)
+        except Exception:
+            ok = False
+        if ok:
+            keep[key] = st
+        else:
+            stale.append(key)
+    return keep, sorted(stale)
+
+
+def prune_stale(output_dir: Path, source: Path | None = None,
+                preserve_folders: bool = True,
+                explicit_output: bool = False) -> list[str]:
+    """Drop stale "failed" entries from .progress.json at run start.
+
+    A failed entry is stale when both deliverables for the PDF now exist
+    (the previous run actually succeeded, or an external tool placed the
+    files). Stale failures are removed (status + reason) so the run starts
+    clean and resumes without redoing them. Returns the pruned keys.
+    """
+    failures = load_failures(output_dir)
+    if not failures:
+        return []
+    pruned: list[str] = []
+    with _locked_progress(output_dir):
+        data = _read_all(output_dir)
+        for key in list(failures):
+            try:
+                pdf = Path(key)
+                src = Path(source) if source else Path(pdf).parent
+                ok = _deliverables_ok(pdf, src, output_dir, preserve_folders, explicit_output)
+            except Exception:
+                ok = False
+            if ok:
+                data["pdfs"].pop(key, None)
+                data["failures"].pop(key, None)
+                data.get("timestamps", {}).pop(key, None)
+                data["epub_done"].pop(key, None)
+                pruned.append(key)
+        if pruned:
+            _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
+    return pruned

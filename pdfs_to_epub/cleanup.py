@@ -17,6 +17,7 @@ artifacts from the output tree when keep_markdown is false.
 """
 
 import logging
+import time
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -70,3 +71,41 @@ def delete_intermediate_markdown(markdown_paths) -> int:
 def should_cleanup(keep_markdown: bool, dry_run: bool, generated_markdowns) -> bool:
     """True when intermediary Markdown should be deleted after the run."""
     return not keep_markdown and not dry_run and bool(generated_markdowns)
+
+
+# Orphan categories swept: .tmp files, lock files, and stray .progress.json
+# copies. .run.lock is an active run lock — never touched (see sweep_orphans).
+_ORPHAN_SUFFIXES = (".tmp", ".lock")
+_ORPHAN_EXACT_NAMES = (".progress.json",)
+
+
+def sweep_orphans(root, max_age_hours: float = 24.0, dry_run: bool = False):
+    """Sweep stale orphan files under `root` (item 13).
+
+    Removes .tmp files, lock files (except an active .run.lock), and stray
+    .progress.json copies older than max_age_hours. Returns the list of
+    removed/would-remove paths (as strings). Never raises over a missing root.
+    """
+    root = Path(root)
+    cutoff = time.time() - max_age_hours * 3600
+    swept: list[str] = []
+    if not root.exists():
+        return swept
+    for path in root.rglob("*"):
+        try:
+            if not path.is_file():
+                continue
+            name = path.name
+            if name == ".run.lock":
+                continue  # active run lock — never sweep
+            if not (name.endswith(_ORPHAN_SUFFIXES) or name in _ORPHAN_EXACT_NAMES):
+                continue
+            if path.stat().st_mtime >= cutoff:
+                continue
+            swept.append(str(path))
+            if not dry_run:
+                path.unlink(missing_ok=True)
+        except OSError:
+            continue
+    logger.info("Swept %d orphan file(s) under %s", len(swept), root)
+    return swept

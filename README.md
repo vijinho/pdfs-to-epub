@@ -143,6 +143,12 @@ docker compose run --rm pdfs-to-epub            # converts ./samples → ./outpu
 docker build -t pdfs-to-epub . && docker run --rm -v "$PWD/samples:/data/input:ro" -v "$PWD/output:/data/output" pdfs-to-epub /data/input /data/output
 ```
 
+Smoke-test the image without invoking Surya/torch (CI, or a quick local check):
+
+```bash
+docker run --rm pdfs-to-epub --check   # probes tools, writes nothing
+```
+
 GPU passthrough (ROCm/CUDA): install the NVIDIA Container Toolkit and uncomment
 the `deploy:` block in `docker-compose.yml`; the stock PyPI `surya-ocr` wheel
 then uses the host GPU. CPU-only is the default.

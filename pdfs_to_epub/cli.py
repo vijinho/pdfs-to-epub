@@ -39,8 +39,8 @@ from datetime import datetime
 from pathlib import Path
 
 from .constants import CONDA_ENV
-from .cover import cover_image
 from .epub_jobs import EpubJobTracker, launch_epub_job, wait_with_progress
+from .pipeline import cover_for
 from .validation import (
     check_dpi,
     check_lang,
@@ -288,12 +288,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--setup", action="store_true", help="Check + report environment and exit")
     parser.add_argument("--list-backends", action="store_true",
                         help="List available OCR backends (name, availability, default) and exit")
-    parser.add_argument("--ocr-backend", default=None, metavar="NAME",
-                        help="OCR backend override (default: settings ocr_backend key); use --list-backends to see registered names")
+    parser.add_argument("--ocr-backend", "--backend", dest="ocr_backend", default=None, metavar="NAME",
+                        help="OCR backend override (default: settings ocr_backend key); persists to settings.yml; use --list-backends to see registered names")
     parser.add_argument("--watch", action="store_true",
                         help="Live-tail .progress.json in the output dir (Ctrl-C to exit); positional arg = output dir")
     parser.add_argument("--check", action="store_true",
                         help="Probe the environment, list missing tools, exit (never writes files)")
+    parser.add_argument("--cleanup", action="store_true",
+                        help="Sweep orphan .tmp/.lock/.progress.json files older than 24h under the given dir (never touches .run.lock) and exit")
+    parser.add_argument("--cleanup-dry-run", action="store_true",
+                        help="Report what --cleanup would remove without deleting (implies --cleanup)")
     parser.add_argument("--snapshot", action="store_true",
                         help="Record the current environment into the lockfile and exit")
     parser.add_argument("--verify", action="store_true",
@@ -380,6 +384,18 @@ def main(argv: list[str] | None = None) -> int:
             for r in rows:
                 mark = "*" if r["default"] else " "
                 print(f" {mark}{r['name']:<16}{'available' if r['available'] else 'unavailable'}")
+        return 0
+
+    if args.cleanup or args.cleanup_dry_run:
+        from .cleanup import sweep_orphans
+        root = args.source_dir or Path.cwd()
+        if args.source_dir and args.source_dir.is_file():
+            root = args.source_dir.parent
+        swept = sweep_orphans(root, dry_run=args.cleanup_dry_run)
+        verb = "Would remove" if args.cleanup_dry_run else "Removed"
+        for s_ in swept:
+            print(f"{verb}: {s_}")
+        print(f"{verb} {len(swept)} orphan file(s) under {root}")
         return 0
 
     if args.check:
@@ -487,13 +503,26 @@ def main(argv: list[str] | None = None) -> int:
     from .pipeline import find_pdfs, md_exists_nonempty, md_path_for, process_pdf
     from .progress import (
         load_epub_done,
+        load_progress,
         load_resume_progress,
         progress_corrupt,
+        prune_stale,
+        reconcile_progress,
         resolve_resume,
+        save_progress,
         set_epub_done,
         set_status,
     )
     from .settings import resolve_context
+
+    if args.ocr_backend:
+        # A --backend/--ocr-backend flag persists to settings.yml so the next
+        # run (CLI or GUI) honors it without re-passing the flag.
+        try:
+            from .settings import persist_backend
+            persist_backend(args.ocr_backend, settings_file=args.settings)
+        except Exception as e:
+            print(f"Warning: could not persist OCR backend to settings.yml: {e}", file=sys.stderr)
 
     # Resolve source directory (must exist before the facade can resolve the output).
     # A single PDF file → keep it as the only target; its parent folder is the
@@ -623,14 +652,16 @@ def main(argv: list[str] | None = None) -> int:
             # Best-effort check only — an unreadable/missing PDF is surya's problem.
             pass
     total = len(pdfs)
-    # Corrupt progress file → empty map; done-keys without finished_at are dropped.
-    progress, stale = load_resume_progress(output)
+    # Corrupt progress file → empty map; done-marks whose deliverables are
+    # gone are dropped in one pass (shared with the GUI resume path).
+    preserve_folders = bool(settings.get("preserve_folders", True))
+    prune_stale(output, source, preserve_folders, explicit_output)
+    progress, stale = reconcile_progress(load_resume_progress(output)[0], source, output, preserve_folders, explicit_output)
     if progress_corrupt(output):
         _print("WARNING: .progress.json is corrupt — treating all PDFs as untracked.")
     elif stale:
-        _print(f"WARNING: {len(stale)} done-marked PDF(s) lack a finished_at — treating as untracked.")
+        _print(f"WARNING: {len(stale)} done-marked PDF(s) have missing deliverables — treating as untracked.")
     # Count already-converted PDFs (non-empty Markdown file = treated as converted).
-    preserve_folders = bool(settings.get("preserve_folders", True))
     already = sum(1 for p in pdfs if md_exists_nonempty(md_path_for(output, source, p, preserve_folders)))
 
     _print("=== Phase 1: Converting PDFs to Markdown (OCR) ===")
@@ -734,7 +765,7 @@ def main(argv: list[str] | None = None) -> int:
             _print(f"  [EPUB-REBUILD] {rel_path} (OCR skipped — md exists)")
             if not args.dry_run:
                 _proc = _make_epub_bg(Path(md_file), epub_file_path, strict_epub,
-                                     cover=cover_image(pdf, Path(md_file).parent))
+                                     cover=cover_for(pdf, Path(md_file).parent))
                 if _proc is not None:
                     epub_tracker.add(_proc, rel_path)
                 tracked_epubs[rel_path] = epub_file_path
@@ -755,7 +786,7 @@ def main(argv: list[str] | None = None) -> int:
         set_status(output, key, "done")
         per_pdf.append({"pdf": rel_path, "status": "converted"})
         _print(f"  [CONVERT] {rel_path}")
-        _proc = _make_epub_bg(Path(md_file), Path(epub_file), strict_epub, cover=cover_image(pdf, Path(md_file).parent))
+        _proc = _make_epub_bg(Path(md_file), Path(epub_file), strict_epub, cover=cover_for(pdf, Path(md_file).parent))
         if _proc is not None:
             epub_tracker.add(_proc, rel_path)
         tracked_epubs[rel_path] = Path(epub_file)
@@ -806,7 +837,7 @@ def main(argv: list[str] | None = None) -> int:
             _print(f"  [EPUB-REBUILD] {rel_early} (OCR skipped — md exists)")
             if not args.dry_run:
                 _proc = _make_epub_bg(md_path_for(output, source, pdf, preserve_folders), epub_file_early, strict_epub,
-                                     cover=cover_image(pdf, md_path_for(output, source, pdf, preserve_folders).parent))
+                                     cover=cover_for(pdf, md_path_for(output, source, pdf, preserve_folders).parent))
                 if _proc is not None:
                     epub_tracker.add(_proc, rel_early)
                 tracked_epubs[rel_early] = epub_file_early
@@ -819,12 +850,19 @@ def main(argv: list[str] | None = None) -> int:
         _dispatch(pdf, key)
         _handle_jobs.append((pdf, key))
 
-    # ── Drain: join the workers in dispatch order, then process results ──
-    if not _stop_requested:
+    # ── Drain: always join in-flight workers and process results, even on Ctrl-C
+    #    (crash-resume must be exact). Flush progress in finally so an exception
+    #    still leaves a consistent .progress.json behind.
+    try:
         for t in _threads:
             t.join()
         for pdf, key in _handle_jobs:
             _handle(pdf, key)
+    finally:
+        try:
+            save_progress(output, load_progress(output))
+        except Exception:
+            logger.debug("progress flush failed", exc_info=True)
 
     # Wait for background EPUB jobs
     _print()
@@ -865,7 +903,7 @@ def main(argv: list[str] | None = None) -> int:
                     time.sleep(backoff)
                     sub = EpubJobTracker()
                     _proc = _make_epub_bg(retry_md, epub_file, strict_epub,
-                                          cover=cover_image(retry_pdf, retry_md.parent))
+                                          cover=cover_for(retry_pdf, retry_md.parent))
                     if _proc is None:
                         # EPUB already exists — treat as a win.
                         epub_failure_msgs.pop(rel, None)
@@ -948,7 +986,7 @@ def main(argv: list[str] | None = None) -> int:
             "epub_failures": epub_failures,
             "window_count": window_count,
             "per_pdf": _per_pdf_with_epub(per_pdf, epub_status, epub_failure_msgs),
-            "failures": failures,
+            "failures": [{**f, "code": 1 if f.get("error") else 2} for f in failures],
         })
 
     # Exit 1 when any OCR/EPUB step failed — callers (CI, piped consumers)
@@ -956,12 +994,23 @@ def main(argv: list[str] | None = None) -> int:
     return 1 if (failures or epub_failures) else 0
 
 
+def _pdf_code(status: str, epub: str) -> int:
+    """Numeric per-PDF status code for machine consumption (0 = ok)."""
+    if status == "skipped":
+        return 3
+    if status == "failed":
+        return 1
+    if epub == "failed":
+        return 2
+    return 0
+
+
 def _per_pdf_with_epub(per_pdf: list[dict], epub_status: dict, epub_failures: dict) -> list[dict]:
-    """Attach a per-file EPUB outcome to each per_pdf entry."""
+    """Attach a per-file EPUB outcome + numeric status code to each per_pdf entry."""
     out = []
     for entry in per_pdf:
         rel = entry.get("pdf")
-        status = entry.get("status")
+        status = str(entry.get("status") or "")
         if status == "dry-run" or status == "pending":
             epub = "pending"
         elif status == "skipped":
@@ -973,7 +1022,7 @@ def _per_pdf_with_epub(per_pdf: list[dict], epub_status: dict, epub_failures: di
             epub = epub_status.get(rel, "failed" if rel in epub_failures else "built")
         else:
             epub = epub_status.get(rel, "failed" if rel in epub_failures else "built")
-        out.append({**entry, "epub": epub})
+        out.append({**entry, "epub": epub, "code": _pdf_code(status, epub)})
     return out
 
 

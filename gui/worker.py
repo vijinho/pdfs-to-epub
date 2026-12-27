@@ -1,0 +1,369 @@
+"""ConversionWorker: QThread that runs the OCR → Markdown → EPUB pipeline."""
+
+import threading
+import time
+from pathlib import Path
+
+from PySide6.QtCore import QThread, Signal
+from PySide6.QtWidgets import QWidget
+
+from pdfs_to_epub.epub_jobs import EpubJobTracker, launch_epub_job, wait_with_progress
+from pdfs_to_epub.metadata import inject_metadata_for
+from pdfs_to_epub.pipeline import cover_for
+
+
+class ConversionWorker(QThread):
+    # Signals emitted to the UI thread (cross-thread safe via Qt).
+    # Each signal carries exactly what the UI needs to update its labels/lists.
+    log = Signal(str)
+    file_started = Signal(str, int)      # absolute path, index
+    file_done = Signal(str, bool, float, int) # absolute path, success, elapsed seconds, done count
+    file_progress = Signal(str, float)   # absolute path, progress fraction 0..1
+    failed = Signal(str, str)            # absolute path, reason
+    markdown_created = Signal(str)       # absolute path of generated .md
+    overall_progress = Signal(int, int)  # done, total
+    finished = Signal(int, int, int)     # converted, skipped, failed
+    epub_outcome = Signal(str, bool)     # absolute path, success
+
+    def __init__(self, pdfs: list[Path], output_dir: Path, settings: dict, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.pdfs = pdfs               # resolved PDF list to process
+        self.output_dir = output_dir   # resolved output root for md/epub placement
+        self.settings = settings       # snapshot of user settings used for the run
+        self._cancel = threading.Event()  # set by cancel(); checked between files and in _wait_for_epub_jobs
+        self._pause = threading.Event()   # set by pause(); polled between files (wait 0.1s)
+        self._epub_jobs = EpubJobTracker()  # tracks background pandoc subprocesses so they can be waited/killed
+
+    def _source_dir(self):
+        """Common ancestor of all dragged PDFs — the source root for the preserved layout."""
+        # Imported lazily: keeps module import cheap and avoids import cycles.
+        from pdfs_to_epub.pipeline import common_ancestor
+        return common_ancestor(self.pdfs)
+
+    def _rel_parent(self, pdf):
+        """Source-relative parent of the PDF, or None if not under the source root."""
+        # Relative_to raises ValueError when the PDF is outside the source root;
+        # that case falls back to flat placement (see _md_path_for/_epub_path_for).
+        try:
+            return Path(pdf).resolve().relative_to(self._source_dir()).parent
+        except ValueError:
+            return None
+
+    def _preserve_folders(self) -> bool:
+        """Whether source-relative subfolder layout is preserved."""
+        return bool(self.settings.get("preserve_folders", True))
+
+    def _md_path_for(self, pdf):
+        """Markdown path for a PDF.
+
+        preserve_folders=True (default): source-relative subfolder layout when
+        the PDF is under the source root (same-stem PDFs in different subfolders
+        never collide); falls back to flat <output>/<stem>/ for lone PDFs.
+        preserve_folders=False: always flat <output>/<stem>/<stem>.md.
+        """
+        from pdfs_to_epub.pipeline import md_path_for
+        rel = self._rel_parent(pdf)
+        if not self._preserve_folders():
+            return md_path_for(self.output_dir, Path(pdf).parent, Path(pdf).resolve(), False)
+        if rel is not None:
+            # PDF lives under the source root: keep the source-relative subfolder
+            # so same-stem PDFs in different subfolders never collide.
+            return md_path_for(self.output_dir, self._source_dir(), Path(pdf).resolve())
+        # Lone PDF (or outside source root): fall back to <output>/<stem>/.
+        return md_path_for(self.output_dir, Path(pdf).parent, Path(pdf).resolve())
+
+    def _ocr_out_dir(self, pdf):
+        """Directory passed to the OCR stage — matches the md layout: preserved
+        subfolder (or the common-ancestor-relative path) or flat root."""
+        if not self._preserve_folders():
+            # Flat layout: OCR runs into the output root (matches md layout).
+            return self.output_dir
+        rel = self._rel_parent(pdf)
+        if rel is not None:
+            # Preserve the source-relative subfolder under the output root.
+            return self.output_dir / rel
+        # Lone PDF: flat output root (matches the md fallback layout).
+        return self.output_dir
+
+    def cancel(self) -> None:
+        """Signal the worker to stop; takes effect between files and when waiting on EPUB jobs.
+
+        Also SIGKILLs the in-flight OCR subprocess (if any) so a cancel mid-OCR
+        doesn't wait out the 1-hour OCR cap.
+        """
+        self._cancel.set()
+        self.kill_ocr()
+
+    def kill_ocr(self) -> None:
+        """SIGKILL the in-flight OCR subprocess (best-effort)."""
+        try:
+            from pdfs_to_epub.surya_worker import kill_current_ocr
+            kill_current_ocr()
+        except Exception:
+            pass
+
+    def pause(self) -> None:
+        """Ask the worker to pause between files (non-blocking, checked in the main loop)."""
+        self._pause.set()
+
+    def resume(self) -> None:
+        """Clear the pause flag so the worker can continue."""
+        self._pause.clear()
+
+    def is_paused(self) -> bool:
+        """True while paused — polled by the Convert button to show Resume vs. Pause."""
+        return self._pause.is_set()
+
+    def run(self) -> None:
+        """Run the conversion pipeline using the shared pdfs_to_epub.pipeline module."""
+        from pdfs_to_epub.hardware import detect_cpu_cores
+        from pdfs_to_epub.ocr import get_backend, resolve_backend_name
+        from pdfs_to_epub.pipeline import run_single_pdf
+        from pdfs_to_epub.progress import (
+            load_epub_done,
+            load_resume_progress,
+            progress_corrupt,
+            prune_stale,
+            reconcile_progress,
+            set_epub_done,
+            set_status,
+        )
+
+        backend = get_backend(resolve_backend_name(self.settings))  # OCR engine for this run
+
+        pdfs = [p.resolve() for p in self.pdfs]
+        # Counters used for the final summary emitted to the UI
+        total = len(pdfs)
+        converted = skipped = failed = 0
+
+        if not pdfs:
+            # Nothing to do — emit an empty summary so the UI resets cleanly
+            self.log.emit("No PDFs to convert.")
+            self.finished.emit(0, 0, 0)
+            return
+
+        backend_name = self.settings.get("ocr_backend", "surya")
+        # The surya backend ignores the `lang` setting; warn so the user knows
+        if backend_name == "surya" and (self.settings.get("lang", "en") or "en") != "en":
+            self.log.emit("WARNING: surya backend ignores the `lang` setting — the EPUB tag reflects it, but OCR runs backend-detected.")
+
+        cpu_cores = detect_cpu_cores()  # used for OCR parallelism
+        pending_done = []  # (key, epub_file) pairs waiting on background EPUB builds
+        # Resume support: load prior progress; a corrupt file is treated as empty
+        src_dir = self._source_dir()
+        prune_stale(self.output_dir, src_dir, self._preserve_folders())
+        progress, stale = reconcile_progress(
+            load_resume_progress(self.output_dir)[0], src_dir, self.output_dir, self._preserve_folders())
+        epub_done = load_epub_done(self.output_dir)
+        if progress_corrupt(self.output_dir):
+            self.log.emit("WARNING: .progress.json is corrupt — treating all PDFs as untracked.")
+        else:
+            for k in stale:
+                self.log.emit(f"WARNING: done-marked {Path(k).name} has missing deliverables — treating as untracked")
+        self.log.emit(f"Processing {total} PDF(s) with parallel workers: {self.settings['parallel']}")
+        # Main conversion loop
+
+        try:
+            for idx, pdf in enumerate(pdfs, 1):
+                # Pause between files: wait until resumed or cancelled (poll every 0.1s)
+                while self._pause.is_set():
+                    if self._cancel.is_set():
+                        self.log.emit("Cancellation requested — stopping.")
+                        break
+                    self._pause.wait(0.1)
+                if self._cancel.is_set():
+                    self.log.emit("Cancellation requested — stopping.")
+                    break
+
+                # Resume strategy: skip PDFs already done; retry pending/failed;
+                # fall back to the Markdown-existence check for untracked PDFs
+                key = str(pdf)
+                status = progress.get(key)
+                md_file = self._md_path_for(pdf)
+                md_exists = md_file.exists() and md_file.stat().st_size > 0
+                epub_file_early = self._epub_path_for(pdf)
+                epub_ok = epub_file_early.exists() and epub_file_early.stat().st_size > 0
+
+                epub_done_val = epub_done.get(key)
+                if md_exists and epub_ok and epub_done_val is not False:
+                    # Both deliverables present — skip entirely
+                    skipped += 1
+                    self.log.emit(f"  [SKIP] {pdf.name} (already done)")
+                    self.overall_progress.emit(idx, total)
+                    continue
+                if md_exists and (not epub_ok or epub_done_val is False) and status in ("done", None):
+                    # Markdown exists but EPUB is missing/stale — do NOT re-run OCR;
+                    # only rebuild the EPUB. status None = untracked but md exists.
+                    set_status(self.output_dir, key, "pending")
+                    converted += 1
+                    self.log.emit(f"  [EPUB-REBUILD] {pdf.name} (OCR skipped — md exists)")
+                    t0 = time.time()
+                    self.file_started.emit(str(pdf), idx)  # per-file bar/ETA start
+                    epub_result = self._make_epub(pdf, md_file, epub_file_early)
+                    if epub_result == "launched":
+                        pending_done.append((key, epub_file_early))
+                        self.file_done.emit(str(pdf), True, time.time() - t0, idx)  # per-file bar/ETA done
+                    elif epub_result == "skipped":
+                        set_status(self.output_dir, key, "done")
+                        set_epub_done(self.output_dir, key, True)
+                        self.epub_outcome.emit(key, True)
+                        self.file_done.emit(str(pdf), True, time.time() - t0, idx)
+                    else:
+                        converted -= 1
+                        failed += 1
+                        set_status(self.output_dir, key, "failed", "EPUB build failed to launch")
+                        set_epub_done(self.output_dir, key, False)
+                        self.file_done.emit(str(pdf), False, time.time() - t0, idx)  # failed: bar→0, ETA out
+                        self.failed.emit(str(pdf), "EPUB build failed to launch")
+                    self.overall_progress.emit(idx, total)
+                    continue
+                # Done-marked but deliverable is gone (stale progress) — fall through and re-run
+                set_status(self.output_dir, key, "pending")
+                self.file_started.emit(str(pdf), idx)
+                self.log.emit(f"  [START] {pdf.name}")
+
+                # OCR the PDF via the shared pipeline (selected OCR backend)
+                t0 = time.time()
+                reason = None
+                try:
+                    result = run_single_pdf(
+                        pdf, self._ocr_out_dir(pdf),
+                        self.settings["parallel"], self.settings["dpi"],
+                        cpu_cores,
+                        progress_cb=lambda frac, p=pdf: self.file_progress.emit(str(p), frac),
+                        backend=backend,
+                        lang=self.settings.get("lang", "en") or "en",
+                        preserve_folders=self._preserve_folders(),
+                    )
+                except Exception as e:
+                    # Per-file failure: record and continue with the next PDF
+                    result = None
+                    reason = str(e)
+                elapsed = time.time() - t0
+
+                if result is None:
+                    failed += 1
+                    reason = reason or f"OCR failed ({backend.name} returned no result)"
+                    set_status(self.output_dir, key, "failed", reason)
+                    self.log.emit(f"  [FAIL]  {pdf.name}: {reason}")
+                    self.file_done.emit(str(pdf), False, elapsed, idx)
+                    self.failed.emit(str(pdf), reason)
+                    self.overall_progress.emit(idx, total)
+                    continue
+
+                converted += 1
+                self.log.emit(f"  [DONE] {pdf.name} ({elapsed:.1f}s)")
+                self.file_done.emit(str(pdf), True, elapsed, idx)
+
+                # Inject PDF metadata, then launch the EPUB build as a background job
+                self._inject_metadata(pdf, md_file)
+                self.markdown_created.emit(str(md_file))
+
+                epub_file = self._epub_path_for(pdf)
+                epub_result = self._make_epub(pdf, md_file, epub_file)
+                if epub_result == "launched":
+                    pending_done.append((key, epub_file))
+                elif epub_result == "skipped":
+                    # Already built — count as converted, mark done
+                    set_status(self.output_dir, key, "done")
+                    set_epub_done(self.output_dir, key, True)
+                    self.epub_outcome.emit(key, True)
+                else:
+                    converted -= 1
+                    failed += 1
+                    set_status(self.output_dir, key, "failed", "EPUB build failed to launch")
+                    set_epub_done(self.output_dir, key, False)
+                    self.epub_outcome.emit(str(pdf), False)
+                    self.failed.emit(str(pdf), "EPUB build failed to launch")
+
+                self.overall_progress.emit(idx, total)
+
+            # All PDFs processed — wait for background EPUB builds
+            outcomes = self._wait_for_epub_jobs()
+            rc_map = dict(outcomes)
+            bad_keys = set()
+            for key, epub_file in pending_done:
+                rc = rc_map.get(epub_file)
+                ok = rc == 0
+                set_epub_done(self.output_dir, key, ok)
+                if ok:
+                    set_status(self.output_dir, key, "done")
+                    self.epub_outcome.emit(key, True)
+                else:
+                    set_status(self.output_dir, key, "failed", "EPUB build failed")
+                    self.epub_outcome.emit(key, False)
+                    self.failed.emit(key, "EPUB build failed")
+                    bad_keys.add(key)
+            if bad_keys:
+                # Files whose EPUB build failed do not count as converted.
+                converted -= len(bad_keys)
+                failed += len(bad_keys)
+            self.finished.emit(converted, skipped, failed)
+
+        except Exception as e:
+            # Top-level guard: never let the thread die silently — log, kill subprocesses, and signal
+            self.log.emit(f"Conversion error: {e}")
+            try:
+                self._epub_jobs.kill_all()
+            except Exception:
+                pass
+            self.finished.emit(converted, skipped, failed)
+
+    def _epub_path_for(self, pdf: Path) -> Path:
+        """EPUB path via the shared rule: explicit output folder → output folder;
+        default → next to the source PDF."""
+        from pdfs_to_epub.pipeline import epub_path_for
+        explicit = bool(self.settings.get("output_dir"))  # explicit folder vs. default beside-source
+        # Same source_dir rule as the Markdown layout (B1 fix — always
+        # source-relative so same-stem PDFs in different subfolders never collide).
+        rel = self._rel_parent(pdf)
+        preserve = self._preserve_folders()
+        if preserve and rel is not None:
+            return epub_path_for(Path(pdf).resolve(), self._source_dir(), self.output_dir, explicit)
+        return epub_path_for(Path(pdf).resolve(), Path(pdf).parent, self.output_dir, explicit, preserve)
+
+    def _inject_metadata(self, pdf: Path, md_file: Path) -> None:
+        """Inject PDF metadata as YAML front-matter into the Markdown file."""
+        try:
+            inject_metadata_for(pdf, md_file, lang=self.settings.get("lang", "en") or "en")
+            self.log.emit("  metadata injected")
+        except Exception as e:
+            # Non-fatal: conversion still proceeds without front-matter
+            self.log.emit(f"  [WARN] metadata injection failed: {e}")
+
+    def _make_epub(self, pdf: Path, md_file: Path, epub_file: Path) -> str:
+        """Launch the EPUB build as a background subprocess (like the CLI).
+
+        Returns "launched", "skipped" (already built) or "failed".
+        """
+        self.log.emit(f"  Building EPUB: {epub_file.name}")
+        try:
+            epub_file.parent.mkdir(parents=True, exist_ok=True)
+            proc, status = launch_epub_job(md_file, epub_file, bool(self.settings.get("strict_epub")), cover=cover_for(pdf, md_file.parent))
+            if status == "skipped":
+                # Already built — do not relaunch; treat as done, not a failure
+                self.log.emit(f"  [EPUB SKIP] {epub_file.name}")
+                return "skipped"
+            self._epub_jobs.add(proc, epub_file)  # tracked so cancel/wait_all can act on it
+            return "launched"
+        except Exception as e:
+            self.log.emit(f"  [EPUB ✗] {epub_file.name}: {e}")
+            return "failed"
+
+    def _wait_for_epub_jobs(self) -> list[tuple]:
+        """Wait for background EPUB jobs (tolerating failures) and log the outcome.
+
+        On cancel: kill outstanding jobs immediately instead of waiting — a
+        Cancel must never hang on a 3h EPUB job (B7).
+        """
+        # Cancel: kill outstanding jobs immediately instead of waiting — a
+        # Cancel must never hang on a long EPUB job (B7).
+        def _on_done(epub_file, rc):
+            self.log.emit(f"  [EPUB {'✗' if rc != 0 else '✓'}] {epub_file.name}")
+
+        outcomes = wait_with_progress(
+            self._epub_jobs,
+            on_done=_on_done,
+            kill_on_cancel=self._cancel.is_set(),
+        )
+        return outcomes

@@ -1,0 +1,234 @@
+"""SettingsDialog: settings form dialog."""
+
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .fonts import available_families, default_mono, default_sans, resolve_font
+
+
+class SettingsDialog(QDialog):
+    def __init__(self, settings: dict, parent: QWidget | None = None) -> None:
+        # Build the settings form from the current settings dict
+        super().__init__(parent)
+        self.setWindowTitle("Settings")
+        self.setMinimumWidth(630)
+
+        form = QFormLayout()
+
+        # Running-hours gate: restricts conversion to a daily window (wrap-aware)
+        self.running_hours_check = QCheckBox("Run During Set Hours?")
+        self.running_hours_check.setObjectName("runningHoursCheck")
+        self.running_hours_check.setChecked(settings.get("running_hours_enabled", False))
+        self.running_hours_check.toggled.connect(self._toggle_running_hours)
+        form.addRow("", self.running_hours_check)
+
+        # Start hour of the allowed window (00–23, shown as zero-padded text)
+        self.start_hour_combo = QComboBox()
+        self.start_hour_combo.setObjectName("startHourCombo")
+        self.start_hour_combo.addItems([f"{h:02d}" for h in range(24)])
+        self.start_hour_combo.setCurrentText(f"{settings.get('start_hour', 0):02d}")
+        self.start_hour_combo.setVisible(settings.get("running_hours_enabled", False))
+        form.addRow("Start Hour:", self.start_hour_combo)
+
+        # Stop hour of the allowed window (midnight-wrap handled by in_window)
+        self.stop_hour_combo = QComboBox()
+        self.stop_hour_combo.setObjectName("stopHourCombo")
+        self.stop_hour_combo.addItems([f"{h:02d}" for h in range(24)])
+        self.stop_hour_combo.setCurrentText(f"{settings.get('stop_hour', 8):02d}")
+        self.stop_hour_combo.setVisible(settings.get("running_hours_enabled", False))
+        form.addRow("Stop Hour:", self.stop_hour_combo)
+
+        # OCR parallel worker count (1–64)
+        self.parallel = QSpinBox()
+        self.parallel.setObjectName("parallelSpin")
+        self.parallel.setRange(1, 64)
+        self.parallel.setValue(settings["parallel"])
+        form.addRow("Parallel workers:", self.parallel)
+
+        from pdfs_to_epub.ocr import available_backends
+        # Available OCR engines (from the shared ocr module)
+        self.ocr_backend = QComboBox()
+        self.ocr_backend.setObjectName("ocrBackendCombo")
+        self.ocr_backend.addItems(available_backends())
+        cur_backend = settings.get("ocr_backend", "surya")
+        idx = self.ocr_backend.findText(cur_backend)
+        self.ocr_backend.setCurrentIndex(max(idx, 0))
+        form.addRow("OCR backend:", self.ocr_backend)
+
+        # Target language for metadata tagging (surya backend ignores it — see run() warning)
+        self.lang = QLineEdit(settings.get("lang", "en") or "en")
+        self.lang.setObjectName("langEdit")
+        self.lang.setPlaceholderText("e.g. en, fr, de")
+        form.addRow("Language:", self.lang)
+
+        # DPI for OCR rasterization; uncommon values already saved are preserved
+        self.dpi = QComboBox()
+        self.dpi.setObjectName("dpiCombo")
+        self.dpi.addItems(["50", "64", "96", "128", "150", "200", "300", "400", "500", "600", "1200"])
+        cur_dpi = str(settings["dpi"])
+        idx = self.dpi.findText(cur_dpi)
+        if idx < 0:
+            # Settings holds a DPI not in the common list — keep it visible
+            # instead of silently rewriting it to a default.
+            self.dpi.addItem(cur_dpi)
+            idx = self.dpi.count() - 1
+        self.dpi.setCurrentIndex(idx)
+        form.addRow("DPI:", self.dpi)
+
+        # Optional explicit output folder; empty = default (next to the source PDF)
+        self.output_edit = QLineEdit(settings.get("output_dir", ""))
+        self.output_edit.setObjectName("outputEdit")
+        self.output_edit.setPlaceholderText("(default: <source>/output)")
+        self.btn_browse = QPushButton("Browse…")
+        self.btn_browse.setObjectName("browseOutputButton")
+        self.btn_browse.clicked.connect(self._browse_output)
+        out_row = QHBoxLayout()
+        out_row.addWidget(self.output_edit)
+        out_row.addWidget(self.btn_browse)
+        form.addRow("Output folder:", out_row)
+
+        # Persist a timestamped log file for the run
+        self.save_logs = QCheckBox("Save logs to a file")
+        self.save_logs.setObjectName("saveLogsCheck")
+        self.save_logs.setChecked(settings.get("save_logs", False))
+        form.addRow("Save logs:", self.save_logs)
+
+        # Keep (or delete after conversion) the intermediate .md files
+        self.keep_markdown = QCheckBox("Keep intermediary markdown files")
+        self.keep_markdown.setObjectName("keepMarkdownCheck")
+        self.keep_markdown.setChecked(settings.get("keep_markdown", True))
+        form.addRow("", self.keep_markdown)
+
+        # Preserve the source folder's relative layout under the output root
+        self.preserve_folders = QCheckBox("Preserve folder structure")
+        self.preserve_folders.setObjectName("preserveFoldersCheck")
+        self.preserve_folders.setChecked(settings.get("preserve_folders", True))
+        form.addRow("", self.preserve_folders)
+
+
+        # Fonts (variable-width + fixed-width)
+        families = sorted(available_families())
+        # Sans-serif (variable-width) font for the UI
+        self.font_sans = QComboBox()
+        self.font_sans.setObjectName("fontSansCombo")
+        default_sans_fam = resolve_font(settings.get("font_sans"), default_sans())
+        self.font_sans.addItems([default_sans_fam] + [f for f in families if f != default_sans_fam])
+        self.font_sans.setCurrentText(default_sans_fam)
+        self.font_preview_sans = QLabel("PDF → EPUB Converter 0123456789")
+        self.font_preview_sans.setObjectName("fontPreviewSans")
+        self.font_preview_sans.setFont(QFont(default_sans_fam, 13, QFont.Bold))
+        form.addRow("Sans font:", self.font_sans)
+        form.addRow("", self.font_preview_sans)
+
+        # Monospace font for code/log-like areas
+        self.font_mono = QComboBox()
+        self.font_mono.setObjectName("fontMonoCombo")
+        default_mono_fam = resolve_font(settings.get("font_mono"), default_mono())
+        self.font_mono.addItems([default_mono_fam] + [f for f in families if f != default_mono_fam])
+        self.font_mono.setCurrentText(default_mono_fam)
+        self.font_preview_mono = QLabel("PDF → EPUB Converter 0123456789")
+        self.font_preview_mono.setObjectName("fontPreviewMono")
+        self.font_preview_mono.setFont(QFont(default_mono_fam, 9))
+        form.addRow("Mono font:", self.font_mono)
+        form.addRow("", self.font_preview_mono)
+        self.font_sans.currentTextChanged.connect(self._update_font_preview)
+        self.font_mono.currentTextChanged.connect(self._update_font_preview)
+
+        # Prefix for the timestamped log file (empty = default next to first PDF)
+        self.log_file_edit = QLineEdit(settings.get("log_file", ""))
+        self.log_file_edit.setObjectName("logFileEdit")
+        self.log_file_edit.setPlaceholderText("(default: <source>/pdfs-to-epub.log)")
+        self.btn_log_browse = QPushButton("Browse…")
+        self.btn_log_browse.setObjectName("browseLogButton")
+        self.btn_log_browse.clicked.connect(self._browse_log_file)
+        log_row = QHBoxLayout()
+        log_row.addWidget(self.log_file_edit)
+        log_row.addWidget(self.btn_log_browse)
+        self.log_file_row_widget = self.log_file_edit
+        form.addRow("Log file:", log_row)
+        self.log_row_label = form.labelForField(self.log_file_edit)
+        self._set_log_row_visible(settings.get("save_logs", False))
+        self.save_logs.toggled.connect(self._set_log_row_visible)
+
+        # Ok applies via accept(); Cancel rejects and discards changes
+        btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        btns.accepted.connect(self.accept)
+        btns.rejected.connect(self.reject)
+
+        layout = QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addWidget(btns)
+
+    def _toggle_running_hours(self, enabled: bool) -> None:
+        """Show/hide the start/stop hour combos with the running-hours toggle."""
+        # Hides the window pickers when the gate is disabled so they don't confuse the user
+        self.start_hour_combo.setVisible(enabled)
+        self.stop_hour_combo.setVisible(enabled)
+
+    def _set_log_row_visible(self, enabled: bool) -> None:
+        """Show/hide the log-file row with the save-logs toggle."""
+        # Hides the log path field/button/label until logging is enabled
+        self.log_file_edit.setVisible(enabled)
+        self.btn_log_browse.setVisible(enabled)
+        if self.log_row_label is not None:
+            self.log_row_label.setVisible(enabled)
+
+    def _browse_output(self) -> None:
+        """Pick an output folder via the file dialog and store it."""
+        # Picker returns empty string when cancelled — only set on a real selection
+        folder = QFileDialog.getExistingDirectory(self, "Select output folder", self.output_edit.text().strip() or "")
+        if folder:
+            self.output_edit.setText(folder)
+
+    def _browse_log_file(self) -> None:
+        """Pick a log file via the save dialog and store it."""
+        # Fallback default name shown when no log file is set yet
+        file, _ = QFileDialog.getSaveFileName(
+            self, "Select log file", self.log_file_edit.text().strip() or "pdfs-to-epub.log",
+            "Log files (*.log *.txt);;All files (*)")
+        if file:
+            self.log_file_edit.setText(file)
+
+    def _update_font_preview(self) -> None:
+        """Update the preview labels to the chosen families."""
+        sans = self.font_sans.currentText()
+        mono = self.font_mono.currentText()
+        # Refresh both preview labels to the chosen families
+        self.font_preview_sans.setFont(QFont(sans, 13, QFont.Bold))
+        self.font_preview_mono.setFont(QFont(mono, 9))
+
+    def values(self) -> dict:
+        """Return the current form values as a settings dict.
+
+        Hour/DPI values come from combo text; language defaults to 'en' when blank.
+        """
+        return {
+            "running_hours_enabled": self.running_hours_check.isChecked(),
+            "start_hour": int(self.start_hour_combo.currentText()),
+            "stop_hour": int(self.stop_hour_combo.currentText()),
+            "parallel": self.parallel.value(),
+            "dpi": int(self.dpi.currentText()),
+            "output_dir": self.output_edit.text().strip(),
+            "save_logs": self.save_logs.isChecked(),
+            "log_file": self.log_file_edit.text().strip(),
+            "keep_markdown": self.keep_markdown.isChecked(),
+            "preserve_folders": self.preserve_folders.isChecked(),
+            "ocr_backend": self.ocr_backend.currentText(),
+            "lang": self.lang.text().strip() or "en",
+            "font_sans": self.font_sans.currentText(),
+            "font_mono": self.font_mono.currentText(),
+        }

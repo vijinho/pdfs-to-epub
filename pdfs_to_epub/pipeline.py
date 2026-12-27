@@ -776,3 +776,21 @@ def cli_main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(cli_main())
+
+
+# ── Per-run cover-image cache (item 8) ─────────────────────────────────────────
+# cover_image() re-renders the first page every call; resolving it once per
+# (pdf, out_dir) keeps repeated calls cheap across the CLI and the GUI.
+_COVER_CACHE: dict[tuple[str, str], Path | None] = {}
+
+
+def cover_for(pdf: Path, out_dir: Path) -> Path | None:
+    """Cached cover_image(): per-(pdf, out_dir) resolution, shared across calls."""
+    from .cover import cover_image
+    try:
+        key = (str(Path(pdf).resolve()), str(Path(out_dir).resolve()))
+    except Exception:
+        key = (str(pdf), str(out_dir))
+    if key not in _COVER_CACHE:
+        _COVER_CACHE[key] = cover_image(pdf, out_dir)
+    return _COVER_CACHE[key]

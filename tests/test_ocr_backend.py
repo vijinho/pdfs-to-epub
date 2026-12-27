@@ -135,3 +135,42 @@ def test_cli_settings_json_includes_backend(tmp_path):
 
     f.write_text("ocr_backend: \"\"\n")
     assert cli_settings_json(f)["ocr_backend"] == "surya"
+
+
+def test_backend_fallback_chain_unknown_then_surya(tmp_path):
+    """Fallback chain, one place: unknown backend -> ValueError (exit-2 contract);
+    unavailable non-surya backend -> warning, never raises; valid surya -> clean."""
+    from pdfs_to_epub.ocr import backend_unavailable_warning, get_backend, resolve_backend_name
+    # Legacy/unknown names: resolve falls back to default resolution only by name,
+    # get_backend raises on unknown — that is the exit-2 contract.
+    try:
+        get_backend("marker_single")
+        raised = False
+    except ValueError:
+        raised = True
+    assert raised
+    assert resolve_backend_name({"ocr_backend": "marker_single"}) == "marker_single"
+    # Non-surya unavailable backend: warning, never an exception.
+    warn = backend_unavailable_warning("bogus", backend=None)
+    assert warn and "not available" in warn
+    # surya path never warns.
+    assert backend_unavailable_warning("surya", backend=None) is None
+
+
+def test_cli_backend_flag_persists_and_exit_2(tmp_path, monkeypatch):
+    """--backend persists to settings.yml (single key, rest of file intact)."""
+    import yaml
+
+    import pdfs_to_epub.cli as cli
+    sfile = tmp_path / "settings.yml"
+    sfile.write_text("parallel: 2\ndpi: 100\n")
+    # unknown backend -> error path (exit 2), no persistence attempted
+    rc = cli.main(["--backend", "bogus", str(tmp_path)])
+    assert rc == 2
+    # known backend persists to the settings file
+    rc = cli.main(["--backend", "surya", "--settings", str(sfile), str(tmp_path / "empty")])
+    # pipeline run will fail on missing source dir (exit 1) but the persist must have happened
+    assert sfile.exists()
+    raw = yaml.safe_load(sfile.read_text())
+    assert raw["ocr_backend"] == "surya"
+    assert raw["parallel"] == 2

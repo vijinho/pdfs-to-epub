@@ -1,0 +1,30 @@
+# settings.yml schema
+
+Single YAML file consumed by both the CLI and the GUI (source of truth:
+`pdfs_to_epub/settings.py`). `migrate_settings()` converges the file to this
+schema (drops unknown keys, fills defaults, stamps `_version`); call it after
+any manual edit.
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `running_hours_enabled` | bool | `false` | Gate conversion to the daily window |
+| `start_hour` | int 0–23 | `0` | Window start (exclusive end handled by `stop_hour`) |
+| `stop_hour` | int 0–23 | `8` | Window end |
+| `parallel` | int 1–64 | hardware-derived | OCR inference workers |
+| `dpi` | int 50–1200 | `96` (DEFAULT_DPI) | Raster DPI |
+| `output_dir` | string | `""` (unset) | Explicit output root; unset → `<source>/output` |
+| `save_logs` | bool | `false` | GUI: keep timestamped log file |
+| `log_file` | string | `""` | GUI: log file path |
+| `keep_markdown` | bool | `true` | Keep intermediate Markdown after EPUB build |
+| `lang` | BCP-47 | `"en"` | EPUB language tag |
+| `calibre` | bool | `false` | Push finished EPUBs into Calibre |
+| `strict_epub` | bool | `false` | Fail EPUB job if epubcheck reports ERROR/FATAL |
+| `preserve_folders` | bool | `true` | Preserve source-relative layout in the output tree |
+| `ocr_backend` | enum | `"surya"` | One of `available_backends()` (`--list-backends`) |
+| `theme` | enum | `"dark"` | GUI only: `"dark"` or `"light"` |
+| `font_sans` | string | `""` (default) | GUI only: sans-serif family |
+| `font_mono` | string | `""` (default) | GUI only: monospace family |
+
+`_version` is a stamp-only key (schema version), not user-editable.
+Unknown keys are dropped by `validate_settings()`/`migrate_settings()`;
+missing keys fall back to the defaults above.
