@@ -171,6 +171,61 @@ def _print_setup_report(report: dict) -> None:
         print(f"{mark} {t['tool']:<14}{t['status']:<10}{t['hint']}")
 
 
+def _info_report() -> dict:
+    """Build the OS/arch/CPU/RAM/GPU detection report (shared source of truth)."""
+    from .hardware import detect_arch, detect_hardware, gpu_backend_lib, gpu_enabled
+    from .platform import detect_platform
+
+    hw = detect_hardware()
+    return {
+        "os": detect_platform(),
+        "arch": detect_arch(),
+        "cpu": hw["model"],
+        "cores": hw["cores"],
+        "ram_mb": hw["ram_mb"],
+        "gpu": hw["gpu_name"],
+        "gpu_vendor": hw["gpu_vendor"],
+        "vram_mb": hw["vram_mb"],
+        "gpu_enabled": gpu_enabled(),
+        "backend_lib": gpu_backend_lib(),
+        "python": sys.version.split()[0],
+    }
+
+
+def _print_info(report: dict) -> None:
+    """Human-readable detection table (the hardware-profiles table format)."""
+    vram = report["vram_mb"]
+    print(f"OS:          {report['os']}")
+    print(f"Arch:        {report['arch']}")
+    print(f"CPU:         {report['cpu']} ({report['cores']} cores)")
+    print(f"RAM:         {report['ram_mb']} MB")
+    print(f"GPU:         {report['gpu']} ({report['gpu_vendor']})")
+    print(f"VRAM:        {vram} MB" if vram else "VRAM:        (not probeable)")
+    print(f"GPU enabled: {'yes' if report['gpu_enabled'] else 'no'}")
+    print(f"Backend lib: {report['backend_lib'] or '(none found)'}")
+
+
+def _gpu_not_enabled_warning(report: dict | None = None) -> str | None:
+    """Warning text when a GPU is detected but not usable by the project.
+
+    Returns None when no GPU is detected (nothing to warn about) or when the
+    GPU is usable. The warning text mirrors the backend warning pattern:
+    single-line, printed to stderr.
+    """
+    report = report if report is not None else _info_report()
+    name = (report.get("gpu") or "").strip()
+    vendor = (report.get("gpu_vendor") or "").strip()
+    if vendor == "unknown" and (not name or name == "unknown"):
+        # Nothing attributable — do not invent a warning.
+        return None
+    if report.get("gpu_enabled"):
+        return None
+    label = f"{name or 'GPU'} ({vendor})" if vendor != "unknown" else (name or "GPU")
+    return (f"WARNING: GPU {label} detected but not enabled for this project — "
+            "GPU not being utilized; CPU will be used for inference. "
+            "Check the llama.cpp ggml backend (ROCm/CUDA/Metal) and GPU drivers.")
+
+
 def _window_bounds(args_window: str, settings: dict) -> tuple[str, int, int | None]:
     """Return (name, window_end_hour, settings_start_hour).
 
@@ -286,6 +341,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pages", type=str, default=None, metavar="RANGE",
                         help="1-indexed inclusive page range to OCR (e.g. 1-50,83)")
     parser.add_argument("--setup", action="store_true", help="Check + report environment and exit")
+    parser.add_argument("--info", action="store_true",
+                        help="Print OS / arch / CPU / GPU detection table and exit")
     parser.add_argument("--list-backends", action="store_true",
                         help="List available OCR backends (name, availability, default) and exit")
     parser.add_argument("--ocr-backend", "--backend", dest="ocr_backend", default=None, metavar="NAME",
@@ -396,6 +453,16 @@ def main(argv: list[str] | None = None) -> int:
         for s_ in swept:
             print(f"{verb}: {s_}")
         print(f"{verb} {len(swept)} orphan file(s) under {root}")
+        return 0
+
+    if args.info:
+        from .json_utils import emit_json
+
+        report = _info_report()
+        if args.json:
+            emit_json(report)
+        else:
+            _print_info(report)
         return 0
 
     if args.check:
@@ -579,6 +646,10 @@ def main(argv: list[str] | None = None) -> int:
         _activate_conda()
     elif (warn := backend_unavailable_warning(backend_name, backend=backend)):
         # Non-surya backend missing — warn but continue (backend may be usable another way).
+        print(warn, file=sys.stderr)
+
+    if warn := _gpu_not_enabled_warning():
+        # GPU present but unusable — GPU unused, fall back to CPU (warn, never block).
         print(warn, file=sys.stderr)
 
     cores = ctx["cores"]

@@ -403,3 +403,106 @@ def hardware_summary() -> dict:
     if gpu in ("unknown", ""):
         gpu = "no GPU"
     return {**hw, "gpu_display": gpu}
+
+
+@cache
+def detect_arch() -> str:
+    """Detect the CPU architecture (e.g. "x86_64", "arm64").
+
+    Returns:
+        Architecture string, or "unknown".
+    """
+    try:
+        arch = os.uname().machine
+        if arch:
+            return arch
+    except Exception:
+        logger.debug('os.uname unavailable', exc_info=True)
+    try:
+        import platform
+        return platform.machine() or "unknown"
+    except Exception:
+        return "unknown"
+
+
+_GGML_LIB_NAMES = ("libggml-metal", "libggml-cuda", "libggml-hip")
+_GGML_SEARCH_ROOTS = (
+    "/usr/lib", "/usr/local/lib", "/opt/homebrew/lib",
+    "/opt/homebrew/Cellar", "/usr/local/Cellar",
+)
+
+
+def _backend_lib_priority() -> tuple[str, ...]:
+    """Return the ggml backend lib names to try, in priority order.
+
+    Matches the detected GPU vendor so a stray CUDA lib in PATH does not
+    shadow the real backend (e.g. ryzen ROCm + ollama CUDA lib).
+    """
+    from .platform import detect_platform
+
+    plat = detect_platform()
+    if plat == "macos":
+        return ("libggml-metal",)
+    vendor = detect_gpu_vendor()
+    if vendor == "nvidia":
+        return ("libggml-cuda",)
+    if vendor == "amd":
+        return ("libggml-hip",)
+    return _GGML_LIB_NAMES
+
+
+_GGML_MAX_DEPTH = 6  # depth cap, mirrors scripts/lib/env.sh maxdepth 6
+
+
+@cache
+def _find_lib(name: str) -> str | None:
+    """Return the first {name}* file found within _GGML_SEARCH_ROOTS, or None."""
+    for root in _GGML_SEARCH_ROOTS:
+        root_path = Path(root)
+        if not root_path.is_dir():
+            continue
+        root_str = str(root_path)
+        try:
+            for dirpath, dirnames, filenames in os.walk(root_path):
+                depth = dirpath.count(os.sep) - root_str.count(os.sep) + 1
+                if depth >= _GGML_MAX_DEPTH:
+                    dirnames[:] = []
+                for f in filenames:
+                    if f.startswith(name):
+                        p = Path(dirpath) / f
+                        if p.is_file():
+                            return str(p)
+        except Exception:
+            continue
+    return None
+
+
+@cache
+def gpu_backend_lib() -> str | None:
+    """Locate a ggml backend library (Metal/CUDA/HIP) for llama-server.
+
+    Returns:
+        Absolute path to the first backend lib found, or None.
+    """
+    for name in _backend_lib_priority():
+        found = _find_lib(name)
+        if found:
+            return found
+    return None
+
+
+def gpu_enabled() -> bool:
+    """Return True when a ggml GPU backend lib is present and a GPU is usable.
+
+    macOS: Metal is implicit on Apple Silicon — backend lib presence decides.
+    Linux: backend lib + a detected GPU vendor (nvidia/amd/intel).
+    """
+    lib = gpu_backend_lib()
+    if lib is None:
+        return False
+    from .platform import detect_platform
+
+    if detect_platform() == "macos":
+        # Apple Silicon has an implicit Metal GPU — lib presence is the check.
+        return True
+    return detect_gpu_vendor() != "unknown"
