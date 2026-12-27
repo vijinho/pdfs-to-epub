@@ -15,6 +15,17 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# If the backend is not pinned, surya auto-detects: NVIDIA -> vllm (docker).
+# If docker is absent (or has no nvidia runtime, i.e. nvidia-container-toolkit
+# removed), vllm cannot start — fall back to the llamacpp backend.
+if [[ -z "${SURYA_INFERENCE_BACKEND:-}" ]]; then
+    if [[ -e /dev/nvidia0 || -e /proc/driver/nvidia/version ]]; then
+        if ! command -v docker >/dev/null 2>&1 || ! docker info 2>/dev/null | grep -qi "nvidia"; then
+            export SURYA_INFERENCE_BACKEND=llamacpp
+        fi
+    fi
+fi
+
 # Prefer the all-backends conda env (surya + extras in one env)
 ALL_ENV_PY=""
 CONDA_BASE_CANDS=""
