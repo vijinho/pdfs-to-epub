@@ -17,7 +17,13 @@ On-disk layout (`<output_dir>/.progress.json`)::
 
     {"pdfs": {"<abs path or stable key>": "pending"|"done"|"failed", ...},
      "failures": {"<key>": "<short reason>", ...},
-     "timestamps": {"<key>": {"created_at": "<iso>", "finished_at": "<iso>"}, ...}}
+     "timestamps": {"<key>": {"created_at": "<iso>", "finished_at": "<iso>"}, ...},
+     "epub_done": {"<key>": true, ...}}   # key present => EPUB build succeeded
+
+`epub_done` is the source of truth for EPUB build outcomes: a key is present
+when the EPUB build succeeded, absent otherwise. It is distinct from the
+`pdfs` map (which tracks OCR/metadata status); readers treat a missing key
+as "legacy fallback" (existing md+epub existence check only).
 
 Usage:
     >>> from pdfs_to_epub.progress import load_progress, set_status
@@ -96,12 +102,14 @@ def _read_all(output_dir: Path) -> dict:
         pdfs = data.get("pdfs") if isinstance(data.get("pdfs"), dict) else {}
         failures = data.get("failures") if isinstance(data.get("failures"), dict) else {}
         timestamps = data.get("timestamps") if isinstance(data.get("timestamps"), dict) else {}
+        epub_done = data.get("epub_done") if isinstance(data.get("epub_done"), dict) else {}
         return {
             "pdfs": {k: v for k, v in pdfs.items() if v in VALID_STATUSES},  # drop unknown statuses
             "failures": {k: str(v) for k, v in failures.items() if isinstance(v, str)},  # drop non-string reasons
             "timestamps": {k: v for k, v in timestamps.items() if isinstance(v, dict)},
+            "epub_done": {k: bool(v) for k, v in epub_done.items() if isinstance(v, bool)},
         }
-    return {"pdfs": {}, "failures": {}, "timestamps": {}}
+    return {"pdfs": {}, "failures": {}, "timestamps": {}, "epub_done": {}}
 
 
 def load_progress(output_dir: Path) -> dict:
@@ -190,6 +198,25 @@ def save_failures(output_dir: Path, failures: dict) -> None:
         _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
 
 
+def load_epub_done(output_dir: Path) -> dict:
+    """Load the epub_done map ({key: bool}) — keyed like the pdfs status map."""
+    return dict(_read_all(output_dir)["epub_done"])
+
+
+def set_epub_done(output_dir: Path, key: str, ok: bool) -> None:
+    """Record whether the EPUB build succeeded for `key` (True) — or clear the
+    marker when it failed/is unknown (False)."""
+    with _locked_progress(output_dir):
+        data = _read_all(output_dir)
+        epub_done = data.get("epub_done", {})
+        if ok:
+            epub_done[key] = True
+        else:
+            epub_done.pop(key, None)
+        data["epub_done"] = epub_done
+        _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
+
+
 class ProgressStore:
     """One read-modify-write per status flip.
 
@@ -272,7 +299,9 @@ def load_resume_progress(output_dir: Path) -> tuple[dict, list[str]]:
 
 
 def resolve_resume(output_dir: Path, source_dir: Path, pdf: Path,
-                   explicit_output: bool = False, status: str | None = None) -> dict:
+                   explicit_output: bool = False, status: str | None = None,
+                   epub_done: bool | None = None,
+                   preserve_folders: bool = True) -> dict:
     """Single owner for resume-time deliverable checks (shared by CLI + GUI).
 
     Returns a plain dict with md_file / epub_file / md_exists / epub_ok, plus the
@@ -284,19 +313,25 @@ def resolve_resume(output_dir: Path, source_dir: Path, pdf: Path,
     from .paths import epub_path_for, md_exists_nonempty, md_path_for
 
     pdf = Path(pdf)
-    md_file = md_path_for(output_dir, source_dir, pdf)
-    epub_file = epub_path_for(pdf, source_dir, output_dir, explicit_output)
+    md_file = md_path_for(output_dir, source_dir, pdf, preserve_folders)
+    epub_file = epub_path_for(pdf, source_dir, output_dir, explicit_output, preserve_folders)
     md_exists = md_exists_nonempty(md_file)
     try:
         epub_ok = epub_file.exists() and epub_file.stat().st_size > 0
     except OSError:
         epub_ok = False
+    # epub_done=False: the recorded EPUB outcome was a failure — do not skip.
+    # epub_done=None (missing marker, e.g. from a pre-v3 writer): fall back to
+    # the md+epub existence check only.
+    done_skip = status == "done" and md_exists and epub_ok and epub_done is not False
+    rebuild = md_exists and (not epub_ok or epub_done is False) and status in ("done", None)
     return {
         "md_file": md_file,
         "epub_file": epub_file,
         "md_exists": md_exists,
         "epub_ok": epub_ok,
         "status": status,
-        "done_skip": status == "done" and md_exists and epub_ok,
-        "rebuild": md_exists and not epub_ok and status in ("done", None),
+        "epub_done": epub_done,
+        "done_skip": done_skip,
+        "rebuild": rebuild,
     }

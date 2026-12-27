@@ -53,6 +53,8 @@ Common options:
 
 Named windows always start at midnight. A settings-based window (`--window off` + `running_hours_enabled` in settings.yml, or the GUI toggle) can start/stop mid-day and wraps midnight (e.g. 22–06); the CLI sleeps until the window next opens.
 
+**The window is time-based, not quota-based.** `--window` / the running-hours setting caps *runtime hours* (the CLI only runs inside the window), not *files per window* — nothing limits how many files are processed per window. If you need a per-window file cap that does not exist today; use the `--jobs`/concurrency settings instead.
+
 ## OCR backends
 
 `ocr_backend` (settings.yml, or the GUI dropdown) picks the engine:
@@ -81,7 +83,9 @@ Prefer one env over a `.venv`? A single `pdfs-to-epub` conda env with surya-ocr 
 
 Settings dialog: run-during-hours toggle + Start/Stop hours, parallel workers,
 DPI, OCR backend (surya), output folder, save logs (+Log file row),
-keep intermediary Markdown (default on), sans/mono fonts, dark/light theme.
+keep intermediary Markdown (default on), preserve folder structure (default on —
+the source's relative subfolders are mirrored under the output root; set off for a
+flat `<output>/<stem>/<stem>.md` layout), sans/mono fonts, dark/light theme.
 Settings persist to `settings.yml`.
 
 Note on the `lang` key (BCP-47, e.g. "fr"): it feeds the EPUB front-matter

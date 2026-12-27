@@ -85,7 +85,7 @@ from pdfs_to_epub.constants import (
     CONDA_ENV,  # conda env that provides surya_ocr (only needed for the surya backend)
 )
 from pdfs_to_epub.cover import cover_image
-from pdfs_to_epub.epub_jobs import EpubJobTracker, launch_epub_job
+from pdfs_to_epub.epub_jobs import EpubJobTracker, launch_epub_job, wait_with_progress
 from pdfs_to_epub.eta import eta_seconds, format_eta, rolling_avg  # ETA math for the progress label
 from pdfs_to_epub.metadata import inject_metadata_for
 from pdfs_to_epub.settings import SETTINGS_FILE, load_settings, save_settings
@@ -246,16 +246,22 @@ class ConversionWorker(QThread):
         except ValueError:
             return None
 
+    def _preserve_folders(self) -> bool:
+        """Whether source-relative subfolder layout is preserved."""
+        return bool(self.settings.get("preserve_folders", True))
+
     def _md_path_for(self, pdf):
         """Markdown path for a PDF.
 
-        Layout is always namespaced by the source-relative parent when the PDF
-        is under the source root (flat mode would collapse same-stem PDFs in
-        different subfolders onto one path); otherwise falls back to the
-        PDF's own folder so a lone PDF still lands in <output>/<stem>/.
+        preserve_folders=True (default): source-relative subfolder layout when
+        the PDF is under the source root (same-stem PDFs in different subfolders
+        never collide); falls back to flat <output>/<stem>/ for lone PDFs.
+        preserve_folders=False: always flat <output>/<stem>/<stem>.md.
         """
         from pdfs_to_epub.pipeline import md_path_for
         rel = self._rel_parent(pdf)
+        if not self._preserve_folders():
+            return md_path_for(self.output_dir, Path(pdf).parent, Path(pdf).resolve(), False)
         if rel is not None:
             # PDF lives under the source root: keep the source-relative subfolder
             # so same-stem PDFs in different subfolders never collide.
@@ -266,6 +272,9 @@ class ConversionWorker(QThread):
     def _ocr_out_dir(self, pdf):
         """Directory passed to the OCR stage — matches the md layout: preserved
         subfolder (or the common-ancestor-relative path) or flat root."""
+        if not self._preserve_folders():
+            # Flat layout: OCR runs into the output root (matches md layout).
+            return self.output_dir
         rel = self._rel_parent(pdf)
         if rel is not None:
             # Preserve the source-relative subfolder under the output root.
@@ -308,8 +317,10 @@ class ConversionWorker(QThread):
         from pdfs_to_epub.ocr import get_backend, resolve_backend_name
         from pdfs_to_epub.pipeline import run_single_pdf
         from pdfs_to_epub.progress import (
+            load_epub_done,
             load_resume_progress,
             progress_corrupt,
+            set_epub_done,
             set_status,
         )
 
@@ -335,6 +346,7 @@ class ConversionWorker(QThread):
         pending_done = []  # (key, epub_file) pairs waiting on background EPUB builds
         # Resume support: load prior progress; a corrupt file is treated as empty
         progress, stale = load_resume_progress(self.output_dir)
+        epub_done = load_epub_done(self.output_dir)
         if progress_corrupt(self.output_dir):
             self.log.emit("WARNING: .progress.json is corrupt — treating all PDFs as untracked.")
         else:
@@ -364,13 +376,14 @@ class ConversionWorker(QThread):
                 epub_file_early = self._epub_path_for(pdf)
                 epub_ok = epub_file_early.exists() and epub_file_early.stat().st_size > 0
 
-                if md_exists and epub_ok:
+                epub_done_val = epub_done.get(key)
+                if md_exists and epub_ok and epub_done_val is not False:
                     # Both deliverables present — skip entirely
                     skipped += 1
                     self.log.emit(f"  [SKIP] {pdf.name} (already done)")
                     self.overall_progress.emit(idx, total)
                     continue
-                if md_exists and not epub_ok and status in ("done", None):
+                if md_exists and (not epub_ok or epub_done_val is False) and status in ("done", None):
                     # Markdown exists but EPUB is missing/stale — do NOT re-run OCR;
                     # only rebuild the EPUB. status None = untracked but md exists.
                     set_status(self.output_dir, key, "pending")
@@ -384,12 +397,14 @@ class ConversionWorker(QThread):
                         self.file_done.emit(str(pdf), True, time.time() - t0, idx)  # per-file bar/ETA done
                     elif epub_result == "skipped":
                         set_status(self.output_dir, key, "done")
+                        set_epub_done(self.output_dir, key, True)
                         self.epub_outcome.emit(key, True)
                         self.file_done.emit(str(pdf), True, time.time() - t0, idx)
                     else:
                         converted -= 1
                         failed += 1
                         set_status(self.output_dir, key, "failed", "EPUB build failed to launch")
+                        set_epub_done(self.output_dir, key, False)
                         self.file_done.emit(str(pdf), False, time.time() - t0, idx)  # failed: bar→0, ETA out
                         self.failed.emit(str(pdf), "EPUB build failed to launch")
                     self.overall_progress.emit(idx, total)
@@ -410,6 +425,7 @@ class ConversionWorker(QThread):
                         progress_cb=lambda frac, p=pdf: self.file_progress.emit(str(p), frac),
                         backend=backend,
                         lang=self.settings.get("lang", "en") or "en",
+                        preserve_folders=self._preserve_folders(),
                     )
                 except Exception as e:
                     # Per-file failure: record and continue with the next PDF
@@ -442,11 +458,13 @@ class ConversionWorker(QThread):
                 elif epub_result == "skipped":
                     # Already built — count as converted, mark done
                     set_status(self.output_dir, key, "done")
+                    set_epub_done(self.output_dir, key, True)
                     self.epub_outcome.emit(key, True)
                 else:
                     converted -= 1
                     failed += 1
                     set_status(self.output_dir, key, "failed", "EPUB build failed to launch")
+                    set_epub_done(self.output_dir, key, False)
                     self.epub_outcome.emit(str(pdf), False)
                     self.failed.emit(str(pdf), "EPUB build failed to launch")
 
@@ -458,7 +476,9 @@ class ConversionWorker(QThread):
             bad_keys = set()
             for key, epub_file in pending_done:
                 rc = rc_map.get(epub_file)
-                if rc == 0:
+                ok = rc == 0
+                set_epub_done(self.output_dir, key, ok)
+                if ok:
                     set_status(self.output_dir, key, "done")
                     self.epub_outcome.emit(key, True)
                 else:
@@ -489,9 +509,10 @@ class ConversionWorker(QThread):
         # Same source_dir rule as the Markdown layout (B1 fix — always
         # source-relative so same-stem PDFs in different subfolders never collide).
         rel = self._rel_parent(pdf)
-        if rel is not None:
+        preserve = self._preserve_folders()
+        if preserve and rel is not None:
             return epub_path_for(Path(pdf).resolve(), self._source_dir(), self.output_dir, explicit)
-        return epub_path_for(Path(pdf).resolve(), Path(pdf).parent, self.output_dir, explicit)
+        return epub_path_for(Path(pdf).resolve(), Path(pdf).parent, self.output_dir, explicit, preserve)
 
     def _inject_metadata(self, pdf: Path, md_file: Path) -> None:
         """Inject PDF metadata as YAML front-matter into the Markdown file."""
@@ -527,17 +548,16 @@ class ConversionWorker(QThread):
         On cancel: kill outstanding jobs immediately instead of waiting — a
         Cancel must never hang on a 3h EPUB job (B7).
         """
-        if self._cancel.is_set():
-            # Cancel: kill outstanding jobs immediately instead of waiting — a
-            # Cancel must never hang on a long EPUB job (B7).
-            outcomes = self._epub_jobs.kill_all()
-        else:
-            outcomes = self._epub_jobs.wait_all()
-        for epub_file, rc in outcomes:
-            if rc != 0:
-                self.log.emit(f"  [EPUB ✗] {epub_file.name}")
-            else:
-                self.log.emit(f"  [EPUB ✓] {epub_file.name}")
+        # Cancel: kill outstanding jobs immediately instead of waiting — a
+        # Cancel must never hang on a long EPUB job (B7).
+        def _on_done(epub_file, rc):
+            self.log.emit(f"  [EPUB {'✗' if rc != 0 else '✓'}] {epub_file.name}")
+
+        outcomes = wait_with_progress(
+            self._epub_jobs,
+            on_done=_on_done,
+            kill_on_cancel=self._cancel.is_set(),
+        )
         return outcomes
 
 
@@ -635,6 +655,12 @@ class SettingsDialog(QDialog):
         self.keep_markdown.setObjectName("keepMarkdownCheck")
         self.keep_markdown.setChecked(settings.get("keep_markdown", True))
         form.addRow("", self.keep_markdown)
+
+        # Preserve the source folder's relative layout under the output root
+        self.preserve_folders = QCheckBox("Preserve folder structure")
+        self.preserve_folders.setObjectName("preserveFoldersCheck")
+        self.preserve_folders.setChecked(settings.get("preserve_folders", True))
+        form.addRow("", self.preserve_folders)
 
 
         # Fonts (variable-width + fixed-width)
@@ -743,6 +769,7 @@ class SettingsDialog(QDialog):
             "save_logs": self.save_logs.isChecked(),
             "log_file": self.log_file_edit.text().strip(),
             "keep_markdown": self.keep_markdown.isChecked(),
+            "preserve_folders": self.preserve_folders.isChecked(),
             "ocr_backend": self.ocr_backend.currentText(),
             "lang": self.lang.text().strip() or "en",
             "font_sans": self.font_sans.currentText(),

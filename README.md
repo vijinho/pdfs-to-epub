@@ -235,6 +235,9 @@ pdfs-to-epub --parallel 4 --dpi 120 /path/to/pdfs
 - **`.progress.json`** → `<output_dir>/.progress.json` — per-PDF status (`pending`/`done`/`failed`) keyed by absolute PDF path; shared by CLI and GUI. Resume skips `done`, retries `failed`/`pending`.
 - Already-converted PDFs (matching `.md`) are skipped; the CLI still rebuilds the EPUB on skip, the GUI skips entirely.
 - Intermediary Markdown created this run is deleted when `keep_markdown` is false — CLI and GUI.
+- Folder layout: source-relative subfolders are preserved under the output root
+  (same-stem PDFs in different subfolders never collide); set `preserve_folders: false`
+  in settings.yml (or uncheck it in the GUI) for a flat `<output>/<stem>/<stem>.md` layout.
 
 ## Testing
 

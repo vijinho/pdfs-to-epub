@@ -19,7 +19,7 @@ changes.
 
 **Pushing:** commits stay local until the user asks. When asked, push to `origin` (`main`) — the remote is `git@github.com:vijinho/pdfs-to-epub.git`; use `git push` for the branch (or `gh` for GitHub-side inspection and PRs). See Boundaries.
 
-**Remote work with GitHub: use `gh`.** `gh` is at `/home/linuxbrew/.linuxbrew/bin/gh` (not on PATH) — prepend it to PATH or use the full path. Inspect via `gh pr view` / `gh issue view` / `gh run list` / `gh release list`; pushes (`git push`) and GitHub writes (`gh pr create`, etc.) are permitted when the user asks. When the user asks to push, run `git push` (or the `gh` write) after the commit and report the result.
+**Remote work with GitHub: use `gh`.** if brew is installed, `gh` maybe at `/home/linuxbrew/.linuxbrew/bin/gh` (not on PATH) — prepend it to PATH or use the full path. Inspect via `gh pr view` / `gh issue view` / `gh run list` / `gh release list`; pushes (`git push`) and GitHub writes (`gh pr create`, etc.) are permitted when the user asks. When the user asks to push, run `git push` (or the `gh` write) after the commit and report the result.
 
 1. **Before every change:** `git add <files you changed> && git commit -m "checkpoint: before <change>"` — never `git add -A` (sweeps in untracked artifacts). New files are staged by name in the checkpoint commit — never leave a new file untracked for the next commit.
 2. **After successful verification:** commit on `main` (`fix:`, `feat:`, `docs:`, `chore:`; reserve `checkpoint:` for pre-change checkpoints and `stable:` for verified releases tagged on `main`).

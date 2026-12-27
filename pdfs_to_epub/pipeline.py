@@ -79,6 +79,7 @@ def run_pipeline(
     cpu_cores: int | None = None,
     pipeline: str = "full",
     explicit_output: bool = False,
+    preserve_folders: bool = True,
 ) -> dict:
     """
     Run the PDF to EPUB conversion pipeline.
@@ -119,7 +120,7 @@ def run_pipeline(
     # Pre-scan: count already-converted PDFs (those with a matching .md file)
     skipped = 0
     for pdf in pdf_files:
-        if md_path_for(output_dir, source_dir, pdf).exists():
+        if md_path_for(output_dir, source_dir, pdf, preserve_folders).exists():
             skipped += 1
 
     # Short-circuit: everything is already converted, nothing to do.
@@ -127,7 +128,7 @@ def run_pipeline(
         logger.info("All PDFs already converted. Skipping.")
         return {"total": len(pdf_files), "converted": 0, "skipped": len(pdf_files), "failed": 0}
 
-    unconverted = [p for p in pdf_files if not md_path_for(output_dir, source_dir, p).exists()]
+    unconverted = [p for p in pdf_files if not md_path_for(output_dir, source_dir, p, preserve_folders).exists()]
     logger.info("Processing %d/%d PDFs", len(unconverted), len(pdf_files))
 
     # Process remaining PDFs
@@ -137,9 +138,11 @@ def run_pipeline(
     # Process PDFs sequentially (OCR is GPU-bound; parallelism is handled inside surya_ocr)
     for pdf in unconverted:
         if pipeline == "ocr-only":
-            result = run_single_pdf(pdf, output_dir, parallel, dpi, cpu_cores, explicit_output=explicit_output)
+            result = run_single_pdf(pdf, output_dir, parallel, dpi, cpu_cores, explicit_output=explicit_output,
+                                    preserve_folders=preserve_folders)
         else:
-            result = run_full_pipeline(pdf, output_dir, parallel, dpi, cpu_cores, pipeline, explicit_output=explicit_output)
+            result = run_full_pipeline(pdf, output_dir, parallel, dpi, cpu_cores, pipeline, explicit_output=explicit_output,
+                                       preserve_folders=preserve_folders)
 
         # A None result means OCR failed outright; a dict with success=False is a handled failure.
         if result is None:
@@ -264,7 +267,8 @@ FULL_CHAIN = (OcrStage, MetadataStage, EpubStage)
 def _make_ctx(pdf_path: Path, output_dir: Path, parallel: int, dpi: int, cpu_cores: int,
               backend=None, progress_cb=None, source_dir: Path | None = None,
               explicit_output: bool | None = None, lang: str = "en",
-              page_range: list[int] | None = None) -> StageContext:
+              page_range: list[int] | None = None,
+              preserve_folders: bool = True) -> StageContext:
     """Build a StageContext from the caller's args (shared by run_single_pdf / run_full_pipeline)."""
     # Default source dir to the PDF's own directory (single-file invocations).
     source_dir = Path(source_dir) if source_dir is not None else Path(pdf_path).parent
@@ -278,8 +282,8 @@ def _make_ctx(pdf_path: Path, output_dir: Path, parallel: int, dpi: int, cpu_cor
         cpu_cores=cpu_cores,
         backend=backend,
         progress_cb=progress_cb,
-        md_file=md_path_for(output_dir, source_dir, pdf_path),
-        epub_file=epub_path_for(pdf_path, source_dir, output_dir, explicit_output),
+        md_file=md_path_for(output_dir, source_dir, pdf_path, preserve_folders),
+        epub_file=epub_path_for(pdf_path, source_dir, output_dir, explicit_output, preserve_folders),
         lang=lang,
         page_range=page_range,
     )
@@ -304,6 +308,7 @@ def run_single_pdf(
     lang: str = "en",
     explicit_output: bool = False,
     page_range: list[int] | None = None,
+    preserve_folders: bool = True,
 ) -> dict | None:
     """Run OCR on a single PDF via the OCR-only chain.
 
@@ -320,7 +325,7 @@ def run_single_pdf(
     """
     ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores,
                     backend=backend, progress_cb=progress_cb, lang=lang, explicit_output=explicit_output,
-                    page_range=page_range)
+                    page_range=page_range, preserve_folders=preserve_folders)
     try:
         _run_stages(ctx, OCR_ONLY_CHAIN)
     except _OcrFailed:
@@ -343,6 +348,7 @@ def run_full_pipeline(
     lang: str = "en",
     explicit_output: bool = False,
     page_range: list[int] | None = None,
+    preserve_folders: bool = True,
 ) -> dict:
     """Run the full pipeline for a single PDF: OCR → metadata → EPUB.
 
@@ -357,7 +363,7 @@ def run_full_pipeline(
         Dictionary with conversion details.
     """
     ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores, backend=backend, lang=lang,
-                    explicit_output=explicit_output, page_range=page_range)
+                    explicit_output=explicit_output, page_range=page_range, preserve_folders=preserve_folders)
     try:
         # Ensure the EPUB output directory exists before the EpubStage writes.
         ctx.epub_file.parent.mkdir(parents=True, exist_ok=True)
@@ -564,6 +570,7 @@ def process_pdf(
     backend=None,
     lang: str = "en",
     page_range: list[int] | None = None,
+    preserve_folders: bool = True,
 ) -> dict:
     """Run the per-PDF orchestration: skip check, OCR, metadata injection.
 
@@ -576,9 +583,12 @@ def process_pdf(
     output_dir = resolve_output_dir(str(output_dir), source_dir, explicit=explicit_output)
     rel_path = pdf.relative_to(source_dir)
     stem = pdf.stem
-    out_dir = output_dir / rel_path.parent
+    if preserve_folders:
+        out_dir = output_dir / rel_path.parent
+    else:
+        out_dir = output_dir
     md_file = flat_md_path(out_dir, stem)
-    epub_file = epub_path_for(pdf, source_dir, output_dir, explicit_output)
+    epub_file = epub_path_for(pdf, source_dir, output_dir, explicit_output, preserve_folders)
     # Skip check: a Markdown file already present means this PDF was converted.
     already_converted = md_file.exists()
 

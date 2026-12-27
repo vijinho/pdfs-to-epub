@@ -148,7 +148,7 @@ DEFAULTS = {
     "lang": "en",
     "calibre": False,
     "strict_epub": False,
-    "preserve_folders": False,
+    "preserve_folders": True,
     "ocr_backend": "surya",
     "theme": "dark",
     "font_sans": "",
@@ -185,7 +185,7 @@ def validate_settings(raw: dict) -> dict:
         "lang": _parse_lang(raw.get("lang"), "en"),
         "calibre": _parse_bool(raw.get("calibre"), False),
         "strict_epub": _parse_bool(raw.get("strict_epub"), False),
-        "preserve_folders": _parse_bool(raw.get("preserve_folders"), False),
+        "preserve_folders": _parse_bool(raw.get("preserve_folders"), defaults["preserve_folders"]),
         "ocr_backend": _parse_backend(raw.get("ocr_backend"), defaults["ocr_backend"]),
         # Theme is a closed choice — anything outside ("dark", "light") -> "dark".
         "theme": raw.get("theme") if raw.get("theme") in ("dark", "light") else "dark",

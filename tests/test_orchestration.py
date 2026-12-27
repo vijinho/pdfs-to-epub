@@ -177,26 +177,27 @@ def test_tracker_wait_all_propagates_nonzero_rc():
     assert tracker.wait_all() == [("x", 3)]
 
 
-def test_tracker_timeout_marks_rc_minus_one_and_kills(monkeypatch):
-    """Tests tracker timeout marks rc minus one and kills."""
+def test_tracker_timeout_marks_rc_minus_one_and_kills():
+    """Timeout reports -1, kills and reaps the job (no kill_on_timeout flag)."""
     proc = MagicMock()
     proc.poll = MagicMock(return_value=None)
 
-    tracker = epub_jobs.EpubJobTracker(kill_on_timeout=True)
+    tracker = epub_jobs.EpubJobTracker()
     tracker.add(proc, "x")
     assert tracker.wait_all(timeout=0.001) == [("x", -1)]
     proc.kill.assert_called_once()
+    proc.wait.assert_called()
 
 
-def test_tracker_timeout_without_kill_leaves_proc_alone():
-    """Tests tracker timeout without kill leaves proc alone."""
+def test_tracker_timeout_reaps_with_wait():
+    """Timeout calls wait() best-effort so the job is actually reaped."""
     proc = MagicMock()
     proc.poll = MagicMock(return_value=None)
 
-    tracker = epub_jobs.EpubJobTracker(kill_on_timeout=False)
+    tracker = epub_jobs.EpubJobTracker()
     tracker.add(proc, "x")
     assert tracker.wait_all(timeout=0.001) == [("x", -1)]
-    proc.kill.assert_not_called()
+    proc.wait.assert_called()
 
 
 def test_tracker_wait_all_survives_wait_exception_not_timeout():

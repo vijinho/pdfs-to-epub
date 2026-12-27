@@ -40,7 +40,7 @@ from pathlib import Path
 
 from .constants import CONDA_ENV
 from .cover import cover_image
-from .epub_jobs import EpubJobTracker, launch_epub_job
+from .epub_jobs import EpubJobTracker, launch_epub_job, wait_with_progress
 from .validation import (
     check_dpi,
     check_lang,
@@ -472,7 +472,14 @@ def main(argv: list[str] | None = None) -> int:
     from .json_utils import emit_json
     from .ocr import backend_unavailable_warning
     from .pipeline import find_pdfs, md_exists_nonempty, md_path_for, process_pdf
-    from .progress import load_resume_progress, progress_corrupt, resolve_resume, set_status
+    from .progress import (
+        load_epub_done,
+        load_resume_progress,
+        progress_corrupt,
+        resolve_resume,
+        set_epub_done,
+        set_status,
+    )
     from .settings import resolve_context
 
     # Resolve source directory (must exist before the facade can resolve the output).
@@ -610,7 +617,8 @@ def main(argv: list[str] | None = None) -> int:
     elif stale:
         _print(f"WARNING: {len(stale)} done-marked PDF(s) lack a finished_at — treating as untracked.")
     # Count already-converted PDFs (non-empty Markdown file = treated as converted).
-    already = sum(1 for p in pdfs if md_exists_nonempty(md_path_for(output, source, p)))
+    preserve_folders = bool(settings.get("preserve_folders", True))
+    already = sum(1 for p in pdfs if md_exists_nonempty(md_path_for(output, source, p, preserve_folders)))
 
     _print("=== Phase 1: Converting PDFs to Markdown (OCR) ===")
     _print()
@@ -622,9 +630,10 @@ def main(argv: list[str] | None = None) -> int:
     skipped = 0
     window_count = 0
     total_converted = 0
-    epub_tracker = EpubJobTracker(kill_on_timeout=True)
+    epub_tracker = EpubJobTracker()
     tracked_epubs: dict[str, Path] = {}
     rel_to_pdf: dict[str, Path] = {}
+    epub_done = load_epub_done(output)
     per_pdf: list[dict] = []
     failures: list[dict] = []
     generated_markdowns: list[Path] = []
@@ -645,6 +654,7 @@ def main(argv: list[str] | None = None) -> int:
                     parallel, dpi, cores,
                     explicit_output, args.dry_run, args.verbose,
                     backend=backend, lang=lang, page_range=args.pages,
+                    preserve_folders=preserve_folders,
                 )
             except Exception as e:
                 _results[key] = {"status": "failed", "rel_path": str(pdf.relative_to(source)),
@@ -691,7 +701,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if status == "skipped":
             epub_file_path = Path(epub_file)
-            md_ok_skip = md_exists_nonempty(md_path_for(output, source, pdf))
+            md_ok_skip = md_exists_nonempty(md_path_for(output, source, pdf, preserve_folders))
             epub_ok_skip = epub_file_path.exists() and epub_file_path.stat().st_size > 0 and md_ok_skip
             if epub_ok_skip:
                 # Fully done — count as skipped and record EPUB for the Calibre pass.
@@ -754,7 +764,8 @@ def main(argv: list[str] | None = None) -> int:
         # fall back to the Markdown-existence check for untracked PDFs
         key = str(pdf)
         status = progress.get(key)
-        resume = resolve_resume(output, source, pdf, explicit_output, status)
+        resume = resolve_resume(output, source, pdf, explicit_output, status, epub_done.get(key),
+                                preserve_folders)
         epub_file_early = resume["epub_file"]
         if resume["done_skip"]:
             # Fully done already — skip this PDF.
@@ -781,8 +792,8 @@ def main(argv: list[str] | None = None) -> int:
             _print("━" * 64)
             _print(f"  [EPUB-REBUILD] {rel_early} (OCR skipped — md exists)")
             if not args.dry_run:
-                _proc = _make_epub_bg(md_path_for(output, source, pdf), epub_file_early, strict_epub,
-                                     cover=cover_image(pdf, md_path_for(output, source, pdf).parent))
+                _proc = _make_epub_bg(md_path_for(output, source, pdf, preserve_folders), epub_file_early, strict_epub,
+                                     cover=cover_image(pdf, md_path_for(output, source, pdf, preserve_folders).parent))
                 if _proc is not None:
                     epub_tracker.add(_proc, rel_early)
                 tracked_epubs[rel_early] = epub_file_early
@@ -813,7 +824,7 @@ def main(argv: list[str] | None = None) -> int:
         _print("Dry run — no EPUB generation.")
     else:
         _print("Waiting for EPUB generation (up to 3 hours)…")
-        epub_tracker_results = epub_tracker.wait_all()
+        epub_tracker_results = wait_with_progress(epub_tracker)
         for rel, rc in epub_tracker_results:
             if rc == 0:
                 epub_status[rel] = "built"
@@ -829,7 +840,7 @@ def main(argv: list[str] | None = None) -> int:
                 if args.dry_run:
                     continue
                 pdf = rel_to_pdf.get(rel)
-                md_file = md_path_for(output, source, pdf) if pdf is not None else None
+                md_file = md_path_for(output, source, pdf, preserve_folders) if pdf is not None else None
                 epub_file = tracked_epubs.get(rel)
                 if pdf is None or epub_file is None or not md_file.exists():
                     # Cannot rebuild (missing input or paths) — keep the failure.
@@ -839,7 +850,7 @@ def main(argv: list[str] | None = None) -> int:
                     backoff = 10 * (2 ** (attempt - 1))
                     _print(f"  [EPUB-RETRY] {rel} (attempt {attempt}/3) — backing off {backoff}s")
                     time.sleep(backoff)
-                    sub = EpubJobTracker(kill_on_timeout=True)
+                    sub = EpubJobTracker()
                     _proc = _make_epub_bg(md_file, epub_file, strict_epub,
                                           cover=cover_image(pdf, md_file.parent))
                     if _proc is None:
@@ -861,6 +872,13 @@ def main(argv: list[str] | None = None) -> int:
             epub_failures = len(epub_failure_msgs)
             for rel, msg in epub_failure_msgs.items():
                 failures.append({"pdf": rel, "error": msg})
+
+        # Record the EPUB outcome per file so resume can tell a missing EPUB
+        # apart from an EPUB that failed to build.
+        for rel, st in epub_status.items():
+            pdf = rel_to_pdf.get(rel)
+            if pdf is not None:
+                set_epub_done(output, str(pdf), st == "built")
         if epub_failures:
             print(f"WARNING: {epub_failures} EPUB job(s) failed.", file=sys.stderr)
 

@@ -72,11 +72,12 @@ class EpubJobTracker:
     labels (rel_path for the CLI, epub_file name for the GUI).
     """
 
-    def __init__(self, kill_on_timeout: bool = False) -> None:
-        """Initialize the tracker (one entry per background job)."""
-        # kill_on_timeout: when True, jobs that outlive the wait deadline are
-        # killed; when False, they are left running and only reaped if they exit.
-        self._kill_on_timeout = kill_on_timeout
+    def __init__(self) -> None:
+        """Initialize the tracker (one entry per background job).
+
+        Jobs that outlive the shared deadline are ALWAYS killed and reaped —
+        no hung tracker may leak a still-writing process.
+        """
         # Insertion-ordered list of (proc, key); order of outcomes is preserved
         # by recording the original order in wait_all and re-sorting at the end.
         self._jobs: list[tuple[subprocess.Popen, str]] = []
@@ -120,7 +121,7 @@ class EpubJobTracker:
 
         Polls every tracked job so a finished job returns immediately instead of
         blocking on a still-running earlier job; jobs exceeding the shared timeout
-        are reported as -1 (and killed when kill_on_timeout is set).
+        are reported as -1 (and killed and reaped, never left running).
         """
         if not self._jobs:
             return []  # nothing tracked — fast path, no deadline/sleep needed
@@ -146,28 +147,30 @@ class EpubJobTracker:
             if not remaining:
                 break  # all jobs done — exit promptly
             if time.monotonic() >= deadline:
-                # Shared timeout exceeded: report every still-running job as -1.
+                # Shared timeout exceeded: kill and reap every still-running job.
                 for proc, key in list(remaining.values()):
-                    if self._kill_on_timeout:
-                        _kill_proc(proc)
-                        try:
-                            proc.wait(timeout=5)  # best-effort reap
-                        except Exception:
-                            pass
-                        outcomes[id(proc)] = (key, -1)
-                    else:
-                        # Job outlives the deadline and is intentionally left
-                        # running — try to reap it if it exits on its own.
-                        rc = None
-                        try:
-                            rc = proc.wait(timeout=2)
-                        except Exception:
-                            pass
-                        # Only a real exit code is meaningful; anything else (a
-                        # hung job, or a mock) collapses to -1.
-                        outcomes[id(proc)] = (key, rc if isinstance(rc, int) else -1)
+                    _kill_proc(proc)
+                    try:
+                        proc.wait(timeout=5)  # best-effort reap
+                    except Exception:
+                        pass
+                    outcomes[id(proc)] = (key, -1)
                 break
             time.sleep(0.1)  # poll cadence — avoids busy-spin while jobs run
         # Re-emit outcomes in the caller's original insertion order (dict order
         # would reflect completion order, which callers don't want).
         return [outcomes[pid] for pid, _ in insertion_order if pid in outcomes]
+
+
+def wait_with_progress(tracker: EpubJobTracker, on_done=None, kill_on_cancel: bool = False) -> list:
+    """Wait for all tracked jobs; report per-job outcomes to on_done(key, rc).
+
+    kill_on_cancel=True: kill+reap immediately (GUI Cancel path) instead of
+    waiting out the shared deadline. on_done is optional and called for every
+    outcome in completion order. Return value is the full [(key, rc), ...] list.
+    """
+    outcomes = tracker.kill_all() if kill_on_cancel else tracker.wait_all()
+    for key, rc in outcomes:
+        if on_done is not None:
+            on_done(key, rc)
+    return outcomes

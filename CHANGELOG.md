@@ -22,6 +22,9 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- `.progress.json` `epub_done` key — source of truth for EPUB build outcomes (key present = built, absent = legacy fallback); CLI and GUI record it, `resolve_resume` skips on it (absent = fall back to md+epub existence).
+- `preserve_folders` setting (default True = preserved source-layout) wired through `paths.py`/`pipeline.py` (CLI + GUI): False = flat `<output>/<stem>/<stem>.md` layout. GUI "Preserve folder structure" checkbox; flat-layout GUI test.
+- `epub_jobs.wait_with_progress()` — shared EPUB wait loop (on_done callback, `kill_on_cancel` for the GUI Cancel path); CLI and GUI both use it.
 - `progress.resolve_resume()` — single resume-time deliverable-check owner (done_skip/rebuild) consumed by the CLI; `hardware.parallel_default()` — single hardware-derived worker-count entry point used by ocr/settings/pipeline; `epub_jobs.launch_epub_job()` — shared skip-on-exists EPUB spawn now used by the CLI (incl. retry path) and the GUI.
 - CLI `--list-backends` (list registered backends + availability + default; `--json` for machines) and `--ocr-backend NAME` (override the backend for a single run) — re-added for scriptability; both are read-only/selection knobs, not registry changes.
 - Unlimited OCR backend (`unlimited_ocr`): Baidu's `baidu/Unlimited-OCR` in the OCR stage — multi-page documents parsed in one `infer_multi` request (cross-page context), single pages via `infer`, per-page fallback when the model lacks `infer_multi`; GPU-only (torch + transformers, bf16), model cached per process, `UNLIMITED_OCR_MODEL` env var selects the model (e.g. `baidu/Unlimited-OCR-2`); serial inference (no `--parallel`). Registered in `ocr.py` defaults; shows up in the GUI backend dropdown and settings validation; 9 contract tests in tests/test_unlimited_ocr.py.
@@ -36,27 +39,10 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - `scripts/release.sh`: guard for missing `.venv` tools (ruff/python) with a readable message.
 - `.github/workflows/release.yml`: coverage floor aligned with CI (50 → 60).
 - `tests/helpers.py`: `fake_backend.run` now records `page_range` in the call tuple; `tests/test_pages.py`: removed vacuous `assert True`.
+- `epub_jobs.py`: timed-out EPUB jobs are now killed and reaped unconditionally (no `kill_on_timeout` flag) — no hung-job leak regardless of caller.
 
 ### Removed
-- `tests/test_stubs.py` — 23 vacuous skip-stubs; real coverage lives in test_hardware/test_epub/test_metadata/test_cli_integration.
-- `scripts/gui-smoke.sh` dropped — superseded by the pytest-qt widget tests (`tests/test_gui_widgets.py`). CI's GUI smoke step and all doc references removed.
-- B7/B8 roadmap items shipped: GUI polish (closeEvent kill) + launcher unify (item 6) and requirements.in/dev-extra alignment (item 7) — cross-ref BUGS.md.
-- B8: `launch-gui.command` is now a thin wrapper over `launch-gui.sh` — identical flag semantics and environment resolution.
-- B7: `requirements.in`/`requirements-lock.txt` now pin runtime deps only (PyYAML, pypdfium2, PySide6); dev tools live in the `dev` extra and CI installs `.[dev]`. surya-ocr documented as setup.sh/conda-env-only.
-- B6: `release.sh` escapes the current version in the pyproject bump sed and matches the Unreleased heading with a tolerant regex.
-- B5: `inject_metadata` no longer refreshes the `meta.json` sidecar when front matter is already present and content is left untouched.
-- B4: CLI epub-rebuild branch is skipped entirely in dry-run mode so dry-run counts match what process_pdf reports.
-- B3: `SETTINGS_FILE` is now a lazy proxy resolving `_default_settings_file()` on each access instead of a value frozen at import time.
-- B2: OCR subprocess is now tracked and SIGKILLed on cancel/close (via `kill_current_ocr`); detached closeEvent no longer leaves a runaway surya_ocr.
-- B1: GUI worker no longer overrides the computed md path with the pipeline-reported path — metadata injection, EPUB build and status all key off `_md_path_for()`.
-- GUI Settings dialog defaulted `running_hours_enabled` to True (and hours combos visible), contradicting the shared DEFAULTS (False) and README. Now defaults False.
-- GUI treated an already-built EPUB (`_make_epub` skip) as a failure: phantom "EPUB build failed" records and miscounted conversions. Skipped builds now count as done.
-- `run_full_pipeline` could raise an uncaught `ValueError` from `md_file.relative_to(output_dir)` for out-of-tree layouts; now falls back to the absolute path.
-- Unclosed `pypdfium2.PdfDocument` on the success paths (cover.py, easyocr_worker.py, surya_worker.py, cli.py page-count check).
-- `EpubJobTracker.wait_all` reported `-1` for a job that exited 0 after the deadline (kill_on_timeout=False); now reports the real exit code when it is a genuine int.
-- easyocr worker created the output subdirectory before easyocr init; on init failure an empty dir was left behind. Directory is now created after init.
-- epub-rebuild branch: skipped (already-built) EPUBs were not marked done; now set done + `epub_outcome(True)`.
-- B10/B11: CLI cross-PDF thread pool no longer reuses `--parallel` as both thread count and inference-worker count — new `--jobs` flag (default 1, validated [1, 64]) bounds the thread pool; `--parallel` stays inference-workers. Window cap now uses a live count (`window_count` + already-dispatched jobs) so `_wait_for_window` blocks mid-dispatch.
+- Dead `kill_on_timeout` parameter on `EpubJobTracker` (always kill+reap now); `tests/test_stubs.py` (23 vacuous skip-stubs).
 
 ## v2.2.2 — tagged v2.2.2 (main) (2026-12-26)
 

@@ -69,9 +69,6 @@ Permanent design decisions — kept for context, not work items.
 
 ## B. Improvements
 
-- [ ] 1. (4/10) CLI/GUI folder-structure preservation — `find_pdfs`/`md_path_for` in `pdfs_to_epub/pipeline.py` flatten source subfolders into one output tree. Mirror CLI behavior in the GUI (add a "Preserve folder structure" toggle beside the existing output-dir row) and add a CLI/GUI test with mixed subfolder PDFs.
-- [ ] 2. (3/10) Unify EPUB timing across GUI and CLI — `EpubJobTracker.wait_all` timeouts are display-only in the GUI; `surya_worker.py` and `cli.py` each drive progress bars with slightly different polling cadence. Extract a shared `wait_with_progress` helper into `epub_jobs.py`.
-- [ ] 3. (5/10) `--window` quota enforcement — the window pause currently only sleeps outside the window; nothing caps files-per-window. Decide: enforce a per-window cap in `cli.py` (`window_count` already tracked) or document the design in `docs/user-guide.md`.
 - [ ] 4. (3/10) `verify.py` probe-only hardening — after the `_tool_version` rename, add a `--check` dry-run mode that reports missing tools without writing `--snapshot` files; wire it into `launch-gui.sh --check` (currently only verifies the conda env).
 - [ ] 5. (6/10) `.progress.json` hardening — stale `done` marks whose deliverable is gone are caught in the loop but only downgraded to "untracked" via a second re-scan. Replace with a single `reconcile_progress(progress, source, output)` pass in `progress.py` and reuse it from both the CLI loop and the GUI resume path.
 - [ ] 6. (4/10) Structured JSON output for failures — `cli.py` currently emits `failures` only in the human report; add a `--json` failures array + per-PDF status codes so automation can retry failed files without re-reading Markdown.

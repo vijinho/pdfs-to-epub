@@ -54,9 +54,8 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## E. Not bugs (by design / out of scope)
 
-- `epub_jobs.py` `wait_all` with `kill_on_timeout=False` (GUI) leaves a timed-out job running — intentional (documented in the docstring): the GUI intentionally does not kill background EPUB builds. Reaping is best-effort.
 - `cli.py` `live_window = window_count + len(_handle_jobs)` — `_handle_jobs` is appended-only, but it is drained only in the post-loop drain phase, so during the loop it equals exactly "dispatched but unhandled"; the window math uses it only for the printed count. Display-only; not a logic defect.
-- `cli.py` EPUB-rebuild branch marks `key` done before the background EPUB job outcome is known — consistent with the converted path (which sets `done` at _handle time); `done` tracks OCR/metadata, EPUB generation is tracked separately. Design choice; changing would alter progress semantics (needs a spec decision).
+- `cli.py` EPUB-rebuild branch marks `key` done before the background EPUB job outcome is known — now tracked separately via the `epub_done` key in `.progress.json` (true = built, absent = legacy fallback); `done` still tracks OCR/metadata. Decision (2026-12-27): kept as-is; the `epub_done` key is the new source of truth for EPUB outcomes.
 
 ## F. Documentation inconsistencies (docs vs code)
 

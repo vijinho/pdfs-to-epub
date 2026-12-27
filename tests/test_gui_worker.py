@@ -33,7 +33,7 @@ def worker_setup(monkeypatch, tmp_path):
 
     import pdfs_to_epub.pipeline as pipeline
 
-    def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en"):
+    def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True):
         # Simulate OCR producing the markdown file for the PDF
         """Test helper: fake_run_single_pdf."""
         md = write_md(output_dir, pdf_path.stem, "# OCR\n")
@@ -41,7 +41,7 @@ def worker_setup(monkeypatch, tmp_path):
 
     calls = []
 
-    def spy(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en"):
+    def spy(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True):
         """Test helper: spy."""
         calls.append(pdf_path)
         return fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, cores, progress_cb, backend, lang)
@@ -175,7 +175,7 @@ def test_worker_preserve_folders_layout(monkeypatch, tmp_path):
     settings = {"parallel": 1, "dpi": 96,                 "keep_markdown": True, "preserve_folders": True, "theme": "dark"}
     calls = []
 
-    def spy(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en"):
+    def spy(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True):
         """Test helper: spy."""
         calls.append((Path(output_dir), pdf_path.stem))
         md = write_md(output_dir, pdf_path.stem, "# OCR\n")
@@ -204,3 +204,35 @@ def test_worker_preserve_folders_layout(monkeypatch, tmp_path):
     worker2.run()
     assert finished2 == [(0, 2, 0)]
 
+
+
+def test_worker_flat_layout_preserve_folders_false(monkeypatch, tmp_path):
+    """preserve_folders=False: OCR runs into the flat output root, md lands flat."""
+    import pdfs_to_epub.pipeline as pipeline
+
+    app()
+    src = tmp_path / "src"
+    (src / "sub").mkdir(parents=True)
+    pdf = touch_pdf(src / "sub" / "book.pdf")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    settings = {"parallel": 1, "dpi": 96,                "keep_markdown": True, "preserve_folders": False, "theme": "dark"}
+    calls = []
+
+    def spy(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True):
+        """Test helper: spy."""
+        calls.append((Path(output_dir), pdf_path.stem, preserve_folders))
+        md = write_md(output_dir, pdf_path.stem, "# OCR\n")
+        return {"success": True, "path": str(md)}
+
+    monkeypatch.setattr(pipeline, "run_single_pdf", spy)
+    no_gui_epubs(gui, monkeypatch)
+    worker = gui.ConversionWorker([pdf], out_dir, settings)
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+    worker.run()
+
+    assert finished == [(1, 0, 0)]
+    # flat layout: output_dir is the OCR root, no source-relative subfolder
+    assert calls == [(out_dir, "book", False)]
+    assert (out_dir / "book" / "book.md").exists()

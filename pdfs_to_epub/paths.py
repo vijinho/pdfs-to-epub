@@ -69,23 +69,39 @@ def md_exists_nonempty(path: Path) -> bool:
         return False
 
 
-def md_path_for(output_dir: Path, source_dir: Path, pdf: Path) -> Path:
-    """Return the Markdown path for a PDF: <output>/<rel_parent>/<stem>/<stem>.md."""
-    rel = pdf.relative_to(source_dir)
-    # Preserve the source's relative layout under the output tree.
-    path = Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.md"
+def md_path_for(output_dir: Path, source_dir: Path, pdf: Path,
+                preserve_folders: bool = True) -> Path:
+    """Return the Markdown path for a PDF.
+
+    preserve_folders=True (default): <output>/<rel_parent>/<stem>/<stem>.md —
+    the source's relative layout is preserved so same-stem PDFs in different
+    subfolders never collide. preserve_folders=False: flat <output>/<stem>/<stem>.md.
+    """
+    pdf = Path(pdf)
+    if preserve_folders:
+        rel = pdf.relative_to(source_dir)
+        path = Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.md"
+    else:
+        path = Path(output_dir) / pdf.stem / f"{pdf.stem}.md"
     return _check_inside(path, output_dir, "markdown path")
 
 
-def epub_path_for(pdf: Path, source_dir: Path, output_dir: Path, explicit_output: bool) -> Path:
+def epub_path_for(pdf: Path, source_dir: Path, output_dir: Path, explicit_output: bool,
+                  preserve_folders: bool = True) -> Path:
     """Return the EPUB path for a PDF.
 
     Explicit output folder → EPUB next to the Markdown (in the output folder).
     Default → EPUB next to the source PDF.
+    preserve_folders=True (default): source-relative subfolder layout, matching
+    md_path_for. preserve_folders=False: flat <output>/<stem>/<stem>.epub.
     """
+    pdf = Path(pdf)
     if explicit_output:
-        rel = pdf.relative_to(source_dir)
-        path = Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.epub"
+        if preserve_folders:
+            rel = pdf.relative_to(source_dir)
+            path = Path(output_dir) / rel.parent / pdf.stem / f"{pdf.stem}.epub"
+        else:
+            path = Path(output_dir) / pdf.stem / f"{pdf.stem}.epub"
         return _check_inside(path, output_dir, "epub path")
     # Default: EPUB next to the source PDF.
     return pdf.parent / f"{pdf.stem}.epub"
