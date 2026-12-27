@@ -91,3 +91,5 @@ only the deltas and traps that are macOS-specific.
 - `conda not found — surya_ocr may be unavailable` despite `conda` on PATH → a stale bare `~/.conda` (ToS/token dir) shadowed the real conda install in `conda.py`'s home scan. Fixed by `_home_bases()` ignoring home dirs with no `conda.sh`/`envs/`. If it still occurs, verify `conda info --base` and point `conda.py` at that base.
 - EPUB failure / missing pandoc → `command -v pandoc`; `brew install pandoc`.
 - epubcheck missing → optional; ignore.
+- GUI tests fail with `fixture 'qtbot' not found` → `pip install pytest-qt` in the surya env; run with `QT_QPA_PLATFORM=offscreen`.
+- macOS system-path refusals misbehave → macOS resolves `/etc` → `/private/etc`; `pipeline._is_system()` now resolves system roots and inbound paths per call (`e3f2e26`, `9ac66bd`). Pull.

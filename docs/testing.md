@@ -41,6 +41,44 @@ default: nothing in a plain `pytest tests/` run touches the GPU, conda env,
   real-subprocess golden test; it needs pandoc + a real fixture. Real OCR is never
   automated.
 
+## Hardware profiles (all machines, 2026-12-27)
+
+Five machines, one repo — the suite runs identically everywhere; times below are
+machine-local wall time for the full `pytest -q` run (GUI tests included,
+`QT_QPA_PLATFORM=offscreen`) plus one ONKYO sample conversion.
+
+| Machine | OS | CPU | RAM | GPU | OCR backend | Env |
+|---------|----|-----|------|-----|-------------|------|
+| ryzen | CachyOS Linux 7.4.0 | Ryzen 9 7900X (12C) | 62 GiB | Radeon RX 7900 XTX (24 GB) | llamacpp / ROCm 10.2 (libggml-hip) | `~/miniconda3/envs/pdfs-to-epub` (py 3.12) |
+| k12 | CachyOS Linux 7.4.0 | Ryzen 7 H 255 (8C) | 14 GiB | GeForce RTX 5060 Ti (16 GB) | llamacpp / CUDA (libggml-cuda) | `~/miniconda3/envs/pdfs-to-epub` (py 3.14) |
+| m1 | macOS 27.2.1 (MacBook Air 10,1) | Apple M1 (8C) | 16 GiB | Apple M1 (7-core GPU) | llamacpp / Metal | `~/miniconda3/envs/surya` (py 3.12) |
+| m1pro | macOS 27.3.0 (MacBook Pro 18,1) | Apple M1 Pro (10C) | 32 GiB | Apple M1 Pro (16-core GPU) | llamacpp / Metal | `~/miniconda3/envs/surya` (py 3.12) |
+| macmini | macOS 27.3.0 (Mac mini 18,5) | Apple M6 (12C) | 16 GiB | Apple M6 (12-core GPU) | llamacpp / Metal | `/opt/homebrew/Caskroom/miniconda/base/envs/surya` (py 3.12) |
+
+Notes:
+- Linux machines run `pdfs_to_epub` via a `pdfs-to-epub` conda env named for the
+  project; Macs use the legacy `surya` env and rely on the launcher fallback.
+- Mac mini's brew-cask conda layout is only reachable via `conda info --base`
+  (see `docs/setup-macos.md`).
+- `samples/` is gitignored and local-only — fresh checkouts need the ONKYO
+  sample copied in (see `docs/conda-env-setup.md` troubleshooting).
+
+## Verified test results (2026-12-27)
+
+Full suite + one `ONKYO_A-9030_datasheet_EN.pdf` conversion per machine:
+
+| Machine | pytest | Tests | Conversion | Conversion time |
+|---------|--------|-------|------------|-----------------|
+| ryzen | 11.3 s | 352 passed | ✅ 1 EPUB | ~13 s |
+| k12 | 13.2 s | 352 passed | ✅ 1 EPUB | ~15 s |
+| m1 | 4.7 s | 351 passed, 1 skipped | ✅ 1 EPUB | ~97 s |
+| m1pro | 4.8 s | 351 passed, 1 skipped | ✅ 1 EPUB | ~45 s |
+| macmini | 6.1 s | 351 passed, 1 skipped | ✅ 1 EPUB | ~42 s |
+
+The one skip on the Macs is a pre-existing optional test. GUI tests are included
+(`pytest-qt` installed in every env; offscreen). The Linux-vs-macOS deltas were
+fixed in `096e9b7` / `e3f2e26` / `9ac66bd` — see troubleshooting below.
+
 ## Shared test scaffolding (`tests/helpers.py`)
 
 Repeated test-side boilerplate lives in `tests/helpers.py` — import it with

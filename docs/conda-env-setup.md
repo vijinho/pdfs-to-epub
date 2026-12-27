@@ -141,6 +141,31 @@ The OCR backend is chosen at runtime by surya. Failures fall into a few buckets:
   `surya_ocr` by hand without `--output_dir`, it writes `results/surya/<stem>/`
   under the CWD — that is not what the CLI looks for. Use `--output_dir` yourself.
 
+## Troubleshooting — tests & GUI
+
+- **GUI tests fail with `fixture 'qtbot' not found`.** `pytest-qt` is not installed
+  in the env. `pip install pytest-qt` inside the conda env, then run with
+  `QT_QPA_PLATFORM=offscreen` (the marker `gui` needs no display).
+- **GUI tests hang / crash on a machine with no display.** Set
+  `QT_QPA_PLATFORM=offscreen`; the suite is written for offscreen.
+- **macOS system-path refusals misbehave** (e.g. `/etc/...` not refused, or
+  a "locked by another instance" error instead of a clean "refusing system
+  path"). macOS resolves `/etc`, `/usr`, `/var`, etc. to `/private/*` — the
+  repo already resolves system roots and inbound paths per call. If output
+  still resolves oddly, check `_is_system` / `_system_dirs()` in
+  `pdfs_to_epub/pipeline.py`.
+- **Fresh checkout has no `samples/`.** `samples/` is gitignored and local-only.
+  Copy a PDF in (e.g. `ONKYO_A-9030_datasheet_EN.pdf`) before trying a real
+  conversion — tests do not need it, real conversions do.
+- **`pytest` runs red on macOS for 8 platform-assertion tests.** Pre-existing
+  Linux-host assumptions (e.g. `test_detect_platform_linux_is_host_fact`,
+  bare-`python3` subprocess calls in `test_version`). Fixed in 2026-12-27
+  (`e3f2e26`) — pull.
+- **Crop-tolerance failure (`test_extract_block_images_writes_real_png`).** The
+  expected crop is the 0.8-width bbox plus ~2%-per-side padding and the render
+  scale factor; an overly tight "+40px" window fails deterministically on Linux.
+  Widened in `096e9b7` — pull.
+
 ## Known limits / gotchas
 
 - GPU must be free: real inference needs several GB VRAM of llama.cpp (ROCm build); torch is not installed in this env — surya runs through llama-server, not via torch. Another process holding most of the card → `HIP out of memory ... 0 bytes free`. Check `/opt/rocm/bin/amd-smi`. Availability checks pass but runs fail.
