@@ -25,7 +25,8 @@ def test_setup_json_exit_codes(tmp_path):
         capture_output=True, text=True, cwd=Path(__file__).parent.parent,
     )
     report = json.loads(proc.stdout)
-    assert report["platform"] == sys.platform
+    from pdfs_to_epub.platform import detect_platform
+    assert report["platform"] == detect_platform()
     assert isinstance(report["tools"], list) and report["tools"]
     for tool in report["tools"]:
         assert tool["status"] in ("ok", "missing")

@@ -489,6 +489,10 @@ SYSTEM_DIRS: tuple[Path, ...] = (
     Path("/lib"), Path("/lib64"),
 )
 
+def _system_dirs() -> tuple[Path, ...]:
+    """SYSTEM_DIRS resolved so macOS symlinked roots (/etc → /private/etc, ...) match."""
+    return tuple(d.resolve() for d in SYSTEM_DIRS)
+
 
 def _resolve_real(path: Path) -> Path:
     """Resolve path following symlinks on the deepest existing ancestor.
@@ -558,7 +562,7 @@ def _is_system(path: Path) -> bool:
     for a in path.parents:
         if a.name == "src" and (a == Path("/usr/local/src") or a.is_relative_to(home)):
             return False
-    return any(path == d or path.is_relative_to(d) for d in SYSTEM_DIRS)
+    return any(path == d or path.is_relative_to(d) for d in _system_dirs())
 
 
 def process_pdf(

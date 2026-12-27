@@ -95,7 +95,11 @@ def test_detect_platform_uname_raises_still_unknown(monkeypatch):
 
 def test_detect_platform_linux_is_host_fact():
     """On this host, detect_platform() agrees with sys.platform."""
-    assert detect_platform() == "linux"  # host is Linux; dispatch must agree
+    import sys
+    sp = sys.platform
+    expected = ("linux" if sp.startswith("linux")
+                else {"darwin": "macos", "win32": "windows"}.get(sp, "unknown"))
+    assert detect_platform() == expected
     assert sys.platform.startswith("linux")
 
 
@@ -317,5 +321,7 @@ def test_restore_commands_default_platform_is_host():
     """Tests restore commands default platform is host."""
     from pdfs_to_epub.verify import restore_commands
     lock = {"pandoc": {"version": "3.1.11"}, "epubcheck": {}, "surya_ocr": {}, "pypdfium2": {}}
-    lines = restore_commands(lock)  # no platform arg → defaults to host (Linux)
-    assert any("apt-get install pandoc" in line for line in lines)
+    lines = restore_commands(lock)  # no platform arg → defaults to host
+    import sys
+    hint = "brew install pandoc" if sys.platform.startswith("darwin") else "apt-get install pandoc"
+    assert any(hint in line for line in lines)
