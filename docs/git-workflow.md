@@ -15,7 +15,7 @@ Branches are short-lived: merge within the same sitting if possible, delete afte
 
 | Prefix | Purpose | Example |
 |--------|---------|---------|
-| `feat/` | New functionality | `feat/torchvision-ocr-backend` |
+| `feat/` | New functionality | `feat/deepseek-ocr-backend` |
 | `fix/` | Bug fixes | `fix/progress-json-corruption` |
 | `refactor/` | Restructuring, no behavior change | `refactor/extract-shared-hardware-detect` |
 | `chore/` | Dependency updates, config, CI | `chore/bump-marker-0.12` |

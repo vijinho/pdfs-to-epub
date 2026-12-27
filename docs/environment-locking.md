@@ -1,7 +1,7 @@
 # Environment Locking
 
 The pipeline depends on several external tools (surya_ocr, pandoc, python3,
-pypdfium2, epubcheck, conda, torch) that live *outside* the Python environment —
+pypdfium2, epubcheck, conda) that live *outside* the Python environment —
 on PATH, in a conda env, or in a system package manager. A `requirements.txt`
 can't capture all of that.
 
