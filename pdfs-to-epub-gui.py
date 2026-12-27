@@ -45,28 +45,40 @@ import sys
 
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from pdfs_to_epub.constants import CONDA_ENV
-from pdfs_to_epub.settings import load_settings
 from gui import (
     THEMES,
     ConversionWorker,
-    SettingsDialog,
     DroppableFrame,
-    _FileListWidget,
     MainWindow,
-    build_qss,
-    theme_colors,
-    load_bundled_fonts,
+    SettingsDialog,
+    _FileListWidget,
     available_families,
-    default_sans,
+    build_qss,
     default_mono,
+    default_sans,
+    load_bundled_fonts,
     resolve_font,
+    theme_colors,
 )
 
+from pdfs_to_epub.constants import CONDA_ENV
+from pdfs_to_epub.settings import load_settings
+
 __all__ = [
-    "THEMES", "ConversionWorker", "SettingsDialog", "DroppableFrame", "_FileListWidget",
-    "MainWindow", "QMessageBox", "build_qss", "theme_colors", "load_bundled_fonts", "available_families",
-    "default_sans", "default_mono", "resolve_font",
+    "THEMES",
+    "ConversionWorker",
+    "DroppableFrame",
+    "MainWindow",
+    "QMessageBox",
+    "SettingsDialog",
+    "_FileListWidget",
+    "available_families",
+    "build_qss",
+    "default_mono",
+    "default_sans",
+    "load_bundled_fonts",
+    "resolve_font",
+    "theme_colors",
 ]
 
 
