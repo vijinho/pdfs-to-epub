@@ -38,6 +38,7 @@ from .hardware import (
     detect_cpu_cores,
     detect_ram_mb,
     detect_vram_mb,
+    parallel_default,
 )
 from .json_utils import emit_json
 from .metadata import extract_pdf_meta, inject_metadata
@@ -100,8 +101,7 @@ def run_pipeline(
     """
     # Auto-detect parallelism from VRAM if not provided (parallel == 0/unset).
     if not parallel:
-        vram_mb = detect_vram_mb()
-        parallel = auto_parallel(vram_mb, detect_cpu_cores(), detect_ram_mb())
+        parallel = parallel_default()
 
     # Auto-detect CPU cores if not provided.
     if cpu_cores is None:

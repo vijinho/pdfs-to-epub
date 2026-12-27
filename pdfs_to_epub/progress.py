@@ -269,3 +269,34 @@ def load_resume_progress(output_dir: Path) -> tuple[dict, list[str]]:
     for k in stale:
         progress.pop(k, None)
     return progress, sorted(stale)
+
+
+def resolve_resume(output_dir: Path, source_dir: Path, pdf: Path,
+                   explicit_output: bool = False, status: str | None = None) -> dict:
+    """Single owner for resume-time deliverable checks (shared by CLI + GUI).
+
+    Returns a plain dict with md_file / epub_file / md_exists / epub_ok, plus the
+    derived booleans:
+      done_skip — PDFs marked done AND both deliverables present (skip).
+      rebuild   — Markdown exists but EPUB missing, status in ("done", None)
+                  (rebuild the EPUB only, no OCR).
+    """
+    from .paths import epub_path_for, md_exists_nonempty, md_path_for
+
+    pdf = Path(pdf)
+    md_file = md_path_for(output_dir, source_dir, pdf)
+    epub_file = epub_path_for(pdf, source_dir, output_dir, explicit_output)
+    md_exists = md_exists_nonempty(md_file)
+    try:
+        epub_ok = epub_file.exists() and epub_file.stat().st_size > 0
+    except OSError:
+        epub_ok = False
+    return {
+        "md_file": md_file,
+        "epub_file": epub_file,
+        "md_exists": md_exists,
+        "epub_ok": epub_ok,
+        "status": status,
+        "done_skip": status == "done" and md_exists and epub_ok,
+        "rebuild": md_exists and not epub_ok and status in ("done", None),
+    }

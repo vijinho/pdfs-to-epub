@@ -135,5 +135,5 @@ def auto_parallel_for(backend_name: str) -> int:
     Surya derives from VRAM/CPU. Uses lazy hardware imports to keep this
     module lightweight.
     """
-    from .hardware import auto_parallel, detect_cpu_cores, detect_ram_mb, detect_vram_mb
-    return auto_parallel(detect_vram_mb(), detect_cpu_cores(), detect_ram_mb())
+    from .hardware import parallel_default
+    return parallel_default()

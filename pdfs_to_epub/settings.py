@@ -28,10 +28,7 @@ import yaml
 
 from .constants import DEFAULT_DPI
 from .hardware import (
-    auto_parallel,
-    detect_cpu_cores,
-    detect_ram_mb,
-    detect_vram_mb,
+    parallel_default,
 )
 
 logger = logging.getLogger(__name__)
@@ -161,13 +158,10 @@ DEFAULTS = {
 
 def default_settings() -> dict:
     """Build the default settings dict, auto-detecting hardware-based values."""
-    vram = detect_vram_mb()
-    cores = detect_cpu_cores()
-    ram = detect_ram_mb()
     return {
         **DEFAULTS,
         # Override the static parallel default with a hardware-derived value.
-        "parallel": auto_parallel(vram, cores, ram),
+        "parallel": parallel_default(),
     }
 
 

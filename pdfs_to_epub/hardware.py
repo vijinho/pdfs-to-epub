@@ -391,6 +391,11 @@ if __name__ == "__main__":
     print(json.dumps(hw, indent=2))
 
 
+def parallel_default() -> int:
+    """Hardware-derived default inference worker count (single entry point)."""
+    return auto_parallel(detect_vram_mb(), detect_cpu_cores(), detect_ram_mb())
+
+
 def hardware_summary() -> dict:
     """Detect hardware and return display-ready values (incl. no-GPU fallback)."""
     hw = detect_hardware()
