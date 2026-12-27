@@ -19,7 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v3.0.0 — tagged v3.0.0 (main) (2026-12-27)
 
 ### Added
 - Roadmap 4: `--check` probe-only mode wired into CLI + `launch-gui.sh --check` (verify tools, print missing, exit 1).
