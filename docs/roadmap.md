@@ -1,6 +1,6 @@
 # ROADMAP — possible future improvements
 
-Last reviewed: 2026-12-26 — items 1/2/3/4/5/6/7/8 shipped
+Last reviewed: 2026-12-27 — post bug-hunt pass
 
 Work items with no confirmed defect — improvements and optimizations, ordered roughly by impact. None are committed or promised; suggestions to evaluate.
 
@@ -68,4 +68,20 @@ Permanent design decisions — kept for context, not work items.
 - DRM / protected PDFs — not supported, no plan. Decision (2026-12-26): no action (by design).
 
 ## B. Improvements
+
+- [ ] 1. (4/10) CLI/GUI folder-structure preservation — `find_pdfs`/`md_path_for` in `pdfs_to_epub/pipeline.py` flatten source subfolders into one output tree. Mirror CLI behavior in the GUI (add a "Preserve folder structure" toggle beside the existing output-dir row) and add a CLI/GUI test with mixed subfolder PDFs.
+- [ ] 2. (3/10) Unify EPUB timing across GUI and CLI — `EpubJobTracker.wait_all` timeouts are display-only in the GUI; `surya_worker.py` and `cli.py` each drive progress bars with slightly different polling cadence. Extract a shared `wait_with_progress` helper into `epub_jobs.py`.
+- [ ] 3. (5/10) `--window` quota enforcement — the window pause currently only sleeps outside the window; nothing caps files-per-window. Decide: enforce a per-window cap in `cli.py` (`window_count` already tracked) or document the design in `docs/user-guide.md`.
+- [ ] 4. (3/10) `verify.py` probe-only hardening — after the `_tool_version` rename, add a `--check` dry-run mode that reports missing tools without writing `--snapshot` files; wire it into `launch-gui.sh --check` (currently only verifies the conda env).
+- [ ] 5. (6/10) `.progress.json` hardening — stale `done` marks whose deliverable is gone are caught in the loop but only downgraded to "untracked" via a second re-scan. Replace with a single `reconcile_progress(progress, source, output)` pass in `progress.py` and reuse it from both the CLI loop and the GUI resume path.
+- [ ] 6. (4/10) Structured JSON output for failures — `cli.py` currently emits `failures` only in the human report; add a `--json` failures array + per-PDF status codes so automation can retry failed files without re-reading Markdown.
+- [ ] 7. (5/10) OCR-stage GPU pass-through — `surya_worker.py` + `ocr.py` already resolve `backend_unavailable_warning`; make the CLI honor a `--backend` flag that persists into settings.yml (currently only `auto_parallel_for`) and test the fallback chain (surya → marker_single → surya) once in one place.
+- [ ] 8. (4/10) EPUB cover-image path caching — `cover_image()` in `cli.py` is re-resolved per PDF; cache per source tree in `pipeline.py` and reuse in the GUI worker.
+- [ ] 9. (3/10) `.progress.json` compaction — append-only JSONL-ish growth is fine today but nothing prunes `failed` entries on successful re-run; add a `prune_stale` step at the start of each run.
+- [ ] 10. (7/10) Resume after Ctrl-C — `_stop_requested` breaks the loop but in-flight dispatched workers are not joined before exit; make the drain always join workers and flush `.progress.json` so a crash-resume is exact.
+- [ ] 11. (6/10) GUI settings migration — `settings.py` reads `settings.yml` directly; add a `migrate_settings()` and a `docs/settings.md` schema table so the next schema bump is mechanical.
+- [ ] 12. (5/10) `pdfs-to-epub-gui.py` decomposition — 1,659-line monolith; split into `gui/` package (app, worker, widgets, settings panel, log console) with the same public entry.
+- [ ] 13. (4/10) Orphan temp-file cleanup — `cleanup.py` removes intermediate Markdown files; extend it to sweep `.tmp` files, lock files and stray `.progress.json` copies older than 24h (with a `--dry-run`).
+- [ ] 14. (8/10) Benchmark suite — `docs/benchmarking.md` exists; add a `bench.py` that runs a fixture tree through the pipeline N times and appends JSON rows to a `benchmarks/history.jsonl` for trend tracking (CPU/GPU/VRAM columns already collected by `hardware.py`).
+- [ ] 15. (6/10) Docker reproducibility — `Dockerfile` copies only `pdfs_to_epub/`; add the package's own static-asset test and a `docker run --rm <img> --check` path so CI can smoke-test the image without pulling Surya/torch.
 
