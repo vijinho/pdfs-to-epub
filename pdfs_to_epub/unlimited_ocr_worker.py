@@ -25,6 +25,8 @@ Notes:
 
 from __future__ import annotations
 
+import contextlib
+import io
 import logging
 import os
 import tempfile
@@ -43,6 +45,38 @@ _MODEL_CACHE: dict[str, tuple] = {}
 
 def _model_name() -> str:
     return os.environ.get("UNLIMITED_OCR_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+
+
+# Conservative KV-cache estimate for the ~3B bf16 LM (layers x 2 x kv-heads x dim x 2 bytes per token).
+_KV_BYTES_PER_TOKEN = 1_250_000
+# Weights + activations + CUDA context. Remaining budget is what KV gets.
+_RESERVED_VRAM_MB = 4096
+
+
+def _free_vram_mb() -> float | None:
+    try:
+        import torch
+        if not torch.cuda.is_available():
+            return None
+        free, _total = torch.cuda.mem_get_info()
+        return free / 2**20
+    except Exception:
+        return None
+
+
+def _effective_max_tokens() -> int:
+    """Generation cap: the fixed default, tightened when free VRAM is tight.
+
+    On a 24GB card with ~18GB free, this returns 4096 (no-op). On a low-VRAM
+    card it shrinks so the KV budget doesn't exceed free memory; never below 1024.
+    """
+    default = UnlimitedOcrBackend.MAX_LENGTH
+    free = _free_vram_mb()
+    if free is None:
+        return default
+    budget_mb = max(0.0, free - _RESERVED_VRAM_MB)
+    cap = int(budget_mb * 2**20 / _KV_BYTES_PER_TOKEN)
+    return max(2048, min(default, cap))
 
 
 def _load(model_name: str):
@@ -72,6 +106,13 @@ def _load(model_name: str):
     except Exception as e:
         logger.error("Failed to load %s: %s", model_name, e)
         return None
+    # The model's generation_config sets max_new_tokens=32768, which takes
+    # precedence over the max_length we pass — cap it here so generation stops.
+    try:
+        if model.generation_config is not None:
+            model.generation_config.max_new_tokens = _effective_max_tokens()
+    except Exception:
+        pass
     _MODEL_CACHE[model_name] = (tokenizer, model)
     return tokenizer, model
 
@@ -112,6 +153,16 @@ class UnlimitedOcrBackend:
 
     name = "unlimited_ocr"
 
+    # Match the model's generation_config (no_repeat_ngram_size=35, window=128).
+    # Without this, greedy decoding repeats tokens until max_length.
+    NO_REPEAT_NGRAM = 35
+    NGRAM_WINDOW = 128
+
+    # Generation cap. The model defaults to max_length=32768, which is a
+    # 3B-param bf16 model that will keep generating garbage for minutes instead
+    # of stopping at EOS. 4096 tokens is ~3 pages of dense OCR output.
+    MAX_LENGTH = 4096
+
     def is_available(self) -> bool:
         try:
             import pypdfium2  # noqa: F401
@@ -144,32 +195,36 @@ class UnlimitedOcrBackend:
             return None
         tokenizer, model = loaded
 
+        max_len = _effective_max_tokens()
         page_paths, _total = _render_pages(pdf_path, output_dir, dpi, page_range)
         if not page_paths:
             logger.error("unlimited_ocr: no pages rendered for %s", pdf_path.name)
             return None
 
         try:
-            out_dir = str(page_paths[0].parent)
-            if len(page_paths) == 1:
-                text = model.infer(tokenizer, prompt="<image>\nExtract the text in the image. ", image_file=str(page_paths[0]), output_path=out_dir)
-            elif hasattr(model, "infer_multi"):
-                text, _ntok = model.infer_multi(tokenizer, prompt="<image>Multi page parsing.", image_files=[str(p) for p in page_paths], output_path=out_dir)
-            else:
-                chunks = []
-                for p in page_paths:
-                    try:
-                        t = model.infer(tokenizer, prompt="<image>\nExtract the text in the image. ", image_file=str(p), output_path=str(page_paths[0].parent))
-                        if t:
-                            chunks.append(t)
-                    except Exception as e:
-                        logger.warning("unlimited_ocr page %s failed: %s", p.name, e)
-                    if progress_cb is not None:
+            # The model streams every generated token to stdout; capture it so
+            # the CLI console stays clean (output lands in the markdown file).
+            with contextlib.redirect_stdout(io.StringIO()):
+                out_dir = str(page_paths[0].parent)
+                if len(page_paths) == 1:
+                    text = model.infer(tokenizer, prompt="<image>\nExtract the text in the image. ", image_file=str(page_paths[0]), output_path=out_dir, no_repeat_ngram_size=self.NO_REPEAT_NGRAM, ngram_window=self.NGRAM_WINDOW, max_length=max_len, eval_mode=True)
+                elif hasattr(model, "infer_multi"):
+                    text, _ntok = model.infer_multi(tokenizer, prompt="<image>Multi page parsing.", image_files=[str(p) for p in page_paths], output_path=out_dir, no_repeat_ngram_size=self.NO_REPEAT_NGRAM, ngram_window=self.NGRAM_WINDOW, max_length=max_len)
+                else:
+                    chunks = []
+                    for p in page_paths:
                         try:
-                            progress_cb(len(chunks) / len(page_paths))
-                        except Exception:
-                            pass
-                text = "\n\n".join(chunks)
+                            t = model.infer(tokenizer, prompt="<image>\nExtract the text in the image. ", image_file=str(p), output_path=str(page_paths[0].parent), no_repeat_ngram_size=self.NO_REPEAT_NGRAM, ngram_window=self.NGRAM_WINDOW, max_length=max_len, eval_mode=True)
+                            if t:
+                                chunks.append(t)
+                        except Exception as e:
+                            logger.warning("unlimited_ocr page %s failed: %s", p.name, e)
+                        if progress_cb is not None:
+                            try:
+                                progress_cb(len(chunks) / len(page_paths))
+                            except Exception:
+                                pass
+                    text = "\n\n".join(chunks)
         except Exception as e:
             logger.error("unlimited_ocr inference failed for %s: %s", pdf_path.name, e)
             return None

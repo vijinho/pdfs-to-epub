@@ -75,6 +75,12 @@ Named windows always start at midnight. A settings-based window (`--window off` 
   .venv/bin/python -c "from pdfs_to_epub.ocr import get_backend; print(get_backend('unlimited_ocr').is_available())"
   ```
 
+> **Caveats (observed on ROCm 7.0 / RX 7900 XTX):**
+> - **Console dump / repeat loops.** The model's streamer prints every generated token to stdout; a pathological generation can repeat the same line for thousands of tokens. This is captured and does **not** affect the output file — but do not be alarmed by a long console stream during a run.
+> - **Hallucinated spec rows.** Greedy decoding with no EOS emission degenerates into repeated rows/tables in the markdown (e.g. the same Dixons spec line with an ascending y-box, dozens of times). This is model behavior, not a pipeline bug and not an artifact of the console dump — it lands in the EPUB as text. The output is capped at `MAX_LENGTH` (4096 by default) and bounded by free VRAM (see `_effective_max_tokens()` in `pdfs_to_epub/unlimited_ocr_worker.py`); on a low-VRAM card the cap shrinks so the KV budget fits, which can truncate long documents.
+> - **No quality gate.** The backend has no hallucination detection — verify the markdown/EPUB output before shipping it.
+> - **First run is slow** (~6 GB download); discard first-run wall times.
+
 ### Benchmarking backends
 
 To compare `surya` / `easyocr` / `unlimited_ocr` on the CLI (bounded `--pages`, fresh output folder per backend, `--json` + `time`), see [benchmarking.md](benchmarking.md).

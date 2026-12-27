@@ -61,11 +61,11 @@ class FakeModel:
         self.ntok = ntok
         self.calls = []
 
-    def infer(self, tokenizer, image_file=None, prompt=None, output_path=None):
+    def infer(self, tokenizer, image_file=None, prompt=None, output_path=None, **kwargs):
         self.calls.append(("infer", image_file))
         return self.text
 
-    def infer_multi(self, tokenizer, image_files=None, prompt=None, output_path=None):
+    def infer_multi(self, tokenizer, image_files=None, prompt=None, output_path=None, **kwargs):
         self.calls.append(("infer_multi", list(image_files)))
         return self.text, self.ntok
 
@@ -152,7 +152,7 @@ class TestRun:
 
     def test_inference_exception_returns_none(self, monkeypatch, tmp_path):
         class BadModel(FakeModel):
-            def infer_multi(self, tokenizer, image_files=None, prompt=None, output_path=None):
+            def infer_multi(self, tokenizer, image_files=None, prompt=None, output_path=None, **kwargs):
                 raise RuntimeError("boom")
 
         _install_fakes(monkeypatch, BadModel(), pages=3)
