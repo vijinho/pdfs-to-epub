@@ -175,8 +175,10 @@ def diff_environment(lock: dict, live: dict) -> list[dict]:
         _compare(key, _get_tool(lock, key), _get_tool(live, key), "optional")
 
     # GPU probe: compare vendor+name (vram tolerates small drift)
-    lock_gpu = lock.get("gpu") if isinstance(lock.get("gpu"), dict) else {}
-    live_gpu = live.get("gpu") if isinstance(live.get("gpu"), dict) else {}
+    _lock_gpu = lock.get("gpu")
+    lock_gpu = _lock_gpu if isinstance(_lock_gpu, dict) else {}
+    _live_gpu = live.get("gpu")
+    live_gpu = _live_gpu if isinstance(_live_gpu, dict) else {}
     if (lock_gpu.get("vendor") or lock_gpu.get("name")) and (
         lock_gpu.get("vendor") != live_gpu.get("vendor") or lock_gpu.get("name") != live_gpu.get("name")
     ):

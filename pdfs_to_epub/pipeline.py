@@ -167,18 +167,22 @@ def run_pipeline(
 
 @dataclass
 class StageContext:
-    """Mutable carry object threaded through the stage chain."""
+    """Mutable carry object threaded through the stage chain.
+
+    md_file/epub_file are required: _make_ctx always sets them, and the stages
+    use them unconditionally.
+    """
 
     pdf_path: Path          # input PDF
     output_dir: Path        # intermediate Markdown/EPUB output root
     parallel: int           # number of inference workers (GPU cores)
     dpi: int                # OCR resolution
     cpu_cores: int          # CPU cores for CPU fallback
+    md_file: Path           # Markdown output path (set by _make_ctx)
+    epub_file: Path         # EPUB output path (set by _make_ctx)
     backend: object = None  # OCR backend name/instance; None = resolve configured default
     progress_cb: object = None  # optional page-progress callback
     page_range: list[int] | None = None  # optional 1-indexed page restriction
-    md_file: Path | None = None      # Markdown output path (set by _make_ctx)
-    epub_file: Path | None = None    # EPUB output path (set by _make_ctx)
     ocr_result: Path | None = None   # set by OcrStage (the .md path)
     metadata: dict | None = None     # set by MetadataStage
     metadata_error: str | None = None  # set if front-matter injection failed

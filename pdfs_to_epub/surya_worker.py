@@ -586,7 +586,7 @@ def process_batch(
     """Process a batch of PDFs with surya_ocr (sequentially)."""
     # PDFs are processed strictly sequentially (GPU-bound); the old chunk
     # split bought nothing but a no-op grouping, so it is gone.
-    results = []
+    results: list[tuple[Path, Path | None]] = []
     for pdf in pdf_files:
         result = run_surya_single(pdf, output_dir, parallel, dpi, cpu_cores)
         if result is not None and result.exists():

@@ -74,6 +74,8 @@ jobs:
         run: echo "QT_QPA_PLATFORM=offscreen" >> "$GITHUB_ENV"
       - name: Lint
         run: ruff check .
+      - name: Type check
+        run: mypy .
       - name: Run tests with coverage floor
         # Gate set just under the CI-measured floor (61.6%) — the CI runner
         # skips sample/GPU-dependent tests that run locally (samples/ is

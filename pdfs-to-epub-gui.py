@@ -523,7 +523,7 @@ class ConversionWorker(QThread):
             # Non-fatal: conversion still proceeds without front-matter
             self.log.emit(f"  [WARN] metadata injection failed: {e}")
 
-    def _make_epub(self, pdf: Path, md_file: Path, epub_file: Path) -> bool:
+    def _make_epub(self, pdf: Path, md_file: Path, epub_file: Path) -> str:
         """Launch the EPUB build as a background subprocess (like the CLI).
 
         Returns "launched", "skipped" (already built) or "failed".
@@ -1371,6 +1371,8 @@ class MainWindow(QMainWindow):
                 continue
             # Re-validate against current deliverables — a stale failure record
             # whose md+epub now exist is not a real failure.
+            md: Path | None
+            ep: Path | None
             try:
                 md = md_path_for(out, src_root, Path(pdf).resolve())
                 ep = epub_path_for(Path(pdf).resolve(), src_root, out, explicit)
@@ -1541,8 +1543,9 @@ class MainWindow(QMainWindow):
 
     def _on_finished(self, converted: int, skipped: int, failed: int) -> None:
         """Re-enable Convert, report the outcome, and ask about keeping Markdown."""
-        if getattr(self, "_run_lock", None) is not None:
-            self._run_lock.release()
+        rl = getattr(self, "_run_lock", None)
+        if rl is not None:
+            rl.release()
             self._run_lock = None
         # Restore buttons; fail list refreshes with force=True (worker is done)
         self.btn_convert.setText("▶ Convert")
@@ -1599,8 +1602,9 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         """Save settings, cancel the worker, then close."""
         # Release the per-output-dir run lock if a run was in flight
-        if getattr(self, "_run_lock", None) is not None:
-            self._run_lock.release()
+        rl = getattr(self, "_run_lock", None)
+        if rl is not None:
+            rl.release()
             self._run_lock = None
         # Save settings, cancel the worker, then close
         # Persist settings so the next launch restores them

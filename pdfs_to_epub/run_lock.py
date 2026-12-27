@@ -15,6 +15,7 @@ explicitly (GUI). The fd is keep-alive: do not close it until the run ends.
 
 import fcntl
 from pathlib import Path
+from typing import Any
 
 RUN_LOCK_FILE = ".run.lock"
 
@@ -24,7 +25,7 @@ class RunLock:
 
     def __init__(self, output_dir: Path):
         self.lock_path = Path(output_dir) / RUN_LOCK_FILE
-        self._fd = None
+        self._fd: Any = None
 
     def acquire(self) -> bool:
         """Try to take the lock. Returns True on success, False if held."""

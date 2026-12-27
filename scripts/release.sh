@@ -96,6 +96,8 @@ for tool in .venv/bin/ruff .venv/bin/python; do
 done
 echo "== gate: ruff =="
 .venv/bin/ruff check .
+echo "== gate: mypy =="
+.venv/bin/mypy .
 echo "== gate: pytest =="
 .venv/bin/python -m pytest tests/ -q
 

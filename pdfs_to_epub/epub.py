@@ -69,7 +69,7 @@ def sanitize_markdown(md_file: Path) -> bool:
     # Page-anchor spans inside headings: pandoc embeds them in TOC anchors,
     # producing spans with no text (RSC-005). Move them to a standalone
     # HTML-block line before the heading; they still define the fragment id.
-    out = []
+    out: list[str] = []
     for line in text.splitlines():
         m = re.match(r'^(\s*#{1,6}\s*)(.*)$', line)
         if m:
@@ -257,7 +257,7 @@ def _pandoc_build(md_file: Path, epub_file: Path, use_resource_path: bool, toc_d
     max_attempts = 3
     backoff_seconds = 5
     result = None
-    seen = set()  # dedupe identical stdout/stderr lines across attempts
+    seen: set[str] = set()  # dedupe identical stdout/stderr lines across attempts
 
     for attempt in range(1, max_attempts + 1):
         try:

@@ -234,7 +234,7 @@ def _interruptible_sleep(wait_secs: int) -> None:
     old_int = signal.signal(signal.SIGINT, _handler)
     old_term = signal.signal(signal.SIGTERM, _handler)
     try:
-        remaining = wait_secs
+        remaining = float(wait_secs)
         while remaining > 0 and not _stop_requested:
             step = min(1.0, remaining)
             time.sleep(step)
@@ -839,10 +839,10 @@ def main(argv: list[str] | None = None) -> int:
             for rel in list(epub_failure_msgs):
                 if args.dry_run:
                     continue
-                pdf = rel_to_pdf.get(rel)
-                md_file = md_path_for(output, source, pdf, preserve_folders) if pdf is not None else None
+                retry_pdf = rel_to_pdf.get(rel)
+                retry_md = md_path_for(output, source, retry_pdf, preserve_folders) if retry_pdf is not None else None
                 epub_file = tracked_epubs.get(rel)
-                if pdf is None or epub_file is None or not md_file.exists():
+                if retry_pdf is None or epub_file is None or retry_md is None or not retry_md.exists():
                     # Cannot rebuild (missing input or paths) — keep the failure.
                     continue
                 retried = False
@@ -851,8 +851,8 @@ def main(argv: list[str] | None = None) -> int:
                     _print(f"  [EPUB-RETRY] {rel} (attempt {attempt}/3) — backing off {backoff}s")
                     time.sleep(backoff)
                     sub = EpubJobTracker()
-                    _proc = _make_epub_bg(md_file, epub_file, strict_epub,
-                                          cover=cover_image(pdf, md_file.parent))
+                    _proc = _make_epub_bg(retry_md, epub_file, strict_epub,
+                                          cover=cover_image(retry_pdf, retry_md.parent))
                     if _proc is None:
                         # EPUB already exists — treat as a win.
                         epub_failure_msgs.pop(rel, None)
@@ -876,9 +876,9 @@ def main(argv: list[str] | None = None) -> int:
         # Record the EPUB outcome per file so resume can tell a missing EPUB
         # apart from an EPUB that failed to build.
         for rel, st in epub_status.items():
-            pdf = rel_to_pdf.get(rel)
-            if pdf is not None:
-                set_epub_done(output, str(pdf), st == "built")
+            done_pdf = rel_to_pdf.get(rel)
+            if done_pdf is not None:
+                set_epub_done(output, str(done_pdf), st == "built")
         if epub_failures:
             print(f"WARNING: {epub_failures} EPUB job(s) failed.", file=sys.stderr)
 

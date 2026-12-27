@@ -334,7 +334,7 @@ def resolve_context(source_dir: Path, output_dir=None, *, settings_file=None,
 
 def cli_settings_json(settings_file=None) -> dict:
     """Return the settings keys the CLI uses: parallel, dpi, output_dir. Missing or invalid values are omitted."""
-    raw = {}
+    raw: dict = {}
     try:
         path = Path(settings_file) if settings_file else SETTINGS_FILE
         if path.exists():

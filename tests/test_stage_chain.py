@@ -162,6 +162,7 @@ def test_run_stages_executes_chain_in_declared_order(tmp_path):
         def __call__(self, ctx):
             calls.append("b")
     ctx = StageContext(pdf_path=tmp_path / "b.pdf", output_dir=tmp_path, parallel=1,
-                       dpi=96, cpu_cores=1)
+                       dpi=96, cpu_cores=1,
+                       md_file=tmp_path / "b" / "b.md", epub_file=tmp_path / "b" / "b.epub")
     _run_stages(ctx, (S1, S2))
     assert calls == ["a", "b"]

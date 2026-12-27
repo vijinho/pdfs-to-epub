@@ -52,10 +52,10 @@ def find_conda_sh() -> Path | None:
         candidate = base / "etc" / "profile.d" / "conda.sh"
         if candidate.exists():
             return candidate
-    base = _conda_base()
-    if base is None:
+    conda_base = _conda_base()
+    if conda_base is None:
         return None
-    candidate = base / "etc" / "profile.d" / "conda.sh"
+    candidate = conda_base / "etc" / "profile.d" / "conda.sh"
     return candidate if candidate.exists() else None
 
 
@@ -71,9 +71,9 @@ def find_env_bin(env: str = CONDA_ENV) -> Path | None:
             bin_dir = base / "envs" / candidate / "bin"
             if (bin_dir / "surya_ocr").exists():
                 return bin_dir
-        base = _conda_base()
-        if base is not None:
-            bin_dir = base / "envs" / candidate / "bin"
+        conda_base = _conda_base()
+        if conda_base is not None:
+            bin_dir = conda_base / "envs" / candidate / "bin"
             if (bin_dir / "surya_ocr").exists():
                 return bin_dir
     return None

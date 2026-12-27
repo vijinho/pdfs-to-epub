@@ -99,10 +99,14 @@ def _read_all(output_dir: Path) -> dict:
     """
     data = load_json(Path(output_dir) / PROGRESS_FILE, default=None)
     if isinstance(data, dict):
-        pdfs = data.get("pdfs") if isinstance(data.get("pdfs"), dict) else {}
-        failures = data.get("failures") if isinstance(data.get("failures"), dict) else {}
-        timestamps = data.get("timestamps") if isinstance(data.get("timestamps"), dict) else {}
-        epub_done = data.get("epub_done") if isinstance(data.get("epub_done"), dict) else {}
+        _pdfs = data.get("pdfs")
+        pdfs = _pdfs if isinstance(_pdfs, dict) else {}
+        _failures = data.get("failures")
+        failures = _failures if isinstance(_failures, dict) else {}
+        _timestamps = data.get("timestamps")
+        timestamps = _timestamps if isinstance(_timestamps, dict) else {}
+        _epub_done = data.get("epub_done")
+        epub_done = _epub_done if isinstance(_epub_done, dict) else {}
         return {
             "pdfs": {k: v for k, v in pdfs.items() if v in VALID_STATUSES},  # drop unknown statuses
             "failures": {k: str(v) for k, v in failures.items() if isinstance(v, str)},  # drop non-string reasons

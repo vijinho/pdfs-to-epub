@@ -95,7 +95,7 @@ def watch(output_dir: Path, interval: float = 0.5, once: bool = False) -> None:
     try:
         frame = 0
         while True:
-            render(output_dir, spinner=f"frame {frame % 10}")
+            render(output_dir, spinner=frame % 10)
             frame += 1
             if once:
                 return

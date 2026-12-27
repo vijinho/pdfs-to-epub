@@ -28,6 +28,8 @@ from pathlib import Path
 
 def _kill_proc(proc: subprocess.Popen | None) -> None:
     """Best-effort kill of a background job (tolerate already-exited processes)."""
+    if proc is None:
+        return
     try:
         proc.kill()  # terminate the process; no-op if it already exited
     except Exception:
@@ -86,13 +88,13 @@ class EpubJobTracker:
         """Number of live (unwaited) jobs."""
         return len(self._jobs)
 
-    def add(self, proc: subprocess.Popen, key: str) -> None:
+    def add(self, proc: subprocess.Popen, key) -> None:
         """Register a Popen so wait_all/kill_all can track it."""
         # Store the key alongside the proc so outcomes can be attributed to the
         # caller's label (CLI rel_path / GUI epub_file name), not the process.
         self._jobs.append((proc, key))
 
-    def kill_all(self) -> list[tuple[str, int]]:
+    def kill_all(self) -> list[tuple]:
         """Abort every tracked job (non-blocking) and report outcomes.
 
         A job that already exited keeps its return code; a live job is
@@ -116,7 +118,7 @@ class EpubJobTracker:
             outcomes.append((key, rc))
         return outcomes
 
-    def wait_all(self, timeout: float = 3 * 3600) -> list[tuple[str, int]]:
+    def wait_all(self, timeout: float = 3 * 3600) -> list[tuple]:
         """Wait for every tracked job (concurrent); return [(key, returncode)] in insertion order.
 
         Polls every tracked job so a finished job returns immediately instead of
