@@ -40,6 +40,13 @@ conda run -n pdfs-to-epub surya_ocr --help >/dev/null && echo surya_ocr ok
 
 (`surya_ocr` is the CLI from `surya-ocr`; its import name is `surya`, not `surya_ocr`.)
 
+## 4a. Shell activation (interactive shells)
+
+`conda init` writes the activation hook to `~/.bash_profile`, but interactive
+terminals read `~/.bashrc` — a fresh `conda init` leaves `conda activate` broken in
+interactive shells. Keep the hook block in `~/.bashrc` (`.bash_profile` may source
+`.bashrc`). Verified on macOS (brew-cask miniconda): interactive bash activates `surya`.
+
 ## 4. Run
 
 ```bash
