@@ -41,7 +41,8 @@ if [[ "${#ENFORCE_ARGS[@]}" -gt 0 ]]; then
         # Resolve the env python for the probe (same all-env-then-surya layout
         # as the launch path; the probe never installs and never launches).
         CHECK_PY=""
-        for prefix in "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/miniforge3" "$HOME/mambaforge" "$HOME/.conda"; do
+        _CONDA_BASE_FROM_CMD="$(conda info --base 2>/dev/null || true)"
+        for prefix in ${_CONDA_BASE_FROM_CMD:+$_CONDA_BASE_FROM_CMD} "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/miniforge3" "$HOME/mambaforge" "$HOME/.conda"; do
             if [[ -x "$prefix/envs/pdfs-to-epub/bin/python3" ]]; then CHECK_PY="$prefix/envs/pdfs-to-epub/bin/python3"; break; fi
             if [[ -x "$prefix/envs/surya/bin/python3" ]]; then CHECK_PY="$prefix/envs/surya/bin/python3"; break; fi
         done
@@ -59,7 +60,13 @@ fi
 
 # Prefer the all-backends conda env (surya + extras in one env)
 ALL_ENV_PY=""
+CONDA_BASE_CANDS=""
+_CONDA_BASE_FROM_CMD="$(conda info --base 2>/dev/null || true)"
+[[ -n "$_CONDA_BASE_FROM_CMD" ]] && CONDA_BASE_CANDS="$_CONDA_BASE_FROM_CMD"
 for prefix in "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/miniforge3" "$HOME/mambaforge" "$HOME/.conda"; do
+    [[ -x "$prefix/envs/pdfs-to-epub/bin/python3" ]] && CONDA_BASE_CANDS="$CONDA_BASE_CANDS $prefix"
+done
+for prefix in $CONDA_BASE_CANDS; do
     if [[ -x "$prefix/envs/pdfs-to-epub/bin/python3" ]]; then
         ALL_ENV_PY="$prefix/envs/pdfs-to-epub/bin/python3"
         break
