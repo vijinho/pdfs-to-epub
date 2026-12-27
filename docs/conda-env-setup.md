@@ -60,6 +60,54 @@ or explicitly:
 conda run -n pdfs-to-epub python -m pdfs_to_epub.cli /path/to/pdfs
 ```
 
+## Troubleshooting — inference backend setups
+
+The OCR backend is chosen at runtime by surya. Failures fall into a few buckets:
+
+- **vllm (docker) backend dies within ~2 minutes.** Symptoms: `vllm server failed
+  to become healthy ... within 600.0s`, and `docker ps -a` shows no `surya-vllm-*`
+  container anymore (it exited and was removed, logs lost). Check `docker ps -a`
+  and `docker logs <container>` first; if the image just won't start on your
+  host, don't keep retrying the foreground run — switch to the llamacpp backend:
+
+  ```bash
+  SURYA_INFERENCE_BACKEND=llamacpp python -m pdfs_to_epub.cli <pdf> <out>
+  ```
+
+  This is not fixable from the launcher; it is a container/host issue.
+
+- **llama.cpp runs but is orders of magnitude slower.** `llama-server` loaded only
+  CPU ggml backends (`libggml-cpu-*.so`) — the server still starts and answers,
+  just slowly. Check what it actually loaded:
+
+  ```bash
+  cat /proc/<pid>/maps | grep ggml | awk '{print $6}' | sort -u
+  ```
+
+  On NVIDIA, install the CUDA backend (e.g. `ggml-cuda` + `cuda` + `nccl`) and the
+  server must be started *after* the install. A server started before the
+  install keeps the old CPU libs — kill it (`pkill -f llama-server`) and let
+  surya_ocr respawn it.
+
+- **The whole conversion feels like it's hanging.** One shared `llama-server`
+  (spawned by `--keep_server` or by a previous run) serves every surya_ocr
+  process; it holds the GPU/old backend and every new call queues onto it. Kill it
+  and re-run. Concurrent conversions through the same server also stack on top of
+  each other — one conversion at a time.
+
+- **GPU memory full / model won't load.** Another process holds most of the card
+  (check `nvidia-smi`). The surya 2.5 model needs ~11-12 GB VRAM at `-ngl 99`.
+  Stop the other model first. Availability checks (`--check`, `get_backend().is_available()`)
+  pass regardless — they don't verify VRAM.
+
+- **A killed/aborted conversion leaves `.run.lock` / `.progress.lock` in the output
+  dir.** Remove them or every rerun says "already running".
+
+- **`results.json` not found / wrong path.** The CLI passes `--output_dir` to
+  `surya_ocr`, which writes `<output_dir>/<stem>/results.json`. If you invoke
+  `surya_ocr` by hand without `--output_dir`, it writes `results/surya/<stem>/`
+  under the CWD — that is not what the CLI looks for. Use `--output_dir` yourself.
+
 ## Known limits / gotchas
 
 - GPU must be free: real inference needs several GB VRAM of llama.cpp (ROCm build); torch is not installed in this env — surya runs through llama-server, not via torch. Another process holding most of the card → `HIP out of memory ... 0 bytes free`. Check `/opt/rocm/bin/amd-smi`. Availability checks pass but runs fail.
