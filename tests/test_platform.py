@@ -28,7 +28,7 @@ import pytest  # pytest.raises context manager for the raise-path tests
 # Import the shim under test; names mirror the public API of platform.py.
 from pdfs_to_epub.platform import (
     UnsupportedPlatformError,  # raised by shims on unsupported platforms
-    activate_conda_cmd,  # returns the bash command list that activates the "surya" env
+    activate_conda_cmd,  # returns the bash command list that activates the "pdfs-to-epub" env
     detect_platform,  # sys.platform → os.uname() dispatch; never raises
     gpu_mib,  # VRAM probe shim; degrades to 0 on probes failure
     launcher_command,  # "./launch-gui.*" command for the host platform
@@ -167,7 +167,7 @@ def test_activate_conda_cmd_returns_bash_command(monkeypatch, tmp_path):
     cmd = activate_conda_cmd()
     assert cmd[0] == "bash"                       # bash is the shell that sources conda.sh
     assert "conda activate" in cmd[2]             # activation step is present
-    assert "surya" in cmd[2]                      # the surya env is activated (CONDA_ENV)
+    assert "pdfs-to-epub" in cmd[2]                      # the pdfs-to-epub env is activated (CONDA_ENV)
 
 
 def test_activate_conda_cmd_none_when_conda_sh_missing(monkeypatch):

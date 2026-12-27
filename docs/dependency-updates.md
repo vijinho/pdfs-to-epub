@@ -9,7 +9,7 @@ deliberately, never by accident.
 
 Bump in dependency order, one group at a time, testing between groups:
 
-1. **surya-ocr + llama-server (conda env `surya`)** — OCR is the upstream stage;
+1. **surya-ocr + llama-server (conda env `pdfs-to-epub`)** — OCR is the upstream stage;
    everything downstream (markdown → EPUB) depends on its output schema.
    Bump this first and alone, and treat llama-server as part of the same group
    (Surya 2.5 drives it).
@@ -55,7 +55,7 @@ front matter/TOC/cover, epubcheck clean.
 
 ```bash
 git checkout -- requirements-lock.txt requirements.in environment.lock
-source <conda env>/bin/activate  # or: conda activate surya
+source <conda env>/bin/activate  # or: conda activate pdfs-to-epub
 pip install -r requirements-lock.txt
 conda install -c conda-forge surya-ocr==<previous version>   # if surya was bumped
 ./pdfs-to-epub.sh --verify     # confirm environment is clean

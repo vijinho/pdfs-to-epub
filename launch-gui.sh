@@ -49,13 +49,12 @@ if [[ "${#ENFORCE_ARGS[@]}" -gt 0 ]]; then
     if [[ "${ENFORCE_ARGS[0]}" == "--check" ]]; then
         # Report only (never installs): env report, then a tool-probe probe.
         bash "$SCRIPT_DIR/scripts/ensure-env.sh" --check || true
-        # Resolve the env python for the probe (same all-env-then-surya layout
+        # Resolve the env python for the probe (same pdfs-to-epub layout
         # as the launch path; the probe never installs and never launches).
         CHECK_PY=""
         _CONDA_BASE_FROM_CMD="$(conda info --base 2>/dev/null || true)"
         for prefix in ${_CONDA_BASE_FROM_CMD:+$_CONDA_BASE_FROM_CMD} "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/miniforge3" "$HOME/mambaforge" "$HOME/.conda"; do
             if [[ -x "$prefix/envs/pdfs-to-epub/bin/python3" ]]; then CHECK_PY="$prefix/envs/pdfs-to-epub/bin/python3"; break; fi
-            if [[ -x "$prefix/envs/surya/bin/python3" ]]; then CHECK_PY="$prefix/envs/surya/bin/python3"; break; fi
         done
         # .venv is a last resort: only use it if it actually works (a broken venv
         # with dangling bin/python, e.g. a stale symlink on macOS, must not be probed)
@@ -69,7 +68,7 @@ if [[ "${#ENFORCE_ARGS[@]}" -gt 0 ]]; then
     exec bash "$SCRIPT_DIR/scripts/ensure-env.sh" "${ENFORCE_ARGS[@]}"
 fi
 
-# Prefer the all-backends conda env (surya + extras in one env)
+# Prefer the all-backends conda env (the pdfs-to-epub env)
 ALL_ENV_PY=""
 CONDA_BASE_CANDS=""
 _CONDA_BASE_FROM_CMD="$(conda info --base 2>/dev/null || true)"
@@ -98,5 +97,5 @@ if [[ -z "$ENV_PY" ]]; then
     exit 1
 fi
 
-export CONDA_ENV=surya
+export CONDA_ENV=pdfs-to-epub
 exec "$ENV_PY" "$SCRIPT_DIR/pdfs-to-epub-gui.py" "${GUI_ARGS[@]}"

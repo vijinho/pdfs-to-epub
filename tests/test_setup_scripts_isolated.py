@@ -30,7 +30,7 @@ def _make_home(tmp_path, *, with_env=True, python_ok=True, with_ocr=True, with_p
     (conda / "conda.sh").write_text("# stub conda\n")
 
     if with_env:
-        env_bin = home / "miniconda3" / "envs" / "surya" / "bin"
+        env_bin = home / "miniconda3" / "envs" / "pdfs-to-epub" / "bin"
         env_bin.mkdir(parents=True)
         python_body = "exit 0" if python_ok else "exit 1"
         _stub_bin(env_bin / "python3", python_body)
@@ -76,7 +76,7 @@ def test_missing_env_reported(tmp_path):
     home, _ = _make_home(tmp_path, with_env=False)
     r = _run("scripts/ensure-env.sh", home, "--check")
     assert r.returncode == 1
-    assert "conda env 'surya'" in r.stderr
+    assert "conda env 'pdfs-to-epub'" in r.stderr
 
 
 def test_missing_python_module_reported(tmp_path):
@@ -132,7 +132,7 @@ def test_no_install_missing_exits_one_and_prints_guidance(tmp_path):
     home, _ = _make_home(tmp_path, with_env=False)
     r = _run("scripts/ensure-env.sh", home, "--no-install")
     assert r.returncode == 1
-    assert "conda create -y -n surya" in r.stderr
+    assert "conda create -y -n pdfs-to-epub" in r.stderr
 
 
 def test_check_prints_nothing_on_stdout(tmp_path):

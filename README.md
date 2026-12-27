@@ -8,7 +8,7 @@ Scanned PDFs are a dead end: fine in a PDF viewer, flat the moment you want to r
 
 It's built for real libraries — 200+ books, where OCR quality matters more than speed and the output is meant to slot straight into an AI workflow.
 
-**Quick start:** `./pdfs-to-epub.sh <source_dir>` (or the GUI: `./launch-gui.sh`) — from a repo checkout, with the `surya` conda env active.
+**Quick start:** `./pdfs-to-epub.sh <source_dir>` (or the GUI: `./launch-gui.sh`) — from a repo checkout, with the `pdfs-to-epub` conda env active.
 
 **Why you'll like it:**
 
@@ -99,8 +99,8 @@ further engines: a new backend = one `SuryaBackend`-style class + one
 
 ```bash
 # 1. miniconda (https://docs.conda.io/en/latest/miniconda.html)
-conda create -y -n surya python=3.12
-conda activate surya
+conda create -y -n pdfs-to-epub python=3.12
+conda activate pdfs-to-epub
 pip install surya-ocr pypdfium2
 
 # 2. pandoc (system package)
@@ -121,7 +121,7 @@ sudo apt-get install epubcheck
 >   (`pytest`, `pytest-qt`, `ruff`, `pytest-cov`) live in the `dev` extra — install with
 >   `pip install -e '.[dev]'` (used by CI).
 > - `surya-ocr` is intentionally not in `requirements.in`: it is installed by
->   `./setup.sh` into the `surya` conda env (see below), which also brings
+>   `./setup.sh` into the `pdfs-to-epub` conda env (see below), which also brings
 >   the `surya_ocr` binary and the llama-server Metal/ROCm build.
 
 ### Package managers
@@ -175,7 +175,7 @@ then uses the host GPU. CPU-only is the default.
 ```
 
 First run (or after a fresh clone) detects the environment and fixes it
-automatically: creates the `surya` conda env if missing, then installs
+automatically: creates the `pdfs-to-epub` conda env if missing, then installs
 `PyYAML`, `pypdfium2`, `PySide6` and `surya-ocr` into it.
 
 If you don't know what you're doing, just run **`./setup.sh`** once — it

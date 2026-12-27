@@ -4,7 +4,7 @@
 # Author: Vijay Mahrra — https://github.com/vijinho — vijay@yoyo.org
 #
 # All orchestration lives in pdfs_to_epub/cli.py. This script only:
-#   - ensures the surya conda environment (shared lib: scripts/lib/env.sh,
+#   - ensures the pdfs-to-epub conda environment (shared lib: scripts/lib/env.sh,
 #     via scripts/ensure-env.sh)
 #   - calls the console script (or `python3 -m pdfs_to_epub.cli` as a fallback)
 #
@@ -26,7 +26,7 @@ if [[ -z "${SURYA_INFERENCE_BACKEND:-}" ]]; then
     fi
 fi
 
-# Prefer the all-backends conda env (surya + extras in one env)
+# Prefer the all-backends conda env (the pdfs-to-epub env)
 ALL_ENV_PY=""
 CONDA_BASE_CANDS=""
 _CONDA_BASE_FROM_CMD="$(conda info --base 2>/dev/null || true)"
@@ -44,7 +44,7 @@ if [[ -n "$ALL_ENV_PY" ]]; then
     PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" exec "$ALL_ENV_PY" -m pdfs_to_epub.cli "$@"
 fi
 
-# Ensure the environment (auto-creates/fixes the surya env if needed)
+# Ensure the environment (auto-creates/fixes the pdfs-to-epub env if needed)
 if ! ENV_PY="$(bash "$SCRIPT_DIR/scripts/ensure-env.sh")"; then
     echo "Error: environment check failed — run ./setup.sh or inspect the ensure-env output above." >&2
     exit 1

@@ -213,34 +213,34 @@ def test_tracker_wait_all_survives_wait_exception_not_timeout():
 # ─── conda.ensure_surya_env ───────────────────────────────────────────────
 
 def test_ensure_surya_env_active_env(monkeypatch):
-    """Tests ensure surya env active env."""
-    monkeypatch.setenv("CONDA_DEFAULT_ENV", "surya")
-    assert conda.ensure_surya_env("surya") is True
+    """Tests ensure pdfs-to-epub env active env."""
+    monkeypatch.setenv("CONDA_DEFAULT_ENV", "pdfs-to-epub")
+    assert conda.ensure_surya_env("pdfs-to-epub") is True
 
 
 def test_ensure_surya_env_surya_ocr_on_path(monkeypatch):
-    """Tests ensure surya env surya ocr on path."""
+    """Tests ensure pdfs-to-epub env pdfs-to-epub ocr on path."""
     monkeypatch.delenv("CONDA_DEFAULT_ENV", raising=False)
     monkeypatch.setattr(conda.shutil, "which", lambda name: "/usr/bin/surya_ocr")
-    assert conda.ensure_surya_env("surya") is True
+    assert conda.ensure_surya_env("pdfs-to-epub") is True
 
 
 def test_ensure_surya_env_delegates(monkeypatch):
-    """Tests ensure surya env delegates."""
+    """Tests ensure pdfs-to-epub env delegates."""
     monkeypatch.delenv("CONDA_DEFAULT_ENV", raising=False)
     monkeypatch.setattr(conda.shutil, "which", lambda name: None)
     calls = []
     monkeypatch.setattr(conda, "activate_conda_env", lambda env: calls.append(env) or True)
-    assert conda.ensure_surya_env("surya") is True
-    assert calls == ["surya"]
+    assert conda.ensure_surya_env("pdfs-to-epub") is True
+    assert calls == ["pdfs-to-epub"]
 
 
 def test_ensure_surya_env_reports_failure(monkeypatch):
-    """Tests ensure surya env reports failure."""
+    """Tests ensure pdfs-to-epub env reports failure."""
     monkeypatch.delenv("CONDA_DEFAULT_ENV", raising=False)
     monkeypatch.setattr(conda.shutil, "which", lambda name: None)
     monkeypatch.setattr(conda, "activate_conda_env", lambda env: False)
-    assert conda.ensure_surya_env("surya") is False
+    assert conda.ensure_surya_env("pdfs-to-epub") is False
 
 
 def test_default_window_ends_at_06_59():

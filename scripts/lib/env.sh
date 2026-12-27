@@ -12,7 +12,7 @@
 # Variables set (and used): CONDA_ENV, CONDA_SH, CONDA_BASE, ENV_PY,
 # REQUIRED_MODS (space-separated), REQUIRED_BINS.
 
-CONDA_ENV="${CONDA_ENV:-surya}"
+CONDA_ENV="${CONDA_ENV:-pdfs-to-epub}"
 REQUIRED_MODS="${REQUIRED_MODS:-yaml pypdfium2 PySide6}"
 REQUIRED_BINS="${REQUIRED_BINS:-surya_ocr pandoc}"
 

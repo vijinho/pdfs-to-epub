@@ -122,7 +122,7 @@ def activate_conda_env(env: str = CONDA_ENV) -> bool:
 
 
 def ensure_surya_env(env: str = CONDA_ENV) -> bool:
-    """Activate the surya conda env if surya_ocr is not already in PATH.
+    """Activate the pdfs-to-epub conda env if surya_ocr is not already in PATH.
 
     The shared facade both the CLI (_activate_conda) and the GUI
     (_ensure_surya_in_path) route through (D3). Returns True if
@@ -141,7 +141,7 @@ if __name__ == "__main__":
     import json
     import sys
 
-    parser = argparse.ArgumentParser(description="Conda env check for surya (shared by launchers)")
+    parser = argparse.ArgumentParser(description="Conda env check for pdfs-to-epub (shared by launchers)")
     parser.add_argument("--json", action="store_true", help="Print env status as JSON and exit")
     args = parser.parse_args()
 

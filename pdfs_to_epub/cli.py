@@ -81,12 +81,12 @@ def _version() -> str:
 
 
 def _activate_conda() -> None:
-    """Activate the surya conda env if surya_ocr is not already in PATH (surya backend only)."""
+    """Activate the pdfs-to-epub conda env if surya_ocr is not already in PATH (surya backend only)."""
     from .conda import ensure_surya_env
     from .surya_worker import surya_ocr_path
 
     if os.environ.get("CONDA_DEFAULT_ENV") == CONDA_ENV:
-        # Already inside the surya env — no activation needed.
+        # Already inside the pdfs-to-epub env — no activation needed.
         return
     if surya_ocr_path():
         # surya_ocr resolves from the current environment — nothing to do.
@@ -133,7 +133,7 @@ def _setup_report() -> dict:
         tools.append({"tool": "surya_ocr", "required": True,
                       "status": "ok" if path else "missing",
                       "path": path,
-                      "hint": "conda activate surya  (conda create -y -n surya python=3.12 && pip install surya-ocr)"})
+                      "hint": "conda activate pdfs-to-epub  (conda create -y -n pdfs-to-epub python=3.12 && pip install surya-ocr)"})
 
     _check("python3", True, "Install Python 3.10+", "python3")
     _check_surya()

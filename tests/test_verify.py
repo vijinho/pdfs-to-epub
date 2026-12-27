@@ -22,12 +22,12 @@ def fake_probes(monkeypatch):
     monkeypatch.setattr(verify, "_pkg_version",
                         lambda name: {"surya-ocr": "0.24.1", "pypdfium2": "4.30.3"}.get(name))
     monkeypatch.setattr(verify, "_which",
-                        lambda name: {"surya_ocr": "/opt/conda/envs/surya/bin/surya_ocr",
+                        lambda name: {"surya_ocr": "/opt/conda/envs/pdfs-to-epub/bin/surya_ocr",
                                       "pandoc": "/usr/bin/pandoc",
                                       "epubcheck": "/usr/local/bin/epubcheck"}.get(name))
     monkeypatch.setattr(verify, "_pandoc_version", lambda p: "3.1.11" if p else None)
     monkeypatch.setattr(verify, "_epubcheck_version", lambda p: "5.4.0" if p else None)
-    monkeypatch.setenv("CONDA_DEFAULT_ENV", "surya")
+    monkeypatch.setenv("CONDA_DEFAULT_ENV", "pdfs-to-epub")
 
     import pdfs_to_epub.hardware as hw
     monkeypatch.setattr(hw, "detect_gpu_vendor_and_name", lambda: ("nvidia", "RTX 4090"))
@@ -53,8 +53,8 @@ def _lock_data():
         "recorded_at": "2026-12-24T00:00:00+00:00",
         "platform": "linux",
         "python": {"version": sys.version.split()[0], "executable": sys.executable},
-        "conda_env": "surya",
-        "surya_ocr": {"version": "0.24.1", "surya_ocr": "/opt/conda/envs/surya/bin/surya_ocr"},
+        "conda_env": "pdfs-to-epub",
+        "surya_ocr": {"version": "0.24.1", "surya_ocr": "/opt/conda/envs/pdfs-to-epub/bin/surya_ocr"},
         "pypdfium2": {"version": "4.30.3"},
         "pandoc": {"version": "3.1.11", "path": "/usr/bin/pandoc"},
         "epubcheck": {"version": "5.4.0", "path": "/usr/local/bin/epubcheck"},
@@ -68,7 +68,7 @@ def test_write_load_roundtrip(lock_path, fake_probes):
     write_lock(lock_path, data)
     loaded = load_lock(lock_path)
     assert loaded["python"]["version"] == data["python"]["version"]
-    assert loaded["conda_env"] == "surya"
+    assert loaded["conda_env"] == "pdfs-to-epub"
     assert loaded["surya_ocr"]["version"] == "0.24.1"
     assert loaded["gpu"]["vendor"] == "nvidia"
 
@@ -182,7 +182,7 @@ def test_snapshot_writes_lock_via_cli(tmp_path, fake_probes):
     rc = main(["--snapshot", "--lock", str(lock)])
     assert rc == 0
     loaded = load_lock(lock)
-    assert loaded["conda_env"] == "surya"
+    assert loaded["conda_env"] == "pdfs-to-epub"
     assert loaded["surya_ocr"]["version"] == "0.24.1"
 
 

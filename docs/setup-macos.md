@@ -14,12 +14,12 @@ only the deltas and traps that are macOS-specific.
 
 ## What is different on macOS
 
-- **Conda env:** the working env is `~/miniconda3/envs/surya` (python 3.12) via Miniconda,
+- **Conda env:** the working env is `~/miniconda3/envs/pdfs-to-epub` (python 3.12) via Miniconda,
   NOT the legacy `pdfs-to-epub` env nor a repo `.venv`. The launchers prefer an
   `pdfs-to-epub` env when it exists and fall back to `surya`; on this machine only
   `surya` exists, so the fallback is the path taken.
 - **GUI backend:** PySide6 (not PyQt6/PySide2). GUI is `pdfs-to-epub-gui.py`.
-- **OCR engine:** `surya_ocr` binary in the env (`envs/surya/bin/surya_ocr`); the
+- **OCR engine:** `surya_ocr` binary in the env (`envs/pdfs-to-epub/bin/surya_ocr`); the
   Python module `surya_ocr` is absent. The CLI/GUI invoke the binary.
 - **pandoc:** via Homebrew (`/opt/homebrew/bin/pandoc`). **epubcheck** is optional —
   `--check` reports it missing (non-fatal).
@@ -43,7 +43,7 @@ only the deltas and traps that are macOS-specific.
   first launch fails, just retry once — surya is cold-loading.
 - **macmini (second Mac, fresh arm64) verified 2026-12-27:** Miniconda via
   `brew install --cask miniconda` → env at
-  `/opt/homebrew/Caskroom/miniconda/base/envs/surya` (NOT `~/miniconda3`). Accepting
+  `/opt/homebrew/Caskroom/miniconda/base/envs/pdfs-to-epub` (NOT `~/miniconda3`). Accepting
   the two channel Terms of Service in `~/.condarc` (`channels: conda-forge, defaults`)
   is required before env creation works. `./setup.sh` green, `--check` clean, samples
   copied in (`samples/`, gitignored), CLI conversion + GUI conversion verified.
@@ -59,7 +59,7 @@ only the deltas and traps that are macOS-specific.
   M1 Pro, macmini, and the fresh m1 MacBook Air. There is no Neural Engine path in this
   stack (llama.cpp/Metal and MLX both target the GPU, not the ANE).
 - **`requirements-minimal.txt` (untracked, Mac-local):** the minimal pin set used to
-  seed the surya env (PySide6, pypdfium2, opencv, etc.). Needed for fresh installs.
+  seed the pdfs-to-epub env (PySide6, pypdfium2, opencv, etc.). Needed for fresh installs.
   `requirements.txt` on the same Mac is corrupt (bogus `tesseract-same-as-python3`
   line + an embedded paste) — do not use it.
 
@@ -71,7 +71,7 @@ only the deltas and traps that are macOS-specific.
 4. Headless:
 
    ```bash
-   PYTHONPATH="$PWD" ~/miniconda3/envs/surya/bin/python3 -m pdfs_to_epub.cli <pdf> <output_dir>
+   PYTHONPATH="$PWD" ~/miniconda3/envs/pdfs-to-epub/bin/python3 -m pdfs_to_epub.cli <pdf> <output_dir>
    ```
 
 5. `./setup.sh` on macOS: pandoc hint says `brew install pandoc`; next-step prints
@@ -80,16 +80,16 @@ only the deltas and traps that are macOS-specific.
 ## Troubleshooting
 
 - `GUI not launching` / `Environment check failed` → `./launch-gui.sh --check`;
-  ensure the surya env's python imports `yaml, pypdfium2, PySide6` (path via
-  `conda info --base` + `envs/surya/bin/python3`).
+  ensure the pdfs-to-epub env's python imports `yaml, pypdfium2, PySide6` (path via
+  `conda info --base` + `envs/pdfs-to-epub/bin/python3`).
 - `conda activate` fails with `Run 'conda init' before 'conda activate'` → the hook
   is in `~/.bash_profile` but your terminal reads `~/.bashrc`; move the hook block
   to `~/.bashrc` (see Shell activation trap above).
-- `surya_ocr` not found → `conda info --base`, then check `envs/surya/bin/surya_ocr`
+- `surya_ocr` not found → `conda info --base`, then check `envs/pdfs-to-epub/bin/surya_ocr`
   (or it's on PATH).
 - First conversion `OCR failed (surya returned no result)` → cold surya load; retry once.
 - `conda not found — surya_ocr may be unavailable` despite `conda` on PATH → a stale bare `~/.conda` (ToS/token dir) shadowed the real conda install in `conda.py`'s home scan. Fixed by `_home_bases()` ignoring home dirs with no `conda.sh`/`envs/`. If it still occurs, verify `conda info --base` and point `conda.py` at that base.
 - EPUB failure / missing pandoc → `command -v pandoc`; `brew install pandoc`.
 - epubcheck missing → optional; ignore.
-- GUI tests fail with `fixture 'qtbot' not found` → `pip install pytest-qt` in the surya env; run with `QT_QPA_PLATFORM=offscreen`.
+- GUI tests fail with `fixture 'qtbot' not found` → `pip install pytest-qt` in the pdfs-to-epub env; run with `QT_QPA_PLATFORM=offscreen`.
 - macOS system-path refusals misbehave → macOS resolves `/etc` → `/private/etc`; `pipeline._is_system()` now resolves system roots and inbound paths per call (`e3f2e26`, `9ac66bd`). Pull.

@@ -8,7 +8,7 @@ don't need a separate `.venv` and a separate `surya` conda env — one env holds
 
 ## macOS
 
-On macOS the `surya` env is the working env (`~/miniconda3/envs/surya`, python 3.12, PySide6 GUI) — the `pdfs-to-epub` env does not exist and the `.venv` is broken (dangling symlink). The launchers fall back to `surya` automatically. macOS-specific layout, traps and verification: [setup-macos.md](setup-macos.md).
+On macOS the `surya` env is the working env (`~/miniconda3/envs/pdfs-to-epub`, python 3.12, PySide6 GUI) — the `pdfs-to-epub` env does not exist and the `.venv` is broken (dangling symlink). The launchers fall back to `surya` automatically. macOS-specific layout, traps and verification: [setup-macos.md](setup-macos.md).
 
 ## 1. Create the env
 

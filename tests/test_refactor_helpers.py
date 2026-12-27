@@ -282,5 +282,5 @@ def test_conda_module_json_output():
     )
     assert proc.returncode == 0
     payload = json.loads(proc.stdout)
-    assert payload["env"] == "surya"
+    assert payload["env"] == "pdfs-to-epub"
     assert "available" in payload and "surya_ocr" in payload

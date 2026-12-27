@@ -397,7 +397,7 @@ pdfs-to-epub [options] <source_dir> [output_dir]
 
 | Script | Role |
 |--------|------|
-| `launch-gui.sh` / `.command` / `.bat` | Activates the `surya` conda env, resolves the env's python explicitly (py launcher → env bin → `python3` fallback) and execs it; `.bat` resolves the script dir via `%~dp0` so it works from any cwd |
+| `launch-gui.sh` / `.command` / `.bat` | Activates the `pdfs-to-epub` conda env, resolves the env's python explicitly (py launcher → env bin → `python3` fallback) and execs it; `.bat` resolves the script dir via `%~dp0` so it works from any cwd |
 | `pdfs-to-epub-gui.py` | Standalone PySide6 application |
 
 Run with: `launch-gui.sh` / `launch-gui.command` / `launch-gui.bat` (or `python3 pdfs-to-epub-gui.py` directly).
@@ -575,6 +575,6 @@ Function names, timeouts and retry schedules kept out of the main sections (they
 ### Testing
 
 `pytest tests/` is green before any `pdfs_to_epub/` change commits. No automated
-test of real OCR (needs the surya env + GPU); the `integration` marker is
+test of real OCR (needs the pdfs-to-epub env + GPU); the `integration` marker is
 opt-in and populated by `test_epub_integration.py` (3 tests — sanitize→epub golden, epubcheck ERROR/FATAL gate). GUI widget tests (`tests/test_gui_widgets.py`, marker `gui`, pytest-qt) drive the real MainWindow/SettingsDialog offscreen via `qtbot` + `QTest`; widgets are found by `objectName` tagged in `pdfs-to-epub-gui.py`. Suite layout, grouping, coverage gate and
 rules: [docs/testing.md](testing.md).

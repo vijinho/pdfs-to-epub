@@ -7,7 +7,7 @@ How the test suite is laid out, how to run it, and what the gate is.
 ## Run it
 
 ```bash
-# full suite (uses the project .venv — a test-only venv, NOT the surya env; see README.md "Installation")
+# full suite (uses the project .venv — a test-only venv, NOT the pdfs-to-epub env; see README.md "Installation")
 .venv/bin/python -m pytest tests/
 
 # with the coverage gate (CI floor: 60%)
@@ -51,9 +51,9 @@ machine-local wall time for the full `pytest -q` run (GUI tests included,
 |---------|----|-----|------|-----|-------------|------|
 | ryzen | CachyOS Linux 7.4.0 | Ryzen 9 7900X (12C) | 62 GiB | Radeon RX 7900 XTX (24 GB) | llamacpp / ROCm 10.2 (libggml-hip) | `~/miniconda3/envs/pdfs-to-epub` (py 3.12) |
 | k12 | CachyOS Linux 7.4.0 | Ryzen 7 H 255 (8C) | 14 GiB | GeForce RTX 5060 Ti (16 GB) | llamacpp / CUDA (libggml-cuda) | `~/miniconda3/envs/pdfs-to-epub` (py 3.14) |
-| m1 | macOS 27.2.1 (MacBook Air 10,1) | Apple M1 (8C) | 16 GiB | Apple M1 (7-core GPU) | llamacpp / Metal | `~/miniconda3/envs/surya` (py 3.12) |
-| m1pro | macOS 27.3.0 (MacBook Pro 18,1) | Apple M1 Pro (10C) | 32 GiB | Apple M1 Pro (16-core GPU) | llamacpp / Metal | `~/miniconda3/envs/surya` (py 3.12) |
-| macmini | macOS 27.3.0 (Mac mini 18,5) | Apple M6 (12C) | 16 GiB | Apple M6 (12-core GPU) | llamacpp / Metal | `/opt/homebrew/Caskroom/miniconda/base/envs/surya` (py 3.12) |
+| m1 | macOS 27.2.1 (MacBook Air 10,1) | Apple M1 (8C) | 16 GiB | Apple M1 (7-core GPU) | llamacpp / Metal | `~/miniconda3/envs/pdfs-to-epub` (py 3.12) |
+| m1pro | macOS 27.3.0 (MacBook Pro 18,1) | Apple M1 Pro (10C) | 32 GiB | Apple M1 Pro (16-core GPU) | llamacpp / Metal | `~/miniconda3/envs/pdfs-to-epub` (py 3.12) |
+| macmini | macOS 27.3.0 (Mac mini 18,5) | Apple M6 (12C) | 16 GiB | Apple M6 (12-core GPU) | llamacpp / Metal | `/opt/homebrew/Caskroom/miniconda/base/envs/pdfs-to-epub` (py 3.12) |
 
 Notes:
 - Linux machines run `pdfs_to_epub` via a `pdfs-to-epub` conda env named for the
@@ -167,7 +167,7 @@ Current snapshot: see `pytest tests/` for the current counts (CI floor 60%; see 
 - Do not commit a `tests/` change that leaves the suite red.
 
 Real OCR is never automated. Verify conversions manually with
-`--dry-run --json` plus a small sample run; real OCR needs the surya env + a GPU.
+`--dry-run --json` plus a small sample run; real OCR needs the pdfs-to-epub env + a GPU.
 
 ## Rules for keeping tests
 
@@ -193,7 +193,7 @@ The automated suite covers the non-GUI logic (pure functions, `ConversionWorker`
 signals/progress bookkeeping, CLI) and the widget-tree wiring (pytest-qt, marker
 `gui`). What remains **not** automated — windows, dialogs, drag & drop visuals,
 real conversion end-to-end, and the real GPU OCR path — needs a human with a
-display and the surya env. Launch the GUI with:
+display and the pdfs-to-epub env. Launch the GUI with:
 
 ```bash
 ./launch-gui.sh            # Linux
@@ -201,7 +201,7 @@ display and the surya env. Launch the GUI with:
 .venv/bin/python pdfs-to-epub-gui.py
 ```
 
-Prerequisites: pandoc and the surya conda env on PATH (see README.md
+Prerequisites: pandoc and the pdfs-to-epub conda env on PATH (see README.md
 "Requirements"). Note this is distinct from the test-only `.venv` used above.
 A real OCR run needs a GPU; the rest of this checklist does not.
 

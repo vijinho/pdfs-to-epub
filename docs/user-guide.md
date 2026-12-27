@@ -97,7 +97,7 @@ surya backend does not take a `lang` flag.
 ## Troubleshooting (FAQ)
 
 **"surya_ocr not found / OCR will likely fail"**
-Activate the conda env (`conda activate surya`) or install
+Activate the conda env (`conda activate pdfs-to-epub`) or install
 `surya-ocr`. The CLI activates the env automatically if it can find it; if
 activation fails it warns and continues.
 

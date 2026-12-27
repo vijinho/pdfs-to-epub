@@ -3,7 +3,7 @@
 #
 # You don't need to know how to program to run this. It:
 #   1. Checks whether the required tools are installed (conda, pandoc).
-#   2. Creates the "surya" conda environment if it is missing.
+#   2. Creates the "pdfs-to-epub" conda environment if it is missing.
 #   3. Installs the Python packages needed (OCR, GUI, PDF reading).
 #
 # Run it once, then launch the GUI with ./launch-gui.sh.
@@ -54,15 +54,15 @@ MSG
     exit 1
 fi
 
-hr "Step 2 — creating the 'surya' environment (if missing)"
+hr "Step 2 — creating the 'pdfs-to-epub' environment (if missing)"
 env_resolve_python
 if [[ -z "$ENV_PY" ]]; then
-    echo "Environment 'surya' not found — creating it (python 3.12)…"
+    echo "Environment 'pdfs-to-epub' not found — creating it (python 3.12)…"
     # shellcheck disable=SC1090
     source "$CONDA_SH"
-    if ! conda create -y -n surya python=3.12; then
+    if ! conda create -y -n pdfs-to-epub python=3.12; then
         echo "ERROR: could not create the conda environment." >&2
-        echo "Try running this command yourself:  conda create -y -n surya python=3.12" >&2
+        echo "Try running this command yourself:  conda create -y -n pdfs-to-epub python=3.12" >&2
         exit 1
     fi
     env_resolve_python
@@ -88,7 +88,7 @@ env_check_gpu || true
 
 hr "All done!"
 if [[ "$IS_MAC" == "1" ]]; then
-    echo "Note: macOS — the working env is the conda 'surya' env (python 3.12), NOT .venv (broken)."
+    echo "Note: macOS — the working env is the conda 'pdfs-to-epub' env (python 3.12), NOT .venv (broken)."
     echo "      epubcheck is optional; only optional missing items are expected from --check."
 fi
 echo "Next:"
