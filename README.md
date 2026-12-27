@@ -124,6 +124,19 @@ sudo apt-get install epubcheck
 >   `./setup.sh` into the `surya` conda env (see below), which also brings
 >   the `surya_ocr` binary and the llama-server Metal/ROCm build.
 
+### Package managers
+
+- **macOS (all Macs): Homebrew is preferred.** Use `brew install` for `pandoc`,
+  `llama.cpp` (Metal build), `epubcheck`, and `brew install --cask miniconda` for
+  conda itself. One consistent, reproducible baseline across the Macs; avoid
+  mixing vendor installers.
+- **x86 PCs (Linux/Windows): Homebrew is equally recommended for compatibility
+  and reproducibility** — brew provides one consistent package set across
+  distros instead of per-distro `apt`/`dnf`/`pkg` divergence, and its versioned
+  bottles make a fresh machine reproducible from a single `brew bundle` list.
+  On Linux, brew works on x86_64 (`https://brew.sh`). distro package managers
+  (apt/dnf/pacman) remain supported where brew is impractical.
+
 ### Apple Silicon (macOS, `darwin-arm64`)
 
 Same steps as Linux, except:

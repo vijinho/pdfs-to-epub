@@ -2,6 +2,12 @@
 
 macOS-specific notes for pdfs-to-epub, verified on the M1 Pro MacBook Pro and a fresh arm64 macmini (2026-12-27).
 
+**Homebrew is the preferred package manager on every Mac** — `brew install` for `pandoc`,
+`llama.cpp` (Metal build), `epubcheck`, and `brew install --cask miniconda` for conda. Recommended
+for the same reason on x86 PCs (Linux/Windows): one consistent, reproducible package set instead of
+per-distro dependency divergence, and fresh machines reproducible from a single brew list.
+Distro package managers remain supported where brew is impractical.
+
 The shared environment recipe (conda env, `surya-ocr`, pandoc, packages) lives in
 [conda-env-setup.md](conda-env-setup.md) — do not duplicate it here. This doc covers
 only the deltas and traps that are macOS-specific.
