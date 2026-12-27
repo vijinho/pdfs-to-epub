@@ -152,3 +152,63 @@ env_ensure() {
             ;;
     esac
 }
+
+# GPU acceleration check (advisory). Prints a status line to stdout/stderr.
+# Returns 0 if a GPU-backed lib was found (or no GPU hardware detected with a
+# warning), non-zero only when a llama-server is present but its backend lib
+# is missing. Never installs anything — just reports and tells the user what
+# to run.
+env_check_gpu() {
+    local platform
+    platform="$(uname -s 2>/dev/null || echo unknown)"
+
+    local llama_bin
+    llama_bin="$(command -v llama-server 2>/dev/null || true)"
+
+    if [[ -z "$llama_bin" ]]; then
+        echo "WARN: llama-server not found on PATH — surya will fail. Install llama.cpp (see docs/conda-env-setup.md)." >&2
+        return 2
+    fi
+
+    # Search ggml backend libs in the usual install locations.
+    local f
+    find_lib() {
+        find /usr/lib /usr/local/lib /opt/homebrew/lib /usr/local/Cellar \
+            -maxdepth 6 -name "$1" 2>/dev/null | head -1
+    }
+
+    if [[ "$platform" == "Darwin" ]]; then
+        if f="$(find_lib 'libggml-metal.*')" && [[ -n "$f" ]]; then
+            echo "GPU:  Metal ($f)"
+            return 0
+        fi
+        echo "WARN: Metal backend not found (libggml-metal) — surya will run CPU-only." >&2
+        echo "      brew install llama.cpp  (Homebrew build is Metal-enabled)" >&2
+        return 1
+    fi
+
+    # Linux
+    if command -v nvidia-smi &>/dev/null || [[ -e /proc/driver/nvidia/version ]]; then
+        if f="$(find_lib 'libggml-cuda.*')" && [[ -n "$f" ]]; then
+            echo "GPU:  CUDA ($f)"
+            return 0
+        fi
+        echo "WARN: CUDA backend not found (libggml-cuda) — surya will run CPU-only." >&2
+        echo "      install the distro ggml-cuda + llama-cpp (e.g. pacman -S ggml-cuda llama-cpp)" >&2
+        return 1
+    fi
+
+    if [[ -e /dev/kfd ]] || command -v amd-smi &>/dev/null || [[ -e /sys/class/drm/card0 ]]; then
+        if f="$(find_lib 'libggml-hip.*')" && [[ -n "$f" ]]; then
+            echo "GPU:  ROCm/HIP ($f)"
+            return 0
+        fi
+        echo "WARN: ROCm/HIP backend not found (libggml-hip) — surya will run CPU-only." >&2
+        echo "      pacman -S ggml-hip llama-cpp   (fixes the missing libs AND any stale" >&2
+        echo "      broken /usr/local/bin/llama-server shadowing the system one)" >&2
+        return 1
+    fi
+
+    echo "WARN: no NVIDIA or AMD GPU detected — surya will run CPU-only." >&2
+    return 1
+}

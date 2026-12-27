@@ -83,6 +83,9 @@ if ! env_missing; then
     exit 1
 fi
 
+hr "Step 4b — checking GPU acceleration"
+env_check_gpu || true
+
 hr "All done!"
 if [[ "$IS_MAC" == "1" ]]; then
     echo "Note: macOS — the working env is the conda 'surya' env (python 3.12), NOT .venv (broken)."
