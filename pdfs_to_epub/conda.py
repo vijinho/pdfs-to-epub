@@ -27,7 +27,17 @@ _CONDA_HOMES = (
 def _home_bases() -> list[Path]:
     """Existing home-layout conda installs (miniconda/anaconda/miniforge/mambaforge/.conda)."""
     home = Path.home()
-    return [home / name for name in _CONDA_HOMES if (home / name).exists()]
+    bases = []
+    for name in _CONDA_HOMES:
+        base = home / name
+        # A home-layout dir that is not a real conda install (e.g. a bare ~/.conda
+        # holding only conda ToS/auth tokens, no conda.sh or envs/) must not shadow
+        # the actual install.
+        if not base.is_dir():
+            continue
+        if (base / "etc" / "profile.d" / "conda.sh").exists() or (base / "envs").is_dir():
+            bases.append(base)
+    return bases
 
 
 def _conda_base() -> Path | None:
