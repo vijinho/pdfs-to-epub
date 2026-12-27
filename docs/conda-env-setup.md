@@ -60,6 +60,39 @@ or explicitly:
 conda run -n pdfs-to-epub python -m pdfs_to_epub.cli /path/to/pdfs
 ```
 
+## GPU acceleration (llamacpp backend)
+
+surya drives `llama-server`; whether it uses the GPU is decided by the ggml
+backend lib that ships with the llama.cpp build — not by surya, and not by
+the conda env. Verified working combos:
+
+- **macOS (Apple Silicon):** Homebrew llama.cpp — loads `libggml-metal.so`
+  (Metal, no Neural Engine path in this stack). `brew install llama.cpp`.
+- **NVIDIA (Linux):** `ggml-cuda` + `llama-cpp` (e.g. pacman/apt).
+- **AMD ROCm (Linux):** `ggml-hip` + `llama-cpp`.
+
+`./setup.sh` prints an advisory GPU line per host (`GPU: ROCm/HIP (<path>)`);
+it never hard-fails on GPU state. To check manually:
+
+```bash
+source scripts/lib/env.sh && env_check_gpu
+```
+
+If it reports "CPU-only" / only `libggml-cpu-*` libs, the fix is the distro
+package (or brew on macOS), plus:
+
+- remove any broken hand-installed binary that shadows the system one
+  (e.g. `/usr/local/bin/llama-server` — delete it once the distro package is
+  installed; `which llama-server` must resolve to the system binary),
+- kill any stale `llama-server` (`pkill -f '/usr/bin/llama-server'` or
+  `pkill -f '/usr/local/bin/llama-server'`) — a running server keeps the old
+  CPU libs loaded and serves later requests from the stale backend.
+
+Runtime symptoms of a CPU fallback: `maps` show only `libggml-cpu-*`, GPU
+memory stays at baseline, and tok/s is 5-10x slower. Runtime symptoms of a
+broken launch: `llama-server --version` fails with `libllama-server-impl.so:
+cannot open shared object file` — that is the missing distro package.
+
 ## Troubleshooting — inference backend setups
 
 The OCR backend is chosen at runtime by surya. Failures fall into a few buckets:
