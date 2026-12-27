@@ -23,6 +23,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ### Added
 - `progress.resolve_resume()` — single resume-time deliverable-check owner (done_skip/rebuild) consumed by the CLI; `hardware.parallel_default()` — single hardware-derived worker-count entry point used by ocr/settings/pipeline; `epub_jobs.launch_epub_job()` — shared skip-on-exists EPUB spawn now used by the CLI (incl. retry path) and the GUI.
+- CLI `--list-backends` (list registered backends + availability + default; `--json` for machines) and `--ocr-backend NAME` (override the backend for a single run) — re-added for scriptability; both are read-only/selection knobs, not registry changes.
+- Unlimited OCR backend (`unlimited_ocr`): Baidu's `baidu/Unlimited-OCR` in the OCR stage — multi-page documents parsed in one `infer_multi` request (cross-page context), single pages via `infer`, per-page fallback when the model lacks `infer_multi`; GPU-only (torch + transformers, bf16), model cached per process, `UNLIMITED_OCR_MODEL` env var selects the model (e.g. `baidu/Unlimited-OCR-2`); serial inference (no `--parallel`). Registered in `ocr.py` defaults; shows up in the GUI backend dropdown and settings validation; 9 contract tests in tests/test_unlimited_ocr.py.
 
 ### Fixed
 - `verify.py`: dict-extractor `_tool_version` shadowed by the path-based one — `probe_environment()` crashed (TypeError) and `--snapshot`/`--verify` broke; renamed to `_extract_version`.
@@ -37,13 +39,6 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ### Removed
 - `tests/test_stubs.py` — 23 vacuous skip-stubs; real coverage lives in test_hardware/test_epub/test_metadata/test_cli_integration.
-
-
-### Added
-- CLI `--list-backends` (list registered backends + availability + default; `--json` for machines) and `--ocr-backend NAME` (override the backend for a single run) — re-added for scriptability; both are read-only/selection knobs, not registry changes.
-- Unlimited OCR backend (`unlimited_ocr`): Baidu's `baidu/Unlimited-OCR` in the OCR stage — multi-page documents parsed in one `infer_multi` request (cross-page context), single pages via `infer`, per-page fallback when the model lacks `infer_multi`; GPU-only (torch + transformers, bf16), model cached per process, `UNLIMITED_OCR_MODEL` env var selects the model (e.g. `baidu/Unlimited-OCR-2`); serial inference (no `--parallel`). Registered in `ocr.py` defaults; shows up in the GUI backend dropdown and settings validation; 9 contract tests in tests/test_unlimited_ocr.py.
-
-### Removed
 - `scripts/gui-smoke.sh` dropped — superseded by the pytest-qt widget tests (`tests/test_gui_widgets.py`). CI's GUI smoke step and all doc references removed.
 - B7/B8 roadmap items shipped: GUI polish (closeEvent kill) + launcher unify (item 6) and requirements.in/dev-extra alignment (item 7) — cross-ref BUGS.md.
 - B8: `launch-gui.command` is now a thin wrapper over `launch-gui.sh` — identical flag semantics and environment resolution.
