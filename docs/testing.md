@@ -119,11 +119,11 @@ warning. Skips nothing; never starts OCR or pandoc.
 
 **Script tests** — `test_setup_scripts.py` (11) + `test_setup_scripts_isolated.py` (12) exercise `setup.sh` / `launch-gui.sh` / `pdfs-to-epub.sh` / `scripts/ensure-env.sh` / `scripts/lib/env.sh` via subprocess (never creates envs, never installs).
 
-**Not a layer — skip-stubs** — `test_stubs.py`: 23 tests that document *why* the GPU/conda/
-subprocess-bound code paths are not unit-testable. Each stub is `pytest.skip("<reason>")`
-(never a bare pass) and names the reason. These are counted as skipped, not passed.
+**Vacuous skip-stubs** — `test_stubs.py` was removed (Step 4 cleanup): its 23 `pytest.skip`
+stubs tested nothing and were replaced by real coverage in `test_hardware.py`, `test_epub.py`,
+`test_metadata.py`, `test_cli_integration.py` and the integration-gated golden test.
 
-Current snapshot: see `pytest tests/` for the current counts (coverage ~66%, floor 50% — CI gate). Drift expected; the floor, not this number, is the contract.
+Current snapshot: see `pytest tests/` for the current counts (CI floor 60%; see `.github/workflows/ci.yml`). Drift expected; the floor, not this number, is the contract.
 
 ## Rules (AGENTS.md "Tests")
 

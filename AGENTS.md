@@ -62,7 +62,7 @@ Full layout, commands, grouping, coverage gate and keep/remove rules:
 - **The gate** (`## The gate`) — pre-commit bar: `ruff check .` + full suite. CI: same +
   coverage floor (~69% actual / 50% floor). Suite red = never commit.
 - **How the tests are grouped** (`## How the tests are grouped`) — pure-logic →
-  end-to-end → integration → skip-stubs. Reuse helpers from `tests/helpers.py`
+  end-to-end → integration. Reuse helpers from `tests/helpers.py`
   (`touch_pdf`, `layout`, `write_md`, `settings_file`, `fake_hw`, `fake_backend`,
   `no_conda`/`no_epubs`/`no_gui_epubs`, `load_gui_module()` + `qapp()`).
 - **Rules for keeping tests** (`## Rules for keeping tests`) — a test stays only if it

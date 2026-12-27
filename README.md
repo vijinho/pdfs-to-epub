@@ -261,7 +261,7 @@ pdfs-to-epub --parallel 4 --dpi 120 /path/to/pdfs
 .venv/bin/python -m pytest -m gui    # pytest-qt widget tests (marker gui)
 ```
 
-Full guide — what the suite covers, the layers (pure-logic real tests / end-to-end with OCR monkeypatched / pytest-qt GUI widget tests / integration-gated golden / skip-stubs), the coverage gate, and the rules: [docs/testing.md](docs/testing.md).
+Full guide — what the suite covers, the layers (pure-logic real tests / end-to-end with OCR monkeypatched / pytest-qt GUI widget tests / integration-gated golden), the coverage gate, and the rules: [docs/testing.md](docs/testing.md).
 
 ## Running multiple instances
 

@@ -302,7 +302,7 @@ GUI (always namespaced by source parent): `<output_dir>/<rel>/<base>/<base>.md` 
 The CLI is a Python console script (`pdfs-to-epub`). It owns only:
 - **conda activation** (delegates to `conda.ensure_surya_env()`)
 - **window-pausing** (`_wait_for_window` — uses `window_hours.in_window()` / `seconds_until_open()`, then sleeps via `_interruptible_sleep`)
-- **background EPUB jobs** (`_make_epub_bg` → `epub_jobs.make_epub_job()`, `EpubJobTracker` waits them at the end)
+- **background EPUB jobs** (`_make_epub_bg` → `epub_jobs.launch_epub_job()`, `EpubJobTracker` waits them at the end)
 
 The window math, the job spawn/tracker, and the activation facade are shared
 modules (CLI and GUI both delegate — orchestration-only extraction, D3):
@@ -357,7 +357,7 @@ after the loop:
   print summary (or --json: emit JSON summary to stdout, human output suppressed; warnings stay on stderr)
 ```
 
-**Background EPUB jobs** (both CLI and GUI): each PDF that converted launches `python3 -m pdfs_to_epub.epub <md> --output <epub>` as a subprocess (with `--strict-epub` when the strict setting/flag is on) via the shared `epub_jobs.make_epub_job()` spawn. The worker waits for the jobs after the loop via `epub_jobs.EpubJobTracker.wait_all()` (tolerating failures; one shared deadline across the whole batch — poll-based, so a finished job returns immediately without waiting on a hung sibling; the CLI kills timed-out jobs; the GUI falls back to `kill_all()` on cancel, killing outstanding jobs immediately instead of blocking on them) and logs each `[EPUB ✓]` / `[EPUB ✗]`.
+**Background EPUB jobs** (both CLI and GUI): each PDF that converted launches `python3 -m pdfs_to_epub.epub <md> --output <epub>` as a subprocess (with `--strict-epub` when the strict setting/flag is on) via the shared `epub_jobs.launch_epub_job()` spawn (which skips the launch when the EPUB already exists non-empty). The worker waits for the jobs after the loop via `epub_jobs.EpubJobTracker.wait_all()` (tolerating failures; one shared deadline across the whole batch — poll-based, so a finished job returns immediately without waiting on a hung sibling; the CLI kills timed-out jobs; the GUI falls back to `kill_all()` on cancel, killing outstanding jobs immediately instead of blocking on them) and logs each `[EPUB ✓]` / `[EPUB ✗]`.
 
 **Command-line interface:**
 
@@ -464,7 +464,7 @@ for each PDF (indexed):
     if result is not none:
       converted count += 1
       inject PDF metadata
-      build the EPUB  # shared epub_jobs.make_epub_job() (python3 -m pdfs_to_epub.epub),
+      build the EPUB  # shared epub_jobs.launch_epub_job() (python3 -m pdfs_to_epub.epub),
                       # waited for after the loop via EpubJobTracker, like the CLI
       # status "done" is NOT set yet — it is set after the loop, rc-aware
     else:
@@ -570,7 +570,7 @@ Function names, timeouts and retry schedules kept out of the main sections (they
 - **Locking / atomic writes:** `_locked_progress` / `_atomic_save` (`progress.py`) — exclusive `flock` on `.progress.lock`, tmp-file + rename.
 - **Timeouts:** conda `conda info --base` probes and activation attempt bounded (30 s / 60 s); OCR backend subprocess bounded (1 h — `killpg` + drain before `wait`); background EPUB jobs share one 3 h deadline (`EpubJobTracker.wait_all()`).
 - **Retry schedule:** pandoc transient failures — 3 attempts, exponential backoff 5 s → 10 s → 20 s; deterministic failures (pandoc missing, invalid input, usage error) are never retried.
-- **Shared helpers:** `md_path_for` / `epub_path_for` (layout), `eta_seconds` / `format_eta` (ETA), `window_hours.in_window()` / `seconds_until_open()` / `settings_bounds()`, `epub_jobs.make_epub_job()` / `EpubJobTracker`, `pipeline.find_pdfs` / `common_ancestor`, `json_utils.load_json` / `save_json` / `emit_json`, `surya_worker.run_surya_single`.
+- **Shared helpers:** `md_path_for` / `epub_path_for` (layout), `eta_seconds` / `format_eta` (ETA), `window_hours.in_window()` / `seconds_until_open()` / `settings_bounds()`, `epub_jobs.launch_epub_job()` / `EpubJobTracker`, `pipeline.find_pdfs` / `common_ancestor`, `progress.resolve_resume()`, `json_utils.load_json` / `save_json` / `emit_json`, `surya_worker.run_surya_single`.
 
 ### Testing
 

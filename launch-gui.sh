@@ -4,6 +4,8 @@
 # Auto-detects the environment and fixes what it can (creates the conda
 # env, installs python deps). Flags: --check (only report), --no-install
 # (report only, never install), --no-auto (same as --no-install for the GUI).
+# At most one enforce flag may be passed; unknown flags are rejected
+# (exit 2). Everything after "--" is forwarded to the GUI.
 #
 # Usage:
 #   ./launch-gui.sh [--check | --no-install] [-- <gui args>]

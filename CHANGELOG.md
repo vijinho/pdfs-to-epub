@@ -22,6 +22,24 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- `progress.resolve_resume()` — single resume-time deliverable-check owner (done_skip/rebuild) consumed by the CLI; `hardware.parallel_default()` — single hardware-derived worker-count entry point used by ocr/settings/pipeline; `epub_jobs.launch_epub_job()` — shared skip-on-exists EPUB spawn now used by the CLI (incl. retry path) and the GUI.
+
+### Fixed
+- `verify.py`: dict-extractor `_tool_version` shadowed by the path-based one — `probe_environment()` crashed (TypeError) and `--snapshot`/`--verify` broke; renamed to `_extract_version`.
+- `cli.py`: `--json` output corrupted by `_wait_for_window` raw prints; `--window` pagination now silenced with `--json`.
+- `pipeline.py`: `--pdf` single-file path dropped `ram_mb` from `auto_parallel` — low-RAM scaling was silently skipped; now passes `detect_ram_mb()`.
+- `setup.sh`: pandoc now a hard requirement (fail fast with a clear message) instead of an advisory note that failed the Step-4 check anyway.
+- `launch-gui.sh`: unknown flags rejected (exit 2) and at most one enforce flag allowed (was silently forwarding to the GUI / relying on last-wins MODE overwrite).
+- `pdfs-to-epub.sh`: explicit error + exit 1 when ensure-env fails (was a silent exit under `set -e`).
+- `scripts/release.sh`: guard for missing `.venv` tools (ruff/python) with a readable message.
+- `.github/workflows/release.yml`: coverage floor aligned with CI (50 → 60).
+- `tests/helpers.py`: `fake_backend.run` now records `page_range` in the call tuple; `tests/test_pages.py`: removed vacuous `assert True`.
+
+### Removed
+- `tests/test_stubs.py` — 23 vacuous skip-stubs; real coverage lives in test_hardware/test_epub/test_metadata/test_cli_integration.
+
+
+### Added
 - CLI `--list-backends` (list registered backends + availability + default; `--json` for machines) and `--ocr-backend NAME` (override the backend for a single run) — re-added for scriptability; both are read-only/selection knobs, not registry changes.
 - Unlimited OCR backend (`unlimited_ocr`): Baidu's `baidu/Unlimited-OCR` in the OCR stage — multi-page documents parsed in one `infer_multi` request (cross-page context), single pages via `infer`, per-page fallback when the model lacks `infer_multi`; GPU-only (torch + transformers, bf16), model cached per process, `UNLIMITED_OCR_MODEL` env var selects the model (e.g. `baidu/Unlimited-OCR-2`); serial inference (no `--parallel`). Registered in `ocr.py` defaults; shows up in the GUI backend dropdown and settings validation; 9 contract tests in tests/test_unlimited_ocr.py.
 
