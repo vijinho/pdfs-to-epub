@@ -149,6 +149,9 @@ def load_gui_module():
     """Load pdfs-to-epub-gui.py as a module (no Qt import at module level)."""
     # spec_from_file_location loads the GUI script without importing it as a
     # package module — it must not execute Qt-bound top-level code at import time.
+    root = str(_GUI_PATH.parent)
+    if root not in sys.path:
+        sys.path.insert(0, root)
     spec = importlib.util.spec_from_file_location("pdfs_to_epub_gui", _GUI_PATH)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)  # Execute the module body; Qt stays lazy inside methods.
