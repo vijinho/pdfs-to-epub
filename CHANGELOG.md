@@ -22,6 +22,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- `docs/security.md` — security audit rules (validation/escaping, secrets, file-system, deps, logging, subprocess, OCR content); referenced from AGENTS.md and README.md.
 - `.progress.json` `epub_done` key — source of truth for EPUB build outcomes (key present = built, absent = legacy fallback); CLI and GUI record it, `resolve_resume` skips on it (absent = fall back to md+epub existence).
 - `preserve_folders` setting (default True = preserved source-layout) wired through `paths.py`/`pipeline.py` (CLI + GUI): False = flat `<output>/<stem>/<stem>.md` layout. GUI "Preserve folder structure" checkbox; flat-layout GUI test.
 - `epub_jobs.wait_with_progress()` — shared EPUB wait loop (on_done callback, `kill_on_cancel` for the GUI Cancel path); CLI and GUI both use it.

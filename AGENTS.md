@@ -15,6 +15,10 @@ changes.
 - Never touch `sys.platform` in call sites — import from `pdfs_to_epub.platform`.
 - Never read, print, or commit secrets, `.env*`, credentials, or tokens.
 
+## Security
+
+Follow [docs/security.md](docs/security.md) during any audit, review, or code change. It covers input validation/escaping, secrets handling, file-system safety, dependency hygiene, logging, subprocess safety, and OCR-content handling. Do not bypass it; fix the root cause instead.
+
 ## Git workflow
 
 **Pushing:** commits stay local until the user asks. When asked, push to `origin` (`main`) — the remote is `git@github.com:vijinho/pdfs-to-epub.git`; use `git push` for the branch (or `gh` for GitHub-side inspection and PRs). See Boundaries.
