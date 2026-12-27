@@ -42,7 +42,16 @@ only the deltas and traps that are macOS-specific.
   is required before env creation works. `./setup.sh` green, `--check` clean, samples
   copied in (`samples/`, gitignored), CLI conversion + GUI conversion verified.
   Note the brew-cask layout is only reachable via `conda info --base` — the launchers
-  resolve it that way (see `launch-gui.sh`).
+  resolve it that way (see `launch-gui.sh`). 2026-12-27 fix: a bare `~/.conda` dir
+  (created by the channel ToS-accept flow, holding only `tos/` + `aau_token`, no
+  `conda.sh`/`envs/`) used to shadow the real install in `conda.py`'s home scan,
+  producing "conda not found" even though `conda info --base` worked.
+  `_home_bases()` now only returns dirs containing `etc/profile.d/conda.sh` or `envs/`.
+- **GPU:** OCR runs on the Apple GPU via Metal. surya_ocr (llamacpp backend) spawns
+  llama-server with -ngl 99; the Homebrew llama.cpp/ggml builds are Metal-enabled.
+  Observed ~30 tok/s (m1) and ~71-77 tok/s (m1pro, 4 slots). Verified 2026-12-27 on the
+  M1 Pro, macmini, and the fresh m1 MacBook Air. There is no Neural Engine path in this
+  stack (llama.cpp/Metal and MLX both target the GPU, not the ANE).
 - **`requirements-minimal.txt` (untracked, Mac-local):** the minimal pin set used to
   seed the surya env (PySide6, pypdfium2, opencv, etc.). Needed for fresh installs.
   `requirements.txt` on the same Mac is corrupt (bogus `tesseract-same-as-python3`
@@ -73,5 +82,6 @@ only the deltas and traps that are macOS-specific.
 - `surya_ocr` not found → `conda info --base`, then check `envs/surya/bin/surya_ocr`
   (or it's on PATH).
 - First conversion `OCR failed (surya returned no result)` → cold surya load; retry once.
+- `conda not found — surya_ocr may be unavailable` despite `conda` on PATH → a stale bare `~/.conda` (ToS/token dir) shadowed the real conda install in `conda.py`'s home scan. Fixed by `_home_bases()` ignoring home dirs with no `conda.sh`/`envs/`. If it still occurs, verify `conda info --base` and point `conda.py` at that base.
 - EPUB failure / missing pandoc → `command -v pandoc`; `brew install pandoc`.
 - epubcheck missing → optional; ignore.
