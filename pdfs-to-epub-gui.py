@@ -60,7 +60,6 @@ from gui import (
     resolve_font,
     theme_colors,
 )
-
 from pdfs_to_epub.constants import CONDA_ENV
 from pdfs_to_epub.settings import load_settings
 
