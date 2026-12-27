@@ -188,6 +188,15 @@ def _window_bounds(args_window: str, settings: dict) -> tuple[str, int, int | No
     return args_window, WINDOWS[args_window], None
 
 
+_JSON_MODE = False  # toggled by main() so module-level printers silence with --json
+
+
+def _emit(*a, **kw) -> None:
+    """Print human-readable output, silenced when --json is active."""
+    if not _JSON_MODE:
+        print(*a, **kw)
+
+
 def _wait_for_window(window_end_hour: int, dry_run: bool, count: int, total: int, skipped: int,
                      start_hour: int | None = None) -> None:
     """Sleep until the processing window opens if the current time is outside it."""
@@ -203,12 +212,12 @@ def _wait_for_window(window_end_hour: int, dry_run: bool, count: int, total: int
     if wait_secs is None:  # unreachable in practice — guard, keep never-None
         return
     remaining = total - count - skipped
-    print(f"  [PAUSE] Converted {count} file(s) this window.")
-    print(f"          {remaining} PDF(s) remaining in queue.")
+    _emit(f"  [PAUSE] Converted {count} file(s) this window.")
+    _emit(f"          {remaining} PDF(s) remaining in queue.")
     if start_hour is None:
-        print(f"          Outside processing window (00:00–{window_end_hour:02d}:00). Sleeping {wait_secs // 3600}h {(wait_secs % 3600) // 60}m…")
+        _emit(f"          Outside processing window (00:00–{window_end_hour:02d}:00). Sleeping {wait_secs // 3600}h {(wait_secs % 3600) // 60}m…")
     else:
-        print(f"          Outside processing window ({start_hour:02d}:00–{window_end_hour:02d}:00). Sleeping {wait_secs // 3600}h {(wait_secs % 3600) // 60}m…")
+        _emit(f"          Outside processing window ({start_hour:02d}:00–{window_end_hour:02d}:00). Sleeping {wait_secs // 3600}h {(wait_secs % 3600) // 60}m…")
     _interruptible_sleep(wait_secs)
 
 
@@ -446,6 +455,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     # When --json, suppress human-readable output (warnings still go to stderr)
+    global _JSON_MODE
+    _JSON_MODE = args.json
+
     def _print(*a, **kw):
         """Printer silenced when --json is requested (warnings keep going to stderr)."""
         if not args.json:

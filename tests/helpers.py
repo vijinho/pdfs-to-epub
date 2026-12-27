@@ -90,7 +90,7 @@ def fake_backend(record=None, out_lines="# OCR\n"):
             if record is not None:
                 record.append("ocr")
             # Log the full invocation signature so tests can assert on each argument.
-            self.calls.append((Path(pdf_path), parallel, dpi, cpu_cores, keep_alive))
+            self.calls.append((Path(pdf_path), parallel, dpi, cpu_cores, keep_alive, page_range))
             # Write the Markdown in the pipeline's expected shape, keyed off the PDF stem.
             md = Path(output_dir) / Path(pdf_path).stem / f"{Path(pdf_path).stem}.md"
             md.parent.mkdir(parents=True, exist_ok=True)

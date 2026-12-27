@@ -139,7 +139,7 @@ def _get_tool(data: dict, key: str) -> dict:
     return value if isinstance(value, dict) else ({"value": value} if value is not None else {})
 
 
-def _tool_version(tool: dict) -> str | None:
+def _extract_version(tool: dict) -> str | None:
     """Extract the version string from a tool dict."""
     for key in ("version", "value"):
         if tool.get(key):

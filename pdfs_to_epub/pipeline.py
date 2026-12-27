@@ -743,7 +743,7 @@ def cli_main(argv: list[str] | None = None) -> int:
             return 2
         # Auto-detect cores/parallelism when not given (0 means auto).
         cpu_cores = args.cpu_cores or detect_cpu_cores()
-        parallel = args.parallel or auto_parallel(detect_vram_mb(), cpu_cores)
+        parallel = args.parallel or auto_parallel(detect_vram_mb(), cpu_cores, detect_ram_mb())
         try:
             result = process_pdf(
                 pdf, source, output,

@@ -91,6 +91,9 @@ if [[ "$DRY_RUN" == 1 ]]; then
 fi
 
 # ── gates: ruff + tests on the clean tree, before any mutation ──────────
+for tool in .venv/bin/ruff .venv/bin/python; do
+    [[ -x "$tool" ]] || { echo "Error: $tool not found — create the project .venv first (see README)." >&2; exit 1; }
+done
 echo "== gate: ruff =="
 .venv/bin/ruff check .
 echo "== gate: pytest =="

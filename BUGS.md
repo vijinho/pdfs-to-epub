@@ -15,32 +15,16 @@ Tracked in git — working state here; the durable record of fixes is `CHANGELOG
 ## Workflow
 
 ### Scope & Ground Rules
-- **One bug at a time.** Do not start work on a second bug until the current one is fully fixed, tested, and committed.
-- **Exception:** If a second bug is *directly related* (same root cause, same file, or a regression introduced by the same change), it may be fixed in the same pass — but only after stating the relationship explicitly.
-
+- **One bug at a time.** Finish and commit before starting the next.
+- **Exception:** Directly related bugs (same root cause, same file/pass) may share a pass, stated explicitly.
 ### Per-Bug Cycle
-Work through each bug in this exact order:
-
-1. **Understand** — Read the bug report. Confirm you can reproduce it. If you cannot, stop and ask the user for clarification.
-2. **Decide** — Propose ranked options to the user, ask for a choice, record the Decision line in the entry.
-3. **Fix** — Make the minimal change that resolves the bug. Do not refactor unrelated code in the same edit.
-4. **Check for new bugs** — Review the changed code for side effects, regressions, or newly introduced issues. If you find one, note it (do not fix it yet unless it's the related-bug exception above).
-5. **Test** — Run the relevant test suite. Confirm the original bug is gone and no existing tests fail.
-6. **Commit** — Only after steps 1–5 are complete, commit the fix with a message that names the bug (e.g., `fix(auth): resolve null-pointer in token refresh`).
+Understand → Decide → Fix → Check for new bugs → Test → Commit.
 
 ### User Interaction
-- **Prompt early.** The moment you hit a decision point that requires user input (ambiguous spec, multiple valid fixes, missing reproduction steps, permission to proceed, etc.), **stop and ask immediately** with a numbered list of concrete options.
-- Do not guess, do not proceed silently, and do not batch multiple questions together. One decision point per prompt.
+Prompt early on ambiguous specs, missing repro steps, or permission needed.
 
 ### Completion
-A bug is **done** when:
-- The fix is committed.
-- All relevant tests pass.
-- Any newly discovered bugs are logged (not fixed, unless the related-bug exception applies).
-
-## Separation from `docs/roadmap.md`
-
-BUGS.md = confirmed defects (severity sections, B-numbers); roadmap.md = improvements with no confirmed defect (theme sections). A roadmap item that fixes an existing bug cross-references the B-number and never re-lists the defect.
+Fix committed; relevant tests pass; new bugs logged.
 
 ---
 
@@ -50,17 +34,30 @@ BUGS.md = confirmed defects (severity sections, B-numbers); roadmap.md = improve
 
 ## B. High
 
-
+- [x] B1 (4/10). `verify.py` double definition of `_tool_version` — second definition shadows the first, so `_pandoc_version`/`_epubcheck_version` call it with 2 args → TypeError. `probe_environment()` crashes; `--snapshot` fails (caught → exit 2), `--verify`/`--verify-restore` crash uncaught. Repro: `python -c "from pdfs_to_epub.verify import probe_environment; print(probe_environment())"`. Expected vs actual: dict / TypeError. Decision (2026-12-27): rename the dict-extractor to `_extract_version`.
 
 ## C. Medium
 
-
+- [x] B2 (3/10). `cli.py` — `_wait_for_window` prints via raw `print()`, bypassing the `--json` silencing shim → stdout gets non-JSON noise with `--json --window`. Decision (2026-12-27): thread the `_print` shim through.
+- [x] B3 (2/10). `setup.sh` vs `scripts/lib/env.sh` — pandoc treated as advisory NOTE in Step 1 but required by `env_missing` (Step 4 fails setup on pandoc-less machines). Decision (2026-12-27): make pandoc required; fail Step 1 fast with a clear message.
+- [x] B4 (2/10). `.github/workflows/release.yml` coverage floor 50 vs CI's 60 — release gate weaker than CI. Decision (2026-12-27): align release.yml to 60.
+- [x] B5 (3/10). `tests/helpers.py` — `fake_backend.run` swallows `page_range` kwarg, so page-range behavior is untestable through the fake. Decision (2026-12-27): record `page_range` in the recorded call.
 
 ## D. Low
 
+- [x] B6 (2/10). `launch-gui.sh` silently forwards unknown flags to the GUI instead of rejecting (exit 2, like ensure-env.sh). Decision (2026-12-27): default case rejects unknown flags.
+- [x] B7 (2/10). `launch-gui.sh` enforce-flag loop execs ensure-env with ALL enforce args in one go; `--check --no-install` relies on last-wins MODE overwrite. Decision (2026-12-27): validate at most one enforce flag.
+- [x] B8 (1/10). `pdfs-to-epub.sh` — `ENV_PY="$(bash ensure-env.sh)"` under `set -e` exits silently on ensure-env failure. Decision (2026-12-27): explicit error message + exit 1.
+- [x] B9 (1/10). `scripts/release.sh` assumes `.venv/bin/ruff`/`.venv/bin/python` exist — bare error on fresh checkout. Decision (2026-12-27): guard with a readable message.
+- [x] B10 (2/10). `pipeline.py:746` — `auto_parallel(detect_vram_mb(), cpu_cores)` omits `ram_mb`, silently skipping low-RAM scaling on CPU-only boxes. Decision (2026-12-27): pass `detect_ram_mb()`.
+- [x] B11 (1/10). `tests/test_pages.py:78` — vacuous `assert True` after a no-op `_remap_page_numbers`. Decision (2026-12-27): assert the payload is unchanged.
 
 ## E. Not bugs (by design / out of scope)
 
+- `epub_jobs.py` `wait_all` with `kill_on_timeout=False` (GUI) leaves a timed-out job running — intentional (documented in the docstring): the GUI intentionally does not kill background EPUB builds. Reaping is best-effort.
+- `cli.py` `live_window = window_count + len(_handle_jobs)` — `_handle_jobs` is appended-only, but it is drained only in the post-loop drain phase, so during the loop it equals exactly "dispatched but unhandled"; the window math uses it only for the printed count. Display-only; not a logic defect.
+- `cli.py` EPUB-rebuild branch marks `key` done before the background EPUB job outcome is known — consistent with the converted path (which sets `done` at _handle time); `done` tracks OCR/metadata, EPUB generation is tracked separately. Design choice; changing would alter progress semantics (needs a spec decision).
+
 ## F. Documentation inconsistencies (docs vs code)
 
-
+(empty)

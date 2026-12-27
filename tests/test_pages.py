@@ -74,5 +74,6 @@ def test_remap_page_numbers_noncontiguous_range():
 def test_remap_page_numbers_tolerates_missing_results():
     """Missing/empty results payload is a no-op, not a crash."""
     from pdfs_to_epub.surya_worker import _remap_page_numbers
-    _remap_page_numbers({"other": [{"page": 1}]}, "book", [1, 2])
-    assert True
+    payload = {"other": [{"page": 1}]}
+    _remap_page_numbers(payload, "book", [1, 2])
+    assert payload == {"other": [{"page": 1}]}

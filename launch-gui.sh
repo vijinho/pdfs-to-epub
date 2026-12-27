@@ -19,23 +19,22 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --check|--no-install|--no-auto) ENFORCE_ARGS+=("$1"); shift ;;
         --) shift; GUI_ARGS=("$@"); break ;;
+        -*) echo "Error: unknown flag: $1" >&2; echo "Usage: $0 [--check|--no-install] [-- <gui args>]" >&2; exit 2 ;;
         *) GUI_ARGS=("$@"); break ;;
     esac
 done
 
-if [[ "${#ENFORCE_ARGS[@]}" -gt 0 ]]; then
-    case " ${ENFORCE_ARGS[*]} " in
-        *--no-auto*) ENFORCE_ARGS=("${ENFORCE_ARGS[@]/--no-auto/--no-install}") ;;
-    esac
+if [[ "${#ENFORCE_ARGS[@]}" -gt 1 ]]; then
+    echo "Error: pass at most one enforce flag (--check | --no-install | --no-auto), got: ${ENFORCE_ARGS[*]}" >&2
+    exit 2
 fi
 
-for a in "${ENFORCE_ARGS[@]}"; do
-    case "$a" in
-        --check|--no-install|--no-auto)
-            exec bash "$SCRIPT_DIR/scripts/ensure-env.sh" "${ENFORCE_ARGS[@]}"
-            ;;
+if [[ "${#ENFORCE_ARGS[@]}" -gt 0 ]]; then
+    case "${ENFORCE_ARGS[0]}" in
+        --no-auto) ENFORCE_ARGS=("--no-install") ;;
     esac
-done
+    exec bash "$SCRIPT_DIR/scripts/ensure-env.sh" "${ENFORCE_ARGS[@]}"
+fi
 
 # Prefer the all-backends conda env (surya + extras in one env)
 ALL_ENV_PY=""

@@ -37,9 +37,13 @@ MSG
 fi
 
 if ! command -v pandoc &>/dev/null; then
-    echo "NOTE: pandoc (the EPUB builder) is not installed."
-    echo "      Install it with:  sudo apt install pandoc   (Debian/Ubuntu)"
-    echo "      or:                brew install pandoc        (macOS)"
+    cat >&2 <<'MSG'
+ERROR: pandoc (the EPUB builder) is not installed.
+      Install it with:  sudo apt install pandoc   (Debian/Ubuntu)
+      or:                brew install pandoc        (macOS)
+      Then re-run:  ./setup.sh
+MSG
+    exit 1
 fi
 
 hr "Step 2 — creating the 'surya' environment (if missing)"

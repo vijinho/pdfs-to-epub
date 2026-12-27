@@ -28,7 +28,10 @@ if [[ -n "$ALL_ENV_PY" ]]; then
 fi
 
 # Ensure the environment (auto-creates/fixes the surya env if needed)
-ENV_PY="$(bash "$SCRIPT_DIR/scripts/ensure-env.sh")"
+if ! ENV_PY="$(bash "$SCRIPT_DIR/scripts/ensure-env.sh")"; then
+    echo "Error: environment check failed — run ./setup.sh or inspect the ensure-env output above." >&2
+    exit 1
+fi
 
 # Prefer the console script in the env; fall back to the repo checkout
 if [[ -n "$ENV_PY" ]] && [[ -x "$(dirname "$ENV_PY")/pdfs-to-epub" ]]; then
