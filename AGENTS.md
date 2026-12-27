@@ -60,7 +60,7 @@ Full layout, commands, grouping, coverage gate and keep/remove rules:
 - **Run it** (`## Run it`) — `.venv/bin/python -m pytest tests/` (hermetic; no GPU).
   `pytest -m integration` is opt-in (real pandoc + fixture).
 - **The gate** (`## The gate`) — pre-commit bar: `ruff check .` + full suite. CI: same +
-  coverage floor (~69% actual / 50% floor). Suite red = never commit.
+  coverage floor (~69% actual / 60% floor). Suite red = never commit.
 - **How the tests are grouped** (`## How the tests are grouped`) — pure-logic →
   end-to-end → integration. Reuse helpers from `tests/helpers.py`
   (`touch_pdf`, `layout`, `write_md`, `settings_file`, `fake_hw`, `fake_backend`,
@@ -69,7 +69,7 @@ Full layout, commands, grouping, coverage gate and keep/remove rules:
   (1) pins an observable contract, (2) would catch a named regression, (3) has expected
   values justified independently of the implementation, (4) adds distinct value.
   Fails any → fix the assertion or delete the test. Stubs: never bare `pass`; name a
-  concrete reason; promote a stub to a real test when it becomes possible.
+  concrete, credible reason; promote it to a real test when it becomes possible.
 - **GUI widget tests** (`tests/test_gui_widgets.py`, marker `gui`) — pytest-qt: real
   MainWindow/SettingsDialog offscreen, objectName-findable widgets, QTest input
   simulation. Covers wiring/state/layout invariants (button enablement, theme
@@ -80,8 +80,7 @@ Full layout, commands, grouping, coverage gate and keep/remove rules:
   Not machine-testable end-to-end; it is the verification path for GUI features.
 
 Hard rules (same as docs/testing.md):
-- Every function in `pdfs_to_epub/` has a real test or a stub (`pytest.skip("<reason>")`);
-  stubs only for GPU/conda/subprocess/machine-dependent paths.
+- Every function in `pdfs_to_epub/` has a real test; a named stub (`pytest.skip("<reason>")`) is only for GPU/conda/subprocess/machine-dependent paths that cannot be exercised hermetically.
 - `cli.main()`, `ConversionWorker`, `run_pipeline` are tested end-to-end with the OCR
   subprocess monkeypatched out (real filesystem, real progress file).
 - Real OCR is never automated — verify manually with `--dry-run --json` + a sample run.

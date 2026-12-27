@@ -10,8 +10,8 @@ How the test suite is laid out, how to run it, and what the gate is.
 # full suite (uses the project .venv — a test-only venv, NOT the surya env; see README.md "Installation")
 .venv/bin/python -m pytest tests/
 
-# with the coverage gate (CI: 50% floor — currently ~66%)
-.venv/bin/python -m pytest tests/ -q --cov=pdfs_to_epub --cov-report=term --cov-fail-under=50
+# with the coverage gate (CI floor: 60%)
+.venv/bin/python -m pytest tests/ -q --cov=pdfs_to_epub --cov-report=term --cov-fail-under=60
 
 # single file / single test
 .venv/bin/python -m pytest tests/test_progress.py
@@ -64,7 +64,7 @@ Tests import these instead of re-defining them inline; a helper missing from
 ## How the tests are grouped
 
 `tests/` is organized by *what kind of thing is under test*, not by module.
-Three layers of tests plus one skip-stub file:
+Three layers of tests:
 
 **1. Real pure-logic tests** — no subprocess, no GPU, no filesystem side effects
 outside `tmp_path`. Fast and unconditional.
@@ -119,20 +119,13 @@ warning. Skips nothing; never starts OCR or pandoc.
 
 **Script tests** — `test_setup_scripts.py` (11) + `test_setup_scripts_isolated.py` (12) exercise `setup.sh` / `launch-gui.sh` / `pdfs-to-epub.sh` / `scripts/ensure-env.sh` / `scripts/lib/env.sh` via subprocess (never creates envs, never installs).
 
-**Vacuous skip-stubs** — `test_stubs.py` was removed (Step 4 cleanup): its 23 `pytest.skip`
-stubs tested nothing and were replaced by real coverage in `test_hardware.py`, `test_epub.py`,
-`test_metadata.py`, `test_cli_integration.py` and the integration-gated golden test.
-
 Current snapshot: see `pytest tests/` for the current counts (CI floor 60%; see `.github/workflows/ci.yml`). Drift expected; the floor, not this number, is the contract.
 
 ## Rules (AGENTS.md "Tests")
 
-- Every function in the `pdfs_to_epub/` library modules has a test — a real test,
-  or a stub (`pytest.skip("<reason>")`), unless it genuinely cannot be tested.
-- Everything that CAN be tested gets a real test; stubs are for the GPU/conda/
-  subprocess/machine-dependent paths (surya_worker, epub subprocess, pipeline
-  orchestration, CLI main, hardware probes, extract_pdf_meta).
-- When a stub becomes possible, promote it to a real test in the same change.
+- Every function in the `pdfs_to_epub/` library modules has a real test, unless it genuinely cannot be tested.
+- Nothing is skipped vacuously: a GPU/conda/subprocess/machine-dependent path either gets a real monkeypatched test (preferred — see test_hardware.py, test_verify.py) or is covered by the integration-gated golden test.
+- Skip-stubs (`pytest.skip`) are only for paths that cannot run hermetically; a skip must name the reason and the reason must still be true today.
 - Do not commit a `tests/` change that leaves the suite red.
 
 Real OCR is never automated. Verify conversions manually with

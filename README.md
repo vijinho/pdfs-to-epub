@@ -23,35 +23,17 @@ Under the hood, `pdfs-to-epub.sh` (Bash) and `pdfs-to-epub-gui.py` (PySide6) sha
 
 **Where this project sits:** the only tool that combines **Surya 2.5 + AMD GPU + batch-first workflow + dual output**. `epubOCR` is the closest in spirit (fidelity-first, confidence-aware) but is single-book and on the older Surya 2. `pdf-craft` is the most feature-rich (translation, 6.8k stars) but requires NVIDIA or a paid API. `pdf2epub3` is the best fit for born-digital PDFs, though it falls back to Tesseract for scans.
 
-| | **pdfs-to-epub** | [epubOCR](https://github.com/rivaborn/epubOCR) | [pdf-craft](https://github.com/oomol-lab/pdf-craft) | [pdf2epub3](https://github.com/girisandeep/pdf2epub) | [pdf2epub](https://github.com/jfensign/pdf2epub) |
-|---|---|---|---|---|---|
-| **OCR engine** | Surya 2.5 (VLM) | Surya 2 (VLM) + pluggable | DeepSeek OCR | PyMuPDF (born-digital) + Tesseract/RapidOCR (scans) | Docling + OCRmyPDF |
-| **GPU** | AMD ROCm (RX 7000/7900) + NVIDIA | NVIDIA (vLLM) / Apple Silicon (llama.cpp) | NVIDIA CUDA only | Apple Silicon MPS / CPU | CPU/GPU (Docker) |
-| **Batch mode** | ✅ Folder, resume/checkpoint, parallel | ❌ Single book | ⚠️ Concurrent executor (opt-in) | ✅ Folder | ✅ Inbox watcher |
-| **Output** | EPUB3 + Markdown | EPUB3 | EPUB3 + Markdown | EPUB3 | EPUB3 |
-| **Tables** | ✅ Native HTML (Surya 2.5) | ✅ (Surya 2) | ✅ | ✅ (Docling) | ✅ (Docling) |
-| **Math** | ✅ Native LaTeX (Surya 2.5) | — | ✅ | ✅ (MathML, opt-in) | — |
-| **Chapter/TOC** | ✅ (heading detection) | ✅ | ✅ | ✅ | ✅ |
-| **Resume / checkpoint** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Scheduling** | ✅ Run-during-hours (economy window) | ❌ | ❌ | ❌ | ❌ |
-| **Hardware auto-detect** | ✅ (CPU/RAM/VRAM) | ❌ | ❌ | ❌ | ❌ |
-| **Quality report** | ✅ Per-block confidence | ✅ Confidence → facsimile fallback | ❌ | ❌ | ✅ EPUBCheck gate |
-| **EPUBCheck gate** | ⚠️ Optional (`--strict-epub`) | ❌ | ❌ | ❌ | ✅ Always-on, failures quarantine |
-| **Watch / inbox mode** | ❌ (one-shot batch) | ❌ (per-book) | ❌ | ❌ | ✅ Docker watch service + quarantine |
-| **Verification depth** | ⚠️ Per-block confidence | ✅ Fidelity verifier + degeneracy guards + cross-engine consensus | ❌ | ❌ | ⚠️ EPUBCheck + report |
-| **Excerpt / page-window** | ✅ `--pages 1-50,83` | ❌ | ❌ | ❌ | ✅ `--start-page N` / `--max-pages M` |
-| **Per-book report artifact** | ⚠️ JSON summary + `.progress.json` | ⚠️ manifest + page-image manifest | ❌ | ❌ | ✅ `.report.md` / `.report.json` + `.metadata.json` |
-| **Translation** | ❌ | ❌ | ✅ | ❌ | ❌ |
-| **GUI** | ✅ PySide6 | ❌ | ❌ | ❌ | ❌ |
+| | **pdfs-to-epub** | [epubOCR](https://github.com/rivaborn/epubOCR) | [pdf-craft](https://github.com/oomol-lab/pdf-craft) | [pdf2epub3](https://github.com/girisandeep/pdf2epub) |
+|---|---|---|---|---|
+| **OCR** | Surya 2.5 VLM | Surya 2 | DeepSeek OCR | PyMuPDF + Tesseract/RapidOCR |
+| **GPU** | AMD ROCm + NVIDIA | NVIDIA/Apple | NVIDIA only | Apple MPS/CPU |
+| **Batch + resume** | ✅ | ❌ | ⚠️ opt-in | ❌ |
+| **Dual output (EPUB + MD)** | ✅ | ✅ | ✅ | ✅ (EPUB only) |
+| **GUI** | ✅ | ❌ | ❌ | ❌ |
 
-**Why no translation?** Translation (body text in the Markdown/EPUB, optionally bilingual, PDF write-back) is a deliberately separate step, not a pipeline stage. pdfs-to-epub converts aggressively and stops; translation is a different workload — model choice, API keys/quota, output policy — that belongs in a dedicated tool. Pipeline:
+Also in the table: [pdf2epub](https://github.com/jfensign/pdf2epub) (inbox watcher, EPUBCheck gate).
 
-```
-pdfs-to-epub <source_dir> [output_dir]   # OCR → Markdown → EPUB
-# then translate the finished EPUB/Markdown, e.g. pdf-craft, epub-translator
-```
-
-A `translate_to` flag would mean embedding an LLM backend, pipeline stage, and resumed-progress semantics into this tool — which is what pdf-craft is for. The ❌ in the matrix is intentional and not a gap.
+**Why no translation?** Translation is a separate workload (model choice, API keys/quota, output policy) and belongs in a dedicated tool — translate the finished EPUB/Markdown (e.g. pdf-craft). The ❌ is intentional.
 
 ## What you get
 
