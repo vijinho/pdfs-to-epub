@@ -100,7 +100,6 @@ def test_detect_platform_linux_is_host_fact():
     expected = ("linux" if sp.startswith("linux")
                 else {"darwin": "macos", "win32": "windows"}.get(sp, "unknown"))
     assert detect_platform() == expected
-    assert sys.platform.startswith("linux")
 
 
 # ─── Unsupported backends raise, never silently mis-detect ─────────────────

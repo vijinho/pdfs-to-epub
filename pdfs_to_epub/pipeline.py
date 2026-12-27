@@ -549,6 +549,7 @@ def _is_system(path: Path) -> bool:
     path — the "src" folder marks the project root the user intends to
     write into.
     """
+    path = path.resolve()
     # The root "/" is refused outright (every absolute path is relative to it).
     if path == Path("/"):
         return True
@@ -560,7 +561,7 @@ def _is_system(path: Path) -> bool:
     # not any arbitrary "src" folder under a system directory.
     home = Path.home()
     for a in path.parents:
-        if a.name == "src" and (a == Path("/usr/local/src") or a.is_relative_to(home)):
+        if a.name == "src" and (a == Path("/usr/local/src").resolve() or a.is_relative_to(home)):
             return False
     return any(path == d or path.is_relative_to(d) for d in _system_dirs())
 
