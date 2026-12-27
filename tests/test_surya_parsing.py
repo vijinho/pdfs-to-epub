@@ -116,6 +116,8 @@ def test_extract_block_images_writes_real_png(tmp_path):
     import struct
     d = png.read_bytes()
     pw, ph = struct.unpack(">II", d[16:24])
-    # Crop is the bbox plus a ~2% padding on each side (never less than the bbox).
-    assert int(ib_w * 0.8) <= pw <= int(ib_w * 0.8) + 40
-    assert int(ib_h * 0.8) <= ph <= int(ib_h * 0.8) + 40
+    # Crop is the bbox plus a ~2% padding on each side (clamped to the page).
+    # Allow for the padding (~2*0.02*max(w,h)) and the scale factor between the
+    # render width and the 96-DPI image_bbox space (usually ~1.01-1.02).
+    assert int(ib_w * 0.8) <= pw <= int(ib_w * 0.8) + int(ib_w * 0.05) + 8
+    assert int(ib_h * 0.8) <= ph <= int(ib_h * 0.8) + int(ib_h * 0.05) + 8
