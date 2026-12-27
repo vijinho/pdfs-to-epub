@@ -173,7 +173,7 @@ env_check_gpu() {
     # Search ggml backend libs in the usual install locations.
     local f
     find_lib() {
-        find /usr/lib /usr/local/lib /opt/homebrew/lib /usr/local/Cellar \
+        find /usr/lib /usr/local/lib /opt/homebrew/Cellar /usr/local/Cellar /opt/homebrew/lib \
             -maxdepth 6 -name "$1" 2>/dev/null | head -1
     }
 
