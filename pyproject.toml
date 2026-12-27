@@ -62,5 +62,5 @@ ignore_missing_imports = true
 # QDialogButtonBox.Ok, ...) are valid but not what the stubs expose. The file
 # itself is otherwise checked.
 [[tool.mypy.overrides]]
-module = ["pdfs-to-epub-gui"]
+module = ["pdfs-to-epub-gui", "gui", "gui.*"]
 disable_error_code = ["attr-defined"]
