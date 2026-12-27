@@ -9,17 +9,17 @@ What the comparison is for: which backend is worth using for a given workload (q
 ## 1. Check what's available
 
 ```bash
-pdfs-to-epub --list-backends
+./pdfs-to-epub.sh --list-backends
 ```
 
-All three should report `available`. If one is missing, fix the env first — a benchmark of an unavailable backend measures the availability check, not OCR. Inside `pdfs-to-epub.sh`, this prefers the all-backends conda env (`docs/conda-env-setup.md`); the `.venv` and legacy paths are fallbacks.
+All three should report `available`. If one is missing, fix the env first — a benchmark of an unavailable backend measures the availability check, not OCR. The launcher prefers the all-backends conda env (`docs/conda-env-setup.md`) over the `.venv` and legacy paths — and the bare `pdfs-to-epub` console script is only as good as the python install that runs it (on this machine: system python, surya only). Always invoke the launcher, not the console script directly.
 
 ## 2. Pick a bound workload
 
 Full-PDF runs are slow and vary with model warmup. Bound the work to a fixed page range so every backend does the same amount:
 
 ```bash
-pdfs-to-epub sample.pdf /tmp/bench/easyocr --ocr-backend easyocr --pages 1-3 --json
+./pdfs-to-epub.sh sample.pdf /tmp/bench/easyocr --ocr-backend easyocr --pages 1-3 --json
 ```
 
 - `--pages 1-3` (1-indexed, inclusive; also `1-3,7`) caps each run at a few OCR pages.
@@ -31,7 +31,7 @@ pdfs-to-epub sample.pdf /tmp/bench/easyocr --ocr-backend easyocr --pages 1-3 --j
 The CLI emits counts and per-file outcomes in `--json` but **no durations**. Time it in the shell:
 
 ```bash
-time pdfs-to-epub samples/ONKYO_A-9030_datasheet_EN.pdf /tmp/bench/easyocr --ocr-backend easyocr --pages 1-3 --json
+time ./pdfs-to-epub.sh samples/ONKYO_A-9030_datasheet_EN.pdf /tmp/bench/easyocr --ocr-backend easyocr --pages 1-3 --json
 ```
 
 - `time` (bash builtin) gives wall/user/sys for the whole invocation — the number to compare across backends.
@@ -79,7 +79,7 @@ for backend in surya easyocr unlimited_ocr; do
   out=/tmp/bench/$backend
   rm -rf "$out"
   echo "=== $backend ==="
-  time pdfs-to-epub samples/ONKYO_A-9030_datasheet_EN.pdf \
+  time ./pdfs-to-epub.sh samples/ONKYO_A-9030_datasheet_EN.pdf \
     "$out" --ocr-backend "$backend" --pages 1-3 --window off --json
 done
 ```
