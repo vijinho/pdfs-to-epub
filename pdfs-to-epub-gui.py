@@ -327,9 +327,9 @@ class ConversionWorker(QThread):
             return
 
         backend_name = self.settings.get("ocr_backend", "surya")
-        # The surya backend ignores the `lang` setting; warn so the user can switch to easyocr
+        # The surya backend ignores the `lang` setting; warn so the user knows
         if backend_name == "surya" and (self.settings.get("lang", "en") or "en") != "en":
-            self.log.emit("WARNING: surya backend ignores the `lang` setting — the EPUB tag reflects it, but OCR runs backend-detected. Use `ocr_backend: easyocr` for non-English OCR.")
+            self.log.emit("WARNING: surya backend ignores the `lang` setting — the EPUB tag reflects it, but OCR runs backend-detected.")
 
         cpu_cores = detect_cpu_cores()  # used for OCR parallelism
         pending_done = []  # (key, epub_file) pairs waiting on background EPUB builds

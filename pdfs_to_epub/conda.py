@@ -11,7 +11,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .constants import CONDA_ENV, ALL_BACKENDS_ENV
+from .constants import ALL_BACKENDS_ENV, CONDA_ENV
 
 logger = logging.getLogger(__name__)
 
@@ -62,9 +62,8 @@ def find_conda_sh() -> Path | None:
 def find_env_bin(env: str = CONDA_ENV) -> Path | None:
     """Locate the env's bin directory (for direct PATH prepend).
 
-    Falls back to the all-backends env (surya + easyocr + unlimited_ocr in
-    one env) when `env` itself has no surya_ocr — the launcher prefers that
-    env, so the backend lookup must find it too.
+    Falls back to the all-backends env when `env` itself has no surya_ocr —
+    the launcher prefers that env, so the backend lookup must find it too.
     """
     names = [env] if env == ALL_BACKENDS_ENV else [env, ALL_BACKENDS_ENV]
     for candidate in names:

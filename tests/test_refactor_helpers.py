@@ -35,7 +35,7 @@ def test_backend_unavailable_warning_unhealthy_backend_warns():
         def is_available(self):
             return False
 
-    assert "not available" in backend_unavailable_warning("easyocr", backend=_B())
+    assert "not available" in backend_unavailable_warning("acme_ocr", backend=_B())
 
 
 def test_backend_unavailable_warning_healthy_or_explicit_flag_silent():
@@ -45,17 +45,12 @@ def test_backend_unavailable_warning_healthy_or_explicit_flag_silent():
         def is_available(self):
             return True
 
-    assert backend_unavailable_warning("easyocr", backend=_B()) is None
-    assert backend_unavailable_warning("easyocr", is_available=True) is None
-    assert "not available" in backend_unavailable_warning("easyocr", is_available=False)
+    assert backend_unavailable_warning("acme_ocr", backend=_B()) is None
+    assert backend_unavailable_warning("acme_ocr", is_available=True) is None
+    assert "not available" in backend_unavailable_warning("acme_ocr", is_available=False)
 
 
 # ── auto_parallel_for ─────────────────────────────────────────────────────────
-
-def test_auto_parallel_for_easyocr_is_serial():
-    from pdfs_to_epub.ocr import auto_parallel_for
-    assert auto_parallel_for("easyocr") == 1
-
 
 def test_auto_parallel_for_surya_delegates_to_hardware(monkeypatch):
     import pdfs_to_epub.hardware as hw

@@ -2,12 +2,12 @@
 
 Purpose:
     Single seam between the pdfs-to-epub pipeline, CLI, and GUI on one side, and
-    concrete OCR engines (Surya by default, EasyOCR as an optional fallback) on the
+    concrete OCR engines (Surya by default) on the
     other. Callers resolve a backend name once and pass it through; no surya-specific
     imports live outside the backend modules.
 
 Inputs:
-    ``register_backend`` instances (SuryaBackend / EasyOcrBackend), a backend name
+    ``register_backend`` instances (SuryaBackend), a backend name
     (settings file > default "surya", with legacy aliases), and a ``run`` call with
     a PDF path plus output dir / parallel / dpi / cpu_cores / keep_alive / progress_cb.
 
@@ -113,20 +113,6 @@ def _ensure_default_backends() -> None:
     from .surya_worker import SuryaBackend
 
     register_backend(SuryaBackend())
-    try:
-        from .easyocr_worker import EasyOcrBackend
-
-        register_backend(EasyOcrBackend())
-    except Exception:
-        # EasyOCR is optional: a missing/unimportable worker must not break the Surya-only path
-        pass
-    try:
-        from .unlimited_ocr_worker import UnlimitedOcrBackend
-
-        register_backend(UnlimitedOcrBackend())
-    except Exception:
-        # Unlimited OCR is optional: missing/unimportable worker must not break the Surya path
-        pass
 
 
 def backend_unavailable_warning(backend_name: str, is_available: bool | None = None, backend=None) -> str | None:
@@ -146,10 +132,8 @@ def backend_unavailable_warning(backend_name: str, is_available: bool | None = N
 def auto_parallel_for(backend_name: str) -> int:
     """Auto-detect inference workers for a backend (0-ish input = auto).
 
-    EasyOCR is effectively serial (returns 1); surya derives from VRAM/CPU.
-    Uses lazy hardware imports to keep this module lightweight.
+    Surya derives from VRAM/CPU. Uses lazy hardware imports to keep this
+    module lightweight.
     """
-    if backend_name in ("easyocr", "unlimited_ocr"):
-        return 1
     from .hardware import auto_parallel, detect_cpu_cores, detect_ram_mb, detect_vram_mb
     return auto_parallel(detect_vram_mb(), detect_cpu_cores(), detect_ram_mb())

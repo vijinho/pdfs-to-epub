@@ -37,7 +37,7 @@ for a in "${ENFORCE_ARGS[@]}"; do
     esac
 done
 
-# Prefer the all-backends conda env (surya + easyocr + unlimited_ocr in one env)
+# Prefer the all-backends conda env (surya + extras in one env)
 ALL_ENV_PY=""
 for prefix in "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/miniforge3" "$HOME/mambaforge" "$HOME/.conda"; do
     if [[ -x "$prefix/envs/pdfs-to-epub/bin/python3" ]]; then
@@ -58,22 +58,6 @@ fi
 if [[ -z "$ENV_PY" ]]; then
     echo "Environment check failed — GUI not launched." >&2
     exit 1
-fi
-
-# unlimited_ocr runs on the project .venv (ROCm torch), not the conda env.
-# Check the user's settings.yml for the configured backend and prefer .venv.
-if [[ -f "$SCRIPT_DIR/.venv/bin/python" ]]; then
-    backend="$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" "$SCRIPT_DIR/.venv/bin/python" -c "
-try:
-    from pdfs_to_epub.settings import load_settings
-    print(load_settings().get('ocr_backend', 'surya'))
-except Exception:
-    print('surya')
-" 2>/dev/null)"
-    if [[ "$backend" == "unlimited_ocr" ]]; then
-        export PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}"
-        exec "$SCRIPT_DIR/.venv/bin/python" "$SCRIPT_DIR/pdfs-to-epub-gui.py" "${GUI_ARGS[@]}"
-    fi
 fi
 
 export CONDA_ENV=surya

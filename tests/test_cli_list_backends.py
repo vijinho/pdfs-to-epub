@@ -20,8 +20,7 @@ class TestListBackends:
         rc = main(["--list-backends"])
         out = capsys.readouterr().out
         assert rc == 0
-        for name in ("surya", "easyocr", "unlimited_ocr"):
-            assert name in out
+        assert "surya" in out
         assert "surya" in out and "*surya" in out  # default marked
 
     def test_json_output_parses(self, monkeypatch, capsys):
@@ -31,7 +30,7 @@ class TestListBackends:
         assert rc == 0
         assert data["default"] == "surya"
         names = {b["name"] for b in data["backends"]}
-        assert names == {"surya", "easyocr", "unlimited_ocr"}
+        assert names == {"surya"}
         assert all(b["available"] for b in data["backends"])
 
     def test_availability_false_reported(self, monkeypatch, capsys):
@@ -61,13 +60,13 @@ class TestOcrBackendFlag:
         no_epubs(monkeypatch)
         monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
         touch_pdf(tmp_path / "src" / "x.pdf")
-        settings = mk_settings(tmp_path, "ocr_backend: easyocr\n")
+        settings = mk_settings(tmp_path, "ocr_backend: surya\n")
         rc = main(["--dry-run", "--settings", str(settings),
-                   "--ocr-backend", "unlimited_ocr",
+                   "--ocr-backend", "surya",
                    str(tmp_path / "src"), str(tmp_path / "out")])
         out = capsys.readouterr().out
         assert rc == 0
-        assert "OCR:       unlimited_ocr" in out
+        assert "OCR:       surya" in out
 
     def test_flag_unknown_backend_exits_2(self, capsys, tmp_path):
         rc = main(["--ocr-backend", "bogus", "--dry-run", str(tmp_path)])

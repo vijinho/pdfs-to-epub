@@ -32,79 +32,6 @@ bundled `QT_QPA_PLATFORM=offscreen` and need no display or GPU. The suite is her
 default: nothing in a plain `pytest tests/` run touches the GPU, conda env,
 `surya_ocr`, or the network.
 
-## Testing the AMD ROCm environment (`unlimited_ocr` backend)
-
-The automated suite is hermetic and never touches the GPU or the network — the
-backend's 9 contract tests use fakes. To verify the real ROCm setup end-to-end
-you need the GPU **free** (see the caveat below). Everything below is a
-plain-shell checklist; no pytest marker covers it.
-
-**Caveat:** this test requires the GPU to be free of other tenants. In this
-repo's reference setup, the Strata agent engine holds ~20 GB of VRAM
-(`strata-inkling`, see `docs/amd-gpu-rocm.md`) — inference will fail with
-`HIP out of memory ... 0 bytes free` until it is stopped. Stop it (or run
-against a different GPU) before starting.
-
-### Pre-flight
-
-```bash
-/opt/rocm/bin/amd-smi          # expect one device, low VRAM%; no strata-inkling row
-```
-
-### 1. Torch sees the GPU
-
-```bash
-.venv/bin/python -c "import torch; print(torch.__version__, torch.version.hip, torch.cuda.is_available(), torch.cuda.get_device_name(0))"
-```
-
-Expected: `2.10.0+rocm7.0 7.0.51831 True AMD Radeon RX 7900 XTX` (version numbers
-vary by ROCm index). A `/opt/amdgpu/share/libdrm/amdgpu.ids` warning is benign.
-
-### 2. Backend availability
-
-```bash
-.venv/bin/python -c "from pdfs_to_epub.ocr import get_backend; print(get_backend('unlimited_ocr').is_available())"
-```
-
-Expected: `True`. `False` = the venv has a CUDA torch build (reinstall ROCm torch, see
-docs/amd-gpu-rocm.md §3) or torch can't see the GPU (recheck `amd-smi`).
-
-### 3. Real smoke run (one page)
-
-```bash
-.venv/bin/python -c "
-from pathlib import Path
-from pdfs_to_epub.ocr import get_backend
-b = get_backend('unlimited_ocr')
-md = b.run(Path('samples/<small>.pdf'), Path('/tmp/unl_smoke'),
-           parallel=1, dpi=150, page_range=[1])
-print('result:', md)
-"
-```
-
-Expected: one page rendered, model loaded (cached after first run), markdown
-written to `/tmp/unl_smoke/<stem>/<stem>.md` — print its first lines. A
-single page exercises render → load → infer → write. Do **not** start with a
-full book.
-
-### 4. Optional: multi-page smoke (cross-page context)
-
-Repeat with `page_range=[1,2]` (or omit it for all pages) and confirm the
-output contains one `<PAGE>` block per input page in order.
-
-### Failure triage (in order)
-
-| Symptom | Action |
-|---|---|
-| `HIP out of memory ... 0 bytes free` | Another process holds the GPU — check `amd-smi`. Stop the hog; OCR needs ~6+ GB free. |
-| `matplotlib` required | `pip install matplotlib` into the venv. |
-| Download stalls (xet) | Retry with `HF_HUB_DISABLE_XET=1` in the environment. |
-| `result: None` with no exception | Backend logged a real failure — read the log; run with `UNLIMITED_OCR_MODEL=baidu/Unlimited-OCR-2` to try v2. |
-
-A full-book run (all pages, `infer_multi`) is intentionally manual, not
-automated — it is minutes-to-hours of GPU time and belongs in a human-driven
-batch, not CI.
-
 ## The gate
 
 - **CI:** `ruff check .` then `pytest tests/` (with the coverage floor).
@@ -168,7 +95,6 @@ outside `tmp_path`. Fast and unconditional.
 | `test_surya_parsing.py` | `surya_worker.py` reading-order + markdown parsing helpers |
 | `test_quality_report.py` | `surya_worker.py` `quality_report` aggregation |
 | `test_toc.py` | `toc.py` `chapterize` heading demotion |
-| `test_easyocr.py` | `easyocr_worker.py` — contract tests (availability, init failure, happy path, low-confidence filter) |
 | `test_bug_fixes.py` | B1/B2/B3 audit fixes — cleanup parents, stale .progress.json, quarantine |
 
 **2. End-to-end tests** — `run_single_pdf` / `run_full_pipeline` / `process_pdf` /
@@ -197,7 +123,7 @@ warning. Skips nothing; never starts OCR or pandoc.
 subprocess-bound code paths are not unit-testable. Each stub is `pytest.skip("<reason>")`
 (never a bare pass) and names the reason. These are counted as skipped, not passed.
 
-Current snapshot (2026-12-26): 349 passed, 23 skipped (coverage ~66%, floor 50% — CI gate). Drift expected; the floor, not this number, is the contract.
+Current snapshot: see `pytest tests/` for the current counts (coverage ~66%, floor 50% — CI gate). Drift expected; the floor, not this number, is the contract.
 
 ## Rules (AGENTS.md "Tests")
 

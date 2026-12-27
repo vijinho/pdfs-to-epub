@@ -25,7 +25,7 @@ Under the hood, `pdfs-to-epub.sh` (Bash) and `pdfs-to-epub-gui.py` (PySide6) sha
 
 | | **pdfs-to-epub** | [epubOCR](https://github.com/rivaborn/epubOCR) | [pdf-craft](https://github.com/oomol-lab/pdf-craft) | [pdf2epub3](https://github.com/girisandeep/pdf2epub) | [pdf2epub](https://github.com/jfensign/pdf2epub) |
 |---|---|---|---|---|---|
-| **OCR engine** | Surya 2.5 (VLM) | Surya 2 (VLM) + pluggable | DeepSeek OCR / Unlimited OCR | PyMuPDF (born-digital) + Tesseract/RapidOCR (scans) | Docling + OCRmyPDF |
+| **OCR engine** | Surya 2.5 (VLM) | Surya 2 (VLM) + pluggable | DeepSeek OCR | PyMuPDF (born-digital) + Tesseract/RapidOCR (scans) | Docling + OCRmyPDF |
 | **GPU** | AMD ROCm (RX 7000/7900) + NVIDIA | NVIDIA (vLLM) / Apple Silicon (llama.cpp) | NVIDIA CUDA only | Apple Silicon MPS / CPU | CPU/GPU (Docker) |
 | **Batch mode** | ✅ Folder, resume/checkpoint, parallel | ❌ Single book | ⚠️ Concurrent executor (opt-in) | ✅ Folder | ✅ Inbox watcher |
 | **Output** | EPUB3 + Markdown | EPUB3 | EPUB3 + Markdown | EPUB3 | EPUB3 |
@@ -77,25 +77,15 @@ A `translate_to` flag would mean embedding an LLM backend, pipeline stage, and r
 
 (all tools: see `pdfs-to-epub --help`)
 
-### Unlimited OCR backend (optional)
+### OCR backend
 
-`ocr_backend: unlimited_ocr` swaps the OCR stage to Baidu's Unlimited-OCR
-(`baidu/Unlimited-OCR`, v1; or `baidu/Unlimited-OCR-2` via the
-`UNLIMITED_OCR_MODEL` env var). Multi-page documents are parsed in one
-request (`infer_multi`) with cross-page context; single pages use `infer`.
+The default engine is **surya** (Surya 2.5 VLM). The backend seam is designed for
+further engines: a new backend = one `SuryaBackend`-style class + one
+`register_backend` call in `pdfs_to_epub/ocr.py` + a settings-validation entry.
 
-- Requires: a CUDA/ROCm GPU with torch + `transformers` (`pip install
-  torch transformers`), plus the model weights (auto-downloaded from Hugging
-  Face on first run). It is NOT in `requirements.in` — install it separately.
-- Behaviour: `is_available()` is False (with a warning) when torch/transformers
-  are missing or no GPU is visible; `run()` returns None (caller surfaces the
-  error) if OCR fails. OCR is serialized through one cached model, so
-  `--parallel` is ignored for this backend.
-- Env: `UNLIMITED_OCR_MODEL` overrides the default model name.
-- Full step-by-step ROCm/AMD setup (torch install, gotchas): [docs/amd-gpu-rocm.md](docs/amd-gpu-rocm.md).
 - List registered backends: `pdfs-to-epub --list-backends` (`--json` for machine-readable).
-- Select the backend for a run: `pdfs-to-epub --ocr-backend unlimited_ocr <source_dir>`
-  (or `ocr_backend: unlimited_ocr` in settings.yml — the GUI dropdown writes the same key).
+- Override the backend for a run: `pdfs-to-epub --ocr-backend surya <source_dir>`
+  (or `ocr_backend: surya` in settings.yml — the GUI dropdown writes the same key).
 
 ## Hardware requirements
 

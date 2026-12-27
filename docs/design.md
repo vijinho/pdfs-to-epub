@@ -109,7 +109,7 @@ If you are rebuilding this project in another language, the contract is:
 
 **Exit codes:** 0 = success (including tolerated failures); 2 = usage error / unknown option; 1 = unexpected errors.
 
-**Full key list for `settings.yml`:** `running_hours_enabled` (bool, false), `start_hour`/`stop_hour` (0–23, 0/8), `parallel` (1–64, auto), `dpi` (50–1200, 96), `output_dir` (string, empty = default), `save_logs` (bool, false), `log_file` (string, empty), `keep_markdown` (bool, true), `lang` (string, "en" — feeds the EPUB front-matter/language tag only; the surya backend has no language flag and ignores it for OCR; easyocr passes it to its Reader), `calibre` (bool, false), `strict_epub` (bool, false), `preserve_folders` (bool, false — legacy/ignored; layout now always namespaces by source parent), `ocr_backend` (string, "surya"), `theme` ("dark"/"light"), `font_sans`/`font_mono` (string, empty = default).
+**Full key list for `settings.yml`:** `running_hours_enabled` (bool, false), `start_hour`/`stop_hour` (0–23, 0/8), `parallel` (1–64, auto), `dpi` (50–1200, 96), `output_dir` (string, empty = default), `save_logs` (bool, false), `log_file` (string, empty), `keep_markdown` (bool, true), `lang` (string, "en" — feeds the EPUB front-matter/language tag only; the surya backend has no language flag and ignores it for OCR), `calibre` (bool, false), `strict_epub` (bool, false), `preserve_folders` (bool, false — legacy/ignored; layout now always namespaces by source parent), `ocr_backend` (string, "surya"), `theme` ("dark"/"light"), `font_sans`/`font_mono` (string, empty = default).
 
 ---
 
@@ -166,10 +166,6 @@ the `SURYA_INFERENCE_*`/`IMAGE_DPI_HIGHRES` env vars (values are parsed with `in
 `surya` conda-env lookup. Adding a new engine = one new backend class +
 one `register_backend` call + a settings-validation entry — pipeline/CLI/GUI
 code stays unchanged.
-
-`easyocr` (`easyocr_worker.py`, `EasyOcrBackend`) — registered in the same way; optional
-dependency (`ocr_backend: easyocr`), passes `lang` to its Reader, filters blocks below
-`MIN_CONFIDENCE`. surya stays the default.
 
 ### Platform dispatch
 
