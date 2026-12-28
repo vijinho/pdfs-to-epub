@@ -155,11 +155,15 @@ def test_refine_roles_unusable_inputs():
 # ── render_page: refinement roles ────────────────────────────────────────
 
 def test_footnote_role_renders_reference_and_definition():
-    """Footnote blocks become an inline reference plus a page-end definition."""
+    """Footnote blocks become an inline reference plus a page-end definition.
+
+    The names are page-prefixed (B38): pages are joined into one document
+    before pandoc, and bare per-page numbering would collide.
+    """
     page = _page(("Text", "The footnote text.", [100, 200, 300, 240]))
     text, stats = layout.render_page(page, roles={0: "footnote"})
-    assert "[^fn1]" in text
-    assert "[^fn1]: The footnote text." in text
+    assert "[^p1fn1]" in text
+    assert "[^p1fn1]: The footnote text." in text
     assert stats["footnotes"] == 1
 
 
@@ -327,7 +331,7 @@ def test_layout_refinement_applied_via_annotation(tmp_path, monkeypatch):
 
     md = surya_worker.run_surya_single(pdf, out, 1, 96, 4, force_ocr=True, layout=True)
     content = md.read_text(encoding="utf-8")
-    assert "[^fn1]: 9" in content   # the page-number block became a footnote
+    assert "[^p1fn1]: 9" in content   # the page-number block became a footnote
     quality = json.loads((md.parent / "quality.json").read_text(encoding="utf-8"))
     assert quality["layout"]["annotations"] is True
     assert quality["layout"]["footnotes"] == 1
@@ -378,3 +382,59 @@ def test_gui_bridge_treats_layout_as_cli_only():
     assert "layout" in gui_bridge.CLI_ONLY_FLAGS
     args = gui_bridge._build_parser().parse_args(["--layout"])
     assert args.layout is True
+
+# ── Bug-fix pins (B36–B39, filed 2026-12-28 from the post-landing review) ──
+
+def test_image_blocks_never_take_roles():
+    """B36: a Picture inside a footnote region keeps its base image rendering.
+
+    Promoting an image block would skip the renderer's img_idx increment while
+    the images map still holds its key — every later image on the page would
+    embed the wrong crop. refine_roles skips image labels.
+    """
+    # Block [100,200,300,240] at H=792, dpi=96 maps to centre (150, 627) pts —
+    # inside the region [60,600,240,660] (so it WOULD take the role without
+    # the image-label skip).
+    page = _page(("Picture", "", [100, 200, 300, 240]),
+                 ("Picture", "", [100, 500, 300, 540]))
+    items = [{"page": 1, "label": "FOOTNOTE", "bbox": [60, 600, 240, 660]}]
+    assert layout.refine_roles(page, items, 792.0, 96) is None
+
+
+def test_role_does_not_resurrect_skipped_blocks():
+    """B37: skipped/errored blocks never appear — base parity, role or not."""
+    page = _page(("Text", "skipped footnote", [100, 200, 300, 240]))
+    page["blocks"][0]["skipped"] = True
+    text, stats = layout.render_page(page, roles={0: "footnote"})
+    assert text == ""
+    assert stats["footnotes"] == 0
+
+
+def test_footnote_names_unique_across_pages():
+    """B38: footnote reference names differ between pages (page-prefixed), so
+    pandoc never resolves one page's reference to the other page's definition."""
+    page1 = _page(("Text", "footnote one", [100, 200, 300, 240]))
+    page2 = {"page": 2, "image_bbox": None,
+             "blocks": [{"label": "Text", "reading_order": 0, "confidence": 0.9,
+                         "html": "footnote two", "bbox": [100, 200, 300, 240]}]}
+    t1, _ = layout.render_page(page1, roles={0: "footnote"})
+    t2, _ = layout.render_page(page2, roles={0: "footnote"})
+    ref1 = t1.split("\n\n")[0]
+    ref2 = t2.split("\n\n")[0]
+    assert ref1 != ref2
+    assert "[^p1fn1]" in t1 and "[^p2fn1]" in t2
+
+
+def test_cache_hit_returns_requested_pages_only(tmp_path):
+    """B39: a cache written for pages [1,2] queried with [2] returns only {2}
+    (the cache is document-level; the contract is the requested page set)."""
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(make_pdf([{"text": "x" * 250}]))
+
+    def fake_fn(path, pages):
+        """Test helper: fake_fn — one item per requested page."""
+        return [{"page": p, "label": "TEXT", "bbox": [10, 20, 300, 60]} for p in pages]
+
+    layout.annotate_pages(pdf, [1, 2], cache_dir=tmp_path, layout_fn=fake_fn)
+    got = layout.annotate_pages(pdf, [2], cache_dir=tmp_path, layout_fn=fake_fn)
+    assert set(got.keys()) == {2}

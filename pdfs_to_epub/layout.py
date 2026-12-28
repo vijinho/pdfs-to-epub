@@ -95,6 +95,13 @@ def render_page(page: dict, images: dict | None = None,
 
     for idx, b in enumerate(blocks):
         label = (b.get("label") or "").lower()
+
+        # Base parity first (B37): skipped/errored blocks never appear —
+        # role or not. The guard precedes the role branches so a role can
+        # never resurrect an excluded block.
+        if b.get("skipped") or b.get("error"):
+            continue
+
         role = roles.get(idx)
 
         if role == "footnote":
@@ -102,8 +109,11 @@ def render_page(page: dict, images: dict | None = None,
             text = _clean_block_html(html) if html else ""
             if text:
                 fn_idx += 1
-                out_parts.append(f"[^fn{fn_idx}]")
-                footnotes.append(f"[^fn{fn_idx}]: {text}")
+                # Page-prefixed names (B38): pages are joined into one document
+                # before pandoc — bare per-page numbering collides and the wrong
+                # page's footnote text would show.
+                out_parts.append(f"[^p{pno}fn{fn_idx}]")
+                footnotes.append(f"[^p{pno}fn{fn_idx}]: {text}")
                 stats["footnotes"] += 1
             continue
 
@@ -119,19 +129,14 @@ def render_page(page: dict, images: dict | None = None,
             stats["formula"] += 1  # text kept via the base rendering below
 
         if label in _IMAGE_LABELS:
-            # Identical rules to the base path: errored blocks never render;
-            # blocks without a rendered image are dropped silently.
-            if b.get("error"):
-                continue
+            # Base rules: blocks without a rendered image are dropped silently
+            # (errored blocks never reach here — the top guard excluded them).
             img_idx += 1
             if images is None:
                 continue
             rel = images.get((pno, img_idx))
             if rel:
                 out_parts.append(f"![page {pno} image]({rel})")
-            continue
-
-        if b.get("skipped") or b.get("error"):
             continue
 
         html = (b.get("html") or "").strip()
@@ -283,8 +288,13 @@ def annotate_pages(pdf_path: Path, ocr_pages: list[int], cache_dir: Path | None 
     if cache_path is not None:
         cached = _load_cache(cache_path, pdf_path)
         if cached is not None:
+            # Filter to the requested pages (B39): the cache is document-level
+            # and may hold pages outside this run's set (a --pages subset over
+            # unchanged content). The contract is {page: items} for the
+            # requested pages.
+            filtered = {p: cached[p] for p in pages if p in cached}
             logger.debug("Layout annotations for %s loaded from cache", pdf_path.name)
-            return cached
+            return filtered or None
 
     fn = layout_fn if layout_fn is not None else _docling_annotations
     items = fn(pdf_path, pages)
@@ -372,7 +382,14 @@ def refine_roles(page: dict, page_items: list[dict] | None, page_height_pts: flo
 
     roles: dict[int, str] = {}
     blocks = sorted(page.get("blocks", []), key=lambda b: b.get("reading_order", 0))
+    from .surya_worker import _IMAGE_LABELS  # lazy — avoids the import cycle
     for idx, b in enumerate(blocks):
+        # Image blocks keep their base rendering (B36): promoting one would
+        # skip render_page's img_idx increment while the images map still
+        # holds its key — every later image on the page would embed the
+        # wrong crop. Images are never footnotes/code/formulas in practice.
+        if (b.get("label") or "").lower() in _IMAGE_LABELS:
+            continue
         bbox = b.get("bbox")
         if not bbox or len(bbox) != 4:
             continue

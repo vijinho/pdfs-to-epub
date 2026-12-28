@@ -399,7 +399,7 @@ CLI (preserves source subfolders):
 # explicit output
 <output_dir>/subdir/book/book.md
 <output_dir>/subdir/book/book.epub
-<output_dir>/subdir/book/_page_0_Picture_3.jpeg
+<output_dir>/subdir/book/images/p1_3.png
 
 # default
 <source_dir>/book.epub           (next to source PDF)
