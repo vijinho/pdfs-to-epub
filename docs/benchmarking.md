@@ -72,12 +72,14 @@ time ./pdfs-to-epub.sh samples/ONKYO_A-9030_datasheet_EN.pdf \
 
 Then read the `--json` line: `converted`, `failed`, `failures[]`. Wall time from the `time` line.
 
-## 8. Test run — SN10HR1B Datasheet_EN.pdf (all machines, 2026-12-28)
+## 8. Test run — 4-PDF samples set, all pages (all machines, 2026-12-28)
 
 ```bash
 rm -rf /tmp/bench-sn10
 time ./pdfs-to-epub.sh "samples/SN10HR1B Datasheet_EN.pdf" /tmp/bench-sn10 --pages 1-3 --window off --json
 ```
+
+> The pages 1-3 single-sample figures for this command (ryzen 11.7 s, k12 12.8 s, m1 93.1 s, m1pro 19.7 s, macmini 27.8 s) live in CHANGELOG v3.1.0 §8; the table below is the 4-PDF all-pages run.
 
 
 | Machine | Sample | Pages | Converted | Failed | EPUB failures | Wall time | Backend | GPU | Backend lib |
@@ -89,6 +91,6 @@ time ./pdfs-to-epub.sh "samples/SN10HR1B Datasheet_EN.pdf" /tmp/bench-sn10 --pag
 (m1 air 16gb was aborted - seemed to have hanged!)
 
 Notes:
-- Linux machines are faster than the Macs on this sample — the M1 is the slowest;
+- Linux machines are faster than the Macs on this run;
 - These runs are steady-state-adjacent: fresh output folders but models already warm on every machine; `settings.yml` was deleted and hardware auto-detection (GPU tiers) applied on every machine.
 - Hardware details (GPU/backend/env) are the same as the [testing.md](testing.md) table.
