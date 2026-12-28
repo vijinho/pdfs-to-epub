@@ -21,7 +21,33 @@ If unsure, treat it as MINOR rather than PATCH.
 
 `pyproject.toml` is the single source of truth for the version; `CHANGELOG.md` and the git tag are derived from it. Nothing else hard-codes the version (`pdfs-to-epub --version` derives it from `git describe` at runtime).
 
+## Release-readiness pass (before every release)
+
+An iterative audit loop — run it before `scripts/release.sh`, and repeat the
+whole pass after each fix round until a full cycle finds nothing new:
+
+1. **Docs audit** — verify every doc against the code (never against other
+   docs): names, numbers, structure claims, cross-doc consistency, dangling
+   references, aspirational wording (checklist: AGENTS.md §Docs maintenance).
+   File findings in BUGS.md §F, or fix directly when trivial — the fix updates
+   the stale doc in the same commit.
+2. **Bug sweep** — re-audit the surfaces touched since the last release and
+   re-check previously fixed bugs for regressions; file new findings in
+   BUGS.md (do not fix silently).
+3. **Refactor/cohesion pass** — if the release touched many files, run the
+   docs/refactoring-guide.md protocol (behaviour-preserving; findings table
+   first, one refactoring per turn, gate after each).
+4. **Re-run steps 1–3** after each fix round. The pass is complete when a full
+   cycle produces no new findings. Only then proceed to the release flow.
+
+The mechanical layer is automatic and does not replace the loop: the release
+gate runs the full suite (including `tests/test_docs_sync.py` and
+`tests/test_security.py`) and watches CI green before tagging. The loop above
+covers the unpinned doc surfaces those guards do not.
+
 ## Release flow (one command)
+
+Prerequisite: the release-readiness pass above is complete.
 
 ```bash
 scripts/release.sh <major|minor|patch> [--dry-run]

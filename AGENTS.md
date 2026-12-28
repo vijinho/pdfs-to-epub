@@ -29,7 +29,7 @@ Follow [docs/security.md](docs/security.md) during any audit, review, or code ch
 
 1. **Before every change:** `git add <files you changed> && git commit -m "checkpoint: before <change>"` — never `git add -A` (sweeps in untracked artifacts). New files are staged by name in the checkpoint commit — never leave a new file untracked for the next commit.
 2. **After successful verification:** roadmap items and bug fixes commit on their working branch (`roadmap/<N>-<slug>` / `fix/B<N>-<slug>`) and land via squash-merge into `main` — one complete commit per item/bug. Everything else commits on `main` (`fix:`, `feat:`, `docs:`, `chore:`; reserve `checkpoint:` for pre-change checkpoints). Release commits use `chore: release prep for vX.Y.Z`, created by `scripts/release.sh` (the `stable:` prefix is a v1.x-era relic of the manual flow — do not reuse it).
-3. **Docs check before committing** — verify every `docs/*.md` and top-level doc (`README.md`, `CONTRIBUTING.md`) matches the change (see `Design reference` → docs rule); update stale docs in the same commit.
+3. **Docs check before committing** — verify every `docs/*.md` and top-level doc (`README.md`, `CONTRIBUTING.md`) matches the change (see `Design reference` → docs rule); update stale docs in the same commit. Apply the §Docs maintenance checklist; drift found goes to BUGS.md §F or is fixed directly, same commit.
 4. **Update `CHANGELOG.md`** — add entries to `## Unreleased` as you work.
 5. Branches: `main` (working + released — tags are created here) · **every roadmap item and bug fix gets its own working branch** (`roadmap/<N>-<slug>` / `fix/B<N>-<slug>`), squash-merged into `main` and deleted when ready · optional `feat/`/`refactor/`/`chore/`/`docs/` branches for other isolated work; trivial fixes and ad-hoc chores go straight to `main`. Full branch strategy, naming, and the agent-session protocol: [docs/git-workflow.md](docs/git-workflow.md). Release process — version bump, pre-release checklist, tag/rollback — lives in [docs/releases.md](docs/releases.md).
 
@@ -60,6 +60,50 @@ When a commit addresses a roadmap item, **tick its box (`- [x]`) and remove the 
 - **Verify a fix against behaviour, not against other docs.** A doc fix that restates how the code behaves must be checked against the code itself (read the implementation or run it) — neighbouring docs can be stale too (B24 lesson: a "fix" asserted output-folder placement, but `epub_path_for` puts the EPUB beside the source PDF by default).
 - **Every code change satisfies `docs/security.md`.** Its per-change checklist (trust-boundary validation at the boundary, argv-list subprocesses with explicit timeouts, contained output paths, no secrets, pinned dependencies, gates green, docs synced) is mandatory for every commit — the audit rules at the end of that file apply to review and to any audit pass. `tests/test_security.py` pins the mechanical rules (no `shell=True`, `yaml.safe_load` only, CI type + dependency-audit gates).
 - `CONDA_DEFAULT_ENV` is read-only (detect the active env).
+
+## Docs maintenance
+
+The 2026-12 audit and docs pass showed the root cause of most drift: the same
+fact restated in several docs with small variations, which then diverged. Rules:
+
+- **One canonical home per fact.** State a fact in full in exactly one place;
+  every other mention is a one-line summary plus a link. Canonical homes:
+  CLI flags/defaults/usage examples → README.md §Usage · pipeline internals
+  (stages, thresholds, timeouts, retries, failure modes, output layout) →
+  docs/design.md · settings schema → docs/settings.md **and** the guarded key
+  list in design.md (update both in the same commit — `test_docs_sync.py` pins
+  the latter) · test policy → docs/testing.md · git workflow →
+  docs/git-workflow.md · release process → docs/releases.md · security rules →
+  docs/security.md · env setup + launchers → docs/conda-env-setup.md · macOS
+  deltas → docs/setup-macos.md · per-machine hardware tuning → docs/surya.md ·
+  environment locking → docs/environment-locking.md · dependency updates →
+  docs/dependency-updates.md · benchmarking → docs/benchmarking.md · refactor
+  protocol → docs/refactoring-guide.md · bug format → BUGS.md · roadmap format
+  → docs/roadmap.md. When a restatement is genuinely needed (user-facing docs),
+  update every copy in the same commit.
+- **Docs audit checklist** — apply per change and in the release-readiness
+  pass; verify every item against the code (read the implementation or run
+  it), never against another doc (B24 lesson):
+  1. **Names** — conda env name, module/package paths, file names, commit
+     prefixes (old-name grep: §Conventions docs-sync rule).
+  2. **Numbers** — versions, test counts, thresholds, required/optional
+     classifications, exit codes.
+  3. **Structure claims** — "X lives in file Y", entry-point and directory
+     descriptions (check the files as described — e.g. the GUI moved to the
+     `gui/` package before design.md caught up).
+  4. **Cross-doc consistency** — the same fact must not be described
+     differently in two docs.
+  5. **Dangling references** — pointers to sections or rules that no longer
+     exist (e.g. the retired `stable:` prefix, a removed "kept anyway" rule).
+  6. **Aspirational wording** — docs describing intended behaviour rather than
+     actual behaviour.
+- **Doc drift is a bug.** Drift found during any work goes to BUGS.md §F
+  (Documentation inconsistencies) or is fixed directly in the same commit —
+  never left for a later audit. The fix updates the stale doc in the same
+  commit.
+- **Release-readiness pass.** Before every release, run the iterative loop in
+  docs/releases.md §Release-readiness pass (docs audit → bug sweep → refactor
+  pass → re-audit until clean).
 
 ## Tests
 

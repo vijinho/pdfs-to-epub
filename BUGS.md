@@ -18,6 +18,8 @@ Tracked in git — working state here; the durable record of fixes is `CHANGELOG
 - **One bug at a time.** Finish and merge before starting the next.
 - **Each bug gets its own working branch** — `fix/B<N>-<slug>` off `main`; squash-merged into `main` when ready, then deleted (docs/git-workflow.md).
 - **Exception:** Directly related bugs (same root cause, same file/pass) may share a pass and one branch, stated explicitly.
+- **Doc drift is a bug too.** Docs-vs-code inconsistencies found during any work go under §F (name the stale surface with file:line and the code fact it contradicts) — or are fixed directly in the same commit. The fix updates the stale doc in the same commit (AGENTS.md §Docs maintenance).
+
 ### Per-Bug Cycle
 Understand → Decide → Branch → Fix → Check for new bugs → Test → Squash-merge into main → Delete branch.
 
@@ -51,6 +53,8 @@ Fix committed; relevant tests pass; new bugs logged.
 - `cli.py` EPUB-rebuild branch marks `key` done before the background EPUB job outcome is known — now tracked separately via the `epub_done` key in `.progress.json` (true = built, absent = legacy fallback); `done` still tracks OCR/metadata. Decision (2026-12-27): kept as-is; the `epub_done` key is the new source of truth for EPUB outcomes.
 
 ## F. Documentation inconsistencies (docs vs code)
+
+Home for doc-vs-code drift: each entry names the stale surface (file:line) and the code fact it contradicts. Fixed by updating the doc — in the same commit as the finding when trivial, otherwise via its own `fix/` branch. Audit checklist: AGENTS.md §Docs maintenance. Verified against the code, never against other docs.
 
 (empty)
 
