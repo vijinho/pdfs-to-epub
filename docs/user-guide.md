@@ -43,6 +43,18 @@ The full option reference is README.md §Usage (canonical). The most common:
 | `--strict-epub` | fail the EPUB job if epubcheck reports ERROR/FATAL |
 | `--pages 1-50,83` | 1-indexed inclusive page range to OCR (default: all pages) |
 | `--watch <output_dir>` | live-tail `.progress.json` in the output folder (TUI, Ctrl-C to exit) — the positional arg is the output dir, not a source folder |
+| `--inbox DIR` | inbox watcher mode: convert everything present in DIR in one shot (cron-friendly); failures are quarantined to `<DIR>/quarantine`; a re-dropped name converts again only if its content changed |
+| `--inbox-wait SECONDS` | with `--inbox`: observe for up to SECONDS before draining (arrival detection via watchdog); default `0` = pure one-shot |
+
+**Inbox watcher mode** (`--inbox`) is drain-first: one run converts everything
+present in the watched folder and exits — no resident process, so cron (or a
+scheduled task) provides the periodicity. Point a delivery tool (e.g. `rclone
+sync remote:inbox ~/inbox`) at it and sync results back; the inbox is a trust
+boundary — filenames never reach a shell, quarantine moves stay contained, and
+partial files are skipped until their size is stable across two polls. Failed
+conversions are quarantined to `<DIR>/quarantine` with a fingerprint record;
+re-dropping the identical content does not re-convert it (the quarantined copy
+stands, with a note), while a changed re-drop converts again.
 
 Environment and maintenance options (`--setup`, `--check`, `--info`, `--snapshot`,
 `--verify`, `--verify-restore`, `--lock`, `--cleanup`, `--cleanup-dry-run`,

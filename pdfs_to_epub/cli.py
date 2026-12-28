@@ -252,7 +252,8 @@ def _run_summary(source: Path, single_pdf: Path | None, pages_raw: str | None,
                  total: int, converted: int, skipped: int, failures: list[dict],
                  epub_failures: int, window_count: int, wall_seconds: float,
                  backend_name: str, gpu: str, vram: int, cores: int, gpu_enabled: bool,
-                 backend_lib: str | None, python_ver: str, date: str) -> dict:
+                 backend_lib: str | None, python_ver: str, date: str,
+                 quarantined: list[dict] | None = None) -> dict:
     """Build the machine-readable run summary shared by the markdown and --json outputs."""
     return {
         "machine": socket.gethostname(),
@@ -273,6 +274,8 @@ def _run_summary(source: Path, single_pdf: Path | None, pages_raw: str | None,
         "gpu_enabled": gpu_enabled,
         "backend_lib": backend_lib,
         "python": python_ver,
+        # Inbox quarantine record (roadmap 38) — empty outside --inbox mode.
+        "quarantined": quarantined or [],
     }
 
 
@@ -623,6 +626,14 @@ def main(argv: list[str] | None = None) -> int:
                         help="OCR backend override (default: settings ocr_backend key); persists to settings.yml; use --list-backends to see registered names")
     parser.add_argument("--watch", action="store_true",
                         help="Live-tail .progress.json in the output dir (Ctrl-C to exit); positional arg = output dir")
+    parser.add_argument("--inbox", type=Path, default=None, metavar="DIR",
+                        help="Inbox watcher mode: watch DIR for arriving PDFs and convert everything "
+                             "present in one shot (drain-first, cron-friendly); failures are quarantined "
+                             "to <DIR>/quarantine with a fingerprint record; a re-dropped quarantined name "
+                             "converts again only if its content changed")
+    parser.add_argument("--inbox-wait", type=int, default=0, metavar="SECONDS",
+                        help="With --inbox: observe for up to SECONDS before draining (watchdog-based "
+                             "arrival detection); 0 = pure one-shot (default)")
     parser.add_argument("--check", action="store_true",
                         help="Probe the environment, list missing tools, exit (never writes files)")
     parser.add_argument("--cleanup", action="store_true",
@@ -638,6 +649,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lock", type=Path, default=None,
                         help="Path to environment.lock (default: <repo root>/environment.lock)")
     args = parser.parse_args(argv)
+
+    # Inbox watcher mode (roadmap 38): --inbox DIR is the drain source — the
+    # batch path consumes it verbatim (source resolution, default output,
+    # resume, EPUB jobs all reuse the existing machinery). Conflicts and
+    # misuse fail fast (exit 2), like every other option validation.
+    if args.inbox is not None:
+        if not args.inbox.is_dir():
+            print(f"Error: --inbox '{args.inbox}' is not a directory.", file=sys.stderr)
+            return 2
+        if args.source_dir is not None and Path(args.source_dir).resolve() != args.inbox.resolve():
+            print("Error: --inbox DIR conflicts with the positional source directory.",
+                  file=sys.stderr)
+            return 2
+        args.source_dir = args.inbox
+    if args.inbox_wait and args.inbox is None:
+        print("Error: --inbox-wait requires --inbox.", file=sys.stderr)
+        return 2
+    if args.inbox_wait < 0:
+        print("Error: --inbox-wait must be ≥ 0.", file=sys.stderr)
+        return 2
 
     # Validate every user-specified option value that reaches the pipeline/subprocess
     try:
@@ -837,11 +868,27 @@ def main(argv: list[str] | None = None) -> int:
         _emit(f"Window:  settings ({settings_start:02d}:00–{window_end_hour:02d}:00)")
     _emit()
 
+    # Bounded observation window (roadmap 38, --inbox-wait): watchdog-based
+    # arrival collection for up to N seconds, then the one-shot drain below
+    # converts everything present (arrivals during the window included).
+    if args.inbox is not None and args.inbox_wait:
+        from .inbox import observe_arrivals
+        seen = observe_arrivals(source, args.inbox_wait,
+                                on_arrival=lambda name: _emit(f"  arrival: {name}"))
+        _emit(f"Observation window: {seen} arrival(s) in {args.inbox_wait}s.")
+
     # Main processing loop
     pdfs = find_pdfs(source)
     if single_pdf is not None:
         # Single-file invocation — restrict to that exact PDF.
         pdfs = [p for p in pdfs if p == single_pdf]
+    # Inbox policies (roadmap 38): quarantine-folder exclusion, the size-
+    # stability guard, and the re-drop policy. Notes are reported below; the
+    # convert list feeds the unchanged batch loop.
+    inbox_notes: list[dict] = []
+    if args.inbox is not None:
+        from .inbox import apply_inbox_policy
+        pdfs, inbox_notes = apply_inbox_policy(pdfs, source)
     # Validate the requested range against each PDF's page count (best-effort:
     # skipped silently when pypdfium2 is unavailable — surya_ocr will reject it).
     if args.pages:
@@ -874,6 +921,11 @@ def main(argv: list[str] | None = None) -> int:
     _emit()
     _emit(f"Found {total} PDF(s) in {source}")
     _emit(f"Already converted: {already} / {total}")
+    # Inbox skips (roadmap 38): partial files and unchanged re-drops.
+    if inbox_notes:
+        _emit()
+        for note in inbox_notes:
+            _emit(f"  [SKIP] {note['rel']} — {note['note']}")
     _emit()
 
     count = 0
@@ -1178,6 +1230,23 @@ def main(argv: list[str] | None = None) -> int:
         deleted = delete_intermediate_markdown(generated_markdowns)
         _emit(f"Deleted {deleted} intermediary markdown folder(s).")
 
+    # Inbox quarantine (roadmap 38): failed PDFs move out of the watched
+    # folder with a fingerprint record (the re-drop policy consumes it on the
+    # next run). Dry-runs move nothing. The report shape is pinned in tests.
+    quarantined: list[dict] = []
+    if args.inbox is not None and not args.dry_run and failures:
+        from .inbox import format_quarantine_report, quarantine_pdf
+        for f in failures:
+            pdf = source / f["pdf"]  # failures carry source-relative paths
+            if pdf.is_file():
+                try:
+                    quarantined.append(quarantine_pdf(pdf, source, f.get("error", "OCR failed")))
+                except (ValueError, OSError) as e:
+                    _emit(f"  [WARN] quarantine failed for {f['pdf']}: {e}")
+        if quarantined:
+            _emit()
+            _emit(format_quarantine_report(quarantined))
+
     # Summary
     _emit()
     _emit("━" * 64)
@@ -1221,6 +1290,7 @@ def main(argv: list[str] | None = None) -> int:
         gpu=gpu, vram=vram, cores=cores, gpu_enabled=gpu_enabled(),
         backend_lib=gpu_backend_lib(), python_ver=sys.version.split()[0],
         date=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        quarantined=quarantined,
     )
     if not args.json:
         _emit()

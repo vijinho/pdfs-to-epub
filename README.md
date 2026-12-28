@@ -242,6 +242,16 @@ pdfs-to-epub --watch <output_dir>
 Renders a live TUI: progress bar, done/pending/failed counts, failure reasons
 (with timestamps) and files currently in flight. Ctrl-C to exit.
 
+**Inbox watcher** — drain a delivery folder (cron-friendly, one shot per run):
+
+```bash
+pdfs-to-epub --inbox ~/inbox            # convert everything present, exit
+pdfs-to-epub --inbox ~/inbox --inbox-wait 30   # collect arrivals for 30s first
+```
+
+Failures are quarantined to `<inbox>/quarantine` with a fingerprint record;
+a re-dropped name converts again only if its content changed.
+
 Or from a repo checkout (no install required):
 
 ```bash
@@ -270,7 +280,7 @@ Schema: [docs/settings.md](docs/settings.md).
 | `--dry-run` | Print what would be done without doing it | — |
 | `--verbose` | Print extra debug output (env vars, per-PDF actions) | — |
 | `--version` | Print the version and exit | — |
-| `--json` | Emit a machine-readable JSON summary (`total`/`converted`/`skipped`/`failed`/`window_count` + per-PDF status + per-file `seconds` for converted/failed + failures) to stdout; human output suppressed, warnings to stderr | — |
+| `--json` | Emit a machine-readable JSON summary (`total`/`converted`/`skipped`/`failed`/`window_count`/`quarantined` + per-PDF status + per-file `seconds` for converted/failed + failures) to stdout; human output suppressed, warnings to stderr | — |
 | `--pages 1-50,83` | 1-indexed inclusive range to OCR (default: all pages) | — |
 | `--force-ocr` | OCR every page — skip the born-digital text-layer fast path (pages with a good embedded text layer skip OCR; see [docs/design.md](docs/design.md) §Born-digital fast path) | off |
 | `--lang <BCP47>` | EPUB language tag (also via `lang` in settings.yml) | `en` |
@@ -304,6 +314,13 @@ Schema: [docs/settings.md](docs/settings.md).
 |--------|-------------|---------|
 | `--cleanup` | Sweep orphan `.tmp`/`.lock`/`.progress.json` files older than 24h under the given dir (never touches `.run.lock`) and exit | — |
 | `--cleanup-dry-run` | Report what `--cleanup` would remove without deleting (implies `--cleanup`) | — |
+
+**Inbox watcher**
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--inbox DIR` | Watch DIR for arriving PDFs and convert everything present in one shot (drain-first, cron-friendly — no resident process); failures are quarantined to `<DIR>/quarantine` with a fingerprint record; a re-dropped quarantined name converts again only if its content changed; partial files are skipped until stable | — |
+| `--inbox-wait SECONDS` | With `--inbox`: observe for up to SECONDS before draining (watchdog-based arrival detection); the drain converts everything present, arrivals during the window included | `0` (pure one-shot) |
 
 **Benchmarking**
 
@@ -383,6 +400,7 @@ pdfs_to_epub/        Installable package — pipeline (orchestration) + cli (mai
                      (born-digital probe) + window_hours + epub_jobs + settings +
                      metadata + hardware + platform + progress + conda + verify +
                      eta + json_utils + cleanup + extract_pdf_meta (standalone helper)
+                     + inbox (watcher mode: drain, quarantine, re-drop policy)
 pyproject.toml       Package metadata + console script (`pdfs-to-epub`)
 scripts/             ensure-env.sh (env checks), verify-fleet.sh (remote
                      machine verification sweep — docs/testing.md),

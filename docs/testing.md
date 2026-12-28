@@ -218,14 +218,16 @@ filesystem, real progress file. `tmp_path` everywhere.
 |------|--------|
 | `test_cli_integration.py` | CLI `main()` — dry-run JSON, converted/failed/skipped, keep-markdown, progress bookkeeping |
 | `test_gui_worker.py` | GUI `ConversionWorker` — skip/done/failed loop, signals, resume |
+| `test_inbox.py` | Inbox watcher mode (roadmap 38) — size-stability guard, quarantine record + containment, re-drop policy, report shape, observation window (watchdog + polling fallback); CLI `--inbox` end-to-end (quarantine on failure, unchanged re-drop skip, validation exits, `--json` quarantined field) |
 | `test_pipeline_run.py` | `pipeline.run_pipeline` — counting, early-skip |
 
-**3. GUI widget tests (pytest-qt, marker `gui`)** — `test_gui_widgets.py` (12 tests).
+**3. GUI widget tests (pytest-qt, marker `gui`)** — `test_gui_widgets.py` (13 tests).
 Drives the real `MainWindow`/`SettingsDialog` offscreen via the `qtbot` fixture and
 `QTest` clicks; widgets are located by `objectName`. Covers: construction, objectName
 findability, empty-list Convert disabled, add/clear list state, theme toggle, log
 toggle, settings dialog running-hours/save-logs toggles, values round-trip,
-repopulate-failed honours `preserve_folders` (B30), empty-list warning. Skips
+repopulate-failed honours `preserve_folders` (B30), empty-list warning, and the
+pre-run ETA label (roadmap 39 — estimate on file-list change, reset on clear). Skips
 nothing; never starts OCR or pandoc.
 
 **4. Integration-gated golden test** — real subprocess, opt-in:
@@ -233,7 +235,7 @@ nothing; never starts OCR or pandoc.
 sanitize→epub golden, golden-fixture epubcheck, cover embedded in EPUB, EPUB 3.3
 accessibility metadata.
 
-**Script tests** — `test_setup_scripts.py` (7) + `test_setup_scripts_isolated.py` (24) exercise `setup.sh` / `launch-gui.sh` / `pdfs-to-epub.sh` / `scripts/ensure-env.sh` / `scripts/lib/env.sh` via subprocess (never creates envs, never installs). The isolated file also drives `env_nvidia_backend_fallback` and `env_all_env_python` hermetically (device-node check pointed at fake paths).
+**Script tests** — `test_setup_scripts.py` (12) + `test_setup_scripts_isolated.py` (24) exercise `setup.sh` / `launch-gui.sh` / `pdfs-to-epub.sh` / `scripts/ensure-env.sh` / `scripts/lib/env.sh` / `scripts/verify-fleet.sh` via subprocess (never creates envs, never installs). The isolated file also drives `env_nvidia_backend_fallback` and `env_all_env_python` hermetically (device-node check pointed at fake paths).
 
 **Other focused tests** — `test_benchlog.py` (benchmark row schema + `bench.py`
 wiring), `test_born_digital.py` (born-digital text-layer fast path),

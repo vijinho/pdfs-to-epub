@@ -19,6 +19,7 @@ row names the source, the sink, and the control that keeps them apart:
 | OCR Markdown (raw HTML from the VLM) | pandoc → EPUB | `sanitize_markdown` (best-effort — see "Untrusted content"); `metadata.py` strips XML-invalid control characters before writing |
 | Environment variables | runtime config | `int()`-guarded parsing — an unparsable value warns and falls back, never crashes |
 | User-supplied output folder | every write | `paths._check_inside` — resolve + `is_relative_to` containment guard on md/epub paths |
+| Watched inbox folder (`--inbox`, roadmap 38) | conversion source, quarantine moves | `inbox.py`: discovery via `find_pdfs` (os.walk — filenames never reach a shell); quarantine destination containment (`is_relative_to` under `<inbox>/quarantine`); partial-file guard (size stability across two polls); rclone remote delivery keeps credentials in its own config (never read/printed/committed — §Secrets) |
 
 Rule: a value that crosses a boundary is validated at the boundary, typed
 correctly, and never interpolated into a shell string, YAML block, or path
