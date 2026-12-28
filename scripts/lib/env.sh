@@ -7,7 +7,8 @@
 #   env_resolve_python — sets ENV_PY (env python path, may be empty)
 #   env_missing      — prints MISSING lines to stderr; returns 0 if none, else 1
 #   env_auto_fix     — create env + install deps (calls pip); returns 0/1
-#   env_ensure MODE  — MODE = check | no-install | fix; prints ENV_PY on stdout
+#   env_ensure MODE  — MODE = check | no-install | fix; fix mode prints ENV_PY
+#                       on stdout (check/no-install report via exit code + stderr)
 #
 # Variables set (and used): CONDA_ENV, CONDA_SH, CONDA_BASE, ENV_PY,
 # REQUIRED_MODS (space-separated), REQUIRED_BINS.
