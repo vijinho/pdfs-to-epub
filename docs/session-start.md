@@ -67,6 +67,10 @@ Session-relevant gotchas only:
 - **macmini:** conda lives at `/opt/homebrew/Caskroom/miniconda/base` — only
   reachable via `conda info --base` ([setup-macos.md](setup-macos.md)).
 - **m1pro:** no ruff installed — its gate is pytest only.
+- **k12:** surya's docker-vllm backend fails GPU discovery (`failed to
+  discover GPU vendor from CDI`) — run real OCR with
+  `SURYA_INFERENCE_BACKEND=llamacpp` (measured working on CUDA;
+  [surya.md](surya.md) §4.2).
 - **First GUI conversion can fail cold** (surya warm-up) — retry once
   ([setup-macos.md](setup-macos.md)).
 - **SSH aliases** (`ssh m1pro` etc.) live in your local shell config — name the

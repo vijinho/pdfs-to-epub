@@ -235,12 +235,17 @@ def fake_hw(**overrides):
 
 def fake_backend(record=None, out_lines="# OCR\n"):
     """Return an OCR backend fake that writes the Markdown, records the call
-    (stem into `record`), and exposes the full call tuples on `.calls`."""
+    (stem into `record`), and exposes the full call as a dict on `.calls`.
+
+    The record is keyed by argument name — appending a new backend kwarg never
+    shifts positional assertions (the tuple record did; index assertions had to
+    move twice when consensus/layout followed force_ocr).
+    """
     class FakeBackend:
         name = "fake"  # Mirror the real backend's `name` attribute so dispatch checks pass.
 
         def __init__(self):
-            self.calls = []  # Full call tuples, for assertions on parallel/dpi/cores.
+            self.calls = []  # Full call dicts, for assertions on any argument.
 
         def is_available(self):
             return True  # Report availability so the pipeline does not fall back or error.
@@ -249,12 +254,16 @@ def fake_backend(record=None, out_lines="# OCR\n"):
                 cpu_cores=None, keep_alive=True, progress_cb=None, page_range=None,
                 force_ocr=False, consensus=False, layout=False):
             # Record the call when the caller asked for one — the token
-            # is appended to `record` (a list) before the tuple is logged.
+            # is appended to `record` (a list) before the dict is logged.
             if record is not None:
                 record.append("ocr")
-            # Log the full invocation signature so tests can assert on each argument.
-            self.calls.append((Path(pdf_path), parallel, dpi, cpu_cores, keep_alive,
-                               page_range, force_ocr, consensus, layout))
+            # Log the full invocation by argument name so tests can assert on
+            # each argument without positional indices.
+            self.calls.append({"pdf_path": Path(pdf_path), "parallel": parallel,
+                               "dpi": dpi, "cpu_cores": cpu_cores,
+                               "keep_alive": keep_alive, "page_range": page_range,
+                               "force_ocr": force_ocr, "consensus": consensus,
+                               "layout": layout})
             # Write the Markdown in the pipeline's expected shape, keyed off the PDF stem.
             md = Path(output_dir) / Path(pdf_path).stem / f"{Path(pdf_path).stem}.md"
             md.parent.mkdir(parents=True, exist_ok=True)

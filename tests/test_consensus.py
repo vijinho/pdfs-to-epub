@@ -256,11 +256,11 @@ def test_process_pdf_threads_consensus_to_backend(tmp_path):
     fb = fake_backend()
     pipeline.process_pdf(pdf, tmp_path / "src", tmp_path / "out", 1, 96, 4,
                          explicit_output=False, backend=fb, consensus=True)
-    assert fb.calls[0][-2] is True  # consensus (layout follows it as the last field)
+    assert fb.calls[0]["consensus"] is True
     fb2 = fake_backend()
     pipeline.process_pdf(pdf, tmp_path / "src", tmp_path / "out2", 1, 96, 4,
                          explicit_output=False, backend=fb2)
-    assert fb2.calls[0][-2] is False  # default: gate off (fresh output dir — the first call wrote md)
+    assert fb2.calls[0]["consensus"] is False  # default: gate off (fresh output dir — the first call wrote md)
 
 
 def test_cli_consensus_flag_reaches_process_pdf(monkeypatch, tmp_path):

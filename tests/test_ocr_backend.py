@@ -63,7 +63,7 @@ def test_pipeline_dispatches_through_backend(tmp_path):
     result = run_single_pdf(pdf, out, 4, 96, 2, backend=backend)
 
     assert result is not None and result["success"] is True
-    assert backend.calls and backend.calls[0][0] == pdf
+    assert backend.calls and backend.calls[0]["pdf_path"] == pdf
     assert Path(result["path"]).name == "book.md"
 
 

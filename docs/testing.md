@@ -165,13 +165,19 @@ Repeated test-side boilerplate lives in `tests/helpers.py` — import it with
 | `write_md(out, stem, text)` | write `<out>/<stem>/<stem>.md` (the OCR write shape) and return it |
 | `settings_file(tmp_path, content)` | write `tmp_path/settings.yml` → path |
 | `fake_hw(**overrides)` | the full `hardware_json()` dict the end-to-end tests inject |
-| `fake_backend(record)` | OCR-backend fake that writes the Markdown and records the call |
+| `fake_backend(record)` | OCR-backend fake that writes the Markdown and records the call — `.calls` holds one **dict per call keyed by argument name** (`calls[0]["force_ocr"]`, `calls[0]["pdf_path"]`, …): never index positionally, so appending a backend kwarg never shifts existing assertions |
 | `no_conda(monkeypatch)` / `no_epubs(monkeypatch)` | silence CLI conda activation / background EPUB spawn |
 | `no_gui_epubs(gui, monkeypatch)` | silence pandoc spawning in the GUI worker |
 | `load_gui_module()` + `qapp()` | offscreen `pdfs-to-epub-gui.py` loader + singleton QApplication |
 
 Tests import these instead of re-defining them inline; a helper missing from
 `tests/helpers.py` that is used in 2+ test files belongs there.
+
+**Second-run trap:** tests that call `cli.main()` (or `process_pdf`) twice to
+compare a flag against its default must use **separate output directories** —
+the resume check skips an already-done PDF in the same output dir, so the
+second run never reaches the code under test (the consensus/born-digital
+wiring tests pin this pattern).
 
 ## How the tests are grouped
 
@@ -284,6 +290,17 @@ Current snapshot: see `pytest tests/` for the current counts (CI floor 75%; see 
 - Keep the suite green on the newest Python in use: when the stdlib removes an
   API (`find_module`/`load_module` gone in 3.12), migrate the test's protocol in
   the same change — a green suite on a newer Python can hide a dead code path.
+- **Integration boundaries get an empirical check before commit.** When code
+  converts between two systems' conventions (coordinate origins, unit spaces,
+  another engine's output), do not trust either side's docs alone — spot-check
+  the conversion against a known content match (the same block/table/row
+  detected by both systems) and verify it numerically before landing, and
+  derive defaults (e.g. the OCR dpi) from real geometry rather than assuming
+  them. The layout pass's bbox mapping (surya image-pixels top-left ↔ Docling
+  points bottom-left) shipped a units bug docs alone could not catch — scale
+  applied after the y-flip subtraction; a content-matched spot-check on the
+  A-9050 sample proved the correct form, and a picture-region coverage check
+  (0.86–0.92 across the corpus) became the acceptance evidence.
 
 Real OCR is never automated. Verify conversions manually with
 `--dry-run --json` plus a small sample run; real OCR needs the pdfs-to-epub env + a GPU.
