@@ -10,7 +10,7 @@ and its expected version, location, and role (required vs. optional).
 
 ## Commands
 
-All four are mutually exclusive sub-commands of the main script:
+All four are mutually exclusive flags of the main script:
 
 | Flag | What it does | Exit codes |
 |---|---|---|

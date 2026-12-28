@@ -165,7 +165,9 @@ toggle, settings dialog running-hours/save-logs toggles, values round-trip, empt
 warning. Skips nothing; never starts OCR or pandoc.
 
 **4. Integration-gated golden test** — real subprocess, opt-in:
-`test_epub_integration.py` (3 tests, `@pytest.mark.integration`, needs pandoc).
+`test_epub_integration.py` (4 tests, `@pytest.mark.integration`, needs pandoc):
+sanitize→epub golden, golden-fixture epubcheck, cover embedded in EPUB, EPUB 3.3
+accessibility metadata.
 
 **Script tests** — `test_setup_scripts.py` (11) + `test_setup_scripts_isolated.py` (12) exercise `setup.sh` / `launch-gui.sh` / `pdfs-to-epub.sh` / `scripts/ensure-env.sh` / `scripts/lib/env.sh` via subprocess (never creates envs, never installs).
 
@@ -183,16 +185,15 @@ Real OCR is never automated. Verify conversions manually with
 
 ## Rules for keeping tests
 
-Canonical policy: [AGENTS.md](../AGENTS.md) §"Tests" — this section keeps only the short version.
-
-A test may be deleted, merged, or simplified only when all of the following are true:
+Canonical policy for this section lives here; AGENTS.md §Tests summarises it for
+agents. A test may be deleted, merged, or simplified only when all of the following are true:
 
 1. **It protects a specific observable behavior, invariant, or contract.**
 2. **There is a concrete, credible regression its assertions would catch.**
 3. **Its expected values are justified independently of the implementation.**
 4. **It adds value beyond retained tests.**
 
-Full conditions + the "kept anyway is invalid" rule: AGENTS.md §Tests.
+Failing any condition → fix the assertion or delete the test.
 
 Stubs (`pytest.skip("<reason>")`) are not exempt: they must still name a
 concrete, credible reason (missing GPU, conda env, pandoc, display), not just

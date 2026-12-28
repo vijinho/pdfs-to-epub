@@ -177,4 +177,11 @@ The OCR backend is chosen at runtime by surya. Failures fall into a few buckets:
 
 ## Launcher behavior
 
-Both launchers check for `pdfs-to-epub/bin/python3` in the usual conda bases (`$HOME/miniconda3`, `anaconda3`, `miniforge3`, `mambaforge`, `.conda`) before falling back to the legacy `surya` conda env via `ensure-env.sh`. If the env exists it is used for every run, no config or activation needed.
+The launchers (`launch-gui.sh`, `launch-gui.command`, `pdfs-to-epub.sh`) resolve
+the `pdfs-to-epub` conda env via `scripts/lib/env.sh`: they scan the usual conda
+bases for `conda.sh`, then use `$CONDA_BASE/envs/pdfs-to-epub/bin/python3`. If the
+env is missing, the launcher creates it and installs the required packages
+(auto-fix) — no manual config or activation needed. `launch-gui.sh` additionally
+accepts a working local `.venv` as a last resort. The Windows launcher
+(`launch-gui.bat`, experimental) tries the `pdfs-to-epub` env first and the legacy
+`surya` env second; on Linux/macOS there is no `surya`-env fallback.

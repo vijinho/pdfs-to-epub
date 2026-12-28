@@ -14,11 +14,12 @@ only the deltas and traps that are macOS-specific.
 
 ## What is different on macOS
 
-- **Conda env:** the working env is `~/miniconda3/envs/pdfs-to-epub` (python 3.12) via Miniconda,
-  NOT the legacy `pdfs-to-epub` env nor a repo `.venv`. The launchers prefer an
-  `pdfs-to-epub` env when it exists and fall back to `surya`; on this machine only
-  `surya` exists, so the fallback is the path taken.
-- **GUI backend:** PySide6 (not PyQt6/PySide2). GUI is `pdfs-to-epub-gui.py`.
+- **Conda env:** the working env is `~/miniconda3/envs/pdfs-to-epub` (python 3.12)
+  via Miniconda. The launchers resolve it via `scripts/lib/env.sh` and create it
+  (with the required packages) when missing — there is no `surya`-env fallback on
+  macOS; a working repo `.venv` is only a `launch-gui.sh` last resort.
+- **GUI backend:** PySide6 (not PyQt6/PySide2). The GUI is the `gui/` package
+  (entry point `pdfs-to-epub-gui.py`).
 - **OCR engine:** `surya_ocr` binary in the env (`envs/pdfs-to-epub/bin/surya_ocr`); the
   Python module `surya_ocr` is absent. The CLI/GUI invoke the binary.
 - **pandoc:** via Homebrew (`/opt/homebrew/bin/pandoc`). **epubcheck** is optional —

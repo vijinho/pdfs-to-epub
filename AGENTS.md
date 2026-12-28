@@ -63,38 +63,26 @@ When a commit addresses a roadmap item, **tick its box (`- [x]`) and remove the 
 
 ## Tests
 
-Full layout, commands, grouping, coverage gate and keep/remove rules:
-[docs/testing.md](docs/testing.md). The parts that matter here:
+Canonical guide: [docs/testing.md](docs/testing.md) — suite layout, grouping,
+coverage gate, keep/remove rules, and the manual GUI checklist. What matters
+for every change:
 
-- **Run it** (`## Run it`) — `.venv/bin/python -m pytest tests/` (hermetic; no GPU).
-  `pytest -m integration` is opt-in (real pandoc + fixture).
-- **The gate** (`## The gate`) — pre-commit bar: `ruff check .` + full suite. CI: same +
-  coverage floor (~69% actual / 60% floor). Suite red = never commit.
-- **How the tests are grouped** (`## How the tests are grouped`) — pure-logic →
-  end-to-end → integration. Reuse helpers from `tests/helpers.py`
-  (`touch_pdf`, `layout`, `write_md`, `settings_file`, `fake_hw`, `fake_backend`,
-  `no_conda`/`no_epubs`/`no_gui_epubs`, `load_gui_module()` + `qapp()`).
-- **Rules for keeping tests** (`## Rules for keeping tests`) — a test stays only if it
-  (1) pins an observable contract, (2) would catch a named regression, (3) has expected
-  values justified independently of the implementation, (4) adds distinct value.
-  Fails any → fix the assertion or delete the test. Stubs: never bare `pass`; name a
-  concrete, credible reason; promote it to a real test when it becomes possible.
-- **GUI widget tests** (`tests/test_gui_widgets.py`, marker `gui`) — pytest-qt: real
-  MainWindow/SettingsDialog offscreen, objectName-findable widgets, QTest input
-  simulation. Covers wiring/state/layout invariants (button enablement, theme
-  toggle, dialog toggles) — not the conversion pipeline (that stays with
-  `test_gui_worker.py`) nor real OCR.
-- **GUI Testing for Humans** (`## GUI Testing for Humans`) — the remaining manual
-  checklist (drag & drop visuals, running-hours gate, real conversion, log output).
-  Not machine-testable end-to-end; it is the verification path for GUI features.
-
-Hard rules (same as docs/testing.md):
-- Every function in `pdfs_to_epub/` has a real test; a named stub (`pytest.skip("<reason>")`) is only for GPU/conda/subprocess/machine-dependent paths that cannot be exercised hermetically.
-- `cli.main()`, `ConversionWorker`, `run_pipeline` are tested end-to-end with the OCR
-  subprocess monkeypatched out (real filesystem, real progress file).
-- Real OCR is never automated — verify manually with `--dry-run --json` + a sample run.
-- Removing a test: apply the four keeping conditions before deleting; never delete a
-  failing/kept test merely because it's redundant.
+- **Run it:** `.venv/bin/python -m pytest tests/` (hermetic; no GPU/conda env).
+  `pytest -m integration` is opt-in (real pandoc + fixture); `pytest -m gui`
+  runs the pytest-qt widget tests offscreen.
+- **The gate:** pre-commit — `ruff check .` + the full suite; CI adds mypy,
+  pip-audit, and the coverage floor (~60%), plus the `epub-conformance` job.
+  Suite red = never commit.
+- **Helpers:** reuse `tests/helpers.py` (`touch_pdf`, `layout`, `write_md`,
+  `settings_file`, `fake_hw`, `fake_backend`, `no_conda`/`no_epubs`/`no_gui_epubs`,
+  `load_gui_module()` + `qapp()`) — never re-define inline.
+- **Hard rules:** every function has a real test or a named stub; `cli.main()`,
+  `ConversionWorker`, `run_pipeline` are covered end-to-end with the OCR
+  subprocess monkeypatched; real OCR is never automated. Deleting a test
+  requires all four keeping conditions (docs/testing.md §Rules for keeping
+  tests). Settings round-trip (load → save → load returns identical values) is
+  a widget-test invariant. Never claim the GUI "looks right" headless — only
+  that it constructs and its logic works.
 
 ## Stalled / looping agents
 
@@ -139,17 +127,16 @@ See [docs/design.md](docs/design.md) — the unified design reference, plain-Eng
 
 **Rule:** any change to user-visible behavior (commands, options, flags, paths, defaults, output layout, window behavior, settings) must update the matching `docs/*.md` in the same commit — user-facing → `docs/user-guide.md`; design/architecture → `docs/design.md`; roadmap items → `docs/roadmap.md`. Docs-only changes don't need a behavior commit. A commit that changes behavior but leaves docs stale is not complete.
 
-**Design decision — cross-PDF parallelism (CLI):** `cli.py` dispatches PDFs to a semaphored thread pool bounded by `--jobs` (default 1, serial); each worker still honours `--parallel` as the inference-worker count via `SURYA_INFERENCE_PARALLEL` (default: auto-detected). The GUI remains serial (one PDF at a time). The window cap reads a live count (`window_count` + already-dispatched jobs) so it blocks mid-dispatch.
+**Design decision — cross-PDF parallelism (CLI):** the CLI dispatches PDFs to a
+semaphore-bound thread pool (`--jobs`, default 1, serial); the GUI is serial.
+Full rationale and mechanics: docs/design.md §Overview. Do not change without
+updating that section.
 
 ## Project structure
 
-```
-pdfs-to-epub.sh / pdfs-to-epub-gui.py / launch-gui.{sh,command,bat}   entry points
-pdfs_to_epub/   surya_worker/epub (backends), pipeline.py (shared orchestration);
-                settings · metadata · hardware · platform · progress · conda · verify · eta ·
-                json_utils · cleanup · extract_pdf_meta are library modules
-tests/          pytest suite; docs/ user-guide.md · design.md · testing.md · roadmap.md · BUGS.md
-```
+Canonical structure: README.md §Project structure. Entry points: `pdfs-to-epub.sh`,
+`pdfs-to-epub-gui.py`, `launch-gui.{sh,command,bat}`; the GUI is the `gui/`
+package; `pdfs_to_epub/` holds the shared pipeline modules.
 
 ## Commands
 
@@ -160,21 +147,9 @@ tests/          pytest suite; docs/ user-guide.md · design.md · testing.md · 
 
 Run/usage details live in README.md; GUI details in docs/user-guide.md.
 
-## Testing the GUI headless
+## Entry points
 
-pytest-qt widget tests (`tests/test_gui_widgets.py`, marker `gui`) drive the real
-widget tree (MainWindow/SettingsDialog) via `qtbot` + `QTest` — widgets are found by
-`objectName` (tagged in `pdfs-to-epub-gui.py`). Heavy parts (OCR/pandoc) are not
-started. Run the full suite with plain `.venv/bin/python -m pytest tests/` (the file
-runs under the default `offscreen` platform), or just the GUI tests:
-`.venv/bin/python -m pytest tests/test_gui_widgets.py`.
-
-- Settings round-trip: load → save → load must return identical values.
-- Don't claim the GUI "looks right" headless — only that it constructs and its logic works.
-
-## Dependency rules
-
-- CLI (`cli.py`, console script `pdfs-to-epub`): conda activation (`conda.ensure_surya_env`), window-pausing (`window_hours`), background EPUB jobs (`epub_jobs`). Everything else lives in `pipeline.py` (shared with the GUI). `pdfs-to-epub.sh` is a thin Bash shim.
-- GUI (`pdfs-to-epub-gui.py`): imports pipeline/hardware/metadata/epub; uses `settings.yml`.
-- Both read the same `settings.yml` for defaults; precedence: CLI option > env var > `settings.yml` > auto-detection. `--settings <path>` selects the file (default `~/.config/pdfs-to-epub/settings.yml`, repo checkout as dev fallback).   
+- CLI: the console script `pdfs-to-epub` (`pdfs_to_epub/cli.py`) plus the thin Bash shim `pdfs-to-epub.sh` (conda activation + console-script call). The CLI owns only conda activation, window-pausing, and background EPUB jobs; everything else lives in `pdfs_to_epub/pipeline.py` (shared with the GUI).
+- GUI: the `gui/` PySide6 package (entry `pdfs-to-epub-gui.py`; launchers `launch-gui.sh`/`.command`/`.bat`).
+- Settings precedence (canonical: `docs/settings.md` + `docs/design.md`): CLI option > env var > `settings.yml` > auto-detection.
 

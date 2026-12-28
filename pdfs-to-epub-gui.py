@@ -20,14 +20,15 @@ Outputs:
     folder; an optional timestamped log file.
 
 Pipeline position:
-  Thin UI wrapper. All conversion logic lives in the pdfs_to_epub package
-  (pipeline/ocr/metadata/epub_jobs/etc.); this file only builds the widgets,
-  owns the ConversionWorker QThread, and forwards Qt signals to the UI thread.
+  Thin entry point. All conversion logic lives in the pdfs_to_epub package
+  (pipeline/ocr/metadata/epub_jobs/etc.); the GUI lives in the gui/ package
+  (app/worker/themes/fonts/settings_panel/widgets) — this file imports the
+  public names from gui/ and launches the QApplication.
 
-Uses the shared lib/pipeline.py for all conversion logic:
+Conversion is delegated to the shared pipeline:
   OCR → Markdown → Metadata → EPUB3.
 
-The GUI is a thin UI wrapper that delegates to lib/pipeline.py:
+The GUI delegates to the same pipeline as the CLI:
   - OCR: runs surya_ocr (Surya 2.5) with configurable parallelism/DPI
   - Metadata: extracts PDF metadata and injects YAML front matter
   - EPUB: converts Markdown to EPUB3 via Pandoc

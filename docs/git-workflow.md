@@ -24,7 +24,8 @@ Branches are short-lived: merge within the same sitting if possible, delete afte
 | `docs/` | Documentation only | `docs/dependency-update-workflow` |
 
 Prefixes apply to the isolated branch name; they are not used as commit prefixes
-(commits use the `AGENTS.md` prefixes: `checkpoint:` / `fix:` / `feat:` / `docs:` / `chore:` / `stable:`).
+(commits use the `AGENTS.md` prefixes: `checkpoint:` / `fix:` / `feat:` / `docs:` /
+`chore:`; releases use `chore: release prep for vX.Y.Z`).
 
 ## Workflow
 

@@ -2,26 +2,26 @@
 
 [toc]
 
-**Turn your scanned PDF library into readable EPUBs and LLM-ready Markdown — right on your own GPU.**
+**Turn a library of scanned PDFs into readable EPUBs and LLM-ready Markdown — entirely on your own hardware.**
 
-Scanned PDFs are a dead end: fine in a PDF viewer, flat the moment you want to read a book on a tablet, feed a chapter to an LLM, or organize a big collection. pdfs-to-epub fixes that — drop in a folder, walk away, get navigable EPUBs and clean Markdown back.
+Scanned PDFs are where books go to die: perfectly good pages, locked inside a format built for printing. A scanned manual cannot be read on a tablet, searched as a whole, or fed to a language model one chapter at a time. pdfs-to-epub opens that lock. Drop in a folder of PDFs, walk away, and return to a shelf of navigable EPUB3 books and clean, metadata-carrying Markdown — OCR'd by the Surya 2.5 vision model, on your own GPU.
 
-It's built for real libraries — 200+ books, where OCR quality matters more than speed and the output is meant to slot straight into an AI workflow.
+It is built for real libraries — hundreds of books, where OCR quality matters more than speed, and where the output is meant to slot straight into an AI workflow.
 
-**Quick start:** `./pdfs-to-epub.sh <source_dir>` (or the GUI: `./launch-gui.sh`) — from a repo checkout, with the `pdfs-to-epub` conda env active.
+**Quick start:** `./pdfs-to-epub.sh <source_dir>` (or the desktop GUI: `./launch-gui.sh`) — from a repo checkout, with the `pdfs-to-epub` conda env.
 
-**Why you'll like it:**
+**Why you will enjoy using it:**
 
-- **AMD GPU first-class** — native ROCm support for RX 7000/7900 series. No CUDA drama, no NVIDIA card needed.
-- **Surya 2.5 VLM** — 62% fewer output tokens, native table recognition (HTML with colspan/rowspan), inline LaTeX math, 0.1% failure rate.
-- **Batch-first** — resume/checkpoint, parallel processing, run-during-hours scheduling for cheaper overnight GPU use.
-- **Dual output** — EPUB *and* Markdown from a single pass.
+- **AMD GPUs are first-class** — native ROCm support for the RX 7000/7900 series; no CUDA required. NVIDIA works too; Apple Silicon is verified (experimental path).
+- **State-of-the-art OCR** — the Surya 2.5 VLM produces 62% fewer output tokens than its predecessor, with native table recognition (HTML with colspan/rowspan), inline LaTeX math, and a 0.1% failure rate in our runs.
+- **Batch-first by design** — crash-resume, parallel processing, and overnight processing windows: queue a library in the evening and let the GPU work while you sleep.
+- **Two deliverables, one pass** — every conversion yields both an EPUB3 and Markdown, so a single run serves your reading and your models alike.
 
-Under the hood, `pdfs-to-epub.sh` (Bash) and `pdfs-to-epub-gui.py` (PySide6) share one friendly pipeline: OCR via `surya_ocr` (Surya 2.5) → metadata injection (PyPDFium2) → EPUB3 via Pandoc.
+Under the hood, the Bash launcher (`pdfs-to-epub.sh`) and the PySide6 GUI share one pipeline: Surya 2.5 OCR → PDF metadata injection (PyPDFium2) → EPUB3 via Pandoc.
 
-## How it stacks up
+## Comparison with similar tools
 
-**Where this project sits:** the only tool that combines **Surya 2.5 + AMD GPU + batch-first workflow + dual output**. `epubOCR` is the closest in spirit (fidelity-first, confidence-aware) but is single-book and on the older Surya 2. `pdf-craft` is the most feature-rich (translation, 6.8k stars) but requires NVIDIA or a paid API. `pdf2epub3` is the best fit for born-digital PDFs, though it falls back to Tesseract for scans.
+**Where this project stands:** the only tool combining **Surya 2.5 + AMD GPU + a batch-first workflow + dual output**. `epubOCR` is the closest in spirit (fidelity-first, confidence-aware) but is single-book and on the older Surya 2. `pdf-craft` is the most feature-rich (translation, 6.8k stars) but requires NVIDIA or a paid API. `pdf2epub3` is the best fit for born-digital PDFs, though it falls back to Tesseract for scans.
 
 | | **pdfs-to-epub** | [epubOCR](https://github.com/rivaborn/epubOCR) | [pdf-craft](https://github.com/oomol-lab/pdf-craft) | [pdf2epub3](https://github.com/girisandeep/pdf2epub) |
 |---|---|---|---|---|
@@ -37,61 +37,60 @@ Also in the table: [pdf2epub](https://github.com/jfensign/pdf2epub) (inbox watch
 
 ## What you get
 
-`surya_ocr` is an OCR engine, not a workflow — it converts a PDF to Markdown and stops. pdfs-to-epub brings the rest of the toolbox:
+`surya_ocr` is an OCR engine, not a workflow — it converts a PDF to Markdown and stops. pdfs-to-epub provides the rest of the toolbox:
 
-- **Batch-first with crash-resume** — whole folders, sorted, deduplicated; `.progress.json` per output folder (`done` skipped, `failed`/`pending` retried, unknown PDFs fall back to a Markdown-existence check; GUI and CLI).
+- **Batch-first with crash-resume** — whole folders, sorted and deduplicated; `.progress.json` per output folder (`done` skipped, `failed`/`pending` retried, untracked PDFs fall back to a Markdown-existence check; GUI and CLI alike).
 - **Dual output** — Markdown *and* EPUB3 from a single OCR pass (Pandoc inherits the front matter, so the EPUB matches the source).
-- **Hardware auto-detection** — CPU cores, RAM, GPU VRAM (NVIDIA/AMD) → parallel workers and thread counts.
-- **Processing windows** — pause outside, e.g. 00:00–06:59 (CLI sleeps; GUI warns).
-- **Quality report** — per-block confidence scores flag bad scans so you know what to re-scan.
+- **Hardware auto-detection** — CPU cores, RAM, GPU VRAM (NVIDIA/AMD) determine parallel workers and thread counts automatically.
+- **Processing windows** — run only during chosen hours (e.g. 00:00–06:59): the CLI sleeps outside the window; the GUI warns.
+- **Quality report** — per-block confidence scores flag poor scans, so you know exactly what deserves a re-scan.
+- **Covers, metadata, Calibre** — a rendered cover per book, PDF metadata injected as front matter, and finished EPUBs optionally pushed into a Calibre library.
 
 ## Requirements
 
 | Tool | Required | Purpose |
 |------|----------|---------|
+| `python3` | yes | Interpreter (3.10+; 3.12 recommended) |
 | `surya_ocr` | yes | OCR (via `surya-ocr`, llama.cpp + ROCm) |
 | `pandoc` | yes | EPUB generation |
-| `python3` | yes | Interpreter |
-| `pypdfium2` | optional | PDF metadata extraction |
+| `llama-server` | no\* | Serves the Surya 2.5 VLM (llama.cpp, ROCm) |
+| `pypdfium2` | optional | PDF metadata + cover rendering |
 | `epubcheck` | optional | EPUB validation |
-| `conda` | optional but recommended | Conda env activation (`surya` env) |
-| `llama-server` | yes | Serves the Surya 2.5 VLM (llama.cpp, ROCm) |
+| `conda` | optional but recommended | `pdfs-to-epub` env activation |
 
-(tool availability: `pdfs-to-epub --check` / `--setup`; hardware detection: `--info`)
+\* `--check` / `--setup` classify `llama-server` as optional (the environment check passes without it), but the surya backend needs it at OCR run time — install llama.cpp before converting.
+
+Tool availability: `pdfs-to-epub --check` / `--setup`; hardware detection: `--info`.
 
 ### OCR backend
 
-The default engine is **surya** (Surya 2.5 VLM). The backend seam is designed for
-further engines: a new backend = one `SuryaBackend`-style class + one
-`register_backend` call in `pdfs_to_epub/ocr.py` — settings validation is
-automatic (`_parse_backend` checks `available_backends()`).
+The default engine is **surya** (Surya 2.5 VLM). The backend seam is designed for further engines: a new backend is one `SuryaBackend`-style class plus one `register_backend` call in `pdfs_to_epub/ocr.py` — settings validation is automatic (`_parse_backend` checks `available_backends()`). Details: [docs/design.md](docs/design.md) §OCR backend abstraction.
 
 - List registered backends: `pdfs-to-epub --list-backends` (`--json` for machine-readable).
-- Override the backend for a run: `pdfs-to-epub --ocr-backend surya <source_dir>`
-  (or `ocr_backend: surya` in settings.yml — the GUI dropdown writes the same key).
+- Override the backend for a run: `pdfs-to-epub --ocr-backend surya <source_dir>` (or `ocr_backend: surya` in settings.yml — the GUI dropdown writes the same key; alias `--backend`).
 
 ## Hardware requirements
 
 | Component | Min (works) | Recommended | Notes |
 |-----------|-------------|--------------|-------|
 | GPU | none (CPU fallback) | AMD RX 7000/7900-series (ROCm) or NVIDIA | Surya 2.5 runs via llama.cpp; AMD ROCm is the reference path; Apple Silicon (Metal) experimental |
-| VRAM | 4 GB | 8–16 GB+ | 4–8 GB → 2 workers, 8–16 GB → 4, ≥16 GB → 8 (`auto_parallel()`) |
-| RAM | 4 GB | 16 GB+ | CPU-only: <2 GB → 1 worker, <8 GB → 2, else min(cores, 4) |
+| VRAM | 4 GB | 8–16 GB+ | Workers auto-detect from VRAM: 4–8 GB → 2, 8–12 GB → 4, 12–20 GB → 6, ≥ 20 GB → 8 (`auto_parallel()`; full threshold table: [docs/design.md](docs/design.md) §Hardware auto-detection) |
+| RAM | 4 GB | 16 GB+ | CPU-only: min(cores, 4), reduced to 1 below 2 GB and 2 below 8 GB |
 | CPU cores | 2 | 8+ | Caps parallel workers |
 | Disk | several GB | — | miniconda env + Surya 2.5 model weights + llama.cpp ROCm build + pandoc + output space |
 | OS | Linux (Ubuntu 22.04+) | Linux | macOS verified (see Platform support); Windows not supported (see roadmap) |
 
-- **AMD (ROCm)** — primary path: `rocm-smi`/`amdsmi` probe, `llama-server` ROCm build in the `surya` env. RX 6700 XT / 7700 XT / 7900XTX (≥8 GB VRAM) is a sensible sweet spot.
+- **AMD (ROCm)** — the primary path: `rocm-smi`/`amdsmi` probes, `llama-server` ROCm build in the `pdfs-to-epub` env. An RX 6700 XT / 7700 XT / 7900XTX (≥ 8 GB VRAM) is a sensible sweet spot.
 - **NVIDIA** — `nvidia-smi` probe; tested path.
-- **Apple Silicon** — Metal backend via llama.cpp, docs-only; no `--platform` flag yet.
-- **CPU-only** — works (serial-ish, 4-worker cap), but Surya 2.5 is GPU-bound in practice; expect ~5–10× slower and no auto parallelism beyond 2–4 workers.
-- `--parallel` overrides the VRAM/RAM auto-pick; `--dpi`/`--lang` are cosmetic.
-- `pdfs-to-epub --setup` prints the detected CPU/RAM/GPU/VRAM bar before any conversion, and `--help` embeds the same numbers.
+- **Apple Silicon** — Metal backend via llama.cpp; verified (see Platform support). No `--platform` flag yet (docs-only first).
+- **CPU-only** — works (serial-ish, 4-worker cap), but Surya 2.5 is GPU-bound in practice; expect roughly 5–10× slower and no auto parallelism beyond 2–4 workers.
+- `--parallel` overrides the VRAM/RAM auto-pick; `--dpi`/`--lang` tune output quality and the EPUB language tag.
+- `pdfs-to-epub --setup` prints the environment report (tools plus a CPU/RAM/GPU/VRAM summary); `--info` prints the OS/arch/CPU/GPU detection table.
 
 ## Platform support
 
 - **Linux** — fully tested; `pdfs_to_epub/platform.py` delegates to Linux probes (`/proc`, `nvidia-smi`/`rocm-smi`/`amdsmi`, conda). This is the reference platform.
-- **macOS** — verified working (2026-12-27, M1 Pro): `sysctl`/`system_profiler`/`nvidia-smi` probes, `launch-gui.command` launcher, `surya` conda env (python 3.12), PySide6 GUI. See [docs/setup-macos.md](docs/setup-macos.md).
+- **macOS** — verified working (2026-12-27, M1 Pro and a fresh arm64 Mac mini): `sysctl`/`system_profiler`/`nvidia-smi` probes, `launch-gui.command` launcher, `pdfs-to-epub` conda env (python 3.12), PySide6 GUI. See [docs/setup-macos.md](docs/setup-macos.md).
 - **Windows** — not supported. The pipeline is POSIX-only; platform shims raise `UnsupportedPlatformError` by design (see `docs/roadmap.md` § A). The GUI launcher (`launch-gui.bat`) prints an experimental banner.
 - **FreeBSD** — experimental, stubbed (detected via `os.uname()`).
 - Dispatch lives in `pdfs_to_epub/platform.py`; call sites never touch `sys.platform` directly.
@@ -110,19 +109,21 @@ sudo apt-get install pandoc
 # 3. optional: epubcheck
 sudo apt-get install epubcheck
 
-# 4. llama-server (required by Surya 2.5) — llama.cpp ROCm build, on PATH.
+# 4. llama-server (required by the surya backend) — llama.cpp ROCm build, on PATH.
 #    surya-ocr does not install it. Build from llama.cpp (cmake, ROCm backend):
 #    https://github.com/ggml-org/llama.cpp — put the binary on PATH.
-#    The CLI checks for it at startup and prints a build hint if it's missing.
+#    The CLI checks for it at startup and prints a build hint if it is missing.
 ```
+
+The launchers (`launch-gui.sh`, `pdfs-to-epub.sh`, `setup.sh`) create and populate the `pdfs-to-epub` conda env automatically when it is missing, so the steps above are the manual path; `./setup.sh` walks through the same checks with plain-English explanations. Full environment guide: [docs/conda-env-setup.md](docs/conda-env-setup.md).
 
 > **Python packaging notes**
 > - `requirements.in` (and its lockfile `requirements-lock.txt`) pins the
 >   *runtime* deps only: `PyYAML`, `pypdfium2`, `PySide6`. Dev tools
->   (`pytest`, `pytest-qt`, `ruff`, `pytest-cov`) live in the `dev` extra — install with
+>   (`pytest`, `pytest-qt`, `ruff`, `mypy`) live in the `dev` extra — install with
 >   `pip install -e '.[dev]'` (used by CI).
 > - `surya-ocr` is intentionally not in `requirements.in`: it is installed by
->   `./setup.sh` into the `pdfs-to-epub` conda env (see below), which also brings
+>   `./setup.sh` into the `pdfs-to-epub` conda env (see above), which also brings
 >   the `surya_ocr` binary and the llama-server Metal/ROCm build.
 
 ### Package managers
@@ -135,7 +136,7 @@ sudo apt-get install epubcheck
   and reproducibility** — brew provides one consistent package set across
   distros instead of per-distro `apt`/`dnf`/`pkg` divergence, and its versioned
   bottles make a fresh machine reproducible from a single `brew bundle` list.
-  On Linux, brew works on x86_64 (`https://brew.sh`). distro package managers
+  On Linux, brew works on x86_64 (`https://brew.sh`). Distro package managers
   (apt/dnf/pacman) remain supported where brew is impractical.
 
 ### Apple Silicon (macOS, `darwin-arm64`)
@@ -179,8 +180,8 @@ First run (or after a fresh clone) detects the environment and fixes it
 automatically: creates the `pdfs-to-epub` conda env if missing, then installs
 `PyYAML`, `pypdfium2`, `PySide6` and `surya-ocr` into it.
 
-If you don't know what you're doing, just run **`./setup.sh`** once — it
-walks you through the same checks with the plain-English explanation.
+If you prefer a guided path, run **`./setup.sh`** once — it walks you through
+the same checks with plain-English explanations.
 
 Flags for the GUI launcher: `./launch-gui.sh --check` (report only,
 exit non-zero if anything is missing) and `./launch-gui.sh --no-install`
@@ -192,7 +193,7 @@ Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…), pr
 
 Settings (persisted to `settings.yml`): run-during-hours toggle + Start/Stop hours (unchecked by default), parallel workers, DPI, OCR backend, output folder, save logs (+Log file row), keep intermediary markdown (default on), sans/mono font with preview, dark/light theme toggle.
 
-The GUI re-reads `.progress.json` per output folder each run: `done` PDFs are skipped, `failed`/`pending` are retried, untracked PDFs fall back to the Markdown-existence check. Markdown created this run is deleted if "Keep intermediary markdown files" is off (already-converted files are never touched, and only the `.md` files are removed — never the emptied-folder sweep — so EPUBs/covers in the same folder survive). The EPUB build runs on a temp copy of the Markdown, so the source `.md` is never rewritten by a failed/killed build.
+Full GUI walkthrough, including pause/resume, the Failed listing, and crash-resume: [docs/user-guide.md](docs/user-guide.md).
 
 ### CLI
 
@@ -218,6 +219,7 @@ Or from a repo checkout (no install required):
 Defaults come from `settings.yml` (the same file the GUI uses).
 Precedence: CLI option > env var > `settings.yml` > auto-detection. Default file:
 `~/.config/pdfs-to-epub/settings.yml` (repo `settings.yml` as dev fallback).
+Schema: [docs/settings.md](docs/settings.md).
 
 | Argument | Description | Default |
 |----------|-------------|---------|
@@ -229,7 +231,7 @@ Precedence: CLI option > env var > `settings.yml` > auto-detection. Default file
 | Option | Description | Default |
 |--------|-------------|---------|
 | `--window <name>` | `off` (no pause), `default` (00:00–06:59) | `off` |
-| `--parallel <n>` | `SURYA_INFERENCE_PARALLEL` | auto-detected (8 ≥16 GB VRAM, 4 ≥8 GB, 2 ≥4 GB, `min(cpu_cores,4)` no GPU) |
+| `--parallel <n>` | `SURYA_INFERENCE_PARALLEL` | auto-detected (VRAM tiers: see Hardware requirements) |
 | `--jobs <n>` | — (cross-PDF thread pool) | `1` (serial) |
 | `--dpi <n>` | `IMAGE_DPI_HIGHRES` | auto-detected (96/192) |
 | `--settings <path>` | Path to the settings.yml file to read defaults from | `~/.config/pdfs-to-epub/settings.yml` |
@@ -281,13 +283,12 @@ pdfs-to-epub --parallel 4 --dpi 120 /path/to/pdfs
 ## Output layout
 
 - **Markdown** → `<output>/<rel_subfolders>/<base>/<base>.md` (images alongside; both CLI and GUI namespace by source parent).
-- **EPUB** → CLI/GUI: next to Markdown (explicit output) or next to source PDF (default).
+- **EPUB** → next to the source PDF by default; inside the explicit output folder when one is given.
 - **`.progress.json`** → `<output_dir>/.progress.json` — per-PDF status (`pending`/`done`/`failed`) keyed by absolute PDF path; shared by CLI and GUI. Resume skips `done`, retries `failed`/`pending`.
 - Already-converted PDFs (matching `.md`) are skipped; the CLI still rebuilds the EPUB on skip, the GUI skips entirely.
-- Intermediary Markdown created this run is deleted when `keep_markdown` is false — CLI and GUI.
-- Folder layout: source-relative subfolders are preserved under the output root
-  (same-stem PDFs in different subfolders never collide); set `preserve_folders: false`
-  in settings.yml (or uncheck it in the GUI) for a flat `<output>/<stem>/<stem>.md` layout.
+- Intermediary Markdown created this run is deleted when `keep_markdown` is false.
+
+Full examples (explicit vs default output, covers, subfolder preservation): [docs/design.md](docs/design.md) §Output layout.
 
 ## Testing
 
@@ -300,7 +301,7 @@ Full guide — what the suite covers, the layers (pure-logic real tests / end-to
 
 ## Running multiple instances
 
-Per output folder, not per machine — one active run per `<output_dir>` (second instance fails fast, dry-run unaffected); different folders may run concurrently. Not guarded: cross-folder resource contention (each instance loads the OCR models). Full details: [docs/design.md](docs/design.md) → Running multiple instances.
+Per output folder, not per machine — one active run per `<output_dir>` (second instance fails fast, dry-run unaffected); different folders may run concurrently. Not guarded: cross-folder resource contention (each instance loads the OCR models). Full details: [docs/design.md](docs/design.md) §Running multiple instances.
 
 ## Limitations
 
@@ -318,21 +319,23 @@ Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between releases are tracked
 ## Guides
 
 - [docs/user-guide.md](docs/user-guide.md) — batch conversion, GUI usage, troubleshooting FAQ.
-- [docs/design.md](docs/design.md) — pipeline internals, CLI/GUI layout.
+- [docs/design.md](docs/design.md) — pipeline internals, re-implementation guide, CLI/GUI layout.
 - [docs/testing.md](docs/testing.md) — test suite layout, coverage gate.
 - [docs/benchmarking.md](docs/benchmarking.md) — comparing OCR backends on the CLI (bounded pages, `--json`, timed runs).
 - [docs/environment-locking.md](docs/environment-locking.md) — environment snapshot/verify/restore workflow.
 - [docs/roadmap.md](docs/roadmap.md) — planned improvements + out-of-scope decisions.
-- [docs/refactoring-guide.md](docs/refactoring-guide.md) - a guide/prompt that can be used for refactoring the project.
-- [docs/security.md](docs/security.md) — security rules: validation, secrets, file-system, deps, logging.
+- [docs/refactoring-guide.md](docs/refactoring-guide.md) — a guide/prompt that can be used for refactoring the project.
+- [docs/security.md](docs/security.md) — security rules: trust boundaries, validation, subprocesses, secrets, file-system, deps, logging.
 - [BUGS.md](BUGS.md) — confirmed defects.
 
 ## Project structure
 
 ```
 pdfs-to-epub.sh      Thin Bash shim — conda activation + console script
-pdfs-to-epub-gui.py  Desktop GUI (PySide6)
+pdfs-to-epub-gui.py  Thin GUI entry — launches the gui/ package
 launch-gui.sh        Bash wrapper for the GUI (.command/.bat variants too)
+gui/                 PySide6 GUI package — app (MainWindow), worker (conversion
+                     thread), themes, fonts, settings_panel, widgets
 pdfs_to_epub/        Installable package — pipeline (orchestration) + cli (main) +
                      surya_worker/epub (backends) + ocr (registry) + window_hours +
                      epub_jobs + settings + metadata + hardware + platform +
@@ -340,7 +343,8 @@ pdfs_to_epub/        Installable package — pipeline (orchestration) + cli (mai
                      extract_pdf_meta (standalone helper)
 pyproject.toml       Package metadata + console script (`pdfs-to-epub`)
 assets/fonts/        Bundled OFL 1.1 fonts (Sora + Intel One Mono, Reg+Bold) + OFL.txt
-docs/                user-guide.md, design.md, testing.md, roadmap.md, environment-locking.md, GUI images
+docs/                user-guide.md, design.md, testing.md, roadmap.md, environment-locking.md,
+                     GUI images
 samples/             Sample PDFs (gitignored)
 output/              Default output folder (gitignored)
 README.md / AGENTS.md / CONTRIBUTING.md / CHANGELOG.md / BUGS.md / docs/

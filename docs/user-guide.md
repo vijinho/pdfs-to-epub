@@ -31,29 +31,24 @@ CLI: files are dispatched to a cross-PDF thread pool bounded by `--jobs` (defaul
 
 Defaults come from `settings.yml` (same file the GUI uses). Precedence: CLI option > environment variable > `settings.yml` > auto-detection. Default file: `~/.config/pdfs-to-epub/settings.yml` (repo `settings.yml` as dev fallback).
 
-Common options:
+The full option reference is README.md §Usage (canonical). The most common:
 
 | Option | Effect |
 |--------|--------|
-| `--window off` | no pause (default) |
-| `--window default` | only run 00:00–06:59, then sleep until midnight |
-| `--parallel N` / `--dpi N` | override auto-detected OCR settings |
+| `--window off` / `--window default` | no pause (default) / run only 00:00–06:59, then sleep until midnight |
+| `--parallel N` / `--dpi N` | override the auto-detected OCR inference workers / raster DPI |
 | `--jobs N` | cross-PDF thread count (default 1 = serial) |
-| `--strict-epub` | fail the EPUB job if epubcheck reports ERROR/FATAL |
 | `--json` | machine-readable summary to stdout |
 | `--dry-run` | print planned actions, no changes |
-| `--watch <output_dir>` | live-tail `.progress.json` in the output folder (TUI, Ctrl-C to exit) — positional arg is the output dir, not a source folder |
-| `--lang <BCP47>` | EPUB language tag (default `en`; settings `lang` key) |
-| `--calibre` | push finished EPUBs into the Calibre library (settings `calibre`) |
+| `--strict-epub` | fail the EPUB job if epubcheck reports ERROR/FATAL |
 | `--pages 1-50,83` | 1-indexed inclusive page range to OCR (default: all pages) |
-| `--setup` | print the detected environment report and exit |
-| `--info` | print the OS / arch / CPU / GPU detection table and exit |
-| `--check` | probe the environment, list missing tools, exit (never writes files) |
-| `--list-backends` | list registered OCR backends (name, availability, default) and exit — pairs with `--json` |
-| `--ocr-backend NAME` | override the backend for this run (default: settings `ocr_backend` key) |
-| `--snapshot` / `--verify` / `--verify-restore` | environment drift check against `environment.lock` (`--lock <path>` to override) — full guide: [environment-locking.md](environment-locking.md) |
-| `--cleanup` | sweep orphan `.tmp`/`.lock`/`.progress.json` files older than 24h under the given dir (never touches `.run.lock`) and exit |
-| `--cleanup-dry-run` | report what `--cleanup` would remove without deleting (implies `--cleanup`) |
+| `--watch <output_dir>` | live-tail `.progress.json` in the output folder (TUI, Ctrl-C to exit) — the positional arg is the output dir, not a source folder |
+
+Environment and maintenance options (`--setup`, `--check`, `--info`, `--snapshot`,
+`--verify`, `--verify-restore`, `--lock`, `--cleanup`, `--cleanup-dry-run`,
+`--list-backends`, `--ocr-backend`, `--lang`, `--calibre`, `--settings`,
+`--verbose`, `--version`): README.md §Usage. Environment drift workflow:
+[environment-locking.md](environment-locking.md).
 
 Named windows always start at midnight. A settings-based window (`--window off` + `running_hours_enabled` in settings.yml, or the GUI toggle) can start/stop mid-day and wraps midnight (e.g. 22–06); the CLI sleeps until the window next opens.
 
@@ -71,7 +66,7 @@ Adding another engine later: write a `SuryaBackend`-style class in a `<name>_bac
 
 ### Conda env
 
-Prefer one env over a `.venv`? A single `pdfs-to-epub` conda env with surya-ocr works for every backend: [conda-env-setup.md](conda-env-setup.md). Both launchers (`launch-gui.sh`, `pdfs-to-epub.sh`) prefer this env when it exists (resolved by scanning the usual conda bases) — it is used for the default backend, surya included. The `.venv`/`surya`-env fallbacks remain only as a last resort.
+Prefer one env over a `.venv`? A single `pdfs-to-epub` conda env with surya-ocr works for every backend: [conda-env-setup.md](conda-env-setup.md). Both launchers (`launch-gui.sh`, `pdfs-to-epub.sh`) resolve this env by scanning the usual conda bases and create + populate it when missing. A working repo `.venv` is only a `launch-gui.sh` last resort; the legacy `surya`-env fallback exists only in the Windows launcher.
 
 ## Desktop GUI
 
@@ -93,10 +88,8 @@ flat `<output>/<stem>/<stem>.md` layout), sans/mono fonts, dark/light theme.
 Settings persist to `settings.yml`.
 
 Note on the `lang` key (BCP-47, e.g. "fr"): it feeds the EPUB front-matter
-language tag only — the **surya** backend does not use it for OCR (it has no
-language flag; OCR language is detected by the backend). For non-English OCR,
-non-English OCR is not currently supported by the built-in backends — the
-surya backend does not take a `lang` flag.
+language tag only — the **surya** backend does not use it for OCR (no language
+flag; OCR language is auto-detected by the backend, 90+ languages).
 
 ## Troubleshooting (FAQ)
 
@@ -138,10 +131,9 @@ Re-queue it: in the GUI press "Re-queue Failed"; in the CLI, delete the failure
 entry from `.progress.json` or re-run (failed files are retried automatically).
 
 **GUI flattening vs CLI subfolders**
-Both the CLI and the GUI namespace the output by source-relative subfolders
-(`<output_dir>/<rel>/<base>/<base>.md`), so same-stem PDFs from different
-subfolders never collide. EPUB policy matches the CLI: explicit output →
-output folder; default → next to the source PDF.
+Identical: both namespace the output by source-relative subfolders, and the EPUB
+policy matches (explicit output → output folder; default → next to the source
+PDF). Details: [design.md](design.md) §Output layout.
 
 ## Logs
 

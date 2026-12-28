@@ -10,8 +10,7 @@ Requires Python 3.10+.
 
 ```bash
 python -m venv .venv
-.venv/bin/pip install -e .
-.venv/bin/pip install pytest pytest-qt ruff
+.venv/bin/pip install -e '.[dev]'
 ```
 
 Run the hermetic test suite (no GPU, no conda env needed):
@@ -31,11 +30,12 @@ Open an issue before starting large changes so the approach can be agreed. Inclu
 1. Fork and branch from `main` (branch strategy + naming: [docs/git-workflow.md](docs/git-workflow.md)).
 2. New/modified code blocks are fully commented and tested before commit: every new/modified function, class, and module-level block carries a docstring or comment (why, not what), and a real test pins its behavior (or a named `pytest.skip` stub). A commit adding or changing logic without test/comment/stub is not complete.
 3. Make small, atomic commits (one logical step each). Never `git add -A` — stage only the files you changed, including any new files created by the change; a new file is never left untracked for the next commit.
-4. Use the commit prefixes in `AGENTS.md` (`checkpoint:`, `stable:`, `fix:`, `feat:`, `docs:`, `chore:`): `checkpoint:` marks a safe point before a change; `stable:` marks a verified, released state; everything else is conventional (`fix:`/`feat:`/`docs:`/`chore:`).
+4. Use the commit prefixes in `AGENTS.md` (`checkpoint:`, `fix:`, `feat:`, `docs:`, `chore:`): `checkpoint:` marks a safe point before a change; everything else is conventional (`fix:`/`feat:`/`docs:`/`chore:`); releases use `chore: release prep for vX.Y.Z` (docs/releases.md).
 5. Verify before submitting:
 
    ```bash
    ruff check .
+   mypy .
    pytest tests/
    bash -n pdfs-to-epub.sh
    python3 -m py_compile pdfs-to-epub-gui.py pdfs_to_epub/extract_pdf_meta.py
