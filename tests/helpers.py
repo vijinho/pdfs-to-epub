@@ -53,35 +53,88 @@ class FakeProc:
         return self._rc
 
 
+# WinAnsiEncoding octal escapes for the common typographic characters —
+# the test fonts declare /Encoding /WinAnsiEncoding, so these bytes decode
+# to the right code points (pdfium does not apply PDFDocEncoding by default).
+_PDFDOC_MAP = {
+    "\u2022": 0o225,  # • bullet   (WinAnsi 0x95)
+    "\u2013": 0o226,  # – en dash  (WinAnsi 0x96)
+    "\u2014": 0o227,  # — em dash  (WinAnsi 0x97)
+    "\u2018": 0o221,  # ' left quote  (WinAnsi 0x91)
+    "\u2019": 0o222,  # ' right quote (WinAnsi 0x92)
+    "\u201c": 0o223,  # " left double quote (WinAnsi 0x93)
+    "\u201d": 0o224,  # " right double quote (WinAnsi 0x94)
+    "\u2026": 0o205,  # … ellipsis (WinAnsi 0x85)
+    "\u00a0": 0o240,  # non-breaking space (0xA0)
+}
+
+
 def _escape_pdf_string(text: str) -> str:
     """Escape a PDF string literal: backslash, parens."""
     return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
+def _pdf_string(text: str) -> str:
+    """Encode text as a PDF string with WinAnsiEncoding semantics.
+
+    Mapped typographic characters become their WinAnsi octal escapes (the
+    test fonts declare /Encoding /WinAnsiEncoding); other Latin-1-range
+    characters pass through as literal bytes; anything beyond falls back to
+    BOM'd UTF-16BE hex (best effort).
+    """
+    if text.isascii():
+        return f"({_escape_pdf_string(text)})"
+    parts: list[str] = []
+    for ch in text:
+        if ch.isascii():
+            parts.append(_escape_pdf_string(ch))
+        elif ch in _PDFDOC_MAP:
+            parts.append(f"\\{_PDFDOC_MAP[ch]:03o}")
+        elif ord(ch) < 256:
+            parts.append(f"\\{ord(ch):03o}")  # Latin-1 byte — pdfium maps it 1:1
+        else:
+            # Out of PDFDocEncoding range — BOM'd UTF-16BE hex for the whole
+            # string (decode may vary by consumer; never crashes).
+            return f"<FEFF{text.encode('utf-16-be').hex().upper()}>"
+    return f"({''.join(parts)})"
+
+
 def make_pdf(pages: list) -> bytes:
     """Build a minimal valid PDF; one page per entry in `pages`.
 
-    Shared by the born-digital, cover, and surya-parsing tests — hand-written
-    bytes (no pypdfium2 needed to build), so every machine can generate real
-    PDFs hermetically instead of depending on a local samples/ tree.
+    Shared by the born-digital, cover, surya-parsing, and structure tests —
+    hand-written bytes (no pypdfium2 needed to build), so every machine can
+    generate real PDFs hermetically instead of depending on a local samples/
+    tree.
 
-    Each entry: {"text": str | None, "image": bool}. Text is drawn as a
-    single Helvetica Tj at 72,720; an image is a 2x2 gray XObject scaled to
-    the full page (image coverage ~1.0). Page size 612x792 pt (Letter).
+    Each entry: {"text": str | None, "image": bool, "lines": list | None}.
+    - "text": drawn as a single Helvetica Tj at 72,720 (12pt).
+    - "lines": list of {"text": str, "size": int, "bold": bool, "x": float,
+      "y": float} — each line drawn as its own text object (Helvetica /
+      Helvetica-Bold at the given size), stacked from y=720 downward at 1.5x
+      the line size; explicit x/y place a cell precisely (table columns).
+      The structure tests need font-size, bold, and column variation; this
+      is their only source.
+    - "image": a 2x2 gray XObject scaled to the full page (coverage ~1.0).
+    Page size 612x792 pt (Letter).
     """
     n = len(pages)
-    # Object map: 1 catalog, 2 pages, 3 font; page i (0-indexed) occupies
-    # 4+3i (page obj), 5+3i (content stream), 6+3i (image xobject, when present).
+    # Object map: 1 catalog, 2 pages, 3 Helvetica, 4 Helvetica-Bold; page i
+    # (0-indexed) occupies 5+3i (page obj), 6+3i (content stream), 7+3i
+    # (image xobject, when present).
     objs: dict = {}
-    kids = " ".join(f"{4 + 3 * i} 0 R" for i in range(n))
+    kids = " ".join(f"{5 + 3 * i} 0 R" for i in range(n))
     objs[1] = b"<< /Type /Catalog /Pages 2 0 R >>"
     objs[2] = f"<< /Type /Pages /Kids [{kids}] /Count {n} >>".encode()
-    objs[3] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+    objs[3] = (b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+               b"/Encoding /WinAnsiEncoding >>")
+    objs[4] = (b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold "
+                b"/Encoding /WinAnsiEncoding >>")
 
     for i, spec in enumerate(pages):
-        page_obj, content_obj = 4 + 3 * i, 5 + 3 * i
-        img_obj = 6 + 3 * i
-        resources = "/Font << /F1 3 0 R >>"
+        page_obj, content_obj = 5 + 3 * i, 6 + 3 * i
+        img_obj = 7 + 3 * i
+        resources = "/Font << /F1 3 0 R /F2 4 0 R >>"
         if spec.get("image"):
             resources += f" /XObject << /Im0 {img_obj} 0 R >>"
         objs[page_obj] = (
@@ -90,8 +143,20 @@ def make_pdf(pages: list) -> bytes:
         ).encode()
         # Content stream: text draw and/or full-page image placement.
         parts = []
-        if spec.get("text"):
-            parts.append(f"BT /F1 12 Tf 72 720 Td ({_escape_pdf_string(spec['text'])}) Tj ET")
+        if spec.get("lines"):
+            y = 720
+            for line in spec["lines"]:
+                font = "/F2" if line.get("bold") else "/F1"
+                size = int(line.get("size", 12))
+                # Explicit x/y place a cell precisely (table columns); otherwise
+                # lines stack from the top at 1.5x the line size.
+                ly = line.get("y", y)
+                lx = line.get("x", 72)
+                parts.append(f"BT {font} {size} Tf {lx} {ly} Td "
+                             f"{_pdf_string(line['text'])} Tj ET")
+                y = ly - max(round(size * 1.5), 6)
+        elif spec.get("text"):
+            parts.append(f"BT /F1 12 Tf 72 720 Td {_pdf_string(spec['text'])} Tj ET")
         if spec.get("image"):
             parts.append("q 612 0 0 792 0 0 cm /Im0 Do Q")
         stream = "\n".join(parts).encode() or b" "

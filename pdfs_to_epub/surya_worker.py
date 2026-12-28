@@ -6,10 +6,11 @@ payload, render image blocks as PNGs, and emit one Markdown file per PDF under
 
 Born-digital fast path (item 18): before OCRing, each page is probed via
 pypdfium2 (textlayer.py) — pages with a good embedded text layer skip OCR
-entirely and their text is taken from the layer; image pages still get OCR'd
-(hybrid PDFs supported). `force_ocr` overrides the decision; a missing
-pypdfium2 falls back to full OCR. The chosen mode per page is recorded in
-quality.json ("page_modes" + "mode_summary").
+entirely and their text is taken from the layer, structure-aware (headings/
+lists/tables from the text layer, boilerplate stripped — structure.py,
+roadmap 34); image pages still get OCR'd (hybrid PDFs supported). `force_ocr`
+overrides the decision; a missing pypdfium2 falls back to full OCR. The
+chosen mode per page is recorded in quality.json ("page_modes" + "mode_summary").
 
 Inputs: a PDF path, an output directory, parallel/dpi/cpu_cores/keep_alive
 controls, force_ocr. Outputs: <output_dir>/<stem>/<stem>.md (Path) or None on
@@ -41,7 +42,8 @@ from .hardware import (
     detect_cpu_cores,  # CLI auto-detect
 )
 from .paths import flat_md_path  # low-level PNG writer for block images
-from .textlayer import classify_page, extract_text, probe_pages  # born-digital fast path (item 18)
+from .structure import extract_structured  # structure-aware text layer (roadmap 34)
+from .textlayer import classify_page, probe_pages  # born-digital fast path (item 18)
 from .validation import (  # 1-indexed pages -> 0-indexed surya --page_range
     add_ocr_args,
     pages_to_surya_string,
@@ -527,7 +529,10 @@ def run_surya_single(
     else:
         ocr_pages = sorted(p for p, m in modes.items() if m == "ocr")
         text_mode_pages = {q for q, m in modes.items() if m == "text"}
-        text_by_page = extract_text(pdf_path, sorted(text_mode_pages))
+        # Structure-aware extraction (roadmap 34): headings/lists/tables from
+        # the text layer, boilerplate stripped; per-page fallback to flat text
+        # keeps the pre-item-34 contract (failed pages omitted -> demoted to OCR).
+        text_by_page = extract_structured(pdf_path, sorted(text_mode_pages))
         # Pages whose text layer turned out empty/unreadable demote to OCR.
         for p in sorted(text_mode_pages - set(text_by_page)):
             modes[p] = "ocr"

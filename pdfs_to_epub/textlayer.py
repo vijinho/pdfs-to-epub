@@ -15,9 +15,11 @@ Inputs:
     1-indexed pages (pages that fail extraction are omitted).
 
 Outputs:
-    Plain dicts only; no pipeline state. The OCR backend (surya_worker) is
-    the sole consumer — it merges text-layer pages with OCR'd pages and
-    records the chosen mode per page in quality.json.
+    Plain dicts only; no pipeline state. structure.py (roadmap 34) is the
+    consumer — extract_structured adds headings/lists/tables on top of these
+    probes and falls back to extract_text per page; surya_worker calls
+    extract_structured for its text-layer pages and records the chosen mode
+    per page in quality.json.
 
 Pipeline position:
     Sits in front of the OCR stage. It never raises: every failure mode

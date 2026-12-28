@@ -195,7 +195,7 @@ def test_empty_text_extraction_demotes_to_ocr(tmp_path, monkeypatch, pypdfium2_a
     pdf.write_bytes(make_pdf([{"text": _GOOD_TEXT}]))
     monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
     # Extraction "fails" — every text page must fall back to OCR.
-    monkeypatch.setattr(surya_worker, "extract_text", lambda p, pages: {})
+    monkeypatch.setattr(surya_worker, "extract_structured", lambda p, pages: {})
     seen: list = []
     monkeypatch.setattr(surya_worker, "_run_ocr_subprocess",
                         fake_ocr_writing_results(out, "book",

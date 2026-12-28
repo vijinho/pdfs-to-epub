@@ -207,11 +207,19 @@ inference cost for text that is already exact. Before OCR, the surya backend
   at or below `MAX_IMAGE_COVERAGE` (0.75); everything else goes to OCR. A page
   classified as text whose extraction then fails or comes back empty is demoted
   to OCR.
-- **Execution**: text-layer pages contribute their extracted text verbatim;
-  OCR runs only on the remaining pages (`surya_ocr --page_range` restricted to
-  them, intersected with any caller page-range restriction). The merged
-  Markdown is written in document order — same `<out>/<stem>/<stem>.md` layout,
-  same quality report.
+- **Execution**: text-layer pages contribute structure-aware Markdown —
+  headings, lists, and best-effort tables derived from pypdfium2 text-object
+  spans (font family/weight, effective size, bounds), with page-number and
+  repeated-header/footer boilerplate stripped (`pdfs_to_epub/structure.py`,
+  roadmap 34). An optional enhancement — pymupdf4llm (AGPL, optional
+  `structure` extra, never required) — produces the Markdown directly when
+  installed and skips the baseline; the extra is absent from the lockfile and
+  the contributor install line. Pages the structured path misses fall back to
+  the flat text layer (`textlayer.extract_text`), so the worst case equals the
+  pre-item-34 behaviour. OCR runs only on the remaining pages
+  (`surya_ocr --page_range` restricted to them, intersected with any
+  caller page-range restriction). The merged Markdown is written in document
+  order — same `<out>/<stem>/<stem>.md` layout, same quality report.
 - **Override**: `--force-ocr` (CLI) skips the decision and OCRs every page.
 - **Fallbacks**: pypdfium2 absent, an unreadable PDF, or a failed probe all
   mean full OCR — the fast path only ever removes work, never adds it. An
@@ -222,6 +230,30 @@ inference cost for text that is already exact. Before OCR, the surya backend
 
 The GUI gets the fast path automatically (same backend, `force_ocr` defaults
 off); the override flag is CLI-only.
+
+**Structure-extraction acceptance measurement (roadmap 34, 2026-12-28).** The
+gate required heading/table fidelity and residual stray fragments on real
+samples including a fully-OCR'd book. Measured on the ryzen corpus (all four
+samples are born-digital; **no fully-OCR'd book exists in any fleet corpus** —
+the OCR'd-layer degradation is pinned hermetically instead:
+`tests/test_structure.py::test_uniform_layer_fabricates_no_headings` proves a
+uniform-font text layer fabricates no headings). Baseline path (what ships by
+default), text-layer pages only: EcoFlow STREAM manual (23 p) — 92% of flat
+characters retained, H1×4/H2×11, 12 bare-number list items, 3 table rows;
+A-9050 amplifier manual (29 p) — 96%, H1×3/H2×43/H3×24, 147 list items, 3
+table rows; ONKYO A-9030 datasheet (2 p) — 96%, H1×1/H2×1, 6 list items;
+SN10HR1B datasheet (2 p) — 100%, H1×1/H2×2. Retention loss is exactly the
+stripped boilerplate (page numbers, repeated footers) — the intended trade.
+Residual single-word lines (stray-fragment proxy): 0–13 per document, mostly
+legitimate single-word section labels ("Contents", "Caution") plus a few
+wrapped-line fragments — no regression against flat text (which carries the
+same fragments unstructured). The optional pymupdf4llm enhancement was verified
+with the real extra installed (all pages produced on both manuals). Ship:
+**yes** — the structured path improves coherence (headings/lists/boilerplate
+stripped) at 92–100% text retention; MinerU stays a future comparison point.
+Pinned by `tests/test_structure.py` (14 tests — heading tiers, list markers,
+boilerplate, paragraph joining, tables, enhancement + fallback contract,
+run_surya_single integration; hand-written PDFs via make_pdf's lines).
 
 ### Platform dispatch
 

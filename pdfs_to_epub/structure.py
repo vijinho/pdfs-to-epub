@@ -1,0 +1,483 @@
+"""Structure-aware born-digital text-layer extraction (roadmap 34).
+
+Purpose:
+    The item-18 fast path extracts flat *text* per page; span-level
+    *structure* — headings, lists, tables, and the boilerplate that defeats
+    EPUB coherence — is what makes born-digital EPUBs good (pdf2epub3's
+    published benchmark: 1.5% stray fragments vs Calibre's 18.8%). This
+    module derives that structure from the text layer and feeds the same
+    Pandoc path.
+
+    Two implementations, per the 2026-12-28 Decision:
+    - Baseline (license-clean): pypdfium2 textpage text objects — font
+      family/weight, font size x text-matrix scale (effective size), and
+      bounds — grouped into spans, lines, and blocks; headings by size tier
+      and bold, lists by line-start markers, best-effort column-aligned
+      tables, and boilerplate (page numbers, repeated headers/footers) as a
+      first-class strip target. Accuracy outranks speed (docs/design.md
+      §Overview): boilerplate stripping is not optional.
+    - Optional enhancement: pymupdf4llm (AGPL — optional ``structure``
+      extra, never required), behind try/except; when importable it produces
+      the per-page Markdown directly and the baseline is skipped.
+
+    Per-page fallback: any page the structured path misses falls back to the
+    flat text layer (textlayer.extract_text), so the worst case equals the
+    pre-item-34 behaviour; the whole path never raises.
+
+Inputs:
+    ``extract_structured(pdf_path, pages)`` -> {1-indexed page: markdown};
+    pages whose extraction fails entirely are omitted (the caller demotes
+    them to OCR, exactly as the flat path did).
+
+Pipeline position:
+    Inside the OCR stage's born-digital fast path — surya_worker calls this
+    instead of textlayer.extract_text for its text-layer pages. The chosen
+    mode per page still rides in quality.json unchanged.
+
+Usage:
+    >>> from pdfs_to_epub.structure import extract_structured  # noqa: F401
+"""
+
+from __future__ import annotations
+
+import ctypes
+import logging
+import os
+import re
+from collections import Counter
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+# ── Heading tiers (effective size = font size x text-matrix scale) ──────
+# The body size is the character-weighted modal effective size per document;
+# a line is a heading when it sits clearly above the body — bigger by size,
+# or bold at/above body size. Tiers scale with the distance above the body.
+HEADING_H1_DELTA = 10   # >= body + 10pt -> H1
+HEADING_H2_DELTA = 5    # >= body + 5pt  -> H2
+HEADING_H3_DELTA = 3    # >= body + 3pt  -> H3 (any weight)
+BOLD_DELTA = 2          # bold at >= body + 2pt -> H3
+
+# Consecutive plain lines closer than this factor x body size are one
+# paragraph (wrapped lines); farther apart they start a new one.
+PARAGRAPH_GAP_FACTOR = 1.6
+
+# Best-effort table detection: a line qualifies when it carries >= this many
+# short cells; a table needs >= MIN_TABLE_ROWS consecutive rows whose column
+# x-starts agree within COL_TOL points.
+TABLE_MIN_CELLS = 3
+TABLE_MAX_CELL_LEN = 60
+TABLE_MIN_ROWS = 2
+TABLE_COL_TOL = 6.0
+
+# Boilerplate: page-number-only lines ("2", "Page 3 of 9") and lines that
+# repeat across pages. A repeated line qualifies when it appears on >= 2
+# pages AND (is short or sits in a top/bottom band of the page) — the band
+# keeps legitimate repeated prose from being stripped.
+PAGE_NUMBER_RE = re.compile(
+    r"^(?:page\s+)?\d{1,4}(?:\s*(?:/|of)\s*\d{1,4})?$", re.IGNORECASE)
+BOILERPLATE_BAND = 0.15   # top/bottom 15% of the page height
+BOILERPLATE_MAX_LEN = 80  # characters — longer repeated lines need the band
+
+# Line-start list markers: numbered ("1.", "2)"), lettered ("A."), bullets,
+# and bare numbers ("2 AC Terminal" — the label style in parts lists).
+_LIST_NUMBER_RE = re.compile(r"^(\d{1,3}[.)])\s+")
+_LIST_LETTER_RE = re.compile(r"^([A-Z][.)])\s+")
+_LIST_BULLET_RE = re.compile(r"^([•·▪●◦])\s+")
+_LIST_BARE_RE = re.compile(r"^(\d{1,2})\s+(?=[A-Z])")
+
+
+def extract_structured(pdf_path: Path, pages: list[int]) -> dict[int, str]:
+    """Extract structure-aware Markdown for the given 1-indexed pages.
+
+    Tries the optional pymupdf4llm enhancement first, then the license-clean
+    pypdfium2 span baseline; pages either path misses fall back to the flat
+    text layer. Returns {page: markdown}; never raises — a total failure
+    returns {} and the caller demotes those pages to OCR (the flat path's
+    contract).
+    """
+    pages = sorted(pages)
+    if not pages:
+        return {}
+    out: dict[int, str] = {}
+    enhanced = _pymupdf4llm_pages(pdf_path, pages)
+    if enhanced is not None:
+        out.update(enhanced)
+    if len(out) < len(pages):
+        missing = [p for p in pages if p not in out]
+        baseline = _baseline_pages(pdf_path, missing)
+        if baseline:
+            out.update(baseline)
+    # Flat-text fallback for whatever is still missing — the pre-item-34
+    # behaviour, so the structured path can never do worse than it did.
+    still_missing = [p for p in pages if p not in out]
+    if still_missing:
+        from .textlayer import extract_text  # lazy — textlayer has no pypdfium2 load cost
+        out.update(extract_text(pdf_path, still_missing))
+    return {p: out[p] for p in pages if p in out}
+
+def _quiet_call(fn):
+    """Run fn with fd 1/2 silenced — pymupdf's parser messages are C-level writes.
+
+    Python stream redirection does not catch them; the extension call produces
+    only its return value, so silencing the descriptors around it is safe.
+    """
+    saved = (os.dup(1), os.dup(2))
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, 1)
+        os.dup2(devnull, 2)
+        return fn()
+    finally:
+        os.dup2(saved[0], 1)
+        os.dup2(saved[1], 2)
+        os.close(devnull)
+        os.close(saved[0])
+        os.close(saved[1])
+
+
+def _pymupdf4llm_pages(pdf_path: Path, pages: list[int]) -> dict[int, str] | None:
+    """Optional enhancement: pymupdf4llm's structure-aware Markdown per page.
+
+    One document parse, one extraction per page (the 2.x API concatenates
+    without a page separator, so per-page calls are the only way to attribute
+    the markdown). Returns None when the extra is not installed (the baseline
+    handles it) or the conversion fails — the caller falls through. AGPL stays
+    confined here: this module is the only pymupdf4llm consumer.
+    """
+    try:
+        import pymupdf  # AGPL — pulled in by pymupdf4llm
+        import pymupdf4llm  # optional AGPL extra — never required
+    except ImportError:
+        return None
+    try:
+        doc = pymupdf.open(str(pdf_path))
+    except Exception as e:
+        logger.warning("pymupdf4llm could not open %s: %s — using baseline", pdf_path.name, e)
+        return None
+    out: dict[int, str] = {}
+    try:
+        for p in pages:
+            md = _quiet_call(lambda p=p: pymupdf4llm.to_markdown(doc, pages=[p - 1]))
+            if md and md.strip():
+                out[p] = md.strip() + "\n"
+        if len(out) != len(pages):
+            logger.warning("pymupdf4llm produced %d of %d page(s) — falling back for the rest",
+                           len(out), len(pages))
+        return out or None
+    except Exception as e:
+        logger.warning("pymupdf4llm conversion failed for %s: %s — using baseline",
+                       pdf_path.name, e)
+        return None
+    finally:
+        doc.close()
+
+
+def _baseline_pages(pdf_path: Path, pages: list[int]) -> dict[int, str] | None:
+    """License-clean baseline: pypdfium2 spans -> lines -> structured Markdown.
+
+    Returns None when pypdfium2 is unavailable or the document cannot be
+    opened (the caller falls back to flat text). Per-page rendering failures
+    are logged and skipped, never fatal.
+    """
+    try:
+        import pypdfium2 as pdfium  # optional dependency — same lazy pattern
+    except ImportError:
+        return None
+    pdf_path = Path(pdf_path)
+    try:
+        doc = pdfium.PdfDocument(str(pdf_path))
+    except Exception as e:
+        logger.warning("Structure extraction: could not open %s: %s", pdf_path.name, e)
+        return None
+
+    try:
+        spans_by_page: dict[int, list[dict]] = {}
+        heights: dict[int, float] = {}
+        for p in pages:
+            page = doc[p - 1]
+            spans_by_page[p] = _collect_page_spans(page)
+            heights[p] = float(page.get_height())
+        body = _document_body_size(spans_by_page)
+        page_lines = {p: _assemble_lines(spans) for p, spans in spans_by_page.items()}
+        _strip_boilerplate(page_lines, heights)
+        out: dict[int, str] = {}
+        for p, lines in page_lines.items():
+            try:
+                text = _render_page(lines, body)
+            except Exception as e:
+                logger.warning("Structure render failed on %s page %d: %s", pdf_path.name, p, e)
+                continue
+            if text.strip():
+                out[p] = text
+        return out
+    finally:
+        doc.close()
+
+
+def _collect_page_spans(page) -> list[dict]:
+    """One dict per text object: text, effective size, bold, and bounds.
+
+    Text objects are grouped by their underlying pdfium object address (the
+    per-character wrappers are fresh instances but share the raw object);
+    each carries the font family/weight, the font size x matrix scale (the
+    rendered size — base sizes are frequently 1.0 with the matrix carrying
+    the scale), and the (left, bottom, right, top) bounds. Multi-line
+    objects are split so each line is its own span at the object's box.
+    """
+    textpage = page.get_textpage()
+    n = textpage.count_chars()
+    spans: dict = {}
+    for i in range(n):
+        obj = textpage.get_textobj(i)
+        if obj is None:
+            continue
+        key = ctypes.cast(obj.raw, ctypes.c_void_p).value  # underlying object address
+        if key in spans:
+            continue
+        try:
+            text = obj.extract()
+            font = obj.get_font()
+            family = (font.get_family_name() if font else "") or ""
+            base = (font.get_base_name() if font else "") or ""
+            weight = font.get_weight() if font else 0
+            size = obj.get_font_size()
+            matrix = obj.get_matrix()
+            scale = abs(matrix.a) if abs(matrix.a) > 0 else 1.0
+            left, bottom, right, top = obj.get_bounds()
+            spans[key] = {"text": text, "eff_size": size * scale,
+                          # Bold from any signal: weight, resolved family, or the
+                          # declared base name (hand-written PDFs resolve to a
+                          # generic family — the base name is the only signal).
+                          "bold": weight >= 600 or "bold" in family.lower()
+                                  or "bold" in base.lower(),
+                          "x0": left, "y0": bottom, "x1": right, "y1": top}
+        except Exception:
+            continue  # unreadable object — skip it, keep the rest
+    # Split multi-line objects into one span per line (same box, approximated).
+    out: list[dict] = []
+    for span in spans.values():
+        lines = [ln for ln in span["text"].split("\n") if ln.strip()]
+        if len(lines) <= 1:
+            out.append(span)
+            continue
+        for ln in lines:
+            piece = dict(span)
+            piece["text"] = ln
+            out.append(piece)
+    return out
+
+
+def _document_body_size(spans_by_page: dict[int, list[dict]]) -> int:
+    """Character-weighted modal effective size across all pages — the body size.
+
+    Rounding to whole points keeps font-size noise (12.8 vs 13.0) out of the
+    heading math; an empty document degrades to 0 (every line then reads as
+    a heading — harmless, the caller demotes empty pages anyway).
+    """
+    counter: Counter = Counter()
+    for spans in spans_by_page.values():
+        for s in spans:
+            text_len = len(s["text"].strip())
+            if text_len:
+                counter[round(s["eff_size"])] += text_len
+    if not counter:
+        return 0
+    return counter.most_common(1)[0][0]
+
+
+def _assemble_lines(spans: list[dict]) -> list[dict]:
+    """Group spans into reading-order lines (top first), x-sorted within each.
+
+    Two spans share a line when their vertical ranges overlap by at least
+    half of the smaller one — robust against per-glyph baseline jitter
+    (ascenders/descenders shift a glyph's box by a few points on one line).
+    The line carries the largest effective size and any bold flag of its
+    spans (the heading signal), and the joined text.
+    """
+    lines: list[dict] = []
+    for s in sorted(spans, key=lambda s: -s["y0"]):  # top of the page first
+        placed = False
+        for line in lines:
+            lo = max(s["y0"], line["y0"])
+            hi = min(s["y1"], line["y1"])
+            if hi > lo:
+                smaller = min(s["y1"] - s["y0"], line["y1"] - line["y0"])
+                if smaller > 0 and (hi - lo) / smaller >= 0.5:
+                    line["spans"].append(s)
+                    line["y0"] = min(line["y0"], s["y0"])
+                    line["y1"] = max(line["y1"], s["y1"])
+                    placed = True
+                    break
+        if not placed:
+            lines.append({"y0": s["y0"], "y1": s["y1"], "spans": [s]})
+    for line in lines:
+        line["spans"].sort(key=lambda s: s["x0"])
+        line["text"] = " ".join(s["text"].strip() for s in line["spans"] if s["text"].strip())
+        line["eff_size"] = max(s["eff_size"] for s in line["spans"])
+        line["bold"] = any(s["bold"] for s in line["spans"])
+    return lines
+
+
+def _strip_boilerplate(page_lines: dict[int, list[dict]], heights: dict[int, float]) -> None:
+    """Remove page-number lines and repeated headers/footers, in place.
+
+    Page numbers ("2", "Page 3 of 9") go anywhere they appear. A line that
+    repeats across >= 2 pages is boilerplate when it is short (< MAX_LEN) or
+    sits in the top/bottom band of its page — the band keeps legitimately
+    repeated prose (a repeated sentence in a long document) from being cut.
+    """
+    # Pass 1: page-number-only lines.
+    for lines in page_lines.values():
+        lines[:] = [ln for ln in lines if not PAGE_NUMBER_RE.match(ln["text"].strip())]
+    # Pass 2: lines repeated across pages (short or banded).
+    seen_pages: dict[str, set] = {}
+    banded: dict[str, bool] = {}
+    for pno, lines in page_lines.items():
+        height = max(heights.get(pno, 0.0), 1.0)
+        for line in lines:
+            norm = re.sub(r"\s+", " ", line["text"].strip().lower())
+            if not norm:
+                continue
+            seen_pages.setdefault(norm, set()).add(pno)
+            in_band = line["y0"] / height <= BOILERPLATE_BAND or \
+                (height - line["y1"]) / height <= BOILERPLATE_BAND
+            banded[norm] = banded.get(norm, False) or in_band
+    repeat = {norm for norm, pgs in seen_pages.items() if len(pgs) >= 2}
+    for lines in page_lines.values():
+        lines[:] = [ln for ln in lines
+                    if not (re.sub(r"\s+", " ", ln["text"].strip().lower()) in repeat
+                            and (len(ln["text"]) <= BOILERPLATE_MAX_LEN or banded[
+                                re.sub(r"\s+", " ", ln["text"].strip().lower())]))]
+
+
+def _heading_level(line: dict, body: int) -> int | None:
+    """1/2/3 when the line reads as a heading at/above the body size, else None."""
+    eff = line["eff_size"]
+    if eff >= body + HEADING_H1_DELTA:
+        return 1
+    if eff >= body + HEADING_H2_DELTA:
+        return 2
+    if line["bold"] and eff >= body + BOLD_DELTA:
+        return 3
+    if eff >= body + HEADING_H3_DELTA:
+        return 3
+    return None
+
+
+def _list_marker(text: str) -> str | None:
+    """The line-start list marker ("1.", "A.", "•", bare "2") when the line is a list item."""
+    for rx in (_LIST_NUMBER_RE, _LIST_LETTER_RE, _LIST_BULLET_RE, _LIST_BARE_RE):
+        m = rx.match(text)
+        if m:
+            return m.group(1)
+    return None
+
+
+def _is_table_line(line: dict) -> bool:
+    """True when the line reads as a table row: >= MIN_CELLS short cells."""
+    cells = [s for s in line["spans"] if s["text"].strip()]
+    if len(cells) < TABLE_MIN_CELLS:
+        return False
+    return all(len(s["text"].strip()) <= TABLE_MAX_CELL_LEN for s in cells)
+
+
+def _columns_consistent(rows: list[dict]) -> bool:
+    """True when every row's column x-starts agree with the first row's (tol)."""
+    base = [s["x0"] for s in rows[0]["spans"] if s["text"].strip()]
+    for line in rows[1:]:
+        xs = [s["x0"] for s in line["spans"] if s["text"].strip()]
+        if len(xs) != len(base):
+            return False
+        if any(abs(a - b) > TABLE_COL_TOL for a, b in zip(xs, base, strict=True)):
+            return False
+    return True
+
+
+def _table_row_groups(lines: list[dict]) -> list[list[int]]:
+    """Index groups of consecutive table-like lines that form a consistent grid.
+
+    A single table-like line is a nav row, not a table — MIN_ROWS consecutive
+    lines with agreeing column x-starts are required (EcoFlow's link row is
+    the false positive this guards against).
+    """
+    groups: list[list[int]] = []
+    run: list[int] = []
+    for idx, line in enumerate(lines):
+        if _is_table_line(line):
+            run.append(idx)
+        else:
+            if len(run) >= TABLE_MIN_ROWS:
+                groups.append(run)
+            run = []
+    if len(run) >= TABLE_MIN_ROWS:
+        groups.append(run)
+    return [g for g in groups if _columns_consistent([lines[i] for i in g])]
+
+
+def _render_table(rows: list[dict]) -> str:
+    """Render one table group as a Markdown pipe table (first row = header)."""
+    def cells(line: dict) -> list[str]:
+        """One line's cell texts, pipe-escaped."""
+        return [re.sub(r"\s+", " ", s["text"].strip()).replace("|", "\\|")
+                for s in line["spans"] if s["text"].strip()]
+
+    header = cells(rows[0])
+    lines = ["| " + " | ".join(header) + " |",
+             "|" + "|".join([" --- "] * len(header)) + "|"]
+    for row in rows[1:]:
+        lines.append("| " + " | ".join(cells(row)) + " |")
+    return "\n".join(lines)
+
+
+def _render_page(lines: list[dict], body: int) -> str:
+    """Render one page's assembled lines as Markdown (headings/lists/tables/paras)."""
+    lines = sorted(lines, key=lambda ln: -ln["y0"])  # reading order: top first
+    groups = _table_row_groups(lines)
+    group_start = {g[0]: g for g in groups}
+    in_group: set[int] = {i for g in groups for i in g}
+
+    blocks: list[str] = []
+    para: list[str] = []
+    para_prev_y: float | None = None
+
+    def flush() -> None:
+        """Close the current paragraph into a block."""
+        nonlocal para, para_prev_y
+        if para:
+            blocks.append(" ".join(para))
+            para = []
+        para_prev_y = None
+
+    for idx, line in enumerate(lines):
+        text = line["text"].strip()
+        if not text:
+            continue
+        if idx in in_group and idx not in group_start:
+            continue  # rendered with its table group
+        if idx in group_start:
+            flush()
+            blocks.append(_render_table([lines[i] for i in group_start[idx]]))
+            continue
+        level = _heading_level(line, body)
+        marker = _list_marker(text)
+        if marker is not None and (level is None or level == 3):
+            # List interpretation wins at the weakest heading tier (a bold
+            # body-size "3. Care …" is a list item, not an H3); clear size
+            # tiers (H1/H2) keep heading semantics ("1. Introduction" as a
+            # chapter title stays a heading).
+            flush()
+            blocks.append(f"{marker} {text[len(marker):].strip()}")
+            continue
+        if level is not None:
+            flush()
+            blocks.append("#" * level + " " + text)
+            continue
+        # Plain line — join wrapped lines into one paragraph by proximity.
+        if para and para_prev_y is not None:
+            if (para_prev_y - line["y0"]) > PARAGRAPH_GAP_FACTOR * max(body, 1):
+                flush()
+        para.append(text)
+        para_prev_y = line["y0"]
+    flush()
+    return "\n\n".join(blocks) + ("\n" if blocks else "")

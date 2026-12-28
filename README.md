@@ -145,6 +145,10 @@ The launchers (`launch-gui.sh`, `pdfs-to-epub.sh`, `setup.sh`) create and popula
 >   `pip install -e '.[dev]'` (used by CI). The full hermetic test suite also
 >   exercises the GUI and the pypdfium2 page-count probes, so a contributor venv
 >   needs those runtime deps too: `pip install -e '.[dev,gui,metadata]'`.
+> - The optional `structure` extra (`pip install -e '.[structure]'`) adds
+>   pymupdf4llm (AGPL) — the optional structure-aware enhancement of the
+>   born-digital text-layer extraction (docs/design.md §Born-digital fast
+>   path). The license-clean baseline (pypdfium2 spans) needs no extra.
 > - `surya-ocr` is intentionally not in `requirements.in`: it is installed by
 >   `./setup.sh` into the `pdfs-to-epub` conda env (see above), which also brings
 >   the `surya_ocr` binary and the llama-server Metal/ROCm build.
@@ -398,7 +402,8 @@ gui/                 PySide6 GUI package — app (MainWindow), worker (conversio
                      thread), themes, fonts, settings_panel, widgets
 pdfs_to_epub/        Installable package — pipeline (orchestration) + cli (main) +
                      surya_worker/epub (backends) + ocr (registry) + textlayer
-                     (born-digital probe) + window_hours + epub_jobs + settings +
+                     (born-digital probe) + structure (structure-aware text-layer
+                     extraction) + window_hours + epub_jobs + settings +
                      metadata + hardware + platform + progress + conda + verify +
                      eta + json_utils + cleanup + extract_pdf_meta (standalone helper)
                      + inbox (watcher mode: drain, quarantine, re-drop policy)
