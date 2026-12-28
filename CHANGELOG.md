@@ -36,6 +36,21 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   design.md §GUI-specific design (architecture line + dry-run paragraph +
   entry sequence), README GUI walkthrough, GUI help text.
 
+### Docs
+- m1 air re-verification (2026-12-28): the machine rejoined the fleet after a
+  power-cycle. testing.md — verified-results table gains the m1 row (630 tests
+  at `690a7c0`: 28.6 s pytest, 3.5 s e2e conversion; every row refreshed to the
+  current suite), the hardware-profile macOS cell corrected 27.2.1 → 27.3.1
+  (verified against `sw_vers`), the offline note replaced. benchmarking.md §11 —
+  m1 rows added (default 0.1 s/file fast path; `--force-ocr` 119.4 s warm —
+  3.2× the M1 Pro, thermally and memory-bound on the fanless 16 GB air; cold
+  first run 145.9 s, ~26 s warmup penalty, the warm run recorded per §12's
+  warm rule) + the intro (m1 rows live in m1's local history record) and the
+  GPU-fingerprint / version-stamp notes updated (the m1 rows report `Apple M1`
+  via item 32's probe + `v3.7.0-2-g690a7c0`). The stale m1 machine-record
+  commit (`2b6c5b2`, environment.lock only) was reset to origin/main on m1 —
+  the committed lock stays canonical (environment-locking.md §Machine records).
+
 ## v3.7.0 — tagged v3.7.0 (main) (2026-12-28)
 
 ### Added

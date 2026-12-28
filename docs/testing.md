@@ -78,7 +78,7 @@ machine-local wall time for the full `pytest -q` run (GUI tests included,
 |---------|----|-----|------|-----|-------------|------|
 | ryzen | CachyOS Linux 7.4.0 | Ryzen 9 7900X (12C) | 62 GiB | Radeon RX 7900 XTX (24 GB) | llamacpp / ROCm 10.2 (libggml-hip) | `~/miniconda3/envs/pdfs-to-epub` (py 3.12) |
 | k12 | CachyOS Linux 7.4.0 | Ryzen 7 H 255 (8C) | 14 GiB | GeForce RTX 5060 Ti (16 GB) | llamacpp / CUDA (libggml-cuda) | `~/miniconda3/envs/pdfs-to-epub` (py 3.14) |
-| m1 | macOS 27.2.1 (MacBook Air 10,1) | Apple M1 (8C) | 16 GiB | Apple M1 (7-core GPU) | llamacpp / Metal | `~/miniconda3/envs/pdfs-to-epub` (py 3.12) |
+| m1 | macOS 27.3.1 (MacBook Air 10,1) | Apple M1 (8C) | 16 GiB | Apple M1 (7-core GPU) | llamacpp / Metal | `~/miniconda3/envs/pdfs-to-epub` (py 3.12) |
 | m1pro | macOS 27.3.0 (MacBook Pro 18,1) | Apple M1 Pro (10C) | 32 GiB | Apple M1 Pro (16-core GPU) | llamacpp / Metal | `~/miniconda3/envs/pdfs-to-epub` (py 3.12) |
 | macmini | macOS 27.3.0 (Mac mini 18,5) | Apple M6 (12C) | 16 GiB | Apple M6 (12-core GPU) | llamacpp / Metal | `/opt/homebrew/Caskroom/miniconda/base/envs/pdfs-to-epub` (py 3.12) |
 
@@ -90,24 +90,27 @@ Notes:
 - `samples/` is gitignored and local-only — fresh checkouts need the ONKYO
   sample copied in (see `docs/conda-env-setup.md` troubleshooting).
 
-## Verified test results (2026-12-28, re-verified post-completion-hook)
+## Verified test results (2026-12-28, re-verified with all five machines)
 
 Full suite (`.venv/bin/python -m pytest tests/ -q`) + one
 `ONKYO_A-9030_datasheet_EN.pdf` conversion per machine (2 pages, `--pages 1-2`,
 `--window off`; no `settings.yml` on any machine, so hardware auto-detection
-applies; wall time from CLI `--json`). Suite state: 625 tests at `64e1c53`
-(the suite grew with the completion-hook tests — item 41). The conversion here is the born-digital
+applies; wall time from CLI `--json`). Suite state: 630 tests at `690a7c0`
+(the suite grew with the completion-hook tests — item 41 — and the GUI
+dry-run tests — item 42). The conversion here is the born-digital
 fast path (no `--force-ocr`), so it is CPU/pandoc-bound and does not contend
 with the GPU parallel sweep measured in `docs/benchmarking.md`.
 
 | Machine | pytest | Tests | Conversion | Conversion time |
 |---------|--------|-------|------------|-----------------|
-| ryzen | 20.7 s | 625 passed | ✅ 1 EPUB | 2.3 s |
-| k12 | 22.0 s | 625 passed | ✅ 1 EPUB | 2.6 s |
-| m1pro | 26.2 s | 625 passed | ✅ 1 EPUB | 3.0 s |
-| macmini | 21.0 s | 625 passed | ✅ 1 EPUB | 2.2 s |
+| ryzen | 20.8 s | 630 passed | ✅ 1 EPUB | 2.4 s |
+| k12 | 22.2 s | 630 passed | ✅ 1 EPUB | 2.6 s |
+| m1 | 28.6 s | 630 passed | ✅ 1 EPUB | 3.5 s |
+| m1pro | 25.8 s | 630 passed | ✅ 1 EPUB | 3.1 s |
+| macmini | 20.7 s | 630 passed | ✅ 1 EPUB | 2.2 s |
 
-(m1 air: offline at verification time — no route to host.) The suite skips
+(all five machines verified — the m1 air rejoined the fleet on 2026-12-28
+after a power-cycle.) The suite skips
 nothing on any of these machines: the samples-dependent skips (cover,
 surya-parsing) were promoted to generated-PDF tests (`helpers.make_pdf`), and
 the integration test runs wherever pandoc is installed. GUI tests are included

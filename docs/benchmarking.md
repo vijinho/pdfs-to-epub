@@ -153,7 +153,10 @@ day after the test-suite audit (k12 added to the fleet). The runs used
 `--benchmark`; their rows live in `benchmarks/history.jsonl` (the location
 `--benchmark` auto-resolves to in a checkout) — 14 rows across the four machines
 (the table below is the 2026-12-28 post-audit refresh; the earlier rows stay in
-the history as the original item-20 verification).
+the history as the original item-20 verification). The two m1 rows were added
+2026-12-28 when the machine rejoined the fleet after a power-cycle — its
+`--benchmark` rows live in m1's local history record (the machine-record file,
+not the committed history).
 
 Sample: `samples/ONKYO_A-9030_datasheet_EN.pdf` (2 pages), `--pages 1-2`, `--window off`, fresh output folder per run, no other load during a run. **Default** is the born-digital fast path (item 18) — the embedded text layer serves both pages, so no OCR runs; **`--force-ocr`** is the run that measures real OCR. Per-file = the measured per-PDF orchestration (item 20); wall includes startup + EPUB construction. Backend lib from the run's `--json` payload (the ggml library path the OCR stack loaded).
 
@@ -163,6 +166,8 @@ Sample: `samples/ONKYO_A-9030_datasheet_EN.pdf` (2 pages), `--pages 1-2`, `--win
 | ryzen | `--force-ocr` | 17.07 s | 19.4 s | 1/1 | surya | AMD Radeon RX 7900 XTX | /usr/lib/ggml/libggml-hip.so |
 | k12 | default (fast path) | 0.02 s | 2.7 s | 1/1 | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
 | k12 | `--force-ocr` | 15.75 s | 18.4 s | 1/1 | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
+| m1 | default (fast path) | 0.1 s | 3.1 s | 1/1 | surya | Apple M1 | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
+| m1 | `--force-ocr` | 119.4 s | 123.3 s | 1/1 | surya | Apple M1 | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
 | m1pro | default (fast path) | 0.02 s | 2.7 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
 | m1pro | `--force-ocr` | 37.81 s | 40.6 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
 | macmini | default (fast path) | 0.01 s | 2.0 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
@@ -170,15 +175,23 @@ Sample: `samples/ONKYO_A-9030_datasheet_EN.pdf` (2 pages), `--pages 1-2`, `--win
 
 Notes:
 - The Linux machines OCR a 2-page sample in ~16-17 s per file (ryzen AMD 17.1 s,
-  k12 NVIDIA 15.8 s); the Macs (Metal) take ~38-42 s — the Linux-over-Mac
-  ordering matches the §10 all-pages table. Fast-path runs are ~2-2.7 s wall on
-  every machine (startup + EPUB only, no OCR).
-- The Mac rows' `hw` fingerprints show `gpu: unknown` / `vram_mb: 0` — the macOS
-  GPU probe gap (B27 fixed the cpu/ram probes via sysctl; GPU name/vram remain
-  unknown on macOS). Rows recorded before the B27 fix keep their pre-fix values.
-- Version stamps: earlier history rows carry `3.0.0` (stale `.venv` dist
-  metadata, refreshed mid-session) or a git-describe fallback; all eight rows in
-  this table report `3.3.1` (installed package metadata).
+  k12 NVIDIA 15.8 s); the M1 Pro and M6 Macs (Metal) take ~38-42 s — the
+  ordering matches the §10 all-pages table. The fanless M1 air (16 GB, base
+  GPU) measures 119.4 s (3.2× the M1 Pro): thermally and memory-bound on
+  sustained OCR — its cold first run measured 145.9 s (~26 s model/warmup
+  penalty; the warm run is the recorded figure, per §12's warm rule).
+  Fast-path runs are ~2-3.1 s wall on every machine (startup + EPUB only, no
+  OCR).
+- The m1pro/macmini rows' `hw` fingerprints show `gpu: unknown` / `vram_mb: 0`
+  — the macOS GPU probe gap (B27 fixed the cpu/ram probes via sysctl; GPU
+  name/vram remained unknown until item 32's probe landed). Rows recorded
+  before those fixes keep their pre-fix values; the m1 re-verification rows
+  report `Apple M1` + a 16384 MB unified-memory VRAM approximation (item 32).
+- Version stamps: the eight 2026-12-28 rows carry `3.3.1` (installed package
+  metadata); the two m1 re-verification rows carry the checkout's
+  git-describe version (`v3.7.0-2-g690a7c0`). Earlier history rows carry
+  `3.0.0` (stale `.venv` dist metadata, refreshed mid-session) or a
+  git-describe fallback.
 
 ## 12. Fleet parallel/backend sweep — auto-detection validation (2026-12-28)
 
