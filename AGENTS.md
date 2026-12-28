@@ -5,6 +5,11 @@
 Guidance for coding agents working on this project. Read this before making
 changes.
 
+**Session start:** the human-facing prompt template for starting a new task
+lives in [docs/session-start.md](docs/session-start.md) — expect a prompt to
+name the machine, the task scope, and to verify the user's claims against the
+code before acting.
+
 **Author:** Vijay Mahrra — [https://github.com/vijinho](https://github.com/vijinho) — vijay@yoyo.org
 
 ## Boundaries

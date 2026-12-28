@@ -325,6 +325,7 @@ Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between releases are tracked
 - [docs/environment-locking.md](docs/environment-locking.md) — environment snapshot/verify/restore workflow.
 - [docs/roadmap.md](docs/roadmap.md) — planned improvements + out-of-scope decisions.
 - [docs/refactoring-guide.md](docs/refactoring-guide.md) — a guide/prompt that can be used for refactoring the project.
+- [docs/session-start.md](docs/session-start.md) — briefing a coding agent: prompt template, machine notes, session hygiene.
 - [docs/security.md](docs/security.md) — security rules: trust boundaries, validation, subprocesses, secrets, file-system, deps, logging.
 - [BUGS.md](BUGS.md) — confirmed defects.
 

@@ -19,6 +19,11 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
+## Unreleased
+
+### Changed
+- Session-start guide (2026-12-28): `docs/session-start.md` — prompt template for briefing a coding agent on a new task (task / machine / type / scope / done-when / push / verify-my-claims), three worked examples, session-mechanics machine gotchas (linked to the canonical docs, not restated), what-not-to-include, session hygiene. Committed rather than gitignored — project knowledge for every contributor and their agent. Pointers: `AGENTS.md` intro + README §Guides.
+
 ## v3.3.1 — tagged v3.3.1 (main) (2026-12-28)
 
 ### Changed
