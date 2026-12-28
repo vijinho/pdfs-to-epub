@@ -19,7 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v3.2.0 — tagged v3.2.0 (main) (2026-12-28)
 
 ### Changed
 - `save_settings()` omits auto-derived `parallel`/`dpi` keys when they equal the hardware-detected value — settings.yml never goes stale (roadmap 17).
