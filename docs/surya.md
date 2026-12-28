@@ -178,4 +178,70 @@ setting is given; set `SURYA_INFERENCE_PARALLEL` / DPI to pin a value.
 
 ---
 
+## 7. MLX backend evaluation (Apple Silicon — 2026-12-28)
+
+Roadmap 36 measured surya's experimental MLX backend (opt-in via
+`SURYA_INFERENCE_BACKEND=mlx`) against the default llama.cpp/Metal stack on
+both fleet Macs, same repo version (main @ 4f8cd68), `--force-ocr --pages 1-2
+--benchmark`, warm re-runs (the inference servers stay alive between runs via
+keep-alive, so the reported numbers exclude model-load time). The recorded
+2026-12-28 baselines (v3.3.1, pre-tier-update) were m1pro 37.8 s/file and
+macmini 41.5 s/file; the current-main llama.cpp re-measurements below supersede
+them for comparison purposes.
+
+**Setup measured:** surya-ocr 0.24.1 (fleet version), `mlx-vlm==0.7.10`,
+`transformers 5.17.0` (the `<5.18` constraint — 5.18+ misparses Surya's
+tokenizer), and the community 8-bit checkpoint `kltng/surya-ocr-2.5-mlx-8bit`
+(793 MB, repaired conversion per its model card). Install set is fully
+additive on both machines (no surya dependency conflicts).
+
+**Throughput (warm, per-file seconds unless noted):**
+
+| Machine | Files | llama.cpp | MLX 8-bit | MLX speedup |
+|---------|-------|-----------|-----------|-------------|
+| MacBook Pro M1 Pro 32 GB (m1pro, 8-parallel / 192 DPI tier) | 1 (ONKYO) | 32.35 | 32.11 | **parity** (1.01×) |
+| Mac Mini M6 16 GB (macmini, 6-parallel / 192 DPI tier) | 4 | 109.6 (wall) | 67.0 (wall) | **1.64×** (1.47–1.85× per file) |
+
+Cold-start note: the first-ever MLX run on m1pro took 44.34 s (the ~12 s
+one-time model load included); on macmini even the cold MLX run (83.0 wall)
+beat the warm llama.cpp run (109.6).
+
+**Quality:** MLX output tracks llama.cpp closely — sequence similarity 0.976
+(ONKYO, m1pro, reproducible across runs), 0.974 (ONKYO, macmini), 0.996
+(EcoFlow manual), with two harder files diverging in phrasing (0.64–0.67)
+while still extracting every key identifier checked (model numbers A-9050,
+SN10HR1B/HR1B present in both backends' output; similar output lengths).
+Upstream data corroborates parity: the kltng model card's M4 test reports
+2.7% median page error (MLX 8-bit) vs 2.6% (GGUF/llama.cpp).
+
+**Decision (2026-12-28): no action — setup.sh does not provision MLX.**
+Rationale: the win is machine-class-conditional (1.64× on the 16 GB Mac,
+parity on 32 GB); the backend is explicitly experimental upstream; and
+provisioning would only save the pip step — activation needs the env vars
+below regardless, which are documented here. Adding ~39 packages to every Mac
+setup for an opt-in accelerator conflicts with the project's minimal-dependency
+rule. Revisit triggers: upstream stabilises the backend, an official 4-bit MLX
+checkpoint appears, or the maintainer opts in.
+
+**Opt-in recipe** (the fleet Macs already carry the packages from this
+evaluation — inert unless the env vars are set):
+
+```bash
+# one-time (fleet Macs already done)
+python -m pip install mlx-vlm==0.7.10 "transformers<5.18"
+
+# per-run opt-in — a dedicated HF cache is required: mlx_vlm.server lists
+# every model in its cache and may serve the wrong one regardless of
+# SURYA_MLX_MODEL (the kltng card's warning); keep ~/.cache/hf-mlx alone.
+export SURYA_INFERENCE_BACKEND=mlx
+export SURYA_MLX_MODEL=kltng/surya-ocr-2.5-mlx-8bit
+export HF_HUB_CACHE="$HOME/.cache/hf-mlx"   # downloads the checkpoint on first use
+```
+
+The repo passes the whole environment through to `surya_ocr` (no code change
+needed); `env_nvidia_backend_fallback` respects an explicit
+`SURYA_INFERENCE_BACKEND`, so the opt-in survives the launcher shims.
+
+---
+
 *Compiled December 2026. Based on Surya OCR 2.5 with vLLM (NVIDIA) and llama.cpp/MLX (Apple Silicon) backends.*   
