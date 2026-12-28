@@ -77,6 +77,16 @@ Prefer one env over a `.venv`? A single `pdfs-to-epub` conda env with surya-ocr 
 Equivalent: `./pdfs-to-epub.sh --gui` — the CLI shim delegates to `launch-gui.sh`
 (same flags, same behaviour, same exit codes).
 
+**Passing CLI flags to the GUI.** `./pdfs-to-epub.sh --gui --dpi 300 --window default`
+also works: the launcher merges the mappable CLI flags — `--dpi`, `--parallel`,
+`--ocr-backend`/`--backend`, `--lang`, `--calibre`, `--strict-epub`, `--window`,
+and an output-directory positional — into `settings.yml` before the GUI launches
+(the GUI ignores argv, so settings.yml is the only channel that reaches it).
+The write is persistent: the values also apply to later plain GUI launches.
+CLI-only flags (`--pages`, `--force-ocr`, `--benchmark`, `--json`, `--watch`,
+`--cleanup`, …) warn once and are ignored. Schema detail:
+[docs/settings.md](settings.md) §CLI-args → GUI bridge.
+
 1. Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…).
 2. Press **Convert** — toggles ▶ Convert / Processing… / ▶ Resume / Cancel. Pause is between files only; Cancel stops immediately.
 3. Watch the overall bar + ETA (rolling average of the last 5 files) and the

@@ -1,0 +1,196 @@
+"""CLI-args → settings.yml bridge for GUI launches (roadmap 23).
+
+Purpose: the GUI ignores argv entirely (no argparse / sys.argv reads in
+pdfs-to-epub-gui.py or gui/), so settings.yml is the only channel that
+reaches it. When the GUI is launched via `pdfs-to-epub.sh --gui <cli args>`
+(or `launch-gui.sh <cli args>`), launch-gui.sh hands every non-GUI flag and
+positional argument to this module, which maps the mappable CLI flags onto
+settings keys and merge-writes them into the resolved settings.yml before
+the GUI launches. Unmappable CLI-only flags (--pages, --force-ocr,
+--benchmark, --json, --watch, --cleanup, …) warn once and are ignored.
+
+The write is persistent — values also apply to later plain GUI launches
+(user-facing: docs/user-guide.md §Desktop GUI; schema: docs/settings.md).
+Only the passed keys are written; fonts/theme and every other existing key
+survive (merge-write via settings.py's raw helpers, same pattern as
+persist_backend).
+
+Usage:
+    python -m pdfs_to_epub.gui_bridge --dpi 300 --window default
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from .settings import _read_raw, _resolve_settings_path, _write_raw
+from .validation import check_dpi, check_lang, check_parallel
+
+# CLI window name → settings keys to write. Mirrors cli.WINDOWS (all windows
+# start at midnight; "default" is 00:00–07:00). "off"/"none" disable the
+# window; start/stop hours are left untouched so an existing custom window
+# is not clobbered when the user re-enables it with a bare --window off.
+WINDOW_SETTINGS: dict[str, dict[str, int | bool]] = {
+    "default": {"running_hours_enabled": True, "start_hour": 0, "stop_hour": 7},
+    "off": {"running_hours_enabled": False},
+    "none": {"running_hours_enabled": False},
+}
+
+# CLI flags that have no settings.yml counterpart (the GUI never sees them):
+# reported once on stderr and ignored. Kept as argparse dests.
+CLI_ONLY_FLAGS = (
+    "jobs", "pages", "force_ocr", "benchmark", "bench_report", "json",
+    "verbose", "version", "dry_run", "setup", "info", "list_backends",
+    "watch", "check", "cleanup", "cleanup_dry_run", "snapshot", "verify",
+    "verify_restore", "lock", "gui",
+)
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    """Mirror of the CLI flag surface (cli.py) for parse_known_args.
+
+    Every value stays a string (no type= converters) so an invalid value
+    becomes a warn-and-skip inside map_cli_args() instead of an argparse
+    SystemExit — the GUI must still launch with the valid flags intact.
+    --window defaults to None here (cli.py uses "off") so an explicit
+    --window off is distinguishable from an absent flag.
+    """
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("source_dir", nargs="?", default=None)
+    parser.add_argument("output_dir", nargs="?", default=None)
+    parser.add_argument("--gui", action="store_true")
+    parser.add_argument("--window", default=None)
+    parser.add_argument("--parallel", default=None)
+    parser.add_argument("--jobs", default=None)
+    parser.add_argument("--dpi", default=None)
+    parser.add_argument("--settings", default=None)
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--verbose", "-v", action="store_true")
+    parser.add_argument("--version", "-V", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--benchmark", nargs="?", const="", default=None)
+    parser.add_argument("--bench-report", nargs="?", const="", default=None)
+    parser.add_argument("--strict-epub", action="store_true")
+    parser.add_argument("--lang", default=None)
+    parser.add_argument("--calibre", action="store_true")
+    parser.add_argument("--pages", default=None)
+    parser.add_argument("--force-ocr", action="store_true")
+    parser.add_argument("--setup", action="store_true")
+    parser.add_argument("--info", action="store_true")
+    parser.add_argument("--list-backends", action="store_true")
+    parser.add_argument("--ocr-backend", "--backend", dest="ocr_backend", default=None)
+    parser.add_argument("--watch", action="store_true")
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--cleanup", action="store_true")
+    parser.add_argument("--cleanup-dry-run", action="store_true")
+    parser.add_argument("--snapshot", action="store_true")
+    parser.add_argument("--verify", action="store_true")
+    parser.add_argument("--verify-restore", action="store_true")
+    parser.add_argument("--lock", default=None)
+    return parser
+
+
+def map_cli_args(argv: list[str]) -> tuple[dict, str | None, list[str]]:
+    """Map CLI args onto settings keys; collect ignored items.
+
+    Returns (overrides, settings_file, ignored) where overrides maps settings
+    keys to validated values (only flags actually passed), settings_file is
+    the --settings path if given (a file selector, not a settings key), and
+    ignored lists human-readable notes for flags the GUI cannot use:
+    CLI-only flags, unknown flags, invalid values, and the source-folder
+    positional (the GUI picks its source folder in the app).
+    """
+    ns, unknown = _build_parser().parse_known_args(list(argv))
+    overrides: dict = {}
+    ignored: list[str] = []
+
+    # Value-bearing flags → validated settings keys. An invalid value warns
+    # and skips only its own key; the remaining flags still bridge.
+    if ns.dpi is not None:
+        try:
+            overrides["dpi"] = check_dpi(ns.dpi)
+        except ValueError as e:
+            ignored.append(f"--dpi {ns.dpi} ({e})")
+    if ns.parallel is not None:
+        try:
+            overrides["parallel"] = check_parallel(ns.parallel)
+        except ValueError as e:
+            ignored.append(f"--parallel {ns.parallel} ({e})")
+    if ns.lang is not None:
+        try:
+            overrides["lang"] = check_lang(ns.lang)
+        except ValueError as e:
+            ignored.append(f"--lang {ns.lang} ({e})")
+    if ns.ocr_backend:
+        # Written verbatim, matching persist_backend() — settings validation
+        # on load falls back to the default for an unknown name.
+        overrides["ocr_backend"] = ns.ocr_backend
+    if ns.window is not None:
+        if ns.window in WINDOW_SETTINGS:
+            overrides.update(WINDOW_SETTINGS[ns.window])
+        else:
+            ignored.append(f"--window {ns.window} (unknown window)")
+
+    # Boolean flags → True overrides (the CLI has no --no-* negations).
+    if ns.calibre:
+        overrides["calibre"] = True
+    if ns.strict_epub:
+        overrides["strict_epub"] = True
+
+    # Positionals follow the CLI grammar: [options] <source_dir> [output_dir].
+    # The source folder has no settings key (the GUI picks it in the app);
+    # the output dir maps to output_dir as an absolute path (the GUI's cwd
+    # is wherever the launcher was invoked from).
+    if ns.source_dir is not None:
+        ignored.append(f"{ns.source_dir} (source folder — the GUI picks it in the app)")
+    if ns.output_dir is not None:
+        overrides["output_dir"] = str(Path(ns.output_dir).expanduser().resolve())
+
+    # Known-but-unmappable CLI flags and anything unknown → warn once.
+    for dest in CLI_ONLY_FLAGS:
+        if getattr(ns, dest, None):
+            ignored.append(f"--{dest.replace('_', '-')}")
+    ignored.extend(unknown)
+    return overrides, ns.settings, ignored
+
+
+def bridge(argv: list[str], settings_file: str | None = None) -> None:
+    """Merge-write mapped CLI args into settings.yml before the GUI launches.
+
+    Best-effort: one stderr warning line reports everything ignored; the
+    write touches only the passed keys (fonts/theme and every other key
+    survive). Nothing is written when no flag maps — a GUI launch with only
+    CLI-only flags leaves settings.yml untouched.
+    """
+    overrides, resolved_settings_file, ignored = map_cli_args(argv)
+    if ignored:
+        print(f"Warning: ignoring {len(ignored)} item(s) for the GUI launch: "
+              f"{', '.join(ignored)}", file=sys.stderr)
+    if not overrides:
+        return
+    path = _resolve_settings_path(settings_file or resolved_settings_file)
+    raw = _read_raw(path)
+    raw.update(overrides)
+    _write_raw(path, raw)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entry point for `python -m pdfs_to_epub.gui_bridge` — never raises (exit 0).
+
+    The GUI launch must proceed regardless of the bridge outcome: any
+    unexpected failure is reported on stderr and swallowed.
+    """
+    args = sys.argv[1:] if argv is None else list(argv)
+    try:
+        bridge(args)
+    except (Exception, SystemExit) as e:
+        # SystemExit: argparse usage errors (ambiguous abbreviations) exit
+        # via SystemExit — treat like any other bridge failure.
+        print(f"Warning: could not bridge CLI args to settings.yml: {e}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

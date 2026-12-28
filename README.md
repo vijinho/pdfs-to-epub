@@ -191,7 +191,12 @@ exit non-zero if anything is missing) and `./launch-gui.sh --no-install`
 
 Equivalent entry point: `./pdfs-to-epub.sh --gui` — the CLI shim delegates to
 `launch-gui.sh` (same flags, same behaviour, same exit codes); `--gui` may
-appear anywhere and the remaining args are forwarded verbatim.
+appear anywhere and the remaining args are forwarded verbatim. CLI flags passed
+alongside it (`--dpi`, `--parallel`, `--ocr-backend`, `--lang`, `--calibre`,
+`--strict-epub`, `--window`, output dir) are merged into `settings.yml` before
+the GUI launches — the GUI ignores argv, so settings.yml is the only channel;
+CLI-only flags warn once and are ignored ([docs/user-guide.md](docs/user-guide.md)
+§Desktop GUI).
 
 Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…), press Convert, and watch progress bars and a log console (hidden by default — click "Show Log"). EPUBs are saved next to the source PDFs (explicit output folder: inside it).
 

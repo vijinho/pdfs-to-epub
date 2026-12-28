@@ -6,7 +6,7 @@
 
 The project consists of two implementations of the same pipeline:
 - **CLI** (`pdfs-to-epub` console script, `pdfs_to_epub/cli.py`) — a Python entry point: conda activation, window-pausing, and background EPUB jobs. All pipeline orchestration lives in `pdfs_to_epub/pipeline.py` (shared with the GUI). `pdfs-to-epub.sh` is a thin Bash shim that activates the conda env and calls the console script (or `python3 -m pdfs_to_epub.cli` as a fallback); `pdfs-to-epub.sh --gui` is the unified GUI entry point — it delegates to `launch-gui.sh` (the flag may appear anywhere; remaining args are forwarded verbatim; dispatch precedes the shim's env scan, because `launch-gui.sh` resolves the env itself).
-- **GUI** (`gui/` PySide6 package; entry `pdfs-to-epub-gui.py` + `launch-gui.{sh,command,bat}`) — a desktop application. The package owns the widgets (`app.py`, `widgets.py`, `settings_panel.py`), the conversion thread (`worker.py`), themes (`themes.py`) and fonts (`fonts.py`); `pdfs-to-epub-gui.py` is a thin entry that imports the public names and launches the QApplication.
+- **GUI** (`gui/` PySide6 package; entry `pdfs-to-epub-gui.py` + `launch-gui.{sh,command,bat}`) — a desktop application. The package owns the widgets (`app.py`, `widgets.py`, `settings_panel.py`), the conversion thread (`worker.py`), themes (`themes.py`) and fonts (`fonts.py`); `pdfs-to-epub-gui.py` is a thin entry that imports the public names and launches the QApplication. The GUI ignores argv: CLI arguments passed via `pdfs-to-epub.sh --gui` / `launch-gui.sh` are merged into `settings.yml` by `pdfs_to_epub/gui_bridge.py` before the GUI launches (roadmap 23).
 
 This document is written in plain English pseudo-code (no programming language).
 Read the **Overview** first; the **Re-implementation guide** is the contract; the **Appendix** carries the full detail.
@@ -461,7 +461,7 @@ The full option reference (every flag, default, and example) is README.md §Usag
 
 | Script / module | Role |
 |--------|------|
-| `launch-gui.sh` / `.command` / `.bat` | Resolve the `pdfs-to-epub` conda env (`scripts/lib/env.sh`; a working `.venv` is a `launch-gui.sh` last resort) and exec the GUI's python; `.bat` resolves the script dir via `%~dp0` so it works from any cwd and tries the legacy `surya` env second. Also reachable as `pdfs-to-epub.sh --gui` (the shim delegates here) |
+| `launch-gui.sh` / `.command` / `.bat` | Resolve the `pdfs-to-epub` conda env (`scripts/lib/env.sh`; a working `.venv` is a `launch-gui.sh` last resort) and exec the GUI's python; `.bat` resolves the script dir via `%~dp0` so it works from any cwd and tries the legacy `surya` env second. Also reachable as `pdfs-to-epub.sh --gui` (the shim delegates here). `launch-gui.sh` additionally bridges CLI arguments into `settings.yml` via `pdfs_to_epub/gui_bridge.py` before the GUI exec — the GUI ignores argv, so mappable CLI flags (--dpi, --parallel, --ocr-backend, --lang, --calibre, --strict-epub, --window, output dir) are merge-written into settings; unmappable ones warn once and are ignored (roadmap 23) |
 | `pdfs-to-epub-gui.py` | Thin entry — imports the public names from the `gui/` package and launches the QApplication |
 | `gui/` package | The implementation: `app.py` (MainWindow), `worker.py` (ConversionWorker QThread), `themes.py` (THEMES + `build_qss`), `fonts.py`, `settings_panel.py`, `widgets.py` |
 

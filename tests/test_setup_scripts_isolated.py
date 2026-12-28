@@ -7,7 +7,10 @@ without touching the real environment.
 
 import os
 import subprocess
+import sys
 from pathlib import Path
+
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -213,6 +216,88 @@ def test_launch_gui_no_install_never_launches(tmp_path):
     r = _run("launch-gui.sh", home, "--no-install")
     assert r.returncode == 1
     assert "pdfs-to-epub-gui" not in r.stdout + r.stderr
+
+
+# --- launch-gui.sh CLI-args → settings bridge (roadmap 23) ---
+
+_BRIDGE_BASE = "theme: light\nfont_sans: Inter\nocr_backend: surya\n"
+
+
+def _bridge_home(tmp_path):
+    """Fake HOME whose env python runs the real bridge for `-m` calls.
+
+    The stub env python delegates `python -m pdfs_to_epub.gui_bridge ...` to
+    the test interpreter (has pyyaml, and PYTHONPATH points at the real repo),
+    so launch-gui.sh's bridge invocation is exercised for real; every other
+    invocation (the GUI exec) just logs its args. Returns (home, gui_log).
+    """
+    home, _ = _make_home(tmp_path)
+    env_bin = home / "miniconda3" / "envs" / "pdfs-to-epub" / "bin"
+    gui_log = tmp_path / "gui_args.log"
+    (env_bin / "python3").write_text(
+        "#!/bin/bash\n"
+        'if [[ "$1" == "-m" && "$2" == "pdfs_to_epub.gui_bridge" ]]; then\n'
+        f"    exec {sys.executable} \"$@\"\n"
+        "fi\n"
+        f'echo "GUI_LAUNCHED:$*" >> "{gui_log}"\n'
+        "exit 0\n"
+    )
+    (env_bin / "python3").chmod(0o755)
+    cfg = home / ".config" / "pdfs-to-epub"
+    cfg.mkdir(parents=True)
+    (cfg / "settings.yml").write_text(_BRIDGE_BASE)
+    return home, gui_log
+
+
+def test_launch_gui_bridges_cli_args_into_settings(tmp_path):
+    """launch-gui.sh merge-writes mappable CLI flags before the GUI launches."""
+    home, gui_log = _bridge_home(tmp_path)
+    env = _env(Path(home).parent, home)
+    r = subprocess.run(
+        ["bash", str(ROOT / "launch-gui.sh"), "--dpi", "300", "src", "out"],
+        capture_output=True, text=True, timeout=60, env=env,
+    )
+    assert r.returncode == 0, r.stderr
+    assert "GUI_LAUNCHED" in gui_log.read_text()  # the GUI still launches
+    saved = yaml.safe_load((home / ".config" / "pdfs-to-epub" / "settings.yml").read_text())
+    assert saved["dpi"] == 300
+    assert saved["output_dir"].endswith("out")
+    # Merge-write preserved the untouched GUI-only keys.
+    assert saved["theme"] == "light"
+    assert saved["font_sans"] == "Inter"
+    assert saved["ocr_backend"] == "surya"
+    # The source positional has no settings key — warned, not written.
+    assert "src" in r.stderr
+
+
+def test_launch_gui_unknown_flag_warns_and_launches(tmp_path):
+    """Unknown flags no longer reject the launch (exit 2) — they warn and go."""
+    home, gui_log = _bridge_home(tmp_path)
+    env = _env(Path(home).parent, home)
+    r = subprocess.run(
+        ["bash", str(ROOT / "launch-gui.sh"), "--bogus"],
+        capture_output=True, text=True, timeout=60, env=env,
+    )
+    assert r.returncode == 0, r.stderr
+    assert "--bogus" in r.stderr
+    assert "GUI_LAUNCHED" in gui_log.read_text()
+
+
+def test_gui_shim_cli_args_reach_settings(tmp_path):
+    """End-to-end: pdfs-to-epub.sh --gui <cli args> bridges into settings.yml."""
+    home, gui_log = _bridge_home(tmp_path)
+    env = _env(Path(home).parent, home)
+    r = subprocess.run(
+        ["bash", str(ROOT / "pdfs-to-epub.sh"), "--gui", "--dpi", "300", "--window", "default"],
+        capture_output=True, text=True, timeout=60, env=env,
+    )
+    assert r.returncode == 0, r.stderr
+    assert "GUI_LAUNCHED" in gui_log.read_text()
+    saved = yaml.safe_load((home / ".config" / "pdfs-to-epub" / "settings.yml").read_text())
+    assert saved["dpi"] == 300
+    assert saved["running_hours_enabled"] is True
+    assert saved["start_hour"] == 0
+    assert saved["stop_hour"] == 7
 
 
 # --- setup.sh happy path (healthy stub) ---

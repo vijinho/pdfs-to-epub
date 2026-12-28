@@ -35,3 +35,17 @@ the file and want auto-detection, delete the key.
 `_version` is a stamp-only key (schema version), not user-editable.
 Unknown keys are dropped by `validate_settings()`/`migrate_settings()`;
 missing keys fall back to the defaults above.
+
+## CLI-args → GUI bridge
+
+The GUI ignores argv, so `settings.yml` is the only channel that reaches it.
+`launch-gui.sh` (and `pdfs-to-epub.sh --gui`, which delegates to it) accepts
+CLI arguments: the mappable ones (`--dpi`, `--parallel`, `--ocr-backend`/
+`--backend`, `--lang`, `--calibre`, `--strict-epub`, `--window` → the
+running-hours keys, and an output-dir positional) are merge-written into this
+file by `pdfs_to_epub/gui_bridge.py` before the GUI launches — only the passed
+keys are written, fonts/theme and every other key survive. The write is
+persistent: the values also apply to later plain GUI launches. Unmappable
+CLI-only flags (`--pages`, `--force-ocr`, `--benchmark`, `--json`, `--watch`,
+`--cleanup`, …), unknown flags, and invalid values warn once and are ignored.
+User-facing walkthrough: docs/user-guide.md §Desktop GUI.

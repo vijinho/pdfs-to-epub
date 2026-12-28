@@ -1,0 +1,146 @@
+"""Hermetic tests for the CLI-args → settings.yml bridge (roadmap 23).
+
+The bridge runs wherever the GUI launches with CLI args (launch-gui.sh →
+pdfs_to_epub/gui_bridge.py). These tests pin the mapping (mappable flags →
+settings keys, merge-write preserving fonts/theme), the one-shot warning for
+unmappable/invalid items, the --settings file selector, and main()'s
+never-raise contract. Shell wiring (launch-gui.sh invoking the bridge before
+the GUI exec) is pinned in tests/test_setup_scripts_isolated.py.
+"""
+
+import yaml
+
+from pdfs_to_epub.gui_bridge import bridge, main, map_cli_args
+
+# A pre-existing settings.yml with GUI-only keys — the bridge must preserve
+# them while writing the mapped CLI flags beside them.
+_BASE = "theme: light\nfont_sans: Inter\nfont_mono: Mono\nocr_backend: surya\n"
+
+
+def _load(path):
+    """Read a YAML file as a dict (test convenience)."""
+    return yaml.safe_load(path.read_text()) or {}
+
+
+def test_map_all_mappable_flags(tmp_path):
+    """Every mappable flag lands on its settings key; fonts/theme survive."""
+    overrides, settings_file, ignored = map_cli_args(
+        ["--dpi", "300", "--parallel", "4", "--ocr-backend", "llamacpp",
+         "--lang", "fr", "--calibre", "--strict-epub", "--window", "default",
+         "src", "out"])
+    assert settings_file is None
+    # The only ignored item is the source positional (no settings key).
+    assert len(ignored) == 1 and "src" in ignored[0]
+    assert overrides["dpi"] == 300
+    assert overrides["parallel"] == 4
+    assert overrides["ocr_backend"] == "llamacpp"
+    assert overrides["lang"] == "fr"
+    assert overrides["calibre"] is True
+    assert overrides["strict_epub"] is True
+    assert overrides["running_hours_enabled"] is True
+    assert overrides["start_hour"] == 0
+    assert overrides["stop_hour"] == 7
+    # The output-dir positional is resolved to an absolute path.
+    assert overrides["output_dir"].endswith("out") and overrides["output_dir"].startswith("/")
+
+    cfg = tmp_path / "settings.yml"
+    cfg.write_text(_BASE)
+    bridge(["--dpi", "300", "--calibre"], settings_file=str(cfg))
+    saved = _load(cfg)
+    assert saved["dpi"] == 300
+    assert saved["calibre"] is True
+    # Untouched keys preserved verbatim.
+    assert saved["theme"] == "light"
+    assert saved["font_sans"] == "Inter"
+    assert saved["font_mono"] == "Mono"
+    assert saved["ocr_backend"] == "surya"
+
+
+def test_backend_alias_flag(tmp_path):
+    """--backend is accepted as an alias of --ocr-backend."""
+    overrides, _, _ = map_cli_args(["--backend", "llamacpp"])
+    assert overrides["ocr_backend"] == "llamacpp"
+
+
+def test_window_off_disables_running_hours(tmp_path):
+    """--window off writes running_hours_enabled false; start/stop untouched."""
+    cfg = tmp_path / "settings.yml"
+    cfg.write_text(_BASE)
+    bridge(["--window", "off"], settings_file=str(cfg))
+    saved = _load(cfg)
+    assert saved["running_hours_enabled"] is False
+    assert "start_hour" not in saved
+    assert "stop_hour" not in saved
+
+
+def test_unknown_window_ignored_with_warning(tmp_path):
+    """An unknown --window value warns and writes nothing."""
+    cfg = tmp_path / "settings.yml"
+    cfg.write_text(_BASE)
+    bridge(["--window", "weird"], settings_file=str(cfg))
+    assert _load(cfg) == yaml.safe_load(_BASE)
+
+
+def test_invalid_values_skipped_valid_ones_written(tmp_path, capsys):
+    """A bad --dpi/--parallel/--lang skips only its own key; the rest bridge."""
+    cfg = tmp_path / "settings.yml"
+    cfg.write_text(_BASE)
+    bridge(["--dpi", "2000", "--parallel", "999", "--lang", "!!", "--calibre"],
+           settings_file=str(cfg))
+    saved = _load(cfg)
+    # The valid boolean still lands; each invalid value is skipped, not written.
+    assert saved["calibre"] is True
+    assert "dpi" not in saved
+    assert "parallel" not in saved
+    assert "lang" not in saved
+    err = capsys.readouterr().err
+    assert err.count("Warning:") == 1
+    assert "--dpi 2000" in err and "--parallel 999" in err and "--lang !!" in err
+
+
+def test_unmappable_flags_warn_once_and_write_nothing(tmp_path, capsys):
+    """CLI-only and unknown flags warn once; the file is not touched."""
+    cfg = tmp_path / "settings.yml"
+    cfg.write_text(_BASE)
+    bridge(["--json", "--pages", "1-10", "--force-ocr", "--benchmark", "h.jsonl", "--bogus"],
+           settings_file=str(cfg))
+    assert _load(cfg) == yaml.safe_load(_BASE)
+    err = capsys.readouterr().err
+    assert err.count("Warning:") == 1
+    for flag in ("--json", "--pages", "--force-ocr", "--benchmark", "--bogus"):
+        assert flag in err
+
+
+def test_source_positional_ignored_output_mapped(tmp_path, capsys):
+    """First positional (source) has no settings key; second maps to output_dir."""
+    cfg = tmp_path / "settings.yml"
+    cfg.write_text(_BASE)
+    bridge(["srcdir", "outdir"], settings_file=str(cfg))
+    saved = _load(cfg)
+    assert saved["output_dir"].endswith("outdir")
+    assert "srcdir" not in saved  # the source folder never becomes a settings key
+    assert "srcdir" in capsys.readouterr().err  # ... but the user is told it was ignored
+
+
+def test_settings_flag_selects_target_file(tmp_path):
+    """--settings picks which settings.yml receives the merge-write."""
+    target = tmp_path / "custom.yml"
+    target.write_text(_BASE)
+    bridge(["--settings", str(target), "--dpi", "150"], settings_file=None)
+    saved = _load(target)
+    assert saved["dpi"] == 150
+    assert saved["theme"] == "light"
+
+
+def test_main_never_raises_on_garbage(capsys):
+    """main() exits 0 and warns even when the bridge cannot complete."""
+    assert main(["--totally-unknown-flag", "--gui"]) == 0
+    assert "Warning:" in capsys.readouterr().err
+
+
+def test_no_args_writes_nothing(tmp_path):
+    """A bare GUI launch (no CLI args) leaves settings.yml untouched."""
+    cfg = tmp_path / "settings.yml"
+    cfg.write_text(_BASE)
+    bridge([], settings_file=str(cfg))
+    assert _load(cfg) == yaml.safe_load(_BASE)
