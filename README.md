@@ -240,6 +240,7 @@ Schema: [docs/settings.md](docs/settings.md).
 | `--version` | Print the version and exit | — |
 | `--json` | Emit a machine-readable JSON summary (`total`/`converted`/`skipped`/`failed`/`window_count` + per-PDF status + failures) to stdout; human output suppressed, warnings to stderr | — |
 | `--pages 1-50,83` | 1-indexed inclusive range to OCR (default: all pages) | — |
+| `--force-ocr` | OCR every page — skip the born-digital text-layer fast path (pages with a good embedded text layer skip OCR; see [docs/design.md](docs/design.md) §Born-digital fast path) | off |
 | `--lang <BCP47>` | EPUB language tag (also via `lang` in settings.yml) | `en` |
 | `--calibre` | Push finished EPUBs into the Calibre library (also via `calibre` in settings.yml) | off |
 | `--strict-epub` | Fail the EPUB job if epubcheck reports ERROR/FATAL (also via `strict_epub` in settings.yml) | off |
@@ -338,10 +339,10 @@ launch-gui.sh        Bash wrapper for the GUI (.command/.bat variants too)
 gui/                 PySide6 GUI package — app (MainWindow), worker (conversion
                      thread), themes, fonts, settings_panel, widgets
 pdfs_to_epub/        Installable package — pipeline (orchestration) + cli (main) +
-                     surya_worker/epub (backends) + ocr (registry) + window_hours +
-                     epub_jobs + settings + metadata + hardware + platform +
-                     progress + conda + verify + eta + json_utils + cleanup +
-                     extract_pdf_meta (standalone helper)
+                     surya_worker/epub (backends) + ocr (registry) + textlayer
+                     (born-digital probe) + window_hours + epub_jobs + settings +
+                     metadata + hardware + platform + progress + conda + verify +
+                     eta + json_utils + cleanup + extract_pdf_meta (standalone helper)
 pyproject.toml       Package metadata + console script (`pdfs-to-epub`)
 assets/fonts/        Bundled OFL 1.1 fonts (Sora + Intel One Mono, Reg+Bold) + OFL.txt
 docs/                user-guide.md, design.md, testing.md, roadmap.md, environment-locking.md,

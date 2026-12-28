@@ -61,9 +61,15 @@ class OCRBackend(Protocol):
         cpu_cores: int | None = None,
         keep_alive: bool = True,
         progress_cb: ProgressCb | None = None,
+        lang: str | None = None,
         page_range: list[int] | None = None,
+        force_ocr: bool = False,
     ) -> Path | None:
-        """Convert one PDF to Markdown. Returns the Markdown path, or None on failure."""
+        """Convert one PDF to Markdown. Returns the Markdown path, or None on failure.
+
+        force_ocr skips the born-digital text-layer fast path and OCRs every
+        page (backends without a fast path simply ignore it).
+        """
         ...
 
 

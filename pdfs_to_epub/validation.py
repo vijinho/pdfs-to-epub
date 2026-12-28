@@ -148,11 +148,13 @@ def pages_to_surya_string(pages: list[int]) -> str:
 
 
 def add_ocr_args(parser, *, parallel_default=0, dpi_default=None):
-    """Add the shared OCR CLI args: --parallel (0 = auto) and --dpi."""
+    """Add the shared OCR CLI args: --parallel (0 = auto), --dpi, --force-ocr."""
     parser.add_argument("--parallel", type=int, default=parallel_default,
                         help="Inference workers (0 = auto)")
     parser.add_argument("--dpi", type=int, default=dpi_default,
                         help="OCR DPI")
+    parser.add_argument("--force-ocr", action="store_true",
+                        help="OCR every page (skip the born-digital text-layer fast path)")
 
 
 def check_bool(value, default=False) -> bool:

@@ -4,8 +4,16 @@ Purpose: drive the `surya_ocr` subprocess on a single PDF, parse its results.jso
 payload, render image blocks as PNGs, and emit one Markdown file per PDF under
 <output_dir>/<stem>/<stem>.md (plus quality.json and an images/ folder).
 
+Born-digital fast path (item 18): before OCRing, each page is probed via
+pypdfium2 (textlayer.py) — pages with a good embedded text layer skip OCR
+entirely and their text is taken from the layer; image pages still get OCR'd
+(hybrid PDFs supported). `force_ocr` overrides the decision; a missing
+pypdfium2 falls back to full OCR. The chosen mode per page is recorded in
+quality.json ("page_modes" + "mode_summary").
+
 Inputs: a PDF path, an output directory, parallel/dpi/cpu_cores/keep_alive
-controls. Outputs: <output_dir>/<stem>/<stem>.md (Path) or None on failure.
+controls, force_ocr. Outputs: <output_dir>/<stem>/<stem>.md (Path) or None on
+failure.
 
 Pipeline position: this is the OCR stage of the PDF→EPUB pipeline (see ocr.py).
 It is the reference implementation of the OCRBackend interface (SuryaBackend is
@@ -32,6 +40,7 @@ from .hardware import (
     detect_cpu_cores,  # CLI auto-detect
 )
 from .paths import flat_md_path  # low-level PNG writer for block images
+from .textlayer import classify_page, extract_text, probe_pages  # born-digital fast path (item 18)
 from .validation import (  # 1-indexed pages -> 0-indexed surya --page_range
     add_ocr_args,
     pages_to_surya_string,
@@ -287,50 +296,62 @@ def extract_block_images(results: dict, stem: str, pdf_path: Path, mdc_dir: Path
     return images
 
 
-def _markdown_from_results(results: dict, stem: str, images: dict | None = None) -> str:
-    """Convert a results.json payload (keyed by stem) into Markdown text.
+def _page_markdown(page: dict, images: dict | None = None) -> str:
+    """Render one results page (blocks in reading order) to Markdown text.
 
     Picture/Diagram blocks become `![alt](images/….png)` embeds via the
     optional `images` map from extract_block_images (keyed (page, reading_order));
-    blocks without a rendered image are dropped silently.
+    blocks without a rendered image are dropped silently. Returns "" for an
+    empty page — the caller filters empties before joining.
+    """
+    pno = page.get("page", 0)
+    # blocks emitted in reading order
+    blocks = sorted(page.get("blocks", []), key=lambda b: b.get("reading_order", 0))
+    img_idx = -1  # running index over rendered image blocks this page
+    out_parts: list[str] = []
+    for b in blocks:
+        label = (b.get("label") or "").lower()
+        if label in _IMAGE_LABELS:
+            # Picture/Diagram blocks are skipped by the OCR stage by design;
+            # errored blocks never render — match extract_block_images' filter.
+            if b.get("error"):
+                continue
+            img_idx += 1
+            if images is None:
+                continue  # no images map — drop the block
+            rel = images.get((pno, img_idx))
+            if rel:
+                out_parts.append(f"![page {pno} image]({rel})")
+            continue
+        if b.get("skipped") or b.get("error"):
+            continue  # excluded blocks never appear in markdown
+        html = (b.get("html") or "").strip()
+        if not html:
+            continue  # nothing to emit
+        if label in ("table", "equation"):
+            # tables and math arrive as inline HTML; pass through verbatim
+            out_parts.append(html)
+        else:
+            text = _clean_block_html(html)
+            if not text:
+                continue  # HTML cleaned to nothing
+            if label in ("sectionheader", "pageheader", "header"):
+                out_parts.append(f"# {text}")  # promote headers to Markdown H1
+            else:
+                out_parts.append(text)
+    return "\n\n".join(out_parts)
+
+
+def _markdown_from_results(results: dict, stem: str, images: dict | None = None) -> str:
+    """Convert a results.json payload (keyed by stem) into Markdown text.
+
+    Pages are rendered in document order by _page_markdown and joined with
+    blank lines; a trailing newline is added only when there is content.
     """
     pages = results.get(stem) or []
-    out_parts: list[str] = []
-    for page in sorted(pages, key=lambda p: p.get("page", 0)):  # document order
-        pno = page.get("page", 0)
-        # blocks emitted in reading order
-        blocks = sorted(page.get("blocks", []), key=lambda b: b.get("reading_order", 0))
-        img_idx = -1  # running index over rendered image blocks this page
-        for b in blocks:
-            label = (b.get("label") or "").lower()
-            if label in _IMAGE_LABELS:
-                # Picture/Diagram blocks are skipped by the OCR stage by design;
-                # errored blocks never render — match extract_block_images' filter.
-                if b.get("error"):
-                    continue
-                img_idx += 1
-                if images is None:
-                    continue  # no images map — drop the block
-                rel = images.get((pno, img_idx))
-                if rel:
-                    out_parts.append(f"![page {pno} image]({rel})")
-                continue
-            if b.get("skipped") or b.get("error"):
-                continue  # excluded blocks never appear in markdown
-            html = (b.get("html") or "").strip()
-            if not html:
-                continue  # nothing to emit
-            if label in ("table", "equation"):
-                # tables and math arrive as inline HTML; pass through verbatim
-                out_parts.append(html)
-            else:
-                text = _clean_block_html(html)
-                if not text:
-                    continue  # HTML cleaned to nothing
-                if label in ("sectionheader", "pageheader", "header"):
-                    out_parts.append(f"# {text}")  # promote headers to Markdown H1
-                else:
-                    out_parts.append(text)
+    out_parts = [t for t in (_page_markdown(p, images)
+                             for p in sorted(pages, key=lambda p: p.get("page", 0)))
+                 if t]
     # Trailing newline only when there is content
     return "\n\n".join(out_parts) + ("\n" if out_parts else "")
 
@@ -416,6 +437,34 @@ def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600):
         return None
 
 
+def _plan_pages(pdf_path: Path, page_range: list[int] | None,
+                force_ocr: bool) -> dict[int, str] | None:
+    """Decide per page whether to use the text layer or OCR (item 18).
+
+    Returns {1-indexed page: "text"|"ocr"} for the requested pages
+    (page_range restricts the decision to those pages). Returns None when
+    the decision could not be made — force_ocr was given, pypdfium2 is
+    unavailable, or the document could not be probed — meaning "OCR every
+    page, page set as given by page_range (or unknown)".
+    """
+    if force_ocr:
+        return None  # explicit override: no fast path, OCR everything
+    stats = probe_pages(pdf_path)
+    if not stats:
+        # None = pypdfium2 absent/unreadable PDF; [] = zero-page document
+        # (nothing to decide — the caller's full-OCR path handles both).
+        if stats is None:
+            logger.warning("pypdfium2 unavailable or PDF unreadable — "
+                           "born-digital fast path disabled, OCRing all pages")
+        return None
+    modes: dict[int, str] = {}
+    for s in stats:
+        if page_range and s["page"] not in page_range:
+            continue  # caller restricted the page set — do not decide outside it
+        modes[s["page"]] = classify_page(s["chars"], s["image_coverage"])
+    return modes
+
+
 def run_surya_single(
     pdf_path: Path,
     output_dir: Path,
@@ -426,8 +475,15 @@ def run_surya_single(
     progress_cb=None,
     lang: str | None = None,
     page_range: list[int] | None = None,
+    force_ocr: bool = False,
 ) -> Path | None:
-    """Run surya_ocr on a single PDF file.
+    """Run surya_ocr on a single PDF file (born-digital fast path aware).
+
+    Pages whose embedded text layer is good enough (textlayer.classify_page)
+    skip OCR entirely; their text is taken from the layer instead. Hybrid
+    PDFs are supported: text pages use the layer, image pages get OCR'd, and
+    the merged Markdown is written in document order. The chosen mode per
+    page is recorded in quality.json ("page_modes" + "mode_summary").
 
     Args:
         pdf_path: Path to the input PDF.
@@ -443,71 +499,107 @@ def run_surya_single(
             OCR language itself is detected by the backend.
         page_range: Optional sorted 1-indexed page list — restricts OCR to
             those pages (converted to surya_ocr's 0-indexed --page_range).
+            The fast path only decides within this set.
+        force_ocr: Skip the born-digital decision and OCR every page.
 
     Returns:
         Path to the generated Markdown file, or None if OCR failed.
     """
-    env = os.environ.copy()  # inherit process env, override tesseract/surya knobs
-    if parallel > 0:
-        env["SURYA_INFERENCE_PARALLEL"] = str(parallel)  # explicit worker count
-    env["IMAGE_DPI_HIGHRES"] = str(dpi)  # render resolution for OCR input images
-    if cpu_cores is not None:
-        # Cap thread pools so CPU fallback doesn't oversubscribe cores
-        env["OMP_NUM_THREADS"] = str(cpu_cores)
-        env["MKL_NUM_THREADS"] = str(cpu_cores)
-        env["OPENBLAS_NUM_THREADS"] = str(cpu_cores)
-    env["SURYA_INFERENCE_KEEP_ALIVE"] = "true" if keep_alive else "false"
-
-    ocr_path = surya_ocr_path()
-    if ocr_path is None:
-        logger.error("surya_ocr not found. Please install via conda.")
-        return None
-
     stem = pdf_path.stem
     _bbox_warned.clear()  # reset per-run warning dedup for this PDF's stem
     mdc_dir = flat_md_path(output_dir, stem).parent
     mdc_dir.mkdir(parents=True, exist_ok=True)
 
-    cmd = [ocr_path, str(pdf_path), "--output_dir", str(output_dir)]
-    if page_range:
-        # surya_ocr takes a 0-indexed comma string; our pages are 1-indexed.
-        cmd += ["--page_range", pages_to_surya_string(page_range)]
-    if keep_alive:
-        cmd.append("--keep_server")  # leave OCR server running for batch efficiency
+    # ── Born-digital fast path (item 18) ─────────────────────────────────
+    # Per-page decision: text layer vs OCR. modes None = no decision
+    # possible (forced / unprobeable) → OCR everything as before. The fast
+    # path only ever *removes* work; every fallback lands on full OCR.
+    modes = _plan_pages(pdf_path, page_range, force_ocr)
+    if modes is None:
+        ocr_pages: list[int] | None = list(page_range) if page_range else None
+        text_by_page: dict[int, str] = {}
+    else:
+        ocr_pages = sorted(p for p, m in modes.items() if m == "ocr")
+        text_mode_pages = {q for q, m in modes.items() if m == "text"}
+        text_by_page = extract_text(pdf_path, sorted(text_mode_pages))
+        # Pages whose text layer turned out empty/unreadable demote to OCR.
+        for p in sorted(text_mode_pages - set(text_by_page)):
+            modes[p] = "ocr"
+            ocr_pages.append(p)
+        if ocr_pages or text_by_page:
+            logger.info("Born-digital fast path for %s: %d text-layer page(s), %d OCR page(s)",
+                        pdf_path.name, len(text_by_page), len(ocr_pages))
 
-    logger.info("Running surya_ocr: %s", " ".join(cmd))
+    need_ocr = ocr_pages is None or len(ocr_pages) > 0
+    results: dict | None = None
 
-    output = _run_ocr_subprocess(cmd, env, pdf_path.name)
-    if output is None:
-        return None
-    if output[1] != 0:
-        logger.warning("surya_ocr exit code %d: %s", output[1], output[0].strip())
-        return None
-    logger.info("surya_ocr succeeded for %s", pdf_path.name)
-    output = output[0]
+    if need_ocr:
+        env = os.environ.copy()  # inherit process env, override tesseract/surya knobs
+        if parallel > 0:
+            env["SURYA_INFERENCE_PARALLEL"] = str(parallel)  # explicit worker count
+        env["IMAGE_DPI_HIGHRES"] = str(dpi)  # render resolution for OCR input images
+        if cpu_cores is not None:
+            # Cap thread pools so CPU fallback doesn't oversubscribe cores
+            env["OMP_NUM_THREADS"] = str(cpu_cores)
+            env["MKL_NUM_THREADS"] = str(cpu_cores)
+            env["OPENBLAS_NUM_THREADS"] = str(cpu_cores)
+        env["SURYA_INFERENCE_KEEP_ALIVE"] = "true" if keep_alive else "false"
 
-    # results.json lands at <output_dir>/<stem>/results.json
-    results_json = mdc_dir / "results.json"
-    if not results_json.exists():
-        logger.error("surya_ocr output not found: %s", results_json)
-        return None
+        ocr_path = surya_ocr_path()
+        if ocr_path is None:
+            logger.error("surya_ocr not found. Please install via conda.")
+            return None
 
-    try:
-        with open(results_json, encoding="utf-8") as f:
-            results = json.load(f)
-    except Exception as e:
-        logger.error("Failed to parse results.json for %s: %s", pdf_path.name, e)
-        return None
+        cmd = [ocr_path, str(pdf_path), "--output_dir", str(output_dir)]
+        if ocr_pages:
+            # surya_ocr takes a 0-indexed comma string; our pages are 1-indexed.
+            cmd += ["--page_range", pages_to_surya_string(ocr_pages)]
+        if keep_alive:
+            cmd.append("--keep_server")  # leave OCR server running for batch efficiency
 
-    # surya_ocr renumbers results pages 1..N within the range; shift them back
-    # to original page numbers so images/quality/markdown reflect the source.
-    if page_range:
-        # results pages are numbered 1..N in processed order; map them back to
-        # the original PDF page numbers (results list order == processed order).
-        _remap_page_numbers(results, stem, page_range)
+        logger.info("Running surya_ocr: %s", " ".join(cmd))
 
-    images = extract_block_images(results, stem, pdf_path, mdc_dir, dpi)
-    markdown = _markdown_from_results(results, stem, images)
+        output = _run_ocr_subprocess(cmd, env, pdf_path.name)
+        if output is None:
+            return None
+        if output[1] != 0:
+            logger.warning("surya_ocr exit code %d: %s", output[1], output[0].strip())
+            return None
+        logger.info("surya_ocr succeeded for %s", pdf_path.name)
+        output = output[0]
+
+        # results.json lands at <output_dir>/<stem>/results.json
+        results_json = mdc_dir / "results.json"
+        if not results_json.exists():
+            logger.error("surya_ocr output not found: %s", results_json)
+            return None
+
+        try:
+            with open(results_json, encoding="utf-8") as f:
+                results = json.load(f)
+        except Exception as e:
+            logger.error("Failed to parse results.json for %s: %s", pdf_path.name, e)
+            return None
+
+        # surya_ocr renumbers results pages 1..N within the range; shift them back
+        # to original page numbers so images/quality/markdown reflect the source.
+        if ocr_pages:
+            # results pages are numbered 1..N in processed order; map them back to
+            # the original PDF page numbers (results list order == processed order).
+            _remap_page_numbers(results, stem, ocr_pages)
+
+    images = extract_block_images(results or {}, stem, pdf_path, mdc_dir, dpi) if results else {}
+
+    # ── Merge text-layer pages and OCR pages in document order ───────────
+    # OCR pages render via the same per-page path _markdown_from_results uses;
+    # text-layer pages contribute their extracted text verbatim.
+    page_texts: dict[int, str] = dict(text_by_page)
+    for page in (results or {}).get(stem) or []:
+        rendered = _page_markdown(page, images)
+        if rendered:
+            page_texts[page.get("page", 0)] = rendered
+    parts = [page_texts[p] for p in sorted(page_texts) if page_texts[p]]
+    markdown = "\n\n".join(parts) + ("\n" if parts else "")
     if not markdown.strip():
         logger.error("Empty markdown generated for %s", pdf_path.name)
         return None
@@ -520,8 +612,22 @@ def run_surya_single(
         return None
 
     # B2: emit per-file quality report (low-confidence blocks with page + bbox)
+    # Item 18: the per-page chosen mode (text layer vs OCR) rides along.
     try:
-        quality = quality_report(results, stem)
+        quality = quality_report(results or {}, stem)
+        if modes is not None:
+            recorded = modes
+        elif page_range:
+            # Forced/unprobeable with a known page set: every requested page OCR'd.
+            recorded = {p: "ocr" for p in page_range}
+        else:
+            # Forced/unprobeable, page count unknown: record what was processed.
+            recorded = {p.get("page", 0): "ocr" for p in (results or {}).get(stem) or []}
+        quality["page_modes"] = [{"page": p, "mode": m} for p, m in sorted(recorded.items())]
+        quality["mode_summary"] = {
+            "text": sum(1 for m in recorded.values() if m == "text"),
+            "ocr": sum(1 for m in recorded.values() if m == "ocr"),
+        }
         (mdc_dir / "quality.json").write_text(json.dumps(quality, indent=2), encoding="utf-8")
     except Exception as e:
         logger.warning("Failed to write quality report for %s: %s", pdf_path.name, e)
@@ -557,6 +663,7 @@ class SuryaBackend:
         progress_cb=None,
         lang: str | None = None,
         page_range: list[int] | None = None,
+        force_ocr: bool = False,
     ) -> Path | None:
         """Run surya_ocr via the backend wrapper."""
         return run_surya_single(
@@ -569,6 +676,7 @@ class SuryaBackend:
             progress_cb,
             lang,
             page_range,
+            force_ocr=force_ocr,
         )
 
 
@@ -637,6 +745,7 @@ if __name__ == "__main__":
         args.dpi,
         cpu_cores,
         keep_alive=not args.no_keep_alive,
+        force_ocr=args.force_ocr,
     )
 
     if md_file:

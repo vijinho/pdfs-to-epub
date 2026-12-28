@@ -21,6 +21,9 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+### Added
+- Born-digital fast path (roadmap 18): `pdfs_to_epub/textlayer.py` probes each PDF page with pypdfium2 (lazy import — optional `metadata` extra, no new dependency) and decides per page whether to use the embedded text layer or OCR (≥ `MIN_CHARS_PER_PAGE` 200 chars **and** ≤ `MAX_IMAGE_COVERAGE` 0.75 image coverage → text layer). Hybrid PDFs supported: text pages use the layer, image pages get OCR'd (`--page_range` restricted), merged Markdown in document order; pages whose text extraction fails/empty demote to OCR. `--force-ocr` CLI override (also on the shared OCR args: `pipeline.main`, `cli_main`, `surya_worker` CLI). Missing pypdfium2 / unreadable PDF → full OCR fallback; an all-text PDF skips OCR entirely. Chosen mode recorded per page in `quality.json` (`page_modes` + `mode_summary`). `force_ocr` kwarg threaded through `OCRBackend` protocol, `SuryaBackend.run`, and the pipeline (`run_pipeline`/`run_single_pdf`/`run_full_pipeline`/`process_pdf`, default off — GUI unchanged and gets the fast path automatically). Docs: README §Usage, docs/design.md §Born-digital fast path (+ contents + quality-report paragraph), docs/user-guide.md intro line.
+
 ### Changed
 - Session-start guide (2026-12-28): `docs/session-start.md` — prompt template for briefing a coding agent on a new task (task / machine / type / scope / done-when / push / verify-my-claims), three worked examples, session-mechanics machine gotchas (linked to the canonical docs, not restated), what-not-to-include, session hygiene. Committed rather than gitignored — project knowledge for every contributor and their agent. Pointers: `AGENTS.md` intro + README §Guides.
 

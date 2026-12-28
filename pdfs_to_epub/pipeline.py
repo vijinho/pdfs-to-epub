@@ -81,6 +81,7 @@ def run_pipeline(
     pipeline: str = "full",
     explicit_output: bool = False,
     preserve_folders: bool = True,
+    force_ocr: bool = False,
 ) -> dict:
     """
     Run the PDF to EPUB conversion pipeline.
@@ -91,6 +92,7 @@ def run_pipeline(
         parallel: Number of parallel inference workers (GPU cores).
         dpi: OCR/resolution DPI.
         pipeline: "full" (OCR + metadata + EPUB) or "ocr-only" (OCR only).
+        force_ocr: Skip the born-digital text-layer fast path (item 18).
 
     Returns:
         Dictionary with conversion statistics:
@@ -140,10 +142,10 @@ def run_pipeline(
     for pdf in unconverted:
         if pipeline == "ocr-only":
             result = run_single_pdf(pdf, output_dir, parallel, dpi, cpu_cores, explicit_output=explicit_output,
-                                    preserve_folders=preserve_folders)
+                                    preserve_folders=preserve_folders, force_ocr=force_ocr)
         else:
             result = run_full_pipeline(pdf, output_dir, parallel, dpi, cpu_cores, pipeline, explicit_output=explicit_output,
-                                       preserve_folders=preserve_folders)
+                                       preserve_folders=preserve_folders, force_ocr=force_ocr)
 
         # A None result means OCR failed outright; a dict with success=False is a handled failure.
         if result is None:
@@ -184,6 +186,7 @@ class StageContext:
     backend: object = None  # OCR backend name/instance; None = resolve configured default
     progress_cb: object = None  # optional page-progress callback
     page_range: list[int] | None = None  # optional 1-indexed page restriction
+    force_ocr: bool = False # skip the born-digital text-layer fast path (item 18)
     ocr_result: Path | None = None   # set by OcrStage (the .md path)
     metadata: dict | None = None     # set by MetadataStage
     metadata_error: str | None = None  # set if front-matter injection failed
@@ -220,6 +223,7 @@ class OcrStage:
             keep_alive=True,
             progress_cb=ctx.progress_cb,
             page_range=ctx.page_range,
+            force_ocr=ctx.force_ocr,
         )
         # Backend returning None means OCR failed; abort the chain via _OcrFailed.
         if result is None:
@@ -273,7 +277,8 @@ def _make_ctx(pdf_path: Path, output_dir: Path, parallel: int, dpi: int, cpu_cor
               backend=None, progress_cb=None, source_dir: Path | None = None,
               explicit_output: bool | None = None, lang: str = "en",
               page_range: list[int] | None = None,
-              preserve_folders: bool = True) -> StageContext:
+              preserve_folders: bool = True,
+              force_ocr: bool = False) -> StageContext:
     """Build a StageContext from the caller's args (shared by run_single_pdf / run_full_pipeline)."""
     # Default source dir to the PDF's own directory (single-file invocations).
     source_dir = Path(source_dir) if source_dir is not None else Path(pdf_path).parent
@@ -291,6 +296,7 @@ def _make_ctx(pdf_path: Path, output_dir: Path, parallel: int, dpi: int, cpu_cor
         epub_file=epub_path_for(pdf_path, source_dir, output_dir, explicit_output, preserve_folders),
         lang=lang,
         page_range=page_range,
+        force_ocr=force_ocr,
     )
 
 
@@ -314,6 +320,7 @@ def run_single_pdf(
     explicit_output: bool = False,
     page_range: list[int] | None = None,
     preserve_folders: bool = True,
+    force_ocr: bool = False,
 ) -> dict | None:
     """Run OCR on a single PDF via the OCR-only chain.
 
@@ -324,13 +331,14 @@ def run_single_pdf(
         dpi: OCR/resolution DPI.
         cpu_cores: Number of CPU cores for CPU fallback.
         progress_cb: Optional callable(fraction) — page-progress estimate.
+        force_ocr: Skip the born-digital text-layer fast path (item 18).
 
     Returns:
         Dictionary with result or None if failed.
     """
     ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores,
                     backend=backend, progress_cb=progress_cb, lang=lang, explicit_output=explicit_output,
-                    page_range=page_range, preserve_folders=preserve_folders)
+                    page_range=page_range, preserve_folders=preserve_folders, force_ocr=force_ocr)
     try:
         _run_stages(ctx, OCR_ONLY_CHAIN)
     except _OcrFailed:
@@ -354,6 +362,7 @@ def run_full_pipeline(
     explicit_output: bool = False,
     page_range: list[int] | None = None,
     preserve_folders: bool = True,
+    force_ocr: bool = False,
 ) -> dict:
     """Run the full pipeline for a single PDF: OCR → metadata → EPUB.
 
@@ -363,12 +372,14 @@ def run_full_pipeline(
         parallel: Number of parallel inference workers.
         dpi: OCR/resolution DPI.
         cpu_cores: Number of CPU cores for CPU fallback.
+        force_ocr: Skip the born-digital text-layer fast path (item 18).
 
     Returns:
         Dictionary with conversion details.
     """
     ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores, backend=backend, lang=lang,
-                    explicit_output=explicit_output, page_range=page_range, preserve_folders=preserve_folders)
+                    explicit_output=explicit_output, page_range=page_range, preserve_folders=preserve_folders,
+                    force_ocr=force_ocr)
     try:
         # Ensure the EPUB output directory exists before the EpubStage writes.
         ctx.epub_file.parent.mkdir(parents=True, exist_ok=True)
@@ -462,6 +473,7 @@ def main(argv: list[str] | None = None) -> int:
         args.dpi,
         pipeline=args.pipeline,
         explicit_output=explicit_output,
+        force_ocr=args.force_ocr,
     )
 
     # Print summary
@@ -581,6 +593,7 @@ def process_pdf(
     lang: str = "en",
     page_range: list[int] | None = None,
     preserve_folders: bool = True,
+    force_ocr: bool = False,
 ) -> dict:
     """Run the per-PDF orchestration: skip check, OCR, metadata injection.
 
@@ -628,6 +641,7 @@ def process_pdf(
         cpu_cores=cpu_cores,
         keep_alive=True,
         page_range=page_range,
+        force_ocr=force_ocr,
     )
     if ocr_result is None:
         result["status"] = "failed"
@@ -683,6 +697,7 @@ def cli_main(argv: list[str] | None = None) -> int:
         --list --source DIR [--output DIR] Print PDF list JSON and exit
         --pdf PDF --source DIR --output DIR [--parallel N] [--dpi N]
             [--cpu-cores N] [--explicit-output] [--dry-run] [--verbose]
+            [--force-ocr]
             Print per-PDF JSON and exit
     """
     import argparse
@@ -769,6 +784,7 @@ def cli_main(argv: list[str] | None = None) -> int:
                 pdf, source, output,
                 parallel, args.dpi, cpu_cores,
                 args.explicit_output, args.dry_run, args.verbose,
+                force_ocr=args.force_ocr,
             )
         except ValueError as e:
             print(f"Error: {e}", file=sys.stderr)

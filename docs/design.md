@@ -23,7 +23,7 @@ Read the **Overview** first; the **Re-implementation guide** is the contract; th
 - [Running multiple instances](#running-multiple-instances)
 - [Re-implementation guide](#re-implementation-guide)
 - [Appendix](#appendix--detailed-design)
-  - [Versioning](#versioning) · [Linting & CI](#linting--ci) · [Hardware auto-detection](#hardware-auto-detection) · [OCR backend abstraction](#ocr-backend-abstraction) · [Platform dispatch](#platform-dispatch) · [Conda / surya_ocr detection](#conda--surya_ocr-detection) · [Requirements check](#requirements-check) · [Source and output resolution](#source-and-output-resolution) · [Per-PDF processing](#per-pdf-processing) · [Error handling](#error-handling) · [Output layout](#output-layout) · [CLI-specific design](#cli-specific-design-pdfs_to_epubcli-py) · [GUI-specific design](#gui-specific-design-gui-package) · [Implementation notes](#implementation-notes) · [Testing](#testing)
+  - [Versioning](#versioning) · [Linting & CI](#linting--ci) · [Hardware auto-detection](#hardware-auto-detection) · [OCR backend abstraction](#ocr-backend-abstraction) · [Born-digital fast path](#born-digital-fast-path) · [Platform dispatch](#platform-dispatch) · [Conda / surya_ocr detection](#conda--surya_ocr-detection) · [Requirements check](#requirements-check) · [Source and output resolution](#source-and-output-resolution) · [Per-PDF processing](#per-pdf-processing) · [Error handling](#error-handling) · [Output layout](#output-layout) · [CLI-specific design](#cli-specific-design-pdfs_to_epubcli-py) · [GUI-specific design](#gui-specific-design-gui-package) · [Implementation notes](#implementation-notes) · [Testing](#testing)
 
 ---
 
@@ -167,13 +167,44 @@ It resolves an `OCRBackend` from the factory in `pdfs_to_epub/ocr.py` and calls
 with a clear error (exit 2).
 
 `ocr.py` exposes the interface (`is_available()`, `run(pdf, output_dir, *,
-parallel, dpi, cpu_cores, keep_alive, progress_cb, page_range)`),
+parallel, dpi, cpu_cores, keep_alive, progress_cb, lang, page_range, force_ocr)`),
 a registry (`register_backend` / `get_backend` / `available_backends`), and the
 named factory. Built-in backend: `surya` (`surya_worker.py`, `SuryaBackend`) — owns
 the `SURYA_INFERENCE_*`/`IMAGE_DPI_HIGHRES` env vars (values are parsed with `int()` guarded — an unparsable value warns and falls back to auto instead of crashing), the `surya_ocr` command, results.json parsing, Markdown generation, the `<out>/<stem>/<stem>.md` layout, a bounded timeout (on expiry the process group is killed via `killpg` and stdout is drained before `wait`), and the
 conda-env lookup. Adding a new engine = one new backend class +
 one `register_backend` call — settings validation is automatic (`_parse_backend`
 checks `available_backends()`), so pipeline/CLI/GUI code stays unchanged.
+
+### Born-digital fast path
+
+Digital-native PDFs carry an embedded text layer; OCRing them pays full
+inference cost for text that is already exact. Before OCR, the surya backend
+(`surya_worker.run_surya_single`, via `pdfs_to_epub/textlayer.py`) decides
+**per page** — hybrid PDFs are supported:
+
+- **Probe** (`textlayer.probe_pages`): each page is measured with pypdfium2
+  (lazy import — the optional `metadata` extra) for extracted character count
+  and image coverage (sum of image-object bounds areas / page area).
+- **Threshold** (`textlayer.classify_page`): a page uses the text layer when
+  it has at least `MIN_CHARS_PER_PAGE` (200) characters **and** image coverage
+  at or below `MAX_IMAGE_COVERAGE` (0.75); everything else goes to OCR. A page
+  classified as text whose extraction then fails or comes back empty is demoted
+  to OCR.
+- **Execution**: text-layer pages contribute their extracted text verbatim;
+  OCR runs only on the remaining pages (`surya_ocr --page_range` restricted to
+  them, intersected with any caller page-range restriction). The merged
+  Markdown is written in document order — same `<out>/<stem>/<stem>.md` layout,
+  same quality report.
+- **Override**: `--force-ocr` (CLI) skips the decision and OCRs every page.
+- **Fallbacks**: pypdfium2 absent, an unreadable PDF, or a failed probe all
+  mean full OCR — the fast path only ever removes work, never adds it. An
+  all-text PDF needs no OCR run at all (surya_ocr is never invoked).
+- **Recording**: the chosen mode per page rides in `quality.json` —
+  `page_modes` (`[{page, mode}]`, mode `"text"` or `"ocr"`) and `mode_summary`
+  (`{"text": n, "ocr": m}`); see the Quality report below.
+
+The GUI gets the fast path automatically (same backend, `force_ocr` defaults
+off); the override flag is CLI-only.
 
 ### Platform dispatch
 
@@ -249,7 +280,8 @@ if Markdown file exists and EPUB missing/failed:
 elif Markdown file exists:
   skip count += 1
 else:
-  run OCR (surya_ocr) on the PDF, output to the output folder
+  run OCR (surya_ocr) on the PDF — per-page born-digital decision first
+  (see [Born-digital fast path](#born-digital-fast-path)), output to the output folder
   if Markdown file exists:
     converted count += 1
     inject PDF metadata into the Markdown
@@ -267,7 +299,7 @@ else:
 
 **Cover extraction** (`pdfs_to_epub/cover.py`, B3): renders the first page of the source PDF to `cover-<stem>.png` next to the Markdown, via pypdfium2 with a hand-written PNG writer (no PIL/numpy dependency; scanline filter 0 + zlib, BGR→RGB swap). Default DPI: `constants.COVER_DPI`. Never raises — any failure returns `None` and the EPUB proceeds without a cover. The cover is embedded through pandoc `cover-image` metadata (EPUB3).
 
-**Quality report** (`surya_worker.quality_report`, B2): aggregates per-block OCR confidence from results.json into `quality.json` written next to the Markdown (threshold 0.80): total blocks, low-confidence count, and the low-confidence block list (page + bbox + reading order + label + confidence). Feeds QA reporting — flags bad scans for re-scanning.
+**Quality report** (`surya_worker.quality_report`, B2): aggregates per-block OCR confidence from results.json into `quality.json` written next to the Markdown (threshold 0.80): total blocks, low-confidence count, and the low-confidence block list (page + bbox + reading order + label + confidence). Feeds QA reporting — flags bad scans for re-scanning. The born-digital fast path additionally records the per-page source in the same file (`page_modes` + `mode_summary` — see [Born-digital fast path](#born-digital-fast-path)).
 
 **Chapterization** (`pdfs_to_epub/toc.py`, B1): OCR emits every section header as a top-level `#` heading, which would split the spine at every heading. Before pandoc, `epub.py::_sanitize_and_chapterize` keeps the N most frequent unique heading texts as chapter-level `#` headings and demotes the rest to `##`, so the TOC reflects real chapters.
 

@@ -84,13 +84,15 @@ def fake_backend(record=None, out_lines="# OCR\n"):
             return True  # Report availability so the pipeline does not fall back or error.
 
         def run(self, pdf_path, output_dir, *, parallel, dpi,
-                cpu_cores=None, keep_alive=True, progress_cb=None, page_range=None):
+                cpu_cores=None, keep_alive=True, progress_cb=None, page_range=None,
+                force_ocr=False):
             # Record the call when the caller asked for one — the token
             # is appended to `record` (a list) before the tuple is logged.
             if record is not None:
                 record.append("ocr")
             # Log the full invocation signature so tests can assert on each argument.
-            self.calls.append((Path(pdf_path), parallel, dpi, cpu_cores, keep_alive, page_range))
+            self.calls.append((Path(pdf_path), parallel, dpi, cpu_cores, keep_alive,
+                               page_range, force_ocr))
             # Write the Markdown in the pipeline's expected shape, keyed off the PDF stem.
             md = Path(output_dir) / Path(pdf_path).stem / f"{Path(pdf_path).stem}.md"
             md.parent.mkdir(parents=True, exist_ok=True)

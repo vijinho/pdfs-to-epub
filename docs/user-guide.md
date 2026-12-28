@@ -10,7 +10,7 @@ Convert a folder of PDFs into metadata-carrying EPUB3 books, fully automated.
 pdfs-to-epub /path/to/pdfs
 ```
 
-This OCR-converts every PDF (sorted, recursive), injects PDF metadata as YAML front matter, and builds an EPUB. Markdown is the intermediate; the EPUB is the deliverable.
+This converts every PDF (sorted, recursive): pages with a usable embedded text layer take the text layer instead of OCR, the rest go through OCR ([docs/design.md](design.md) §Born-digital fast path); PDF metadata is injected as YAML front matter and an EPUB is built. Markdown is the intermediate; the EPUB is the deliverable.
 
 - With an explicit output folder: `pdfs-to-epub /path/to/pdfs ./output`
 - A single PDF: `pdfs-to-epub book.pdf`

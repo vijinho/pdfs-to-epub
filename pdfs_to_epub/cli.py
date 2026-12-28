@@ -390,6 +390,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--calibre", action="store_true", help="Push finished EPUBs into the Calibre library")
     parser.add_argument("--pages", type=str, default=None, metavar="RANGE",
                         help="1-indexed inclusive page range to OCR (e.g. 1-50,83)")
+    parser.add_argument("--force-ocr", action="store_true",
+                        help="OCR every page (skip the born-digital text-layer fast path)")
     parser.add_argument("--setup", action="store_true", help="Check + report environment and exit")
     parser.add_argument("--info", action="store_true",
                         help="Print OS / arch / CPU / GPU detection table and exit")
@@ -829,6 +831,7 @@ def main(argv: list[str] | None = None) -> int:
                     explicit_output, args.dry_run, args.verbose,
                     backend=backend, lang=lang, page_range=args.pages,
                     preserve_folders=preserve_folders,
+                    force_ocr=args.force_ocr,
                 )
             except Exception as e:
                 _results[key] = {"status": "failed", "rel_path": str(pdf.relative_to(source)),
