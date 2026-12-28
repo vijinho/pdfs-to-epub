@@ -10,3 +10,28 @@ dist/
 .coverage
 SURYA-POST-UPGRADE.md
 samples/
+
+# macOS
+.DS_Store
+**/.DS_Store
+._*
+**/._*
+
+# Linux/Windows junk
+*.bak
+*.tmp
+*.old
+*.orig
+*.rej
+*.swp
+*.swo
+*~
+*.log
+Thumbs.db
+ehthumbs.db
+desktop.ini
+.nfs*
+core
+core.*
+.#*
+.*.swp
