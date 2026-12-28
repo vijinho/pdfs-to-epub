@@ -75,3 +75,27 @@ def test_info_table_matches_table_columns(capsys, monkeypatch):
     assert "Fake GPU" in out
     assert "x86_64" in out
     assert "yes" in out
+
+
+def test_print_info_vram_note_macos_unified(capsys):
+    """macOS VRAM line labels the unified-memory approximation (roadmap 32)."""
+    from pdfs_to_epub.cli import _print_info
+    report = {"os": "macos", "arch": "arm64", "cpu": "Apple M1 Pro", "cores": 10,
+              "ram_mb": 32768, "gpu": "Apple M1 Pro", "gpu_vendor": "apple",
+              "vram_mb": 32768, "gpu_enabled": True,
+              "backend_lib": "/opt/homebrew/lib/libggml-metal.dylib"}
+    _print_info(report)
+    out = capsys.readouterr().out
+    assert "VRAM:        32768 MB (unified memory — approximation)" in out
+
+
+def test_print_info_vram_no_note_linux(capsys):
+    """The Linux VRAM line stays plain — the approximation note is macOS-only (roadmap 32)."""
+    from pdfs_to_epub.cli import _print_info
+    report = {"os": "linux", "arch": "x86_64", "cpu": "Ryzen", "cores": 16,
+              "ram_mb": 65536, "gpu": "AMD Radeon RX 7900 XTX", "gpu_vendor": "amd",
+              "vram_mb": 24564, "gpu_enabled": True, "backend_lib": None}
+    _print_info(report)
+    out = capsys.readouterr().out
+    assert "VRAM:        24564 MB\n" in out
+    assert "approximation" not in out

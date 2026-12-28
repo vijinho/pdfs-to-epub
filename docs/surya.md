@@ -154,6 +154,18 @@ Can bump to 8 parallel if the machine is idle otherwise.
 | MacBook Air M1 16 GB | llama.cpp (Metal) | ~10.6 GB | 1–2 | 96 | Fanless — thermal throttle risk |
 | MacBook Pro M1 Pro 32 GB | llama.cpp (Metal) | ~21 GB | 4–6 | 192 | Closest to desktop experience |
 
+**Auto-detection on Apple Silicon (roadmap 32):** the GPU name comes from
+`system_profiler SPDisplaysDataType` (vendor `apple`, e.g. "Apple M1 Pro") and
+**unified memory is reported as the VRAM approximation** — there is no discrete
+VRAM on Apple Silicon; the GPU-addressable pool is shared with the CPU
+(§1). Auto-detected tiers therefore size the GPU from that number (the VRAM
+rows above apply: M1 Pro 32 GB → 8 parallel / 192 DPI; 16 GB Macs → 6
+parallel / 192 DPI), and the `--info`/`--check` report labels the VRAM line
+"(unified memory — approximation)". The core-count tiers (1 / 5 / 3) remain
+as the probe-failure fallback. The table above is manual guidance compiled
+before the probe existed — auto-detection supersedes it when no explicit
+setting is given; set `SURYA_INFERENCE_PARALLEL` / DPI to pin a value.
+
 ---
 
 ## 6. General Rules

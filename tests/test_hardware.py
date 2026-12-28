@@ -242,3 +242,134 @@ def test_detect_ram_mb_macos_probe_failure_returns_zero(monkeypatch, tmp_path):
         hw.detect_ram_mb.cache_clear()
 
 
+
+
+# --- macOS GPU/VRAM probe (roadmap 32) ----------------------------------
+
+def _fake_which(*names):
+    """Build a shutil.which stub: truthy path for `names`, None otherwise."""
+    def _which(name):
+        """Test helper: _which — return a fake path for the named tools."""
+        return f"/usr/bin/{name}" if name in names else None
+    return _which
+
+
+_SP_M1PRO = """Graphics/Displays:
+
+    Apple M1 Pro:
+
+      Chipset Model: Apple M1 Pro
+      Type: GPU
+      Vendor: Apple Inc.
+"""
+
+
+def test_detect_gpu_vendor_and_name_macos_apple_silicon(monkeypatch):
+    """Apple Silicon reports ("apple", chip name) via system_profiler (roadmap 32)."""
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "macos")
+    monkeypatch.setattr(hw.shutil, "which", _fake_which("system_profiler"))
+    monkeypatch.setattr(
+        "pdfs_to_epub.hardware.subprocess.check_output", lambda *a, **k: _SP_M1PRO
+    )
+    hw._macos_gpu_chip.cache_clear()
+    hw.detect_gpu_vendor.cache_clear()
+    hw.detect_gpu_vendor_and_name.cache_clear()
+    try:
+        assert hw.detect_gpu_vendor() == "apple"
+        assert hw.detect_gpu_vendor_and_name() == ("apple", "Apple M1 Pro")
+    finally:
+        hw._macos_gpu_chip.cache_clear()
+        hw.detect_gpu_vendor.cache_clear()
+        hw.detect_gpu_vendor_and_name.cache_clear()
+
+
+def test_detect_gpu_vendor_and_name_macos_intel_dgpu_unknown(monkeypatch):
+    """An Intel-Mac dGPU (non-Apple chip) keeps the vendor "unknown" (roadmap 32)."""
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "macos")
+    monkeypatch.setattr(hw.shutil, "which", _fake_which("system_profiler"))
+    monkeypatch.setattr(
+        "pdfs_to_epub.hardware.subprocess.check_output",
+        lambda *a, **k: "Graphics/Displays:\n\n  Radeon Pro 550X:\n\n    Chipset Model: Radeon Pro 550X\n",
+    )
+    hw._macos_gpu_chip.cache_clear()
+    hw.detect_gpu_vendor.cache_clear()
+    hw.detect_gpu_vendor_and_name.cache_clear()
+    try:
+        assert hw.detect_gpu_vendor() == "unknown"
+        assert hw.detect_gpu_vendor_and_name() == ("unknown", "unknown")
+    finally:
+        hw._macos_gpu_chip.cache_clear()
+        hw.detect_gpu_vendor.cache_clear()
+        hw.detect_gpu_vendor_and_name.cache_clear()
+
+
+def test_detect_gpu_vendor_and_name_macos_probe_failure(monkeypatch):
+    """A failing system_profiler probe degrades to unknown, never raises (roadmap 32)."""
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "macos")
+    monkeypatch.setattr(hw.shutil, "which", _fake_which("system_profiler"))
+
+    def _boom(*a, **k):
+        """Test helper: _boom — simulate system_profiler missing/failing."""
+        raise OSError("no system_profiler")
+
+    monkeypatch.setattr("pdfs_to_epub.hardware.subprocess.check_output", _boom)
+    hw._macos_gpu_chip.cache_clear()
+    hw.detect_gpu_vendor.cache_clear()
+    hw.detect_gpu_vendor_and_name.cache_clear()
+    try:
+        assert hw.detect_gpu_vendor() == "unknown"
+        assert hw.detect_gpu_vendor_and_name() == ("unknown", "unknown")
+    finally:
+        hw._macos_gpu_chip.cache_clear()
+        hw.detect_gpu_vendor.cache_clear()
+        hw.detect_gpu_vendor_and_name.cache_clear()
+
+
+def test_detect_vram_mb_macos_unified_memory(monkeypatch):
+    """macOS reports unified memory as the VRAM approximation (roadmap 32)."""
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "macos")
+    monkeypatch.setattr(hw.shutil, "which", lambda name: None)  # no smi probes
+    # 32 GB unified memory (M1 Pro class): hw.memsize is bytes
+    monkeypatch.setattr(hw, "_sysctl", lambda key: "34359738368" if key == "hw.memsize" else None)
+    hw.detect_vram_mb.cache_clear()
+    try:
+        assert hw.detect_vram_mb() == 32768
+    finally:
+        hw.detect_vram_mb.cache_clear()
+
+
+def test_detect_vram_mb_macos_probe_failure_returns_zero(monkeypatch):
+    """A failing sysctl probe degrades to 0 (CPU-only), never raises (roadmap 32)."""
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "macos")
+    monkeypatch.setattr(hw.shutil, "which", lambda name: None)
+    monkeypatch.setattr(hw, "_sysctl", lambda key: None)
+    hw.detect_vram_mb.cache_clear()
+    try:
+        assert hw.detect_vram_mb() == 0
+    finally:
+        hw.detect_vram_mb.cache_clear()
+
+
+def test_macos_unified_vram_flows_to_tiers(monkeypatch):
+    """Unified-memory VRAM feeds the GPU tiers; the macOS branches are fallbacks (roadmap 32).
+
+    M1 Pro 32 GB → 8 workers (VRAM tier, not the 5-worker probe-failure
+    fallback); 16 GB unified → DPI 192 (the ≥16 GB VRAM threshold).
+    """
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "macos")
+    assert auto_parallel(32768, 10) == 8   # M1 Pro 32 GB unified → VRAM tier
+    assert auto_parallel(16384, 10) == 6   # 16 GB unified → VRAM tier
+    assert auto_dpi(16384, 8) == 192       # 16 GB unified → 192 DPI
+    # Probe-failure fallbacks still hold when the probe reports 0:
+    assert auto_parallel(0, 10) == 5       # M1 Pro cores tier (unchanged)
+    assert auto_dpi(0, 10, 32768) == 192   # macOS RAM branch (unchanged)

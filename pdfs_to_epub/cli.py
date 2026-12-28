@@ -217,7 +217,11 @@ def _print_info(report: dict) -> None:
     print(f"CPU:         {report['cpu']} ({report['cores']} cores)")
     print(f"RAM:         {report['ram_mb']} MB")
     print(f"GPU:         {report['gpu']} ({report['gpu_vendor']})")
-    print(f"VRAM:        {vram} MB" if vram else "VRAM:        (not probeable)")
+    # Apple Silicon (roadmap 32): the VRAM probe reports unified memory as
+    # the GPU-addressable pool — label the approximation where it is shown
+    # (docs/surya.md §5 documents the same).
+    vram_note = " (unified memory — approximation)" if vram and report["os"] == "macos" else ""
+    print(f"VRAM:        {vram} MB{vram_note}" if vram else "VRAM:        (not probeable)")
     print(f"GPU enabled: {'yes' if report['gpu_enabled'] else 'no'}")
     print(f"Backend lib: {report['backend_lib'] or '(none found)'}")
 

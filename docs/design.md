@@ -141,7 +141,7 @@ Semantic Versioning (`vMAJOR.MINOR.PATCH`); releases tagged on `main`; changes t
 
 ### Hardware auto-detection
 
-Detected via: CPU cores and RAM (Linux: cgroup v2 `cpu.max` / `memory.max` or v1 `cpu.cfs_quota_us` / `memory.limit_in_bytes` when the process is inside a constrained cgroup, falling back to host core count and `/proc/meminfo`; macOS: `sysctl hw.memsize`; CPU model: `/proc/cpuinfo` on Linux, `sysctl machdep.cpu.brand_string` on macOS — B27), GPU memory (NVIDIA/AMD monitoring tools).
+Detected via: CPU cores and RAM (Linux: cgroup v2 `cpu.max` / `memory.max` or v1 `cpu.cfs_quota_us` / `memory.limit_in_bytes` when the process is inside a constrained cgroup, falling back to host core count and `/proc/meminfo`; macOS: `sysctl hw.memsize`; CPU model: `/proc/cpuinfo` on Linux, `sysctl machdep.cpu.brand_string` on macOS — B27), GPU memory (NVIDIA/AMD monitoring tools; Apple Silicon: `system_profiler SPDisplaysDataType` for the chip name — vendor `apple`, e.g. "Apple M1 Pro" — and unified memory reported as the VRAM approximation, roadmap 32; documented in docs/surya.md §5).
 
 **Auto-detected defaults** (only when not set by the CLI/env var):
 
@@ -152,9 +152,9 @@ Detected via: CPU cores and RAM (Linux: cgroup v2 `cpu.max` / `memory.max` or v1
 | | ≥ 8 GB VRAM | 4 |
 | | ≥ 4 GB VRAM | 2 |
 | | < 4 GB VRAM | 1 |
-| | no GPU, macOS unified memory | 1 (≤ 9 cores) / 5 (10 cores) / 3 (≥ 11 cores) |
+| | no VRAM probe, macOS (fallback — Apple Silicon reports unified memory as VRAM, so this row is probe-failure only) | 1 (≤ 9 cores) / 5 (10 cores) / 3 (≥ 11 cores) |
 | | no GPU, other CPU-only | the smaller of (CPU cores, 4), RAM-scaled (< 2 GB → 1, < 8 GB → 2) |
-| `IMAGE_DPI_HIGHRES` | ≥ 16 GB VRAM, or macOS with ≥ 24 GB RAM | 192 |
+| `IMAGE_DPI_HIGHRES` | ≥ 16 GB VRAM (Apple Silicon unified memory counts as VRAM), or macOS fallback with ≥ 24 GB RAM | 192 |
 | | otherwise | 96 |
 | `OMP_NUM_THREADS` / `MKL_NUM_THREADS` / `OPENBLAS_NUM_THREADS` | — | all cores |
 

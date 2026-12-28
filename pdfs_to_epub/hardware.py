@@ -52,6 +52,29 @@ def _sysctl(key: str) -> str | None:
 
 
 @cache
+def _macos_gpu_chip() -> str | None:
+    """Apple GPU chip name via `system_profiler SPDisplaysDataType` (roadmap 32).
+
+    Returns the "Chipset Model" value (e.g. "Apple M1 Pro"), or None when the
+    probe is absent/fails/unparsable. Bounded by _PROBE_TIMEOUT_S like the
+    other probes. Intel Macs (non-Apple dGPUs) parse a name too — callers
+    decide whether the name marks an Apple chip.
+    """
+    if not shutil.which("system_profiler"):
+        return None
+    try:
+        out = subprocess.check_output(
+            ["system_profiler", "SPDisplaysDataType"], text=True,
+            stderr=subprocess.DEVNULL, timeout=_PROBE_TIMEOUT_S,
+        )
+    except Exception:
+        logger.debug("system_profiler probe failed", exc_info=True)
+        return None
+    m = re.search(r"Chipset Model:\s*(.+)", out)
+    return m.group(1).strip() if m else None
+
+
+@cache
 def detect_vram_mb() -> int:
     """Detect total VRAM in MB.
 
@@ -97,6 +120,20 @@ def detect_vram_mb() -> int:
                 return int(int(m.group(1)) / 1048576)
         except Exception:
             logger.debug("amdsmi probe failed", exc_info=True)
+
+    # Apple Silicon (roadmap 32): no discrete VRAM — unified memory is the
+    # GPU-addressable pool, reported as the VRAM approximation so the
+    # auto-detection tiers can size the GPU (documented as an approximation
+    # in docs/surya.md). Same source as detect_ram_mb (sysctl hw.memsize,
+    # bytes -> MB); failures degrade to 0 (CPU-only) as before.
+    from .platform import detect_platform
+    if detect_platform() == "macos":
+        val = _sysctl("hw.memsize")
+        if val is not None:
+            try:
+                return int(val) // (1024 * 1024)
+            except ValueError:
+                logger.debug("sysctl hw.memsize unparsable: %r", val)
     # No GPU probe succeeded: report 0 (callers treat 0 as CPU-only)
     return 0
 
@@ -313,6 +350,17 @@ def detect_gpu_vendor() -> str:
     if shutil.which("intel-smi") or shutil.which("xpu-smi"):
         return "intel"
 
+    from .platform import detect_platform
+    if detect_platform() == "macos":
+        # Apple Silicon: the GPU is the M-series chip's integrated GPU
+        # (roadmap 32). Only Apple chips qualify ("Apple M1 Pro" etc.); an
+        # Intel-Mac dGPU or a failed probe stays "unknown" — the /proc
+        # fallback below is Linux-only and never fires on macOS.
+        chip = _macos_gpu_chip()
+        if chip and chip.startswith("Apple"):
+            return "apple"
+        return "unknown"
+
     try:
         # Last resort: NVIDIA kernel driver exposes a device list file
         with open("/proc/driver/nvidia/gpu") as f:
@@ -366,6 +414,13 @@ def detect_gpu_vendor_and_name() -> tuple[str, str]:
                     return ("amd", lines[0].strip())
             else:
                 return ("amd", "AMD GPU")
+        elif vendor == "apple":
+            # Apple Silicon (roadmap 32): the chip name IS the GPU name
+            # ("Apple M1 Pro"). detect_gpu_vendor only returns "apple" when
+            # the system_profiler probe succeeded, so the name is available;
+            # the @cache helper makes this a free call. "Apple GPU" guards a
+            # cleared cache between the two probes.
+            return ("apple", _macos_gpu_chip() or "Apple GPU")
     except Exception:
         logger.debug('ignored exception', exc_info=True)
         pass
@@ -409,9 +464,10 @@ def auto_parallel(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
       - VRAM 8-12 GB: 4 (smaller NVIDIA/AMD cards)
       - VRAM 4-8 GB: 2
       - VRAM < 4 GB: 1
-      - No VRAM, macOS unified memory: 1 (M1, <=9 cores) / 5 (M1 Pro, 10 cores)
-        / 3 (M6, >=11 cores)
-      - No VRAM, other CPU-only: min(cores, 4), scaled down on low-RAM boxes
+      - macOS with no VRAM probe (roadmap 32 fallback — Apple Silicon reports
+        unified memory as VRAM, so this path is probe-failure only):
+        1 (M1, <=9 cores) / 5 (M1 Pro, 10 cores) / 3 (M6, >=11 cores)
+      - Other CPU-only: min(cores, 4), scaled down on low-RAM boxes
 
     Args:
         vram_mb: GPU VRAM in MB.
@@ -424,8 +480,9 @@ def auto_parallel(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
     if vram_mb is None or vram_mb == 0:
         from .platform import detect_platform
         if detect_platform() == "macos":
-            # Apple Silicon unified memory: no discrete VRAM probe — tier by
-            # core count, the discriminator between M1/M1 Pro/M6.
+            # Fallback when the Apple Silicon VRAM probe failed (roadmap 32:
+            # unified memory normally reports as VRAM via detect_vram_mb) —
+            # tier by core count, the discriminator between M1/M1 Pro/M6.
             if cpu_cores <= 9:
                 return 1
             if cpu_cores == 10:
@@ -460,9 +517,10 @@ def auto_parallel(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
 def auto_dpi(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
     """Auto-detect OCR image DPI based on hardware (docs/surya.md §4).
 
-    192 covers ≥16 GB VRAM desktops/mini PCs and M1 Pro-class Macs (~32 GB
-    unified memory); everything else stays at 96 (fanless M1, M1 mini, low-RAM
-    boxes).
+    192 covers ≥16 GB VRAM desktops/mini PCs and Apple Silicon Macs with
+    ≥16 GB unified memory (reported as VRAM, roadmap 32); everything else
+    stays at 96 (low-RAM boxes; on Macs where the VRAM probe failed, the
+    macOS RAM branch below still gives 192 at ≥24 GB RAM).
 
     Args:
         vram_mb: GPU VRAM in MB.
