@@ -39,7 +39,12 @@ one hardcoding a machine name).
 
 ## The gate
 
-- **CI:** `ruff check .` then `pytest tests/` (with the coverage floor).
+- **CI:** `ruff check .` then `pytest tests/` (with the coverage floor). The `test`
+  job runs the hermetic suite on a Python matrix — 3.10 (declared minimum,
+  `requires-python >=3.10`), 3.12, 3.15 (newest stable) — so stdlib removals fail
+  CI instead of a later audit (roadmap 28; the py3.12 `find_module`/`load_module`
+  lesson). Dependency compatibility for every leg is re-checked when the matrix
+  changes (PyYAML/pypdfium2/PySide6 wheels cover 3.10–3.15 as of 2026-12-28).
 - **Before any commit**: `ruff check .` + the full suite (all files, not just the
   touched one). `tests/` failing is never a merge.
 - **`integration` is intentionally opt-in** — `pytest -m integration` runs only the
