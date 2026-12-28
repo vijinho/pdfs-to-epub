@@ -41,7 +41,7 @@ default: nothing in a plain `pytest tests/` run touches the GPU, conda env,
   real-subprocess golden test; it needs pandoc + a real fixture. Real OCR is never
   automated.
 
-## Hardware profiles (all machines, 2026-12-27)
+## Hardware profiles (all machines, 2026-12-28)
 
 Five machines, one repo — the suite runs identically everywhere; times below are
 machine-local wall time for the full `pytest -q` run (GUI tests included,
@@ -63,17 +63,18 @@ Notes:
 - `samples/` is gitignored and local-only — fresh checkouts need the ONKYO
   sample copied in (see `docs/conda-env-setup.md` troubleshooting).
 
-## Verified test results (2026-12-27)
+## Verified test results (2026-12-28)
 
-Full suite + one `ONKYO_A-9030_datasheet_EN.pdf` conversion per machine:
+Full suite (`pytest tests/ -q` in the `pdfs-to-epub` conda env) + one
+`ONKYO_A-9030_datasheet_EN.pdf` conversion per machine:
 
 | Machine | pytest | Tests | Conversion | Conversion time |
 |---------|--------|-------|------------|-----------------|
-| ryzen | 11.3 s | 352 passed | ✅ 1 EPUB | ~13 s |
-| k12 | 13.2 s | 352 passed | ✅ 1 EPUB | ~15 s |
-| m1 | 4.7 s | 351 passed, 1 skipped | ✅ 1 EPUB | ~97 s |
-| m1pro | 4.8 s | 351 passed, 1 skipped | ✅ 1 EPUB | ~45 s |
-| macmini | 6.1 s | 351 passed, 1 skipped | ✅ 1 EPUB | ~42 s |
+| ryzen | 11.9 s | 368 passed | ✅ 1 EPUB | ~16 s |
+| k12 | 13.5 s | 368 passed | ✅ 1 EPUB | ~21 s |
+| m1 | 5.5 s | 367 passed, 1 skipped | ✅ 1 EPUB | ~94 s |
+| m1pro | 5.4 s | 367 passed, 1 skipped | ✅ 1 EPUB | ~45 s |
+| macmini | 5.8 s | 367 passed, 1 skipped | ✅ 1 EPUB | ~41 s |
 
 The one skip on the Macs is a pre-existing optional test. GUI tests are included
 (`pytest-qt` installed in every env; offscreen). The Linux-vs-macOS deltas were

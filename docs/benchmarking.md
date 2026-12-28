@@ -71,3 +71,26 @@ time ./pdfs-to-epub.sh samples/ONKYO_A-9030_datasheet_EN.pdf \
 ```
 
 Then read the `--json` line: `converted`, `failed`, `failures[]`. Wall time from the `time` line.
+
+## 8. Test run — SN10HR1B Datasheet_EN.pdf (all machines, 2026-12-28)
+
+```bash
+rm -rf /tmp/bench-sn10
+time ./pdfs-to-epub.sh "samples/SN10HR1B Datasheet_EN.pdf" /tmp/bench-sn10 --pages 1-3 --window off --json
+```
+
+| Machine | OS | CPU | RAM | GPU | Backend | Wall time | converted/failed | EPUB |
+|---------|----|-----|------|-----|-------------|-----------|------------------|------|
+| ryzen | CachyOS Linux 7.4.0 | Ryzen 9 7900X (12C / 24T) | 62 GiB | Radeon RX 7900 XTX (24 GB) | surya (ROCm, libggml-hip) | 11.7 s | 1 / 0 | built |
+| k12 | CachyOS Linux 7.4.0 | Ryzen 7 H 255 (8C / 16T) | 14 GiB | GeForce RTX 5060 Ti (16 GB) | surya (CUDA, libggml-cuda) | 12.8 s | 1 / 0 | built |
+| m1 | macOS 27.2.1 | Apple M1 (8C) | 16 GiB | Apple M1 (7-core GPU) | surya (Metal, libggml-metal) | 93.1 s | 1 / 0 | built |
+| m1pro | macOS 27.3.0 | Apple M1 Pro (10C) | 32 GiB | Apple M1 Pro (16-core GPU) | surya (Metal, libggml-metal) | 19.7 s | 1 / 0 | built |
+| macmini | macOS 27.3.0 | Apple M6 (12C) | 16 GiB | Apple M6 (12-core GPU) | surya (Metal, libggml-metal) | 27.8 s | 1 / 0 | built |
+
+Per-file outcome (all machines): `converted` (code 0), `failures[]` empty, `epub_failures` 0.
+Backend: surya subprocess; Python 3.12.16 (Linux/macOS), 3.14.11 (k12).
+
+Notes:
+- Linux machines are far faster than the Macs on this sample — the M1 is the slowest (93.1 s); the M1 Pro/M6 are back near Linux speed (19.7 s / 27.8 s). Plausibly M1's Metal/llama.cpp build is older (libggml-metal 1.1.1) vs the others (1.3.0).
+- These runs are steady-state (model already warm on every machine); cold first runs include model load and would be higher.
+- Hardware details (GPU/backend/env) are the same as the testing.md table.

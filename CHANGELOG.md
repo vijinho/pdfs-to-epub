@@ -19,6 +19,14 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
+## Unreleased
+
+### Added
+- `docs/benchmarking.md` §8: all-machine SN10HR1B Datasheet_EN.pdf test-run table (pages 1-3, window off, 2026-12-28) — ryzen 11.7 s, k12 12.8 s, m1 93.1 s, m1pro 19.7 s, macmini 27.8 s; hardware specs inline.
+
+### Changed
+- `docs/testing.md`: verified test results refreshed to 2026-12-28 — full pytest suite + ONKYO sample conversion per machine (ryzen/k12 368 passed; m1/m1pro/macmini 367 passed, 1 skipped) — replacing the 2026-12-27 table.
+
 ## v3.0.0 — tagged v3.0.0 (main) (2026-12-27)
 
 ### Added
