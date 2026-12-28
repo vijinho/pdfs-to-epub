@@ -50,7 +50,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## C. Medium
 
-(empty)
+- [ ] B40 (1/10). Layout pass drops every skipped image block — a regression introduced by the B37 fix: hoisting the skipped/error guard above the image branch diverged from the base path, which handles image blocks first (error check inside the image branch; the skipped guard applies only to non-image blocks). surya marks image blocks "skipped" by design (skipped as OCR targets, not dropped — 127 skipped image blocks across the four corpus samples, zero skipped non-image blocks), so with `--layout` every picture silently vanished from the Markdown. Repro: one skipped Picture block + an images map → `render_page` returns "" instead of the embed. Expected vs actual: the base path embeds skipped images / the layout pass drops them. Decision (2026-12-28): restore the base ordering in `render_page` — image branch first (base rules verbatim), skipped/error guard for non-image blocks, then the role branches (B36 guarantees images never take roles; the B37 pin stays valid — it uses a Text block).
 
 
 ## D. Low
