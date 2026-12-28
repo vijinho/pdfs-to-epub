@@ -69,6 +69,34 @@ def test_golden_fixture_epubcheck(tmp_path):
     assert "No errors" in combined or "0 errors" in combined
 
 
+def test_cover_embedded_in_epub(tmp_path):
+    """B15: the cover image must land inside the EPUB (cover.xhtml + OPF meta + embedded bytes).
+
+    The cover-`cover` metadata key was silently ignored by pandoc, so this
+    asserts the real deliverable, not just the command line.
+    """
+    import shutil
+    import zipfile
+
+    fixture = Path(__file__).resolve().parent / "fixtures" / "assets" / "golden.png"
+    md = tmp_path / "book.md"
+    md.write_text("---\ntitle: Cover Test\n---\n\n# Chapter 1\n\nBody text.\n")
+    cover = tmp_path / "cover.png"
+    shutil.copyfile(fixture, cover)
+    epub = tmp_path / "book.epub"
+    ok, messages = make_epub(md, epub, use_resource_path=True, cover=cover)
+    assert ok, messages
+    with zipfile.ZipFile(epub) as z:
+        names = z.namelist()
+        assert any(n.endswith("cover.xhtml") for n in names), names
+        # The cover bytes must be embedded as media, not merely referenced.
+        assert any(z.read(n) == cover.read_bytes() for n in names if n.endswith(".png")), "cover bytes not embedded"
+        opf = next(n for n in names if n.endswith(".opf"))
+        content = z.read(opf).decode()
+        assert '<meta name="cover"' in content
+        assert 'properties="cover-image"' in content
+
+
 def test_epub33_accessibility_metadata(tmp_path):
     """C2: OPF carries EPUB 3.3 accessibility metadata (accessMode, features, hazard)."""
     import zipfile

@@ -1,4 +1,6 @@
-"""Real tests for pdfs_to_epub.epub.sanitize_markdown (pure file transform)."""
+"""Real tests for pdfs_to_epub.epub (sanitize_markdown transforms + pandoc cmd construction)."""
+
+from pathlib import Path
 
 from pdfs_to_epub.epub import sanitize_markdown
 
@@ -162,3 +164,65 @@ def test_sanitize_drops_img_without_src_and_alt(tmp_path):
     md.write_text('Icon <img/>\nrest\n')
     assert sanitize_markdown(md) is True
     assert '<img' not in md.read_text()
+
+
+def _fake_pandoc_run(captured):
+    """Build a subprocess.run fake that records commands and fakes pandoc output.
+
+    pandoc's `--output` names the EPUB path; the fake writes a stub there so
+    the post-build existence check (epub.py:301) passes. epubcheck calls carry
+    no `--output` — they are recorded and answered with empty output.
+    """
+    class FakeResult:
+        """Minimal stand-in for subprocess.CompletedProcess (rc 0, no output)."""
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(cmd, **kwargs):
+        """Record the command; create the named output file when present."""
+        captured.append(list(cmd))
+        if "--output" in cmd:
+            Path(cmd[cmd.index("--output") + 1]).write_bytes(b"fake-epub")
+        return FakeResult()
+
+    return fake_run
+
+
+def test_pandoc_build_uses_cover_image_metadata(tmp_path, monkeypatch):
+    """B15: the cover is passed to pandoc as `cover-image`, not `cover`.
+
+    pandoc 3.11's EPUB writer reads the `cover-image` metadata key; the old
+    `cover` key was silently ignored, so every EPUB shipped cover-less.
+    The subprocess is faked out — this pins the command construction only.
+    """
+    import pdfs_to_epub.epub as epub_mod
+
+    md = tmp_path / "book.md"
+    md.write_text("---\ntitle: Cover Test\n---\n\n# Chapter 1\n\nBody.\n")
+    cover = tmp_path / "cover.png"
+    cover.write_bytes(b"\x89PNG\r\n\x1a\n")  # marker bytes; only existence matters here
+
+    captured: list[list[str]] = []
+    monkeypatch.setattr(epub_mod.subprocess, "run", _fake_pandoc_run(captured))
+    ok, messages = epub_mod.make_epub(md, tmp_path / "book.epub", cover=cover)
+    assert ok, messages
+    pairs = [(c[i], c[i + 1]) for c in captured for i in range(len(c) - 1)]
+    meta_vals = [v for k, v in pairs if k == "--metadata"]
+    assert f"cover-image:{cover}" in meta_vals
+    assert not any(v.startswith("cover:") for v in meta_vals)
+
+
+def test_pandoc_build_missing_cover_skips_metadata(tmp_path, monkeypatch):
+    """A cover path that does not exist adds no --metadata arg (pandoc would fail on it)."""
+    import pdfs_to_epub.epub as epub_mod
+
+    md = tmp_path / "book.md"
+    md.write_text("---\ntitle: No Cover\n---\n\n# Chapter 1\n\nBody.\n")
+
+    captured: list[list[str]] = []
+    monkeypatch.setattr(epub_mod.subprocess, "run", _fake_pandoc_run(captured))
+    ok, messages = epub_mod.make_epub(md, tmp_path / "book.epub", cover=tmp_path / "missing.png")
+    assert ok, messages
+    pairs = [(c[i], c[i + 1]) for c in captured for i in range(len(c) - 1)]
+    assert not any(k == "--metadata" for k, _ in pairs)

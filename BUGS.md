@@ -43,8 +43,6 @@ Fix committed; relevant tests pass; new bugs logged.
 - [x] B4 (2/10). `.github/workflows/release.yml` coverage floor 50 vs CI's 60 — release gate weaker than CI. Decision (2026-12-27): align release.yml to 60.
 - [x] B5 (3/10). `tests/helpers.py` — `fake_backend.run` swallows `page_range` kwarg, so page-range behavior is untestable through the fake. Decision (2026-12-27): record `page_range` in the recorded call.
 
-- [ ] B15 (2/10). `epub.py` — cover never embedded in the EPUB: `_pandoc_build` passes `--metadata cover:{cover}`, but pandoc 3.11's EPUB writer keys off `cover-image` (verified in pandoc's EPUB.hs: `lookupMeta "cover-image"` + `epub-cover-image` writer var). Every EPUB ships cover-less despite `cover-<stem>.png` being rendered beside the Markdown (render cost paid, nothing embedded); `make_epub` docstring claims it works. Repro: `unzip -l "samples/output/ONKYO_A-9030_datasheet_EN/ONKYO_A-9030_datasheet_EN.epub" | grep -i cover` → empty, while `cover-ONKYO_A-9030_datasheet_EN.png` exists beside it. Expected vs actual: `text/cover.xhtml` + `<meta name="cover">` + `properties="cover-image"` / nothing at all. Decision (2026-12-28): pass `--metadata cover-image:{cover}`; add a hermetic cmd-capture test and an integration assertion (cover.xhtml + OPF meta inside the zip).
-
 ## D. Low
 
 - [x] B6 (2/10). `launch-gui.sh` silently forwards unknown flags to the GUI instead of rejecting (exit 2, like ensure-env.sh). Decision (2026-12-27): default case rejects unknown flags.

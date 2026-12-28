@@ -120,7 +120,7 @@ def make_epub(
         strict_epub: If True, epubcheck ERROR/FATAL lines make the build fail.
             Default False — epubcheck findings are logged as warnings.
         cover: Optional cover image (B3). Rendered next to the Markdown and
-            added as Pandoc `cover` metadata (epub3).
+            embedded via Pandoc `cover-image` metadata (epub3; B15).
 
     Returns:
         Tuple of (success: bool, messages: list of log messages).
@@ -243,8 +243,9 @@ def _pandoc_build(md_file: Path, epub_file: Path, use_resource_path: bool, toc_d
         f"--split-level={split_level}",
     ]
     if cover is not None and Path(cover).exists():
-        # B3: pandoc emits the cover image as the epub3 cover page
-        cmd += ["--metadata", f"cover:{cover}"]
+        # B15: pandoc's EPUB writer keys off `cover-image` (not `cover`) —
+        # the old key was silently ignored, so EPUBs shipped cover-less.
+        cmd += ["--metadata", f"cover-image:{cover}"]
     if use_resource_path:
         # Let pandoc find images next to the Markdown
         cmd += ["--resource-path", str(md_file.parent)]
