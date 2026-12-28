@@ -33,6 +33,16 @@ every declared tool, records its version and resolved path, and writes
 
 After this, the lockfile is your "known-good" reference. Commit it to the repo.
 
+### Machine records vs. git pulls
+
+The committed lockfile is the canonical snapshot from the known-good machine.
+Re-recording on another machine (`--snapshot` there) makes the file dirty and
+blocks `git pull --ff-only` whenever upstream also changed it. On a
+non-snapshot machine: restore the committed snapshot before pulling
+(`git checkout -- environment.lock`), pull, then re-record locally if the
+machine's own facts matter — and keep that re-record uncommitted (the
+2026-12-28 k12/macmini pattern).
+
 ### `--verify`
 
 Run this **before a batch job** or in **CI** as a pre-flight check. It compares

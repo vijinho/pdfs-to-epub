@@ -31,7 +31,11 @@ There is no pytest config beyond `testpaths = ["tests"]` and two markers
 pytest-qt widget tests (`tests/test_gui_widgets.py`), which run offscreen under the
 bundled `QT_QPA_PLATFORM=offscreen` and need no display or GPU. The suite is hermetic by
 default: nothing in a plain `pytest tests/` run touches the GPU, conda env,
-`surya_ocr`, or the network.
+`surya_ocr`, or the network. Hermetic also means host-independent — tests never
+read the real `$HOME` settings, isolate cgroup//proc probes, and pin shapes
+rather than host identities (the 2026-12-28 audit found one test reading the
+real home settings, one leaking the cgroup root into the macOS RAM tests, and
+one hardcoding a machine name).
 
 ## The gate
 
@@ -94,6 +98,28 @@ to generated-PDF tests (`helpers.make_pdf`), so the suite now skips nothing on
 profiled machines (integration tests run wherever pandoc is installed). GUI tests
 are included (`pytest-qt` installed in every env; offscreen). The Linux-vs-macOS
 deltas were fixed in `096e9b7` / `e3f2e26` / `9ac66bd` — see troubleshooting below.
+
+## Remote machine verification
+
+After pushing, verify on the remote machines (ssh aliases `k12`, `m1pro`,
+`macmini`; checkouts at `~/src/pdfs-to-epub`):
+
+1. `git pull --ff-only` — if `environment.lock` shows locally modified, the
+   committed file is the canonical snapshot: `git checkout -- environment.lock`
+   before pulling, then re-record on the machine if its own facts matter
+   (docs/environment-locking.md §Machine records).
+2. Gates: `pytest tests/ -q` (plus `ruff`/`mypy` where `.venv` has them).
+3. CLI smoke: `./pdfs-to-epub.sh --version`, `--check`, `--list-backends`.
+4. GUI smoke: `./launch-gui.sh --check`; start the GUI, confirm it stays alive,
+   kill it, confirm no orphan.
+5. End-to-end: one sample PDF with `--pages 1-2 --json` — check rc,
+   converted/failed/epub_failures, and that the EPUB exists.
+6. Remove the /tmp artifacts.
+
+The 2026-12-28 sweep found the session's only real bug this way: the documented
+`pip install -e '.[dev]'` produced a venv that could not run the suite (fixed
+in `f849590` — docs now specify `.[dev,gui,metadata]`, pinned by
+`test_docs_sync.py`).
 
 ## Shared test scaffolding (`tests/helpers.py`)
 
@@ -177,6 +203,21 @@ accessibility metadata.
 
 **Script tests** — `test_setup_scripts.py` (7) + `test_setup_scripts_isolated.py` (24) exercise `setup.sh` / `launch-gui.sh` / `pdfs-to-epub.sh` / `scripts/ensure-env.sh` / `scripts/lib/env.sh` via subprocess (never creates envs, never installs). The isolated file also drives `env_nvidia_backend_fallback` and `env_all_env_python` hermetically (device-node check pointed at fake paths).
 
+**Other focused tests** — `test_benchlog.py` (benchmark row schema + `bench.py`
+wiring), `test_born_digital.py` (born-digital text-layer fast path),
+`test_cli_list_backends.py` (`--list-backends` inventory),
+`test_epub_retry.py` (`retry_failed_epubs` bounded retry + backoff + cancel),
+`test_gpu_warning.py` (GPU-detected-but-disabled warning),
+`test_gui_bridge.py` (CLI-args → settings.yml bridge),
+`test_imports.py` (CLI imports on a bare install — no optional extras),
+`test_info.py` (`--info` hardware report), `test_pages.py` (`--pages` range
+parsing), `test_refactor_helpers.py` (refactor-helper public surface),
+`test_security.py` (docs/security.md mechanical rules),
+`test_static_assets.py` (GUI/docker static assets exist),
+`test_summary.py` (run-summary format), `test_viewer.py` (progress TUI).
+`tests/test_docs_sync.py` pins that every `tests/test_*.py` file is named in
+this section and that every name listed exists.
+
 Current snapshot: see `pytest tests/` for the current counts (CI floor 60%; see `.github/workflows/ci.yml`). Drift expected; the floor, not this number, is the contract.
 
 ## Rules (AGENTS.md "Tests")
@@ -185,6 +226,22 @@ Current snapshot: see `pytest tests/` for the current counts (CI floor 60%; see 
 - Nothing is skipped vacuously: a GPU/conda/subprocess/machine-dependent path either gets a real monkeypatched test (preferred — see test_hardware.py, test_verify.py) or is covered by the integration-gated golden test.
 - Skip-stubs (`pytest.skip`) are only for paths that cannot run hermetically; a skip must name the reason and the reason must still be true today.
 - Do not commit a `tests/` change that leaves the suite red.
+- Every assertion must be able to fail. Tautologies pass silently — avoid
+  `x == y or <always-true>` disjunctions, substring checks against
+  always-present text, and loose count checks like `"2" in out and "1" in out`
+  (the 2026-12-28 audit found three such tests).
+- Optional dependencies (pypdfium2, PySide6, surya) enter via
+  `pytest.importorskip` inside the test or helper — never a bare module-level
+  import, which fails collection for the whole file when the extra is absent.
+- When simulating a missing module, raise `ModuleNotFoundError`, not a bare
+  `ImportError`: pytest ≥9.1 `importorskip` catches `ModuleNotFoundError` by
+  default (pytest ≥8.2 also accepts `exc_type=ImportError` to catch all import
+  failures).
+- Tests that re-import or reload a module must isolate it in a subprocess — an
+  in-process reload against a warm `sys.modules`/importlib cache is a no-op.
+- Keep the suite green on the newest Python in use: when the stdlib removes an
+  API (`find_module`/`load_module` gone in 3.12), migrate the test's protocol in
+  the same change — a green suite on a newer Python can hide a dead code path.
 
 Real OCR is never automated. Verify conversions manually with
 `--dry-run --json` plus a small sample run; real OCR needs the pdfs-to-epub env + a GPU.

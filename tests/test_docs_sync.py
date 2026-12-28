@@ -90,3 +90,37 @@ def test_ci_toolchain_matches_environment_lock():
     ec = set(re.findall(r"epubcheck-(\d+\.\d+\.\d+)\.zip", ci))
     assert ec == {str(lock["epubcheck"]["version"])}, \
         f"epubcheck drift: workflow {ec} vs lock {lock['epubcheck']['version']}"
+
+
+def test_install_command_documents_suite_extras():
+    """README + CONTRIBUTING document an install command the suite can actually run.
+
+    The 2026-12-28 audit found `.[dev]` alone fails collection: the suite needs
+    PySide6 (gui tests) and pypdfium2 (page-count probes) too.
+    """
+    pyproject = _read("pyproject.toml")
+    start = pyproject.index("[project.optional-dependencies]")
+    end = pyproject.index("\n[", start + 1)
+    defined = set(re.findall(r"^(\w+)\s*=\s*\[", pyproject[start:end], re.MULTILINE))
+    assert {"dev", "gui", "metadata"} <= defined, \
+        f"pyproject.toml lost suite extras: {sorted(defined)}"
+    for doc in ("README.md", "CONTRIBUTING.md"):
+        cmds = re.findall(r"pip install -e '\.\[([\w,]+)\]'", _read(doc))
+        assert cmds, f"{doc}: no `pip install -e '.[...]'` install command"
+        assert any({"dev", "gui", "metadata"} <= set(c.split(",")) for c in cmds), \
+            f"{doc}: no install command covers dev+gui+metadata " \
+            "(the suite needs PySide6 + pypdfium2)"
+
+
+def test_layout_table_lists_every_test_file():
+    """Every tests/test_*.py is named in docs/testing.md; nothing stale is named.
+
+    The 2026-12-28 audit found 14 test files the layout tables never mentioned.
+    """
+    text = _read("docs/testing.md")
+    on_disk = {p.name for p in (REPO / "tests").glob("test_*.py")}
+    mentioned = set(re.findall(r"test_\w+\.py", text))
+    missing = sorted(on_disk - mentioned)
+    assert not missing, f"docs/testing.md does not mention: {missing}"
+    stale = sorted(mentioned - on_disk)
+    assert not stale, f"docs/testing.md names files that do not exist: {stale}"
