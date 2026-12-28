@@ -9,9 +9,13 @@
 #   env_auto_fix     — create env + install deps (calls pip); returns 0/1
 #   env_ensure MODE  — MODE = check | no-install | fix; fix mode prints ENV_PY
 #                       on stdout (check/no-install report via exit code + stderr)
+#   env_nvidia_backend_fallback — export SURYA_INFERENCE_BACKEND=llamacpp when
+#                       an NVIDIA GPU lacks docker/nvidia-ctk (vllm can't start)
+#   env_all_env_python — set ALL_ENV_PY to envs/$CONDA_ENV/bin/python3
+#                       (conda info --base + home-layout scan; empty when absent)
 #
 # Variables set (and used): CONDA_ENV, CONDA_SH, CONDA_BASE, ENV_PY,
-# REQUIRED_MODS (space-separated), REQUIRED_BINS.
+# ALL_ENV_PY, REQUIRED_MODS (space-separated), REQUIRED_BINS.
 
 CONDA_ENV="${CONDA_ENV:-pdfs-to-epub}"
 REQUIRED_MODS="${REQUIRED_MODS:-yaml pypdfium2 PySide6}"
@@ -35,6 +39,44 @@ env_find_conda() {
     else
         CONDA_BASE=""
     fi
+    return 0
+}
+
+# NVIDIA GPU backend fallback — shared by the CLI shim (pdfs-to-epub.sh) and
+# the GUI launcher (launch-gui.sh); one owner for the stanza both ran before.
+# If the backend is not pinned, surya auto-detects: NVIDIA -> vllm (docker).
+# If docker is absent or the NVIDIA container toolkit is removed
+# (no `nvidia-ctk`), vllm cannot start — fall back to the llamacpp backend.
+env_nvidia_backend_fallback() {
+    if [[ -z "${SURYA_INFERENCE_BACKEND:-}" ]]; then
+        if [[ -e /dev/nvidia0 || -e /proc/driver/nvidia/version ]]; then
+            if ! command -v docker >/dev/null 2>&1 || ! command -v nvidia-ctk >/dev/null 2>&1; then
+                export SURYA_INFERENCE_BACKEND=llamacpp
+            fi
+        fi
+    fi
+    return 0
+}
+
+# All-backends env resolution — shared by the CLI shim and the GUI launcher.
+# Prefers the all-backends conda env (the $CONDA_ENV env): scans
+# `conda info --base` plus the home-layout installs for
+# envs/$CONDA_ENV/bin/python3, first match wins. Sets ALL_ENV_PY (empty when
+# no env found). Same scan order the two callers used before the extraction.
+env_all_env_python() {
+    ALL_ENV_PY=""
+    local cands="" base_from_cmd prefix
+    base_from_cmd="$(conda info --base 2>/dev/null || true)"
+    [[ -n "$base_from_cmd" ]] && cands="$base_from_cmd"
+    for prefix in "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/miniforge3" "$HOME/mambaforge" "$HOME/.conda"; do
+        [[ -x "$prefix/envs/$CONDA_ENV/bin/python3" ]] && cands="$cands $prefix"
+    done
+    for prefix in $cands; do
+        if [[ -x "$prefix/envs/$CONDA_ENV/bin/python3" ]]; then
+            ALL_ENV_PY="$prefix/envs/$CONDA_ENV/bin/python3"
+            break
+        fi
+    done
     return 0
 }
 

@@ -110,7 +110,8 @@ def main() -> None:
     app.setStyleSheet(build_qss(theme))
 
     from pdfs_to_epub.ocr import backend_unavailable_warning, get_backend, resolve_backend_name
-    backend_name = resolve_backend_name(load_settings())
+    # Reuse the settings dict loaded above — no second disk read, same values.
+    backend_name = resolve_backend_name(settings)
     if backend_name == "surya":
         _ensure_surya_in_path()  # needed so surya_ocr is found
     elif (warn := backend_unavailable_warning(backend_name, backend=get_backend(backend_name))):

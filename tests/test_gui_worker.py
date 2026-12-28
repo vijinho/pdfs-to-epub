@@ -236,3 +236,32 @@ def test_worker_flat_layout_preserve_folders_false(monkeypatch, tmp_path):
     # flat layout: output_dir is the OCR root, no source-relative subfolder
     assert calls == [(out_dir, "book", False)]
     assert (out_dir / "book" / "book.md").exists()
+
+
+def test_record_epub_state_owns_outcome_mutations(tmp_path):
+    """_record_epub_state owns the shared EPUB outcome state mutations.
+
+    One owner for what both worker branches (EPUB-REBUILD and converted)
+    persist: launched parks the pair for the drain phase, skipped marks
+    done + epub_done True, failed marks failed with no epub_done marker.
+    """
+    app()
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    worker = gui.ConversionWorker([], out_dir, {"parallel": 1, "dpi": 96})
+    pending: list = []
+
+    # launched → parked for the drain phase; not a failure
+    assert worker._record_epub_state("/a.pdf", out_dir / "a.epub", "launched", pending) is False
+    assert pending == [("/a.pdf", out_dir / "a.epub")]
+
+    # skipped → done status + epub_done True
+    assert worker._record_epub_state("/b.pdf", out_dir / "b.epub", "skipped", pending) is False
+    from pdfs_to_epub.progress import load_epub_done, load_progress
+    assert load_progress(out_dir)["/b.pdf"] == "done"
+    assert load_epub_done(out_dir)["/b.pdf"] is True
+
+    # failed → failed status + no epub_done marker; reported as a failure
+    assert worker._record_epub_state("/c.pdf", out_dir / "c.epub", "failed", pending) is True
+    assert load_progress(out_dir)["/c.pdf"] == "failed"
+    assert "/c.pdf" not in load_epub_done(out_dir)

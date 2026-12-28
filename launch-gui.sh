@@ -19,16 +19,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# If the backend is not pinned, surya auto-detects: NVIDIA -> vllm (docker).
-# If docker is absent or the NVIDIA container toolkit is removed
-# (no `nvidia-ctk`), vllm cannot start — fall back to the llamacpp backend.
-if [[ -z "${SURYA_INFERENCE_BACKEND:-}" ]]; then
-    if [[ -e /dev/nvidia0 || -e /proc/driver/nvidia/version ]]; then
-        if ! command -v docker >/dev/null 2>&1 || ! command -v nvidia-ctk >/dev/null 2>&1; then
-            export SURYA_INFERENCE_BACKEND=llamacpp
-        fi
-    fi
-fi
+# Shared env helpers (scripts/lib/env.sh — the same stanzas the CLI shim
+# uses): NVIDIA backend fallback.
+# shellcheck source=scripts/lib/env.sh
+source "$SCRIPT_DIR/scripts/lib/env.sh"
+env_nvidia_backend_fallback
 
 # Split enforce flags, GUI args (after "--"), and CLI args (everything else).
 # CLI args go to the settings bridge below — the GUI ignores argv, so
@@ -66,13 +61,11 @@ if [[ "${#ENFORCE_ARGS[@]}" -gt 0 ]]; then
     if [[ "${ENFORCE_ARGS[0]}" == "--check" ]]; then
         # Report only (never installs): env report, then a tool-probe probe.
         bash "$SCRIPT_DIR/scripts/ensure-env.sh" --check || true
-        # Resolve the env python for the probe (same pdfs-to-epub layout
-        # as the launch path; the probe never installs and never launches).
-        CHECK_PY=""
-        _CONDA_BASE_FROM_CMD="$(conda info --base 2>/dev/null || true)"
-        for prefix in ${_CONDA_BASE_FROM_CMD:+$_CONDA_BASE_FROM_CMD} "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/miniforge3" "$HOME/mambaforge" "$HOME/.conda"; do
-            if [[ -x "$prefix/envs/pdfs-to-epub/bin/python3" ]]; then CHECK_PY="$prefix/envs/pdfs-to-epub/bin/python3"; break; fi
-        done
+        # Resolve the env python for the probe (shared env scan — same
+        # pdfs-to-epub layout as the launch path; the probe never installs
+        # and never launches).
+        env_all_env_python
+        CHECK_PY="$ALL_ENV_PY"
         # .venv is a last resort: only use it if it actually works (a broken venv
         # with dangling bin/python, e.g. a stale symlink on macOS, must not be probed)
         if [[ -z "$CHECK_PY" && -x "$SCRIPT_DIR/.venv/bin/python" ]] \
@@ -86,19 +79,7 @@ if [[ "${#ENFORCE_ARGS[@]}" -gt 0 ]]; then
 fi
 
 # Prefer the all-backends conda env (the pdfs-to-epub env)
-ALL_ENV_PY=""
-CONDA_BASE_CANDS=""
-_CONDA_BASE_FROM_CMD="$(conda info --base 2>/dev/null || true)"
-[[ -n "$_CONDA_BASE_FROM_CMD" ]] && CONDA_BASE_CANDS="$_CONDA_BASE_FROM_CMD"
-for prefix in "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/miniforge3" "$HOME/mambaforge" "$HOME/.conda"; do
-    [[ -x "$prefix/envs/pdfs-to-epub/bin/python3" ]] && CONDA_BASE_CANDS="$CONDA_BASE_CANDS $prefix"
-done
-for prefix in $CONDA_BASE_CANDS; do
-    if [[ -x "$prefix/envs/pdfs-to-epub/bin/python3" ]]; then
-        ALL_ENV_PY="$prefix/envs/pdfs-to-epub/bin/python3"
-        break
-    fi
-done
+env_all_env_python
 if [[ -n "$ALL_ENV_PY" ]]; then
     run_cli_bridge "$ALL_ENV_PY" ${BRIDGE_ARGS[@]+"${BRIDGE_ARGS[@]}"}
     export PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}"

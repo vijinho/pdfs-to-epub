@@ -284,3 +284,80 @@ def test_conda_module_json_output():
     payload = json.loads(proc.stdout)
     assert payload["env"] == "pdfs-to-epub"
     assert "available" in payload and "surya_ocr" in payload
+
+
+# ── init_resume ───────────────────────────────────────────────────────────────
+
+def _write_progress(out_dir: Path, data: dict) -> None:
+    """Write a raw .progress.json for the init_resume tests."""
+    (out_dir / ".progress.json").write_text(json.dumps(data))
+
+
+def test_init_resume_corrupt_file_flagged_empty(tmp_path):
+    """A corrupt .progress.json surfaces as corrupt=True with empty maps."""
+    from pdfs_to_epub.progress import init_resume
+    (tmp_path / ".progress.json").write_text("not json")
+    res = init_resume(tmp_path, tmp_path / "src")
+    assert res["corrupt"] is True
+    assert res["progress"] == {} and res["stale"] == [] and res["epub_done"] == {}
+
+
+def test_init_resume_keeps_done_with_deliverables(tmp_path):
+    """A done-mark whose md+epub exist stays in the progress map (not stale)."""
+    from pdfs_to_epub.progress import init_resume
+    src = tmp_path / "src"
+    src.mkdir()
+    pdf = src / "book.pdf"
+    pdf.write_bytes(b"x")
+    (src / "book.epub").write_bytes(b"x")           # default layout: EPUB beside the PDF
+    md = tmp_path / "out" / "book" / "book.md"
+    md.parent.mkdir(parents=True)
+    md.write_text("# t")
+    _write_progress(tmp_path / "out", {"pdfs": {str(pdf): "done"},
+                                       "timestamps": {str(pdf): {"finished_at": "2026-01-01T00:00:00"}}})
+    res = init_resume(tmp_path / "out", src)
+    assert res["corrupt"] is False
+    assert res["progress"] == {str(pdf): "done"}
+    assert res["stale"] == []
+
+
+def test_init_resume_drops_done_without_deliverables(tmp_path):
+    """A done-mark whose deliverables are gone is reported stale and dropped."""
+    from pdfs_to_epub.progress import init_resume
+    src = tmp_path / "src"
+    src.mkdir()
+    pdf = src / "book.pdf"
+    pdf.write_bytes(b"x")
+    out = tmp_path / "out"
+    out.mkdir(parents=True)
+    _write_progress(out, {"pdfs": {str(pdf): "done"},
+                          "timestamps": {str(pdf): {"finished_at": "2026-01-01T00:00:00"}}})
+    res = init_resume(out, src)
+    assert res["progress"] == {}
+    assert res["stale"] == [str(pdf)]
+
+
+def test_init_resume_prunes_failed_with_deliverables(tmp_path):
+    """A failed entry whose md+epub now exist is pruned from the file."""
+    from pdfs_to_epub.progress import init_resume, load_progress
+    src = tmp_path / "src"
+    src.mkdir()
+    pdf = src / "book.pdf"
+    pdf.write_bytes(b"x")
+    (src / "book.epub").write_bytes(b"x")
+    md = tmp_path / "out" / "book" / "book.md"
+    md.parent.mkdir(parents=True)
+    md.write_text("# t")
+    _write_progress(tmp_path / "out", {"pdfs": {str(pdf): "failed"},
+                                       "failures": {str(pdf): "OCR failed"}})
+    res = init_resume(tmp_path / "out", src)
+    assert str(pdf) not in res["progress"]
+    assert load_progress(tmp_path / "out") == {}  # pruned from disk too
+
+
+def test_init_resume_returns_epub_done_map(tmp_path):
+    """The epub_done map is loaded and returned as part of the resume state."""
+    from pdfs_to_epub.progress import init_resume
+    _write_progress(tmp_path, {"pdfs": {}, "epub_done": {"/a.pdf": True}})
+    res = init_resume(tmp_path, tmp_path / "src")
+    assert res["epub_done"] == {"/a.pdf": True}

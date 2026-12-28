@@ -34,31 +34,14 @@ if [[ "$GUI_MODE" -eq 1 ]]; then
     exec "$SCRIPT_DIR/launch-gui.sh" ${FORWARD_ARGS[@]+"${FORWARD_ARGS[@]}"}
 fi
 
-# If the backend is not pinned, surya auto-detects: NVIDIA -> vllm (docker).
-# If docker is absent or the NVIDIA container toolkit is removed
-# (no `nvidia-ctk`), vllm cannot start — fall back to the llamacpp backend.
-if [[ -z "${SURYA_INFERENCE_BACKEND:-}" ]]; then
-    if [[ -e /dev/nvidia0 || -e /proc/driver/nvidia/version ]]; then
-        if ! command -v docker >/dev/null 2>&1 || ! command -v nvidia-ctk >/dev/null 2>&1; then
-            export SURYA_INFERENCE_BACKEND=llamacpp
-        fi
-    fi
-fi
+# Shared env helpers (scripts/lib/env.sh — the same stanzas the GUI launcher
+# uses): NVIDIA backend fallback, then all-backends env resolution.
+# shellcheck source=scripts/lib/env.sh
+source "$SCRIPT_DIR/scripts/lib/env.sh"
+env_nvidia_backend_fallback
 
 # Prefer the all-backends conda env (the pdfs-to-epub env)
-ALL_ENV_PY=""
-CONDA_BASE_CANDS=""
-_CONDA_BASE_FROM_CMD="$(conda info --base 2>/dev/null || true)"
-[[ -n "$_CONDA_BASE_FROM_CMD" ]] && CONDA_BASE_CANDS="$_CONDA_BASE_FROM_CMD"
-for prefix in "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/miniforge3" "$HOME/mambaforge" "$HOME/.conda"; do
-    [[ -x "$prefix/envs/pdfs-to-epub/bin/python3" ]] && CONDA_BASE_CANDS="$CONDA_BASE_CANDS $prefix"
-done
-for prefix in $CONDA_BASE_CANDS; do
-    if [[ -x "$prefix/envs/pdfs-to-epub/bin/python3" ]]; then
-        ALL_ENV_PY="$prefix/envs/pdfs-to-epub/bin/python3"
-        break
-    fi
-done
+env_all_env_python
 if [[ -n "$ALL_ENV_PY" ]]; then
     PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" exec "$ALL_ENV_PY" -m pdfs_to_epub.cli "$@"
 fi

@@ -121,11 +121,7 @@ class ConversionWorker(QThread):
         from pdfs_to_epub.ocr import get_backend, resolve_backend_name
         from pdfs_to_epub.pipeline import run_single_pdf
         from pdfs_to_epub.progress import (
-            load_epub_done,
-            load_resume_progress,
-            progress_corrupt,
-            prune_stale,
-            reconcile_progress,
+            init_resume,
             set_epub_done,
             set_status,
         )
@@ -149,14 +145,15 @@ class ConversionWorker(QThread):
             self.log.emit("WARNING: surya backend ignores the `lang` setting — the EPUB tag reflects it, but OCR runs backend-detected.")
 
         cpu_cores = detect_cpu_cores()  # used for OCR parallelism
-        pending_done = []  # (key, epub_file) pairs waiting on background EPUB builds
+        pending_done: list[tuple[str, Path]] = []  # (key, epub_file) pairs waiting on background EPUB builds
         # Resume support: load prior progress; a corrupt file is treated as empty
         src_dir = self._source_dir()
-        prune_stale(self.output_dir, src_dir, self._preserve_folders())
-        progress, stale = reconcile_progress(
-            load_resume_progress(self.output_dir)[0], src_dir, self.output_dir, self._preserve_folders())
-        epub_done = load_epub_done(self.output_dir)
-        if progress_corrupt(self.output_dir):
+        # Shared resume init (same sequence the CLI runs): prune stale
+        # failures, reconcile done-marks, load epub_done + corrupt flag.
+        resume = init_resume(self.output_dir, src_dir, self._preserve_folders())
+        progress, stale = resume["progress"], resume["stale"]
+        epub_done = resume["epub_done"]
+        if resume["corrupt"]:
             self.log.emit("WARNING: .progress.json is corrupt — treating all PDFs as untracked.")
         else:
             for k in stale:
@@ -201,21 +198,16 @@ class ConversionWorker(QThread):
                     t0 = time.time()
                     self.file_started.emit(str(pdf), idx)  # per-file bar/ETA start
                     epub_result = self._make_epub(pdf, md_file, epub_file_early)
-                    if epub_result == "launched":
-                        pending_done.append((key, epub_file_early))
-                        self.file_done.emit(str(pdf), True, time.time() - t0, idx)  # per-file bar/ETA done
+                    if self._record_epub_state(key, epub_file_early, epub_result, pending_done):
+                        converted -= 1
+                        failed += 1
+                        self.file_done.emit(str(pdf), False, time.time() - t0, idx)  # failed: bar→0, ETA out
+                        self.failed.emit(str(pdf), "EPUB build failed to launch")
                     elif epub_result == "skipped":
-                        set_status(self.output_dir, key, "done")
-                        set_epub_done(self.output_dir, key, True)
                         self.epub_outcome.emit(key, True)
                         self.file_done.emit(str(pdf), True, time.time() - t0, idx)
                     else:
-                        converted -= 1
-                        failed += 1
-                        set_status(self.output_dir, key, "failed", "EPUB build failed to launch")
-                        set_epub_done(self.output_dir, key, False)
-                        self.file_done.emit(str(pdf), False, time.time() - t0, idx)  # failed: bar→0, ETA out
-                        self.failed.emit(str(pdf), "EPUB build failed to launch")
+                        self.file_done.emit(str(pdf), True, time.time() - t0, idx)  # per-file bar/ETA done
                     self.overall_progress.emit(idx, total)
                     continue
                 # Done-marked but deliverable is gone (stale progress) — fall through and re-run
@@ -262,20 +254,14 @@ class ConversionWorker(QThread):
 
                 epub_file = self._epub_path_for(pdf)
                 epub_result = self._make_epub(pdf, md_file, epub_file)
-                if epub_result == "launched":
-                    pending_done.append((key, epub_file))
-                elif epub_result == "skipped":
-                    # Already built — count as converted, mark done
-                    set_status(self.output_dir, key, "done")
-                    set_epub_done(self.output_dir, key, True)
-                    self.epub_outcome.emit(key, True)
-                else:
+                if self._record_epub_state(key, epub_file, epub_result, pending_done):
                     converted -= 1
                     failed += 1
-                    set_status(self.output_dir, key, "failed", "EPUB build failed to launch")
-                    set_epub_done(self.output_dir, key, False)
                     self.epub_outcome.emit(str(pdf), False)
                     self.failed.emit(str(pdf), "EPUB build failed to launch")
+                elif epub_result == "skipped":
+                    # Already built — count as converted, mark done
+                    self.epub_outcome.emit(key, True)
 
                 self.overall_progress.emit(idx, total)
 
@@ -331,6 +317,30 @@ class ConversionWorker(QThread):
         except Exception as e:
             # Non-fatal: conversion still proceeds without front-matter
             self.log.emit(f"  [WARN] metadata injection failed: {e}")
+
+    def _record_epub_state(self, key: str, epub_file: Path, epub_result: str,
+                           pending_done: list[tuple[str, Path]]) -> bool:
+        """Persist the EPUB build outcome shared by both worker branches.
+
+        One owner for the state mutations the EPUB-REBUILD and converted
+        branches both perform: "launched" parks the (key, epub_file) pair
+        for the drain phase, "skipped" marks the file done with a successful
+        EPUB, and anything else ("failed") records the launch failure.
+        Returns True when the outcome is a failure — counters and UI signals
+        stay with the caller because the two branches emit different signals.
+        """
+        # Lazy import: keeps module import cheap (file-wide pattern).
+        from pdfs_to_epub.progress import set_epub_done, set_status
+
+        if epub_result == "launched":
+            pending_done.append((key, epub_file))
+        elif epub_result == "skipped":
+            set_status(self.output_dir, key, "done")
+            set_epub_done(self.output_dir, key, True)
+        else:
+            set_status(self.output_dir, key, "failed", "EPUB build failed to launch")
+            set_epub_done(self.output_dir, key, False)
+        return epub_result not in ("launched", "skipped")
 
     def _make_epub(self, pdf: Path, md_file: Path, epub_file: Path) -> str:
         """Launch the EPUB build as a background subprocess (like the CLI).

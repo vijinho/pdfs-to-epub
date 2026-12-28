@@ -50,7 +50,6 @@ from .paths import (
     common_ancestor,  # noqa: F401  # re-exported: GUI imports pipeline.common_ancestor
     epub_path_for,
     find_pdfs,
-    flat_md_path,
     md_exists_nonempty,  # noqa: F401  # re-exported: cli imports pipeline.md_exists_nonempty
     md_path_for,
 )
@@ -613,6 +612,11 @@ def process_pdf(
 ) -> dict:
     """Run the per-PDF orchestration: skip check, OCR, metadata injection.
 
+    Composes the shared stage chain (OcrStage + MetadataStage) instead of
+    re-implementing the OCR/metadata sequence inline — the same stages the
+    run_single_pdf / run_full_pipeline paths run. No EpubStage: the CLI and
+    the GUI launch EPUB jobs themselves in the background.
+
     Returns a dict with:
         status: "dry-run" | "skipped" | "converted" | "failed"
         rel_path, stem, md_file, epub_file, already_converted
@@ -622,21 +626,25 @@ def process_pdf(
     output_dir = resolve_output_dir(str(output_dir), source_dir, explicit=explicit_output)
     rel_path = pdf.relative_to(source_dir)
     stem = pdf.stem
-    if preserve_folders:
-        out_dir = output_dir / rel_path.parent
-    else:
-        out_dir = output_dir
-    md_file = flat_md_path(out_dir, stem)
-    epub_file = epub_path_for(pdf, source_dir, output_dir, explicit_output, preserve_folders)
+
+    # Shared context builder — resolves md_file/epub_file with the same
+    # layout rules as the stage-chain paths (md_path_for/epub_path_for), so
+    # the per-file paths can never drift between the two orchestrations.
+    ctx = _make_ctx(pdf, output_dir, parallel, dpi, cpu_cores,
+                    backend=backend, source_dir=source_dir,
+                    explicit_output=explicit_output, lang=lang,
+                    page_range=page_range, preserve_folders=preserve_folders,
+                    force_ocr=force_ocr)
+
     # Skip check: a Markdown file already present means this PDF was converted.
-    already_converted = md_file.exists()
+    already_converted = ctx.md_file.exists()
 
     result = {
         "status": None,
         "rel_path": str(rel_path),
         "stem": stem,
-        "md_file": str(md_file),
-        "epub_file": str(epub_file),
+        "md_file": str(ctx.md_file),
+        "epub_file": str(ctx.epub_file),
         "already_converted": already_converted,
     }
 
@@ -648,29 +656,20 @@ def process_pdf(
         result["status"] = "skipped"
         return result
 
-    # OCR via the selected backend
-    ocr_result = _backend(backend).run(
-        pdf,
-        out_dir,
-        parallel=parallel,
-        dpi=dpi,
-        cpu_cores=cpu_cores,
-        keep_alive=True,
-        page_range=page_range,
-        force_ocr=force_ocr,
-    )
-    if ocr_result is None:
+    try:
+        # OCR then metadata injection via the shared stages. Only _OcrFailed
+        # is handled here — any other exception propagates to the caller,
+        # matching the pre-refactor contract.
+        _run_stages(ctx, (OcrStage, MetadataStage))
+    except _OcrFailed:
+        # Backend returned None during OCR; report failure to caller.
         result["status"] = "failed"
         result["error"] = "OCR failed"
         return result
 
-    # Metadata injection (best-effort)
-    try:
-        metadata = extract_pdf_meta(pdf)
-        inject_metadata(md_file, metadata, lang=lang)
-    except Exception as e:
-        logger.warning("metadata injection failed for %s: %s", stem, e)
-        result["metadata_error"] = str(e)
+    # Surface metadata injection failure (best-effort — conversion continues).
+    if ctx.metadata_error:
+        result["metadata_error"] = ctx.metadata_error
 
     result["status"] = "converted"
     return result

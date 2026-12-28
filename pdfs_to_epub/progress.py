@@ -411,3 +411,29 @@ def prune_stale(output_dir: Path, source: Path | None = None,
         if pruned:
             _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
     return pruned
+
+
+def init_resume(output_dir: Path, source_dir: Path,
+                preserve_folders: bool = True,
+                explicit_output: bool = False) -> dict:
+    """Run-start resume init shared by the CLI and the GUI (one sequence).
+
+    The same three steps both front ends run before converting: prune stale
+    failed entries, reconcile done-marks against the deliverables that exist
+    now, and load the epub_done map. The caller keeps its own warning
+    formatting; this only computes the state.
+
+    Returns a dict: {"progress": {key: status}, "stale": [keys dropped by
+    reconcile], "epub_done": {key: bool}, "corrupt": bool}.
+    """
+    prune_stale(output_dir, source_dir, preserve_folders, explicit_output)
+    progress, stale = reconcile_progress(
+        load_resume_progress(output_dir)[0], source_dir, output_dir,
+        preserve_folders, explicit_output)
+    epub_done = load_epub_done(output_dir)
+    return {
+        "progress": progress,
+        "stale": stale,
+        "epub_done": epub_done,
+        "corrupt": progress_corrupt(output_dir),
+    }
