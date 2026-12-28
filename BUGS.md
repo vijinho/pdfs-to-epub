@@ -35,7 +35,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## B. High
 
-- [ ] B26 (7/10). CI `epub-conformance` job — pandoc not actually pinned (the job comment claims environment.lock). `ci.yml` installs pandoc via `apt-get` (Ubuntu resolute ships 3.7.0.2), but `environment.lock` pins 3.11; pandoc 3.7's EPUB writer differs — no `<meta name="cover">`/`properties="cover-image"` for `cover-image` metadata, and `xml:lang` falls back to the runner locale ("C" → OPF-092 errors). Every push since the B15 integration test landed fails `test_cover_embedded_in_epub` (first observed on e244b1a, 2026-12-28 13:50 UTC); the `test` job (lint/mypy/coverage) passes. Repro: `gh run view 52314301289 --log-failed`; compare the apt pandoc version in the install log vs `environment.lock:13-15`. Expected vs actual: CI runs the locked toolchain / apt drift. Decision (2026-12-28): Option 1 — pin pandoc in the job from `environment.lock` (parse the version with awk, fetch the official release tarball, put its bin dir on `$GITHUB_PATH`), replacing the apt install; test assertions unchanged (they assert the locked toolchain's behaviour, verified locally on 3.11).
+(empty)
 
 ## C. Medium
 

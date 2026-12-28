@@ -22,7 +22,17 @@ jobs:
       - name: Install pandoc + epubcheck 5.4.0 + Java
         run: |
           sudo apt-get update
-          sudo apt-get install -y pandoc default-jre-headless unzip
+          sudo apt-get install -y default-jre-headless unzip
+          # Pin pandoc to the environment.lock version (this job's contract):
+          # apt ships an older build (3.7.x on resolute) whose EPUB writer
+          # differs — no <meta name="cover">/cover-image properties for the
+          # cover-image metadata, and xml:lang falls back to the runner
+          # locale. environment.lock is the single source of truth.
+          PANDOC_VERSION="$(awk '/^pandoc:/{getline; gsub(/[^0-9.]/, "", $0); print; exit}' environment.lock)"
+          wget -q "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-linux-amd64.tar.gz" -O /tmp/pandoc.tgz
+          sudo tar xzf /tmp/pandoc.tgz -C /opt
+          echo "/opt/pandoc-${PANDOC_VERSION}/bin" >> "$GITHUB_PATH"
+          "/opt/pandoc-${PANDOC_VERSION}/bin/pandoc" --version | head -1
           wget -q https://github.com/w3c/epubcheck/releases/download/v5.4.0/epubcheck-5.4.0.zip -O /tmp/epubcheck.zip
           sudo unzip -q /tmp/epubcheck.zip -d /opt/
           # The zip ships epubcheck.jar + lib/ but no launcher script — write one.
