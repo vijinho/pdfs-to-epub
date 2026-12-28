@@ -10,8 +10,8 @@ How the test suite is laid out, how to run it, and what the gate is.
 # full suite (uses the project .venv — a test-only venv, NOT the pdfs-to-epub env; see README.md "Installation")
 .venv/bin/python -m pytest tests/
 
-# with the coverage gate (CI floor: 60%)
-.venv/bin/python -m pytest tests/ -q --cov=pdfs_to_epub --cov-report=term --cov-fail-under=60
+# with the coverage gate (CI floor: 75%)
+.venv/bin/python -m pytest tests/ -q --cov=pdfs_to_epub --cov-report=term --cov-fail-under=75
 
 # single file / single test
 .venv/bin/python -m pytest tests/test_progress.py
@@ -225,7 +225,7 @@ parsing), `test_refactor_helpers.py` (refactor-helper public surface),
 `tests/test_docs_sync.py` pins that every `tests/test_*.py` file is named in
 this section and that every name listed exists.
 
-Current snapshot: see `pytest tests/` for the current counts (CI floor 60%; see `.github/workflows/ci.yml`). Drift expected; the floor, not this number, is the contract.
+Current snapshot: see `pytest tests/` for the current counts (CI floor 75%; see `.github/workflows/ci.yml`). Drift expected; the floor, not this number, is the contract.
 
 ## Rules (AGENTS.md "Tests")
 

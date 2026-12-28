@@ -102,8 +102,9 @@ jobs:
       - name: Type check
         run: mypy .
       - name: Run tests with coverage floor
-        # Gate set just under the CI-measured floor (61.6%) — the CI runner
-        # skips sample/GPU-dependent tests that run locally (samples/ is
-        # untracked), so the local ~67% does not transfer. Raise it deliberately
-        # once sample-independent tests close the gap.
-        run: pytest --cov=pdfs_to_epub --cov-fail-under=60
+        # Ratcheted 60 → 75 (roadmap 31): CI-measured hermetic coverage is
+        # 75.8% on every matrix leg (3.10/3.12/3.15, 2026-12-28) — the audit's
+        # sample-independent tests closed the old CI-vs-local gap the 60 floor
+        # guarded against, so the floor moves to measured-minus-margin.
+        # Re-measure and ratchet up whenever the suite gains covered code.
+        run: pytest --cov=pdfs_to_epub --cov-fail-under=75

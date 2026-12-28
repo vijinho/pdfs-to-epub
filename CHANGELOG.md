@@ -21,6 +21,9 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+### Changed
+- Coverage-floor ratchet (roadmap 31): the CI floor moves 60 → 75 in both workflows (ci.yml + release.yml). Measured CI hermetic coverage on the matrix legs (2026-12-28): 75.82% (3.15), 75.87% (3.12), 75.87% (3.10) — the 2026-12-28 audit's sample-independent tests closed the old CI-vs-local gap the 60 floor guarded against (the stale "61.6% / local ~67%" comment in ci.yml is replaced). Floor = measured-minus-margin (0.82 points ≈ 32 statements of headroom on the tightest leg); re-measure and ratchet up whenever the suite gains covered code. Docs synced: docs/testing.md (run command + snapshot note), AGENTS.md §Tests.
+
 ### Fixed
 - B34: requirements-lock.txt omitted the marker-gated `tomli` — PySide6 6.12.1 declares `tomli>=2.0.1; python_version < "3.11"`; the lock compiles on Python 3.14 (marker false), so tomli was absent and strict pip (`--require-hashes` mode) rejected the unpinned transitive dep — `pip install -r requirements-lock.txt` failed on Python 3.10. Surfaced by the first CI matrix run (roadmap 28): the 3.10 leg red at pip-audit (3.12/3.15 legs + epub-conformance green — the marker is false there). Fixed by pinning `tomli==2.5.0` unconditionally in requirements.in (a marker-gated pin would be excluded by pip-compile's marker evaluation on 3.14) and regenerating the lock with the same pip-compile flags — purely additive diff, no pin drift. Verified: strict-pip install on a fresh 3.10 venv (tomli 2.5.0 installed), pip-audit clean, full suite green; `test_real_repo_files_parse` pin-set updated for the new package.
 

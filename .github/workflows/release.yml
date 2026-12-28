@@ -37,7 +37,7 @@ jobs:
       - name: Type check
         run: mypy .
       - name: Run tests with coverage floor
-        run: pytest --cov=pdfs_to_epub --cov-fail-under=60
+        run: pytest --cov=pdfs_to_epub --cov-fail-under=75
 
   publish:
     needs: test
