@@ -12,9 +12,14 @@ Maintainer-facing release process. First-time contributors don't need this.
 - **MINOR** — new features, backward compatible
 - **PATCH** — bug fixes, backward compatible
 
+Project criteria — make the choice deliberate and record the rationale in the
+CHANGELOG entry: **MINOR** = a new user-visible capability (new CLI flag, GUI
+feature, new OCR backend, new workflow surface); **PATCH** = fixes, docs,
+refactors, CI/toolchain, internal-only changes. The maintainer may deliberately
+choose a higher bump (v3.3.0 shipped fixes + docs + a refactor pass as a MINOR).
 If unsure, treat it as MINOR rather than PATCH.
 
-`pyproject.toml` is the single source of truth for the version; `CHANGELOG.md` and the git tag are derived from it.
+`pyproject.toml` is the single source of truth for the version; `CHANGELOG.md` and the git tag are derived from it. Nothing else hard-codes the version (`pdfs-to-epub --version` derives it from `git describe` at runtime).
 
 ## Release flow (one command)
 
@@ -24,21 +29,41 @@ scripts/release.sh <major|minor|patch> [--dry-run]
 
 The script does the whole flow, no manual steps: preflight (on `main`, no uncommitted
 tracked changes, `## Unreleased` section present and non-empty, tag absent) → bump
-`pyproject.toml` → rename `## Unreleased` in `CHANGELOG.md` to the new version section
-→ ruff + pytest gate → commit → `git tag vX.Y.Z` → push `main` + tag (triggers
-`release.yml`) → `gh run watch` → PyPI 200 check → GitHub release object (best-effort,
-skipped when `gh` is missing). `--dry-run` prints the plan and exits before any
-mutation. If the release workflow fails or PyPI never shows the new version, the
-script exits 1 — fix forward with a PATCH release (never re-tag a published version).
+`pyproject.toml` → rename `## Unreleased` in `CHANGELOG.md` to the new version
+section → gates: ruff + mypy + pytest + the integration suite (the real
+pandoc → EPUB → epubcheck conformance surface; skipped with a warning when
+pandoc is absent) → commit → push `main` → **watch the release commit's
+`ci.yml` run green (test + epub-conformance) before tagging** → `git tag vX.Y.Z`
+→ push tag (triggers `release.yml`) → `gh run watch` → PyPI 200 check → GitHub
+release object (best-effort, skipped when `gh` is missing). `--dry-run` prints
+the plan and exits before any mutation.
 
-## Pre-release checklist
+Any step failing exits 1 — **fix forward, never re-tag a published version.** If
+a step after the version bump fails (CI gate red, `release.yml` failure, PyPI
+timeout): fix the underlying problem on `main`; if the `## Unreleased` section
+was already consumed by the rename, re-add it noting the fix; re-run
+`scripts/release.sh` — it bumps from the current version, so an untagged 3.3.0
+retry becomes 3.3.1 (the untagged number stays in history only).
 
-1. Verify clean `git status` (no stale tracked artifacts) and full test suite (`pytest tests/`).
+## Manual fallback (only when scripts/release.sh is unavailable)
+
+The automated flow above covers all of this; use these steps only if the script
+cannot run. They mirror what the script does:
+
+1. Verify clean `git status` (no stale tracked artifacts); run the gates:
+   `ruff check .`, `mypy .`, `pytest tests/`, `pytest -m integration`.
 2. Bump `pyproject.toml`'s `version` in the same commit as the release changes.
 3. Rename `## Unreleased` in `CHANGELOG.md` to `## vX.Y.Z — tagged vX.Y.Z (main) (YYYY-MM-DD)`; commit.
-4. Tag on `main`: `git tag vX.Y.Z && git push origin vX.Y.Z`. Pushing a `v*` tag triggers `.github/workflows/release.yml`: the test suite must pass (lint + coverage floor), then the tag is checked against `pyproject.toml`'s version and the wheel/sdist are built and published to PyPI via trusted publishing (OIDC — no stored token). If the tag/version mismatch or the suite fails, nothing publishes.
+4. Confirm CI is green for the release commit (`gh run list` / `gh run watch`), then tag on `main`: `git tag vX.Y.Z && git push origin vX.Y.Z`. Pushing a `v*` tag triggers `.github/workflows/release.yml`: its test job (lint + type check + coverage floor) must pass, then the tag is checked against `pyproject.toml`'s version and the wheel/sdist are built and published to PyPI via trusted publishing (OIDC — no stored token). Note: `release.yml` does **not** run the epub-conformance suite — that is `ci.yml`'s job, hence the CI check in this step. If the tag/version mismatch or the suite fails, nothing publishes.
 5. Verify the release is live: `https://pypi.org/project/pdfs-to-epub/X.Y.Z/` shows the new version; `pip install pdfs-to-epub==X.Y.Z` works.
 6. Rollback if broken: bump a PATCH (`vX.Y.Z+1`-style), or `git checkout vX.Y.Z` (or reset `main` to the previous tag) — never re-tag or re-upload the same version to PyPI.
+
+## Post-release convention
+
+The release **consumes** the `## Unreleased` section (it is renamed, not copied).
+Re-add `## Unreleased` when recording the next change — `release.sh`'s preflight
+requires a non-empty section, so a forgotten re-add fails loudly at the next
+release rather than silently.
 
 ### One-time PyPI setup (trusted publishing)
 

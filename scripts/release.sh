@@ -82,8 +82,8 @@ fi
 echo "Release: $current -> $next ($BUMP)"
 echo "  pyproject.toml: version = \"$current\" -> \"$next\""
 echo "  CHANGELOG.md:   '## Unreleased' -> '## $tag — tagged $tag (main) ($(date +%Y-%m-%d))'"
-echo "  gates: ruff check . + pytest tests/"
-echo "  push: origin main + tag $tag (triggers release.yml)"
+echo "  gates: ruff + mypy + pytest + integration (pandoc conformance surface)"
+echo "  push: origin main → ci.yml watched green for the release commit → tag $tag (triggers release.yml)"
 
 if [[ "$DRY_RUN" == 1 ]]; then
     echo "DRY RUN — stopping before any mutation."
@@ -100,6 +100,15 @@ echo "== gate: mypy =="
 .venv/bin/mypy .
 echo "== gate: pytest =="
 .venv/bin/python -m pytest tests/ -q
+echo "== gate: integration (pandoc conformance surface) =="
+# B26 lesson: release.yml runs lint/type/tests but NOT the epub-conformance
+# suite — without this gate a conformance-breaking change can publish. The
+# integration suite exercises the real pandoc → EPUB → epubcheck path.
+if command -v pandoc >/dev/null 2>&1; then
+    .venv/bin/python -m pytest tests/test_epub_integration.py -m integration -q
+else
+    echo "WARN: pandoc not on PATH — integration gate skipped." >&2
+fi
 
 # ── mutations ────────────────────────────────────────────────────────────
 current_escaped="$(printf '%s' "$current" | sed 's/[][\.^$*]/\\&/g')"
@@ -126,6 +135,29 @@ git commit -m "chore: release prep for $tag
 
 Rename Unreleased into $tag; bump pyproject $current -> $next."
 git push origin main
+
+# ── gate on CI for the release commit before tagging ─────────────────────
+# The release commit's ci.yml run (test + epub-conformance jobs) must be green
+# before the tag triggers release.yml — release.yml does not run the
+# conformance suite, so without this check a red CI can still publish (B26).
+if [[ -n "$GH" ]]; then
+    commit_sha="$(git rev-parse HEAD)"
+    ci_run=""
+    for attempt in $(seq 1 24); do
+        ci_run="$("$GH" run list --workflow=ci.yml --branch main --limit 10 \
+            --json databaseId,headSha --jq ".[] | select(.headSha == \"$commit_sha\") | .databaseId" | head -1)"
+        [[ -n "$ci_run" ]] && break
+        sleep 5
+    done
+    if [[ -z "$ci_run" ]]; then
+        echo "Could not find the ci.yml run for $commit_sha — check the Actions tab." >&2
+        exit 1
+    fi
+    echo "Gating on CI run $ci_run (release commit)…"
+    "$GH" run watch "$ci_run" --exit-status
+else
+    echo "gh not found — CI gate skipped; watch the Actions tab manually." >&2
+fi
 
 git tag "$tag"
 git push origin "$tag"
