@@ -207,8 +207,8 @@ class PowerSampler:
             if plat == "linux":
                 self._backend = "linux"
                 self._start_linux()
-            elif plat == "darwin":
-                self._backend = "darwin"
+            elif plat == "macos":
+                self._backend = "macos"
                 self._start_macos()
         except Exception:
             logger.debug("power sampler start failed on %s", plat, exc_info=True)
@@ -317,7 +317,7 @@ class PowerSampler:
         gpu_w = _mean(self._gpu_samples)
 
         sources: list[str] = []
-        if self._backend == "darwin":
+        if self._backend == "macos":
             if self._cpu_samples or self._gpu_samples:
                 sources.append("powermetrics")
         else:

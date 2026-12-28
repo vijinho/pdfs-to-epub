@@ -215,7 +215,7 @@ def test_sampler_linux_counter_wrap(monkeypatch, tmp_path):
 
 def test_sampler_macos_backend(monkeypatch):
     """macOS backend: finite powermetrics calls parse to CPU/GPU watts."""
-    monkeypatch.setattr(platform_mod, "detect_platform", lambda: "darwin")
+    monkeypatch.setattr(platform_mod, "detect_platform", lambda: "macos")
     monkeypatch.setattr(power_mod.shutil, "which", lambda name: "/usr/bin/powermetrics")
 
     def fake_run(cmd, **kw):
@@ -237,7 +237,7 @@ def test_sampler_macos_backend(monkeypatch):
 
 def test_sampler_macos_no_sudoers(monkeypatch):
     """Without the sudoers entry every call fails → 'unavailable', never raises."""
-    monkeypatch.setattr(platform_mod, "detect_platform", lambda: "darwin")
+    monkeypatch.setattr(platform_mod, "detect_platform", lambda: "macos")
     monkeypatch.setattr(power_mod.shutil, "which", lambda name: "/usr/bin/powermetrics")
 
     def fail(cmd, **kw):
