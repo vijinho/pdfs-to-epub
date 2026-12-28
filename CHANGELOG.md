@@ -43,6 +43,15 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   troubleshooting.md performance entry.
 
 ### Docs
+- CLI examples reference (user-guide §CLI examples — learn by running): every
+  CLI option group with a real command and its **real captured output** (fleet
+  k12, RTX 5060 Ti): the first-run flow (dry-run → convert), the `--json`
+  shape (`summary`/`per_pdf`/`failures`), `--version`/`--info`/`--list-backends`/
+  `--check`/`--setup`, the control/quality/EPUB tables (verified behaviour
+  strings from the code), `--watch` TUI + `--inbox` drain, `--benchmark`/
+  `--bench-report`, and the environment tools (`--settings`/`--snapshot`/
+  `--verify`/`--lock`/`--cleanup`). Exit-code contract documented (0/1/2 +
+  `--setup` semantics) — verified against `cli.py`, not other docs (B24).
 - Roadmap item 41 added (post-conversion completion hook, 7/10) with its
   Decision line: per-file `--on-complete` user script fires on EPUB-build
   completion, receiving EPUB/Markdown/source paths as pass-through arguments

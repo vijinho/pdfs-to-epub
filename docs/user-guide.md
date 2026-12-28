@@ -32,6 +32,8 @@ CLI: files are dispatched to a cross-PDF thread pool bounded by `--jobs` (defaul
 Defaults come from `settings.yml` (same file the GUI uses). Precedence: CLI option > environment variable > `settings.yml` > auto-detection. Default file: `~/.config/pdfs-to-epub/settings.yml` (repo `settings.yml` as dev fallback).
 
 The full option reference is README.md §Usage (canonical). The most common:
+(Worked examples with **real captured output** for every option: the
+§CLI examples section below.)
 
 | Option | Effect |
 |--------|--------|
@@ -80,6 +82,342 @@ Environment and maintenance options (`--setup`, `--check`, `--info`, `--snapshot
 Named windows always start at midnight. A settings-based window (`--window off` + `running_hours_enabled` in settings.yml, or the GUI toggle) can start/stop mid-day and wraps midnight (e.g. 22–06); the CLI sleeps until the window next opens.
 
 **The window is time-based, not quota-based.** `--window` / the running-hours setting caps *runtime hours* (the CLI only runs inside the window), not *files per window* — nothing limits how many files are processed per window. If you need a per-window file cap that does not exist today; use the `--jobs`/concurrency settings instead.
+
+## CLI examples — learn by running
+
+Every option group below shows a real command and its **real captured output**
+(fleet k12 mini-PC — RTX 5060 Ti 16 GB, Linux, surya backend; captures used
+`samples/ONKYO_A-9030_datasheet_EN.pdf`). The canonical flag/default table is
+README.md §Usage — this section is the worked-example walkthrough.
+
+**Exit codes** (verified against `cli.py`): `0` success (including `--dry-run`
+and every report mode) · `1` run failure (missing source, refused output
+folder, mid-run `--verify-restore` conflict) · `2` environment/usage problem
+(unknown OCR backend, missing benchmark history, missing lockfile, `--watch`
+without an output dir, invalid option values, `--setup` with only optional
+tools missing). `--setup` alone: `1` = a required tool missing, `2` =
+optional-only missing, `0` = healthy.
+
+### First run — dry-run, then convert
+
+```bash
+pdfs-to-epub --dry-run --pages 1-2 --window off samples/Manual.pdf out/
+```
+
+```
+Hardware:  16 CPU cores, 15231 MB RAM, NVIDIA GeForce RTX 5060 Ti (16311 MB VRAM)
+Threads:   OMP/MKL/OPENBLAS = 16 (cores: 16)
+OCR:       surya
+Parallel:  6  |  DPI: 96
+
+Source:  /usr/local/src/pdfs-to-epub/samples
+Output:  /tmp/cap-out
+Window:  off (00:00–24:00)
+
+=== Phase 1: Converting PDFs to Markdown (OCR) ===
+
+Found 1 PDF(s) in /usr/local/src/pdfs-to-epub/samples
+Already converted: 0 / 1
+
+  [DRY-RUN] would run surya OCR on: ONKYO_A-9030_datasheet_EN.pdf
+  [DRY-RUN] would inject PDF metadata into ONKYO_A-9030_datasheet_EN.md
+  [DRY-RUN] would generate EPUB: ONKYO_A-9030_datasheet_EN.epub
+
+Dry run — no EPUB generation.
+
+✅ Dry run complete — nothing was converted.
+   Would convert:     1
+   Already converted: 0
+   This window:       0
+```
+
+The banner is the auto-detection result: VRAM → parallel tier (16 GB → 6
+workers), CPU/RAM → the thread env. Drop `--dry-run` to convert for real:
+
+```bash
+pdfs-to-epub --pages 1-2 --window off samples/Manual.pdf out/
+```
+
+```
+Hardware:  (same banner as above)
+
+=== Phase 1: Converting PDFs to Markdown (OCR) ===
+
+Found 1 PDF(s) in /usr/local/src/pdfs-to-epub/samples
+Already converted: 0 / 1
+
+  [CONVERT] ONKYO_A-9030_datasheet_EN.pdf (0.1s)
+
+Waiting for EPUB generation (up to 3 hours)…
+
+✅ Conversion complete!
+   Total converted:   1
+   Skipped (done):    0
+   This window:       1
+
+   Per-file durations:
+     ONKYO_A-9030_datasheet_EN.pdf: 0.1 s
+
+   EPUBs saved to:    /tmp/cap-r1
+   Markdowns:         /usr/local/src/pdfs-to-epub/samples → /tmp/cap-r1 (organized)
+
+## Run summary
+
+| Machine | Sample | Pages | Converted | Failed | EPUB failures | Wall time | Backend | GPU | Backend lib |
+|---|---|---|---|---|---|---|---|---|---|
+| k12 | ONKYO_A-9030_datasheet_EN.pdf | 1-2 | 1 | 0 | 0 | 2.6 s | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
+```
+
+### Machine-readable output — `--json`
+
+`--json` prints one JSON object to **stdout**; progress output stays off
+stdout, so piping to `jq` works:
+
+```bash
+pdfs-to-epub --json --pages 1-2 --window off samples/Manual.pdf out/ | jq .summary
+```
+
+```json
+{
+  "machine": "k12",
+  "date": "2026-12-28 22:42:01",
+  "sample": "ONKYO_A-9030_datasheet_EN.pdf",
+  "pages": "1-2",
+  "total": 1,
+  "converted": 1,
+  "skipped": 0,
+  "failed": 0,
+  "epub_failures": 0,
+  "window_count": 1,
+  "wall_seconds": 2.6,
+  "backend": "surya",
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "vram_mb": 16311,
+  "cores": 16,
+  "gpu_enabled": true,
+  "backend_lib": "/usr/lib/ggml/libggml-cuda.so",
+  "python": "3.14.11",
+  "quarantined": []
+}
+```
+
+The full object also carries `per_pdf` (one entry per PDF: `pdf`, `status`
+(`converted`/`pending`/`failed`/`skipped`), `epub`, `code`) and `failures`
+(one entry per failure: `pdf`, `error`). With `--dry-run` the same shape is
+emitted with `converted: 0` and every `per_pdf` status `"pending"`.
+
+### Know your machine
+
+```bash
+pdfs-to-epub --version
+```
+
+```
+pdfs-to-epub v3.6.0-5-g31fb21d
+```
+
+In a git checkout the version can carry a git-describe suffix; an installed
+package reports the plain version.
+
+```bash
+pdfs-to-epub --info
+```
+
+```
+OS:          linux
+Arch:        x86_64
+CPU:         AMD Ryzen 7 H 255 w/ Radeon 780M Graphics (16 cores)
+RAM:         15231 MB
+GPU:         NVIDIA GeForce RTX 5060 Ti (nvidia)
+VRAM:        16311 MB
+GPU enabled: yes
+Backend lib: /usr/lib/ggml/libggml-cuda.so
+NPU:         (none detected)
+MLX:         not installed
+```
+
+`--info` is the first thing to attach when reporting a problem — it shows the
+GPU-enabled state, the backend lib, and the accelerator state (NPU/MLX lines).
+
+```bash
+pdfs-to-epub --list-backends
+```
+
+```
+Available OCR backends:
+ *surya           available
+```
+
+The `*` marks the default. `--ocr-backend NAME` selects a different engine
+(unknown names exit 2).
+
+```bash
+pdfs-to-epub --check
+```
+
+```
+pdfs-to-epub v3.6.0-5-g31fb21d
+[INFO] conda_env — available (not active)
+Environment OK — all tools present.
+```
+
+`--setup` is the full environment doctor — a version/hardware header plus a
+tool table with status and install hints:
+
+```bash
+pdfs-to-epub --setup
+```
+
+```
+Version:   v3.6.0-5-g31fb21d
+Platform:  linux
+Python:    3.14.11
+Hardware:  16 cores, 15231 MB RAM, NVIDIA GeForce RTX 5060 Ti (16311 MB VRAM)
+
+Tool            Status    Hint
+✓ python3       ok        Install Python 3.10+
+✓ surya_ocr     ok        conda activate pdfs-to-epub  (...)
+✓ pandoc        ok        sudo apt-get install pandoc (or brew/choco/pkg)
+✓ epubcheck     ok        Optional EPUB validation
+✗ conda         missing   Install miniconda/mambaforge
+✓ pypdfium2     ok
+✓ llama-server  ok        Build llama.cpp with ROCm: ...
+```
+
+### Control the conversion
+
+| Flag | Effect | What you see |
+|---|---|---|
+| `--window default` / `off` / `none` | run only 00:00–07:00 / no pause (default) | the banner shows `Window: default (00:00–07:00)`; outside the window the CLI prints `Outside processing window (00:00–07:00). Sleeping Xh Ym…` and waits |
+| `--parallel N` | per-run OCR inference workers (1–64) | the banner's `Parallel:` value |
+| `--jobs N` | cross-PDF thread count (default 1 = serial) | no output line — the dispatch order changes |
+| `--dpi N` | OCR raster DPI (50–1200) | the banner's `DPI:` value |
+| `--pages 1-50,83` | 1-indexed inclusive page range (default: all pages) | the run summary shows `Pages: 1-50,83` |
+| `--force-ocr` | OCR every page — skip the born-digital text-layer fast path | the per-file duration rises to the full OCR cost |
+| `--verbose` / `-v` | extra debug output | plumbed through the pipeline; today's visible effect is minimal (reserved) |
+
+### OCR quality
+
+| Flag | Effect | What you see |
+|---|---|---|
+| `--consensus` | opt-in Tesseract re-transcription of low-confidence/degenerate pages; disagreements flagged in `quality.json` | without tesseract on PATH: `--consensus requested but tesseract is not on PATH — skipping the consensus gate` |
+| `--layout` | layout-aware structure pass over OCR'd pages (opt-in; for scans) | structure applied during the OCR phase; no extra banner line |
+| `--ocr-backend NAME` | select an engine from `--list-backends` | the banner's `OCR:` line; unknown names exit 2 |
+
+### EPUB, language & the completion hook
+
+| Flag | Effect | What you see |
+|---|---|---|
+| `--lang fr` | EPUB language tag (front matter only — the surya backend auto-detects the OCR language, 90+ languages) | no CLI line; the EPUB metadata changes |
+| `--strict-epub` | fail the EPUB job when epubcheck reports ERROR/FATAL | a strict failure marks the file failed; warnings alone never fail it |
+| `--calibre` | push finished EPUBs into the Calibre library (`calibredb add`) | warn-only on any failure (no `calibredb`, missing library, non-zero exit) |
+| `--on-complete SCRIPT` | run a user script after each EPUB build — receives the EPUB/Markdown/source paths as arguments | the hook's warning on failure; worked example in §Batch conversion above |
+
+### Watch & automate
+
+```bash
+pdfs-to-epub --watch out/
+```
+
+```
+pdfs-to-epub — live progress
+  /tmp/cap-r1
+
+  ████████████████████████████████████████
+  1 done / 0 pending / 0 failed / 1 total
+
+  0 refreshed — Ctrl-C to exit
+```
+
+The positional argument is the **output** dir (not a source folder); a missing
+or failed watch exits 2 with a usage error.
+
+```bash
+pdfs-to-epub --inbox ~/inbox
+```
+
+Drains everything present in one shot (cron-friendly) and exits:
+
+```
+   EPUBs saved to:    same folder as source PDF (default)
+   Markdowns:         /tmp/cap-in → /tmp/cap-in/output (organized)
+
+## Run summary
+
+| Machine | Sample | Pages | Converted | Failed | EPUB failures | Wall time | Backend | GPU | Backend lib |
+|---|---|---|---|---|---|---|---|---|---|
+| k12 | 1 PDF(s) in cap-in | all | 1 | 0 | 0 | 3.1 s | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
+```
+
+`--inbox-wait 30` observes arrivals for 30 s before draining. Failures are
+quarantined to `<inbox>/quarantine` with a fingerprint record; a re-dropped
+name converts again only if its content changed.
+
+### Benchmark
+
+```bash
+pdfs-to-epub --benchmark samples/ out/     # append one history row per run
+pdfs-to-epub --bench-report                # trend report over history.jsonl
+```
+
+```
+Benchmark report — 14 row(s) across 4 machine(s)
+
+k12: 2 run(s)
+  latest: 2026-12-28T18:52:00+00:00 | backend surya | source /usr/local/src/pdfs-to-epub/samples | pages 1-2 (2) | wall 18.4 s | converted 1/1 failed 0
+  wall: mean 10.5 s | min 2.7 s | max 18.4 s
+  throughput: mean 5.3 s/page
+```
+
+Missing history exits 2 (`no benchmark history at ... — run with --benchmark
+first`). `--benchmark PATH` / `--bench-report PATH` target an explicit JSONL
+file. Full guide: [benchmarking.md](benchmarking.md).
+
+### Environment & maintenance
+
+```bash
+pdfs-to-epub --settings /path/to/settings.yml   # redirect the settings file
+```
+
+A missing file is an error, not a silent fallback (exit 2):
+
+```
+Error: settings: file not found: /tmp/missing.yml
+```
+
+Default file: `~/.config/pdfs-to-epub/settings.yml`. Invalid option values
+(`--parallel`, `--dpi`, `--lang`, `--pages`, `--settings`, `--lock`) also exit
+2 with a specific error.
+
+```bash
+pdfs-to-epub --snapshot    # record environment.lock
+```
+
+```
+Snapshot recorded: /usr/local/src/pdfs-to-epub/environment.lock
+```
+
+```bash
+pdfs-to-epub --verify      # compare the environment against the lockfile
+```
+
+```
+Environment matches lockfile.
+```
+
+`--verify-restore` prints the restore commands (exit 1 if a run is in
+progress). `--lock PATH` redirects the lockfile for the snapshot/verify/
+restore tools (default: `<repo root>/environment.lock`).
+
+```bash
+pdfs-to-epub --cleanup --cleanup-dry-run   # preview the orphan cleanup
+```
+
+```
+Would remove 0 orphan file(s) under /usr/local/src/pdfs-to-epub
+```
+
+Drop `--cleanup-dry-run` to remove them for real.
 
 ## OCR backends
 
