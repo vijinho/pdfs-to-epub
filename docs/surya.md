@@ -85,6 +85,15 @@ SURYA_INFERENCE_PARALLEL=6
 
 Keep the Docker container lean; don't run heavy LLMs in parallel (only 16 GB system RAM total).
 
+**Backend note (2026-12-28, measured):** the docker-vllm path currently fails on
+this machine — `docker run` aborts with `failed to discover GPU vendor from CDI:
+no known GPU vendor found` (the NVIDIA CDI/container-toolkit GPU discovery is
+broken in this docker setup). Working alternative: `SURYA_INFERENCE_BACKEND=llamacpp`
+(surya 0.24.1 spawns the llama.cpp server on CUDA — measured 3 pages of
+SN10HR1B in 8.5 s, `libggml-cuda.so`, full conversion + EPUB green). Use the
+llamacpp backend until the docker GPU discovery is fixed; re-test the vllm path
+then.
+
 ---
 
 ### 4.3 Mac Mini M6 16 GB (unified memory)
