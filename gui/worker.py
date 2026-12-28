@@ -7,7 +7,12 @@ from pathlib import Path
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QWidget
 
-from pdfs_to_epub.epub_jobs import EpubJobTracker, launch_epub_job, wait_with_progress
+from pdfs_to_epub.epub_jobs import (
+    EpubJobTracker,
+    launch_epub_job,
+    retry_failed_epubs,
+    wait_with_progress,
+)
 from pdfs_to_epub.metadata import inject_metadata_for
 from pdfs_to_epub.paths import epub_exists_nonempty, md_exists_nonempty
 from pdfs_to_epub.pipeline import cover_for
@@ -268,10 +273,44 @@ class ConversionWorker(QThread):
             # All PDFs processed — wait for background EPUB builds
             outcomes = self._wait_for_epub_jobs()
             rc_map = dict(outcomes)
-            bad_keys = set()
+            # Item 25: failed builds get the same bounded retry the CLI runs
+            # (shared owner epub_jobs.retry_failed_epubs) instead of a single
+            # wait-and-report; Cancel abandons remaining attempts (B7).
+            initial_ok: dict[str, bool] = {}
+            failed_items: list[tuple[str, Path, Path]] = []
             for key, epub_file in pending_done:
-                rc = rc_map.get(epub_file)
-                ok = rc == 0
+                ok = rc_map.get(epub_file) == 0
+                initial_ok[key] = ok
+                if not ok:
+                    # Retry input: recompute the markdown path (same rule as
+                    # conversion time — deterministic from settings + key).
+                    retry_md = self._md_path_for(Path(key))
+                    if retry_md.exists():
+                        failed_items.append((key, retry_md, epub_file))
+            retry_ok: dict[str, bool] = {}
+            if failed_items:
+                def _relaunch(label, md_file, epub_file):
+                    """Relaunch a failed EPUB build; None when it already exists."""
+                    epub_file.parent.mkdir(parents=True, exist_ok=True)
+                    proc, status = launch_epub_job(
+                        md_file, epub_file, bool(self.settings.get("strict_epub")),
+                        cover=cover_for(Path(label), md_file.parent))
+                    if status == "skipped":
+                        return None  # already built — treated as a win
+                    self.log.emit(f"  Building EPUB (retry): {epub_file.name}")
+                    return proc
+
+                for label, ok in retry_failed_epubs(
+                    failed_items,
+                    relaunch=_relaunch,
+                    on_log=lambda label, msg: self.log.emit(f"  {msg}"),
+                    cancel_event=self._cancel,
+                ):
+                    retry_ok[label] = ok
+            bad_keys = set()
+            for key, _epub_file in pending_done:
+                # Final outcome: initial success, or a successful retry (item 25).
+                ok = initial_ok[key] or retry_ok.get(key, False)
                 set_epub_done(self.output_dir, key, ok)
                 if ok:
                     set_status(self.output_dir, key, "done")
@@ -282,7 +321,7 @@ class ConversionWorker(QThread):
                     self.failed.emit(key, "EPUB build failed")
                     bad_keys.add(key)
             if bad_keys:
-                # Files whose EPUB build failed do not count as converted.
+                # Files whose EPUB build failed (even after retries) do not count as converted.
                 converted -= len(bad_keys)
                 failed += len(bad_keys)
             self.finished.emit(converted, skipped, failed)

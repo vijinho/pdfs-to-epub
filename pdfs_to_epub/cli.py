@@ -40,7 +40,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .constants import CONDA_ENV
-from .epub_jobs import EpubJobTracker, launch_epub_job, wait_with_progress
+from .epub_jobs import EpubJobTracker, launch_epub_job, retry_failed_epubs, wait_with_progress
 from .pipeline import cover_for
 from .validation import (
     check_dpi,
@@ -1098,40 +1098,30 @@ def main(argv: list[str] | None = None) -> int:
 
         # B7: requeue failed EPUB jobs with exponential backoff instead of leaving
         # them unbuilt. Bounded (3 attempts, 10s/20s/40s) and best-effort.
+        # Item 25: the retry loop itself lives in epub_jobs.retry_failed_epubs —
+        # the same owner the GUI worker's drain path now uses.
         if epub_failure_msgs:
+            retryable: list[tuple[str, Path, Path]] = []
+            retry_pdfs: dict[str, Path] = {}  # rel → source PDF for the relaunch covers
             for rel in list(epub_failure_msgs):
-                if args.dry_run:
-                    continue
                 retry_pdf = rel_to_pdf.get(rel)
                 retry_md = md_path_for(output, source, retry_pdf, preserve_folders) if retry_pdf is not None else None
                 epub_file = tracked_epubs.get(rel)
                 if retry_pdf is None or epub_file is None or retry_md is None or not retry_md.exists():
                     # Cannot rebuild (missing input or paths) — keep the failure.
                     continue
-                retried = False
-                for attempt in range(1, 4):
-                    backoff = 10 * (2 ** (attempt - 1))
-                    _emit(f"  [EPUB-RETRY] {rel} (attempt {attempt}/3) — backing off {backoff}s")
-                    time.sleep(backoff)
-                    sub = EpubJobTracker()
-                    _proc = _make_epub_bg(retry_md, epub_file, strict_epub,
-                                          cover=cover_for(retry_pdf, retry_md.parent))
-                    if _proc is None:
-                        # EPUB already exists — treat as a win.
+                retryable.append((rel, retry_md, epub_file))
+                retry_pdfs[rel] = retry_pdf
+            if retryable:
+                for rel, ok in retry_failed_epubs(
+                    retryable,
+                    relaunch=lambda label, md, ef: _make_epub_bg(
+                        md, ef, strict_epub, cover=cover_for(retry_pdfs[label], md.parent)),
+                    on_log=lambda label, msg: _emit(f"  {msg}"),
+                ):
+                    if ok:
                         epub_failure_msgs.pop(rel, None)
                         epub_status[rel] = "built"
-                        retried = True
-                        break
-                    sub.add(_proc, rel)
-                    outcomes = sub.wait_all()
-                    if outcomes and outcomes[0][1] == 0:
-                        _emit(f"  [EPUB-RETRY ✓] {rel}")
-                        epub_failure_msgs.pop(rel, None)
-                        epub_status[rel] = "built"
-                        retried = True
-                        break
-                if not retried:
-                    _emit(f"  [EPUB-RETRY ✗] {rel} (still failing after 3 attempts)")
             epub_failures = len(epub_failure_msgs)
             for rel, msg in epub_failure_msgs.items():
                 failures.append({"pdf": rel, "error": msg})

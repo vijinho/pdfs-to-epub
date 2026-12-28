@@ -306,3 +306,55 @@ def test_window_cap_uses_live_count(monkeypatch, fake_pdf, settings_file, tmp_pa
     assert rc == 0
     # 3 dispatches: counts must reflect in-flight jobs, not just the drained window_count.
     assert seen == [0, 1, 2]
+
+
+def test_epub_failure_retried_by_shared_owner(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
+    """Item 25: the CLI retries a failed EPUB build via epub_jobs.retry_failed_epubs.
+
+    The first build fails; the retry succeeds — the summary reports no EPUB
+    failures. The retry loop is the shared owner now (no inline loop in
+    main()), so this pins the CLI delegation end to end.
+    """
+    import pdfs_to_epub.cli as cli_mod
+    import pdfs_to_epub.epub_jobs as epub_jobs_mod
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    # No real backoff waits during the test.
+    monkeypatch.setattr(epub_jobs_mod, "_backoff_wait", lambda cancel_event, seconds: False)
+    fake_pdf("book.pdf")
+    out_dir = tmp_path / "out"
+    md = out_dir / "book" / "book.md"
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process_factory(md, tmp_path))
+
+    class FakeProc:
+        """Subprocess stand-in reporting a scripted exit code."""
+
+        def __init__(self, rc):
+            """Script the exit code poll()/wait() report."""
+            self._rc = rc
+
+        def poll(self):
+            """Report the scripted exit code (job already finished)."""
+            return self._rc
+
+        def kill(self):
+            """No-op — the fake job is already done."""
+
+        def wait(self, timeout=None):
+            """Report the scripted exit code."""
+            return self._rc
+
+    rc_seq = iter([1, 0])  # initial build fails; the retry succeeds
+
+    def fake_make_epub_bg(md_file, epub_file, strict_epub=False, cover=None):
+        """Launch a fake job with the next scripted exit code."""
+        return FakeProc(next(rc_seq))
+
+    monkeypatch.setattr(cli_mod, "_make_epub_bg", fake_make_epub_bg)
+
+    rc = main(["--json", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out_dir)])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert data["converted"] == 1
+    assert data["epub_failures"] == 0  # the retry built it — no failure recorded

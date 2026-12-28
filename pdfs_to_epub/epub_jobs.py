@@ -176,3 +176,105 @@ def wait_with_progress(tracker: EpubJobTracker, on_done=None, kill_on_cancel: bo
         if on_done is not None:
             on_done(key, rc)
     return outcomes
+
+
+# Bounded retry policy for failed EPUB builds (B7 behaviour, item 25):
+# 3 attempts with exponential backoff 10s/20s/40s. Shared by CLI and GUI.
+EPUB_RETRY_ATTEMPTS = 3
+EPUB_RETRY_BACKOFF_BASE = 10
+
+
+def _backoff_wait(cancel_event, seconds: float) -> bool:
+    """Sleep `seconds`; return True when cancelled early.
+
+    cancel_event given (GUI): waits on the event so Cancel interrupts the
+    backoff immediately — a Cancel must never hang on a retry (B7). Without
+    one (CLI): a plain sleep, returning False (no cancellation concept).
+    """
+    if cancel_event is not None:
+        return bool(cancel_event.wait(seconds))
+    time.sleep(seconds)
+    return False
+
+
+def _wait_one_job(proc, cancel_event, timeout: float = 3 * 3600) -> int:
+    """Wait for one retry job; return its exit code (-1 on cancel/timeout).
+
+    Poll cadence mirrors EpubJobTracker.wait_all (a finished job returns
+    immediately); unlike wait_all it also honours cancel_event between polls
+    and bounds the wait with a shared deadline (killing the job on expiry).
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        rc = proc.poll()
+        if rc is not None:
+            return rc  # job finished — report its exit code
+        if cancel_event is not None and cancel_event.is_set():
+            _kill_proc(proc)  # cancelled — kill and report failure
+            return -1
+        if time.monotonic() >= deadline:
+            # Timeout: kill and best-effort reap, never leave a job running.
+            _kill_proc(proc)
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                pass
+            return -1
+        time.sleep(0.1)  # poll cadence — avoids busy-spin while the job runs
+
+
+def retry_failed_epubs(failed: list[tuple[str, Path, Path]], relaunch,
+                       on_log=None, cancel_event=None,
+                       attempts: int = EPUB_RETRY_ATTEMPTS) -> list[tuple[str, bool]]:
+    """Retry failed EPUB builds with bounded exponential backoff — item 25.
+
+    One owner for the retry semantics both front ends share (previously the
+    CLI's B7 loop inlined in cli.main): for each failed build, back off
+    (10s, 20s, 40s — EPUB_RETRY_BACKOFF_BASE * 2**(attempt-1)), relaunch the
+    build, and stop as soon as one attempt succeeds. Bounded by `attempts`.
+    When cancel_event is set, remaining attempts are abandoned and the item
+    reports failure (the GUI's Cancel must never hang on retries — B7).
+
+    Args:
+        failed: [(label, md_file, epub_file)] — items whose build failed.
+            label is the caller's key (CLI rel_path / GUI progress key).
+        relaunch(label, md_file, epub_file) -> Popen | None: spawn the build
+            fresh; None means the EPUB already exists — treated as success
+            (no log, matching the CLI's historical behaviour).
+        on_log(label, message): optional per-attempt logging callback; the
+            owner emits the [EPUB-RETRY] / [EPUB-RETRY ✓] / [EPUB-RETRY ✗]
+            messages verbatim.
+        cancel_event: optional threading.Event checked before each attempt.
+
+    Returns:
+        [(label, ok)] in the order of `failed` — ok True when a retry
+        succeeded (or the EPUB already exists), False when still failing.
+    """
+    outcomes: list[tuple[str, bool]] = []
+    for label, md_file, epub_file in failed:
+        ok = False
+        for attempt in range(1, attempts + 1):
+            if cancel_event is not None and cancel_event.is_set():
+                break  # cancelled — abandon remaining attempts, report failure
+            backoff = EPUB_RETRY_BACKOFF_BASE * (2 ** (attempt - 1))
+            if on_log is not None:
+                on_log(label, f"[EPUB-RETRY] {label} (attempt {attempt}/{attempts}) — backing off {backoff}s")
+            if _backoff_wait(cancel_event, backoff):
+                break  # cancelled during the backoff — abandon attempts
+            proc = relaunch(label, md_file, epub_file)
+            if proc is None:
+                # EPUB already exists — treat as a win (no log, matches the CLI).
+                ok = True
+                break
+            if _wait_one_job(proc, cancel_event) == 0:
+                ok = True
+                if on_log is not None:
+                    on_log(label, f"[EPUB-RETRY ✓] {label}")
+                break
+        if ok:
+            outcomes.append((label, True))
+        else:
+            if on_log is not None:
+                on_log(label, f"[EPUB-RETRY ✗] {label} (still failing after {attempts} attempts)")
+            outcomes.append((label, False))
+    return outcomes

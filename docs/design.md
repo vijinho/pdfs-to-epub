@@ -423,13 +423,13 @@ for each PDF (sorted, recursive):
   on failure: set status "failed" in .progress.json, record the reason
   (--dry-run: print the planned actions per PDF, no OCR/EPUB, and exit without side effects)
 after the loop:
-  wait for background EPUB jobs (tolerating failures; one shared deadline across all jobs — poll-based, a finished job returns immediately)
+  wait for background EPUB jobs (tolerating failures; one shared deadline across all jobs — poll-based, a finished job returns immediately); failed builds are re-queued via the shared bounded retry (epub_jobs.retry_failed_epubs — 3 attempts, 10s/20s/40s backoff)
   if keep_markdown is false: delete intermediary Markdown created this run
   (both on success AND on cancel — the created-markdowns list is carried through cancel)
   print summary (or --json: emit JSON summary to stdout, human output suppressed; warnings stay on stderr)
 ```
 
-**Background EPUB jobs** (both CLI and GUI): each PDF that converted launches `python3 -m pdfs_to_epub.epub <md> --output <epub>` as a subprocess (with `--strict-epub` when the strict setting/flag is on) via the shared `epub_jobs.launch_epub_job()` spawn (which skips the launch when the EPUB already exists non-empty). The worker waits for the jobs after the loop via `epub_jobs.EpubJobTracker.wait_all()` (tolerating failures; one shared deadline across the whole batch — poll-based, so a finished job returns immediately without waiting on a hung sibling; the CLI kills timed-out jobs; the GUI falls back to `kill_all()` on cancel, killing outstanding jobs immediately instead of blocking on them) and logs each `[EPUB ✓]` / `[EPUB ✗]`.
+**Background EPUB jobs** (both CLI and GUI): each PDF that converted launches `python3 -m pdfs_to_epub.epub <md> --output <epub>` as a subprocess (with `--strict-epub` when the strict setting/flag is on) via the shared `epub_jobs.launch_epub_job()` spawn (which skips the launch when the EPUB already exists non-empty). The worker waits for the jobs after the loop via `epub_jobs.EpubJobTracker.wait_all()` (tolerating failures; one shared deadline across the whole batch — poll-based, so a finished job returns immediately without waiting on a hung sibling; the CLI kills timed-out jobs; the GUI falls back to `kill_all()` on cancel, killing outstanding jobs immediately instead of blocking on them) and logs each `[EPUB ✓]` / `[EPUB ✗]`. Failed builds are then re-queued through `epub_jobs.retry_failed_epubs()` — the one owner shared by both front ends (item 25; the former CLI-only B7 loop): bounded exponential backoff (3 attempts, 10s/20s/40s), `[EPUB-RETRY]` / `[EPUB-RETRY ✓]` / `[EPUB-RETRY ✗]` log lines, and an EPUB that already exists counts as a win; the GUI's Cancel abandons the remaining attempts (backoff waits and retry builds are cancel-aware, so a Cancel never hangs on retries — B7). A file whose EPUB still fails after the retries is recorded `failed` with its `epub_done` marker cleared.
 
 **Command-line interface:**
 
@@ -537,8 +537,8 @@ for each PDF (indexed):
     emit file_done(filename, success, elapsed, done_count)
     emit failed(filename, reason)  # only on failure
   emit overall_progress(index+1, total)
-wait for the background EPUB jobs (tolerating failures; kill_all() when cancelled)
-set status "done" rc-aware ("done" only when the EPUB job exits 0; else "failed")
+wait for the background EPUB jobs (tolerating failures; kill_all() when cancelled); failed builds are re-queued via the shared bounded retry (epub_jobs.retry_failed_epubs — 3 attempts, 10s/20s/40s; cancel abandons the remaining attempts)
+set status "done" rc-aware ("done" only when the EPUB job exits 0 — or a retry succeeds; else "failed")
 track intermediary Markdown cleanup (runs on success AND cancel; respects keep_markdown)
 emit finished(converted, skipped, failed)
 ```

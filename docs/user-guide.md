@@ -114,8 +114,10 @@ activation fails it warns and continues.
 
 **No EPUB produced / `[EPUB ✗]`**
 Check pandoc is installed (`pandoc --version`). The build is tolerated: the
-pipeline continues and reports the failure. With `--strict-epub` the job fails
-loudly when epubcheck reports ERROR/FATAL.
+pipeline continues and reports the failure. A failed build is retried up to
+3 times with backoff (`[EPUB-RETRY]` lines; 10s/20s/40s) on both the CLI and
+the GUI — only after all attempts fail is it reported. With `--strict-epub`
+the job fails loudly when epubcheck reports ERROR/FATAL.
 
 **"Outside processing window"**
 The CLI sleeps until the window next opens (named windows → midnight;

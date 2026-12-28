@@ -265,3 +265,99 @@ def test_record_epub_state_owns_outcome_mutations(tmp_path):
     assert worker._record_epub_state("/c.pdf", out_dir / "c.epub", "failed", pending) is True
     assert load_progress(out_dir)["/c.pdf"] == "failed"
     assert "/c.pdf" not in load_epub_done(out_dir)
+
+
+class _FakeProc:
+    """Subprocess stand-in reporting a scripted exit code (item 25 tests)."""
+
+    def __init__(self, rc):
+        """Script the exit code poll()/wait() report."""
+        self._rc = rc
+
+    def poll(self):
+        """Report the scripted exit code (job already finished)."""
+        return self._rc
+
+    def kill(self):
+        """No-op — the fake job is already done."""
+
+    def wait(self, timeout=None):
+        """Report the scripted exit code."""
+        return self._rc
+
+
+def _retry_setup(monkeypatch, tmp_path, rc_seq):
+    """Shared setup for the worker retry tests: fake OCR + scripted EPUB builds.
+
+    Returns (worker, logs, out_dir, pdf). The worker's launch_epub_job is
+    patched to hand out FakeProcs from rc_seq; backoff waits are patched out.
+    """
+    app()
+    src = tmp_path / "src"
+    src.mkdir()
+    pdf = touch_pdf(src / "book.pdf")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    settings = {"parallel": 1, "dpi": 96, "keep_markdown": True, "theme": "dark"}
+
+    import gui.worker as worker_mod
+    import pdfs_to_epub.epub_jobs as epub_jobs_mod
+    import pdfs_to_epub.pipeline as pipeline
+
+    def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True):
+        """Test helper: fake_run_single_pdf."""
+        md = write_md(output_dir, pdf_path.stem, "# OCR\n")
+        return {"success": True, "path": str(md)}
+
+    monkeypatch.setattr(pipeline, "run_single_pdf", fake_run_single_pdf)
+
+    def fake_launch(md, epub, strict_epub=False, cover=None):
+        """Launch a fake job with the next scripted exit code."""
+        return _FakeProc(next(rc_seq)), "launched"
+
+    monkeypatch.setattr(worker_mod, "launch_epub_job", fake_launch)
+    # No real backoff waits during the test.
+    monkeypatch.setattr(epub_jobs_mod, "_backoff_wait", lambda cancel_event, seconds: False)
+
+    worker = gui.ConversionWorker([pdf], out_dir, settings)
+    logs = []
+    worker.log.connect(logs.append)
+    return worker, logs, out_dir, pdf
+
+
+def test_worker_retries_failed_epub(monkeypatch, tmp_path):
+    """Item 25: the worker retries a failed EPUB build (shared owner).
+
+    The first build fails (rc 1); the retry succeeds (rc 0) — the file ends
+    done with epub_done True and the log shows the retry. The old behaviour
+    (wait once, report failure) would end the file failed.
+    """
+    worker, logs, out_dir, pdf = _retry_setup(monkeypatch, tmp_path, iter([1, 0]))
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+
+    worker.run()
+
+    assert finished == [(1, 0, 0)]  # converted stands — the retry built the EPUB
+    assert any("[EPUB-RETRY" in m for m in logs)
+    from pdfs_to_epub.progress import load_epub_done, load_progress
+    key = str(pdf.resolve())
+    assert load_progress(out_dir)[key] == "done"
+    assert load_epub_done(out_dir)[key] is True
+
+
+def test_worker_epub_retry_exhausted_marks_failed(monkeypatch, tmp_path):
+    """Item 25: retries exhausted → the file ends failed (epub_done False)."""
+    worker, logs, out_dir, pdf = _retry_setup(monkeypatch, tmp_path, iter([1, 1, 1, 1]))
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+
+    worker.run()
+
+    assert finished == [(0, 0, 1)]  # EPUB failed after retries — not converted
+    assert any("still failing after 3 attempts" in m for m in logs)
+    from pdfs_to_epub.progress import load_epub_done, load_progress
+    key = str(pdf.resolve())
+    assert load_progress(out_dir)[key] == "failed"
+    # epub_done: True = built, absent = not built — a failed build clears the marker.
+    assert key not in load_epub_done(out_dir)
