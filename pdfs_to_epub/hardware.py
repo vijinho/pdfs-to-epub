@@ -3,8 +3,8 @@
 Purpose: probe the local machine (CPU, RAM, VRAM, GPU vendor/name) and derive
 auto-detected parallel-worker / batch defaults for the pipeline.
 
-Inputs: none (reads /proc, cgroup files, nvidia-smi/rocm-smi/amdsmi/intel-smi
-binaries, and the PDFS_TO_EPUB_CGROUP_ROOT test override env var).
+Inputs: none (reads /proc, cgroup files, sysctl on macOS, nvidia-smi/rocm-smi/
+amdsmi/intel-smi binaries, and the PDFS_TO_EPUB_CGROUP_ROOT test override env var).
 
 Outputs: dicts/ints/strs consumed by pipeline.py, settings.py, cli.py,
 surya_worker.py, verify.py and the GUI hardware bar.
@@ -25,11 +25,30 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# Cap (seconds) for the smi probe subprocesses. A hung probe raises
+# Cap (seconds) for the smi/sysctl probe subprocesses. A hung probe raises
 # TimeoutExpired, which the surrounding try/except turns into a fall-through
 # to the next probe / CPU-only result — never a stalled pipeline
 # (docs/security.md: every external tool call carries an explicit timeout).
 _PROBE_TIMEOUT_S = 15
+
+
+def _sysctl(key: str) -> str | None:
+    """Read one macOS sysctl key; stripped value or None on any failure (B27).
+
+    macOS-only: callers gate on detect_platform() == "macos" first — sysctl is
+    not present on Linux/Windows. Bounded by _PROBE_TIMEOUT_S so a hung probe
+    degrades to unknown/0 rather than stalling detection.
+    """
+    try:
+        out = subprocess.check_output(
+            ["sysctl", "-n", key], text=True, stderr=subprocess.DEVNULL,
+            timeout=_PROBE_TIMEOUT_S,
+        )
+    except Exception:
+        logger.debug("sysctl %s probe failed", key, exc_info=True)
+        return None
+    val = out.strip()
+    return val or None
 
 
 @cache
@@ -215,14 +234,31 @@ def detect_cpu_cores() -> int:
 def detect_ram_mb() -> int:
     """Detect total system RAM in MB.
 
+    A cgroup memory limit wins when present (Linux containers, or the
+    PDFS_TO_EPUB_CGROUP_ROOT test override on any platform). Host probe:
+    /proc/meminfo MemTotal on Linux, sysctl hw.memsize on macOS (B27 —
+    the /proc reads are Linux-only and returned 0 on Macs).
+
     Returns:
         Total RAM in megabytes, or 0 if detection fails.
     """
     try:
         _, mem = _cgroup_limits()
-        # Cgroup limit wins over the host /proc/meminfo value
+        # Cgroup limit wins over the host probe value
         if mem:
             return mem
+        from .platform import detect_platform
+        if detect_platform() == "macos":
+            # macOS has no /proc/meminfo: hw.memsize is bytes; integer-divide
+            # to MB so both host probes report one unit. Failures degrade to 0.
+            val = _sysctl("hw.memsize")
+            if val is None:
+                return 0
+            try:
+                return int(val) // (1024 * 1024)
+            except ValueError:
+                logger.debug("sysctl hw.memsize unparsable: %r", val)
+                return 0
         with open("/proc/meminfo", encoding="utf-8") as f:
             for line in f:
                 if line.startswith("MemTotal:"):
@@ -238,9 +274,18 @@ def detect_ram_mb() -> int:
 def detect_cpu_model() -> str:
     """Detect CPU model name.
 
+    Linux: the /proc/cpuinfo "model name" line (unchanged). macOS: sysctl
+    machdep.cpu.brand_string — B27 (the /proc read is Linux-only and returned
+    "unknown" on Macs). Other platforms: "unknown".
+
     Returns:
         CPU model name string, or "unknown".
     """
+    from .platform import detect_platform
+    if detect_platform() == "macos":
+        # Apple Silicon reports "Apple M1 Pro"-style strings; Intel Macs
+        # report the CPU brand string — either way it is the model name.
+        return _sysctl("machdep.cpu.brand_string") or "unknown"
     try:
         with open("/proc/cpuinfo", encoding="utf-8") as f:
             for line in f:

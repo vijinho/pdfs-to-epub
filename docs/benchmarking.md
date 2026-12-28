@@ -162,5 +162,5 @@ Sample: `samples/ONKYO_A-9030_datasheet_EN.pdf` (2 pages), `--pages 1-2`, `--win
 
 Notes:
 - OCR ordering (ryzen < m1pro < macmini) matches the §10 all-pages table.
-- The Mac rows' `hw` fingerprints show `cpu: unknown` / `ram_mb: 0` — the macOS probe gap, filed as B27.
+- The Mac rows' `hw` fingerprints show `cpu: unknown` / `ram_mb: 0` — the macOS probe gap (B27, fixed: sysctl probes); rows recorded before the fix keep their pre-fix values.
 - The first ryzen row's `version` is `3.0.0` — stale `.venv` dist metadata at run time (refreshed to 3.3.1 mid-session); later rows report `3.3.1` (m1pro) or the git-describe fallback (macmini).

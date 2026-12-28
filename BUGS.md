@@ -45,7 +45,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## D. Low
 
-- [ ] B27 (2/10). macOS hardware probes return unknown/0 — `detect_cpu_model()` reads `/proc/cpuinfo` and `detect_ram_mb()` reads cgroup/`/proc/meminfo`, both Linux-only, so on macOS they return `"unknown"`/`0` (GPU likewise unknown on Apple Silicon). Repro: on m1pro, `.venv/bin/python -c "from pdfs_to_epub.hardware import detect_cpu_model, detect_ram_mb; print(detect_cpu_model(), detect_ram_mb())"` → `unknown 0`. Expected vs actual: a CPU model name and total RAM on macOS vs `unknown`/`0`. Surfaces in `--info`, the run summary, and the item-20 benchmark `hw` fingerprint (ryzen rows are complete; m1pro rows show the gap). Decision (2026-12-28): filed during roadmap-20 verification on m1pro; low impact — `auto_parallel()` has a macOS core-count tier that needs no RAM, and the gap is display/fingerprint-only; fix = sysctl-based probes (`machdep.cpu.brand_string`, `hw.memsize`) — pending on its own `fix/B27-…` branch.
+(empty)
 
 ## E. Not bugs (by design / out of scope)
 

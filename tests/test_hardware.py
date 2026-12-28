@@ -91,3 +91,149 @@ def test_cgroup_max_falls_back_to_host(tmp_path, monkeypatch):
         hw.detect_cpu_cores.cache_clear()
 
 
+# ─── B27: platform-aware CPU model / RAM probes ────────────────────────────
+
+def test_detect_cpu_model_linux_proc(monkeypatch):
+    """Linux CPU model comes from /proc/cpuinfo (unchanged path, B27)."""
+    import io
+
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")
+
+    def fake_open(path, *a, **k):
+        """Fake open: only /proc/cpuinfo exists, carrying a model-name line."""
+        if str(path) == "/proc/cpuinfo":
+            return io.StringIO(
+                "processor\t: 0\nmodel name\t: AMD Ryzen 9 5950X 12-Core Processor\n"
+            )
+        raise FileNotFoundError(path)
+
+    monkeypatch.setattr("builtins.open", fake_open)
+    hw.detect_cpu_model.cache_clear()
+    try:
+        assert hw.detect_cpu_model() == "AMD Ryzen 9 5950X 12-Core Processor"
+    finally:
+        hw.detect_cpu_model.cache_clear()
+
+
+def test_detect_cpu_model_macos_sysctl(monkeypatch):
+    """macOS CPU model comes from sysctl machdep.cpu.brand_string (B27)."""
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "macos")
+    monkeypatch.setattr(
+        "pdfs_to_epub.hardware.subprocess.check_output",
+        lambda *a, **k: "Apple M1 Pro\n",
+    )
+    hw.detect_cpu_model.cache_clear()
+    try:
+        assert hw.detect_cpu_model() == "Apple M1 Pro"
+    finally:
+        hw.detect_cpu_model.cache_clear()
+
+
+def test_detect_cpu_model_probe_failure_returns_unknown(monkeypatch):
+    """A failing sysctl probe degrades to "unknown", never raises (B27)."""
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "macos")
+
+    def _boom(*a, **k):
+        """Test helper: _boom — simulate sysctl missing/failing."""
+        raise OSError("no sysctl")
+
+    monkeypatch.setattr("pdfs_to_epub.hardware.subprocess.check_output", _boom)
+    hw.detect_cpu_model.cache_clear()
+    try:
+        assert hw.detect_cpu_model() == "unknown"
+    finally:
+        hw.detect_cpu_model.cache_clear()
+
+
+def test_detect_ram_mb_linux_meminfo(monkeypatch, tmp_path):
+    """Linux RAM falls back to /proc/meminfo when the cgroup has no limit (B27)."""
+    import io
+
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setenv("PDFS_TO_EPUB_CGROUP_ROOT", str(tmp_path))  # empty root → no cgroup limit
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")
+
+    def fake_open(path, *a, **k):
+        """Fake open: a v2-only cgroup line plus a /proc/meminfo MemTotal in kB."""
+        p = str(path)
+        if p == "/proc/self/cgroup":
+            return io.StringIO("0::/\n")  # v2 line; tmp_path holds no cpu.max/memory.max
+        if p == "/proc/meminfo":
+            return io.StringIO("MemTotal:       16384000 kB\n")
+        raise FileNotFoundError(p)
+
+    monkeypatch.setattr("builtins.open", fake_open)
+    hw.detect_ram_mb.cache_clear()
+    try:
+        assert hw.detect_ram_mb() == 16000  # kB → MB
+    finally:
+        hw.detect_ram_mb.cache_clear()
+
+
+def test_detect_ram_mb_cgroup_wins_over_host_probe(monkeypatch, tmp_path):
+    """A cgroup memory limit wins over the host probe on any platform (B27 order)."""
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setenv("PDFS_TO_EPUB_CGROUP_ROOT", str(tmp_path))
+    monkeypatch.setattr(hw, "_cgroup_self_path", lambda: "/scope")
+    sub = tmp_path / "scope"
+    sub.mkdir()
+    (sub / "memory.max").write_text("2147483648\n")  # 2048 MB limit
+    # If the host probe ran (order regression), _sysctl would raise below and
+    # the result would drop to 0; with the cgroup limit winning it never runs.
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "macos")
+
+    def _boom(*a, **k):
+        """Test helper: _boom — host probe must not be reached."""
+        raise AssertionError("sysctl probe should not run when cgroup has a limit")
+
+    monkeypatch.setattr("pdfs_to_epub.hardware.subprocess.check_output", _boom)
+    hw.detect_ram_mb.cache_clear()
+    try:
+        assert hw.detect_ram_mb() == 2048
+    finally:
+        hw.detect_ram_mb.cache_clear()
+
+
+def test_detect_ram_mb_macos_sysctl(monkeypatch):
+    """macOS RAM comes from sysctl hw.memsize, bytes → MB (B27)."""
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "macos")
+    # 32 GiB expressed in bytes → 32768 MB, matching the /proc/meminfo unit
+    monkeypatch.setattr(
+        "pdfs_to_epub.hardware.subprocess.check_output",
+        lambda *a, **k: "34359738368\n",
+    )
+    hw.detect_ram_mb.cache_clear()
+    try:
+        assert hw.detect_ram_mb() == 32768
+    finally:
+        hw.detect_ram_mb.cache_clear()
+
+
+def test_detect_ram_mb_macos_probe_failure_returns_zero(monkeypatch):
+    """A failing sysctl probe degrades to 0, never raises (B27)."""
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "macos")
+
+    def _boom(*a, **k):
+        """Test helper: _boom — simulate sysctl missing/failing."""
+        raise OSError("no sysctl")
+
+    monkeypatch.setattr("pdfs_to_epub.hardware.subprocess.check_output", _boom)
+    hw.detect_ram_mb.cache_clear()
+    try:
+        assert hw.detect_ram_mb() == 0
+    finally:
+        hw.detect_ram_mb.cache_clear()
+
+

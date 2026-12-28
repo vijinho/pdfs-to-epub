@@ -224,22 +224,19 @@ def test_total_memory_mib_linux_delegates(monkeypatch):
     assert total_memory_mib() == 65536
 
 
-def test_total_memory_mib_macos_sysctl(monkeypatch):
-    """Tests total memory mib macos sysctl."""
+def test_total_memory_mib_macos_delegates(monkeypatch):
+    """Tests total memory mib macos delegates to hardware (B27: sysctl hw.memsize)."""
     monkeypatch.setattr(sys, "platform", "darwin")
-    # sysctl probe returns raw bytes; shim must convert to MiB (17179869184 B = 16384 MiB)
-    monkeypatch.setattr("pdfs_to_epub.platform.subprocess.check_output",
-                        lambda *a, **k: "17179869184\n")
+    import pdfs_to_epub.hardware as hw
+    monkeypatch.setattr(hw, "detect_ram_mb", lambda: 16384)  # stub the sysctl probe
     assert total_memory_mib() == 16384
 
 
 def test_total_memory_mib_macos_probe_failure_returns_zero(monkeypatch):
     """Tests total memory mib macos probe failure returns zero."""
     monkeypatch.setattr(sys, "platform", "darwin")
-    def _boom(*a, **k):
-        """Test helper: _boom — simulate sysctl failing."""
-        raise OSError("no sysctl")
-    monkeypatch.setattr("pdfs_to_epub.platform.subprocess.check_output", _boom)
+    import pdfs_to_epub.hardware as hw
+    monkeypatch.setattr(hw, "detect_ram_mb", lambda: 0)  # probe failed → 0
     assert total_memory_mib() == 0  # degrade to 0 on failure
 
 

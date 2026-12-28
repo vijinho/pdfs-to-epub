@@ -168,24 +168,13 @@ def gpu_mib() -> int:
 def total_memory_mib() -> int:
     """Total system memory in MB.
 
-    Linux: delegates to hardware.detect_ram_mb.
-    macOS: sysctl hw.memsize (bytes → MiB).
-    Windows/FreeBSD/unknown raise UnsupportedPlatformError.
+    Linux and macOS: delegate to hardware.detect_ram_mb (Linux: cgroup limit
+    then /proc/meminfo; macOS: sysctl hw.memsize — B27). Any probe failure
+    degrades to 0. Windows/FreeBSD/unknown raise UnsupportedPlatformError.
     """
-    plat = _backend_for("total_memory_mib")
-    if plat == "linux":
-        from .hardware import detect_ram_mb
-        return detect_ram_mb()
-    # macOS: hw.memsize is in bytes; integer-divide to MiB. Any failure
-    # (missing sysctl, bad output) degrades to 0 rather than raising.
-    try:
-        out = subprocess.check_output(
-            ["sysctl", "-n", "hw.memsize"], text=True, stderr=subprocess.DEVNULL
-        ).strip()
-        return int(out) // (1024 * 1024)
-    except Exception:
-        logger.debug("macOS memory probe failed", exc_info=True)
-        return 0
+    _backend_for("total_memory_mib")  # gate unsupported platforms first
+    from .hardware import detect_ram_mb  # single sysctl//proc probe home
+    return detect_ram_mb()
 
 
 # ─── Launchers ────────────────────────────────────────────────────────────

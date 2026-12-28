@@ -138,7 +138,7 @@ Semantic Versioning (`vMAJOR.MINOR.PATCH`); releases tagged on `main`; changes t
 
 ### Hardware auto-detection
 
-Detected via: CPU cores and RAM (cgroup v2 `cpu.max` / `memory.max` or v1 `cpu.cfs_quota_us` / `memory.limit_in_bytes` when the process is inside a constrained cgroup, falling back to host core count and `/proc/meminfo`), GPU memory (NVIDIA/AMD monitoring tools).
+Detected via: CPU cores and RAM (Linux: cgroup v2 `cpu.max` / `memory.max` or v1 `cpu.cfs_quota_us` / `memory.limit_in_bytes` when the process is inside a constrained cgroup, falling back to host core count and `/proc/meminfo`; macOS: `sysctl hw.memsize`; CPU model: `/proc/cpuinfo` on Linux, `sysctl machdep.cpu.brand_string` on macOS — B27), GPU memory (NVIDIA/AMD monitoring tools).
 
 **Auto-detected defaults** (only when not set by the CLI/env var):
 
@@ -232,8 +232,9 @@ All OS-specific behavior routes through `pdfs_to_epub/platform.py` (D1):
 - `locate_tool(name)` — PATH lookup (Linux/macOS; Windows/FreeBSD raise
   `UnsupportedPlatformError`).
 - `gpu_mib()` / `total_memory_mib()` — Linux delegates to `hardware.py`
-  probes (nvidia-smi/rocm-smi/amdsmi, /proc); macOS uses nvidia-smi /
-  system_profiler / sysctl. Windows/FreeBSD stubs raise.
+  probes (nvidia-smi/rocm-smi/amdsmi, /proc); `total_memory_mib()` delegates on
+  macOS too (`hardware.detect_ram_mb` → `sysctl hw.memsize`, B27); `gpu_mib()`
+  macOS uses nvidia-smi / system_profiler. Windows/FreeBSD stubs raise.
 - `launcher_name()` / `launcher_command()` — per-platform `launch-gui`
   invocation (`.sh` Linux/FreeBSD, `.command` macOS, `.bat` Windows).
 
