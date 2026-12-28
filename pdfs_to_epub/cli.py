@@ -542,10 +542,17 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.check:
-        from .verify import probe_missing
+        from .verify import conda_env_state, probe_missing
         missing = probe_missing()
         for m in missing:
             print(f"[{m['kind'].upper()}] {m['key']} — missing")
+        # A launcher-resolved env is "available", not "active": the shims exec the
+        # env python directly, so CONDA_DEFAULT_ENV is unset even on a healthy
+        # machine. Say so explicitly instead of leaving it silent or reading as
+        # "missing" (roadmap 24). Informational only — it never changes the exit
+        # code, which is driven solely by the missing tools above.
+        if conda_env_state() == "available":
+            print("[INFO] conda_env — available (not active)")
         if not missing:
             print("Environment OK — all tools present.")
             return 0

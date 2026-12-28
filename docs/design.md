@@ -267,6 +267,8 @@ The **CLI** activates in a subprocess and prepends the env's `bin` to PATH (cond
 
 `llama-server` is classified optional (the environment check passes without it), but the surya backend needs it at run time — OCR fails without it. The report also includes the hardware summary (cores/RAM/GPU/VRAM, best-effort).
 
+The `--check` conda-env probe (`verify.probe_missing`) classifies the env by availability, not just activity: the launchers exec the env python directly (no `conda activate`), so `CONDA_DEFAULT_ENV` is unset even on a healthy machine — the env is then reported `[INFO] conda_env — available (not active)` instead of `missing` (roadmap 24). `--setup` and `--verify` are unaffected.
+
 ### Source and output resolution
 
 | Source type | Behavior |

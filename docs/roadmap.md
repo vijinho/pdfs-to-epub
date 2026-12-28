@@ -1,6 +1,6 @@
 # ROADMAP — possible future improvements
 
-Last reviewed: 2026-12-28 — item 23 shipped (CLI-args→GUI settings bridge — removed; history in CHANGELOG); items 22, 24 open (AppImage distribution — exploration needed, not a confirmed shoe-in; probe_missing env-availability detection — found during roadmap-21 verification)
+Last reviewed: 2026-12-28 — item 24 shipped (probe_missing env-availability detection — removed; history in CHANGELOG); item 22 open (AppImage distribution — exploration needed, not a confirmed shoe-in)
 
 Work items with no confirmed defect — improvements and optimizations, ordered roughly by impact. None are committed or promised; suggestions to evaluate.
 
@@ -72,5 +72,4 @@ Permanent design decisions — kept for context, not work items.
 ## B. Improvements
 
 - [ ] 22. (8/10) AppImage distribution — exploration needed, not a confirmed shoe-in — ship a self-contained AppImage so the project runs without a repo checkout or conda setup. GUI-first target (the Dockerfile precedent: CLI in a container, GUI on the host — an AppImage would cover the GUI surface; the unified `--gui` launcher from item 21 would give the bundle a stable entry point). Open questions for the exploration pass: bundle the surya + GPU stack vs resolve it from the host (the Dockerfile chose host GPU passthrough — bundling torch/surya is large); GUI-only vs CLI-in-bundle; packaging tooling (`linuxdeploy` vs `appimage-builder`); size budget; read-only-mount behaviour (launchers must stay SCRIPT_DIR-relative — item 21's tests pin cwd-independence). Difficulty tag is a placeholder (8/10 — GPU/conda stack territory); re-estimate when the exploration starts. Decision line recorded when the item's cycle begins.
-- [ ] 24. (3/10) probe_missing() detects env availability, not just activity — CLI `--check` reports "[OPTIONAL] conda_env — missing" + exit 1 on a healthy machine probed via a launcher: `verify.probe_missing()` reads `CONDA_DEFAULT_ENV`, but the shims exec the env python directly (no `conda activate`), so the variable is never set even though the env resolves fine (found 2026-12-28 during roadmap-21 verification; both `--check` paths report identically — pre-existing, not a regression). Motivation: the report misrepresents launcher-resolved envs — "missing" reads as broken when nothing is. Direction: detect env availability via the same conda-base scan the launchers use (`envs/<env>/bin/python3` present), keep `CONDA_DEFAULT_ENV` as the activity signal, and distinguish "available" from "active" in the report; pin with hermetic tests (fake HOME with/without the env). Decision line recorded when the item's cycle begins.
 

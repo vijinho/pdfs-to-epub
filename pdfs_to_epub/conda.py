@@ -89,6 +89,28 @@ def find_env_bin(env: str = CONDA_ENV) -> Path | None:
     return None
 
 
+def find_env_python(env: str = CONDA_ENV) -> Path | None:
+    """Locate the env's python3 — an availability probe for `envs/<env>/bin/python3`.
+
+    Uses the same conda-base scan as the launchers (home layouts first, then
+    `conda info --base`), so a launcher-resolved env — which the shims exec
+    directly and therefore never sets CONDA_DEFAULT_ENV — is detected as
+    available rather than missing. Distinct from find_env_bin, which probes for
+    the surya_ocr binary. Returns the python3 path, or None when the env does
+    not resolve.
+    """
+    for base in _home_bases():
+        candidate = base / "envs" / env / "bin" / "python3"
+        if candidate.exists():
+            return candidate
+    conda_base = _conda_base()
+    if conda_base is not None:
+        candidate = conda_base / "envs" / env / "bin" / "python3"
+        if candidate.exists():
+            return candidate
+    return None
+
+
 def activate_conda_env(env: str = CONDA_ENV) -> bool:
     """Activate the conda env by prepending its bin dir to PATH.
 

@@ -264,3 +264,110 @@ def test_probe_missing_skips_gpu(fake_probes, monkeypatch):
     monkeypatch.setattr("pdfs_to_epub.hardware.detect_gpu_vendor_and_name", _boom, raising=False)
     missing = probe_missing()
     assert all(m["key"] != "gpu" for m in missing)
+
+
+# ─── roadmap 24: conda_env availability (active / available / missing) ───────
+
+def _fake_home(tmp_path, with_env):
+    """Fake HOME with (or without) the pdfs-to-epub conda env's python3.
+
+    The env layout mirrors the launchers' home scan (`miniconda3/envs/<env>/bin`);
+    an empty python3 file is enough — only its presence is probed.
+    """
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    if with_env:
+        env_bin = home / "miniconda3" / "envs" / "pdfs-to-epub" / "bin"
+        env_bin.mkdir(parents=True)
+        (env_bin / "python3").write_text("")
+    return home
+
+
+def test_find_env_python_locates_env_python(tmp_path, monkeypatch):
+    """find_env_python resolves envs/<env>/bin/python3 from a home-layout conda."""
+    import pdfs_to_epub.conda as conda
+    home = _fake_home(tmp_path, with_env=True)
+    monkeypatch.setenv("HOME", str(home))
+    assert conda.find_env_python("pdfs-to-epub") == home / "miniconda3" / "envs" / "pdfs-to-epub" / "bin" / "python3"
+
+
+def test_find_env_python_absent(tmp_path, monkeypatch):
+    """find_env_python returns None when the env does not resolve."""
+    import pdfs_to_epub.conda as conda
+    home = _fake_home(tmp_path, with_env=False)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(conda.shutil, "which", lambda name: None)  # no conda on PATH
+    assert conda.find_env_python("pdfs-to-epub") is None
+
+
+def test_conda_env_state_active(monkeypatch):
+    """conda_env_state: active when CONDA_DEFAULT_ENV names an active env."""
+    from pdfs_to_epub.verify import conda_env_state
+    monkeypatch.setenv("CONDA_DEFAULT_ENV", "pdfs-to-epub")
+    assert conda_env_state() == "active"
+
+
+def test_conda_env_state_available(tmp_path, monkeypatch):
+    """conda_env_state: available when the env resolves but CONDA_DEFAULT_ENV is unset (the launcher case)."""
+    from pdfs_to_epub.verify import conda_env_state
+    monkeypatch.delenv("CONDA_DEFAULT_ENV", raising=False)
+    monkeypatch.setenv("HOME", str(_fake_home(tmp_path, with_env=True)))
+    assert conda_env_state() == "available"
+
+
+def test_conda_env_state_missing(tmp_path, monkeypatch):
+    """conda_env_state: missing when the env is neither active nor resolvable."""
+    import pdfs_to_epub.conda as conda
+    from pdfs_to_epub.verify import conda_env_state
+    monkeypatch.delenv("CONDA_DEFAULT_ENV", raising=False)
+    monkeypatch.setenv("HOME", str(_fake_home(tmp_path, with_env=False)))
+    monkeypatch.setattr(conda.shutil, "which", lambda name: None)
+    assert conda_env_state() == "missing"
+
+
+def test_probe_missing_launcher_resolved_env_not_missing(fake_probes, monkeypatch, tmp_path):
+    """probe_missing: a launcher-resolved env (available, not active) is not 'missing'.
+
+    The shims exec the env python directly, so CONDA_DEFAULT_ENV is unset even on
+    a healthy machine — the env must read as available, keeping --check green.
+    """
+    from pdfs_to_epub.verify import probe_missing
+    monkeypatch.delenv("CONDA_DEFAULT_ENV", raising=False)
+    monkeypatch.setenv("HOME", str(_fake_home(tmp_path, with_env=True)))
+    assert probe_missing() == []
+
+
+def test_probe_missing_reports_truly_missing_env(fake_probes, monkeypatch, tmp_path):
+    """probe_missing: a truly absent env is reported missing (optional)."""
+    import pdfs_to_epub.conda as conda
+    from pdfs_to_epub.verify import probe_missing
+    monkeypatch.delenv("CONDA_DEFAULT_ENV", raising=False)
+    monkeypatch.setenv("HOME", str(_fake_home(tmp_path, with_env=False)))
+    monkeypatch.setattr(conda.shutil, "which", lambda name: None)
+    missing = probe_missing()
+    assert any(m["key"] == "conda_env" and m["kind"] == "optional" for m in missing)
+
+
+def test_check_reports_available_env_not_missing(tmp_path, monkeypatch, capsys, fake_probes):
+    """--check: an available-but-not-active env gets an INFO note and exits 0."""
+    from pdfs_to_epub.cli import main
+    monkeypatch.delenv("CONDA_DEFAULT_ENV", raising=False)
+    monkeypatch.setenv("HOME", str(_fake_home(tmp_path, with_env=True)))
+    rc = main(["--check"])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "[INFO] conda_env — available (not active)" in out
+    assert "conda_env — missing" not in out
+
+
+def test_check_reports_missing_env(tmp_path, monkeypatch, capsys, fake_probes):
+    """--check: a truly absent env is reported missing and exits 1."""
+    import pdfs_to_epub.conda as conda
+    from pdfs_to_epub.cli import main
+    monkeypatch.delenv("CONDA_DEFAULT_ENV", raising=False)
+    monkeypatch.setenv("HOME", str(_fake_home(tmp_path, with_env=False)))
+    monkeypatch.setattr(conda.shutil, "which", lambda name: None)
+    rc = main(["--check"])
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "[OPTIONAL] conda_env — missing" in out

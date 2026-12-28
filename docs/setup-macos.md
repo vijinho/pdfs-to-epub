@@ -28,9 +28,10 @@ only the deltas and traps that are macOS-specific.
   `launch-gui.sh --check` skips a broken `.venv` rather than probing it.
 - **`.venv`/`macOS` launcher:** use `./launch-gui.command` (execs `launch-gui.sh`).
 - **Fresh-checkout verified (2026-12-27):** clone at `~/src/pdfs-to-epub`,
-  `./launch-gui.sh --check` passes (only optional missing: legacy `conda_env` name +
-  `epubcheck`), real CLI conversion of an ONKYO sample completed (EPUB saved), and
-  the user confirmed the GUI launches and works.
+  `./launch-gui.sh --check` passes, real CLI conversion of an ONKYO sample completed
+  (EPUB saved), and the user confirmed the GUI launches and works. `conda_env` now
+  reads as available (not active) rather than missing (roadmap 24); `epubcheck` is
+  present via brew on both verified Macs.
 - **CLI output argument is an output directory, not a file path.** `cli <pdf> <out>`
   organizes into `<out>/<doc-name>/<doc-name>.epub` + `.md`. Passing a `.epub` file
   path still creates a directory of that name. Confirmed identical on both Macs.
@@ -67,7 +68,9 @@ only the deltas and traps that are macOS-specific.
 ## Steps
 
 1. `git pull` (or clone) in `~/src/pdfs-to-epub`.
-2. `./launch-gui.sh --check` → expect only the two optional missing items.
+2. `./launch-gui.sh --check` → `conda_env` reads as available (not active), not
+   missing (roadmap 24); any further missing item is optional (e.g. `epubcheck` on a
+   checkout without it).
 3. GUI: `./launch-gui.command` (or `./launch-gui.sh`).
 4. Headless:
 

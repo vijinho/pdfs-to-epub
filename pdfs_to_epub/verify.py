@@ -147,12 +147,37 @@ def _extract_version(tool: dict) -> str | None:
     return None
 
 
+def conda_env_state(live: dict | None = None) -> str:
+    """Classify the conda env as "active" | "available" | "missing" (roadmap 24).
+
+    active    — CONDA_DEFAULT_ENV names an active env (set by `conda activate`).
+    available — not active, but the env's python3 resolves via the launchers'
+                conda-base scan. The shims exec the env python directly, so a
+                healthy launcher-resolved env lands here and is never "active".
+    missing   — neither: the env does not resolve at all.
+
+    `live` may carry a pre-probed snapshot (its "conda_env" value is the
+    CONDA_DEFAULT_ENV read); when omitted, only that variable is consulted, so
+    no full re-probe is needed.
+    """
+    if live is None:
+        live = {"conda_env": os.environ.get("CONDA_DEFAULT_ENV")}
+    if live.get("conda_env"):
+        return "active"
+    from .conda import find_env_python
+    return "available" if find_env_python() is not None else "missing"
+
+
 def probe_missing(live: dict | None = None) -> list[dict]:
     """Report tools that are missing or unavailable (never writes anything).
 
     Required tools first, then optional. A tool counts as missing when its
     version/path is absent — python/surya/pypdfium2/pandoc (required) plus
-    conda_env/epubcheck (optional). GPU is best-effort-probed and skipped.
+    epubcheck (optional). conda_env is availability-aware: it counts as missing
+    only when the env is neither active (CONDA_DEFAULT_ENV) nor available via
+    the launchers' conda-base scan — the shims exec the env python directly, so
+    a healthy launcher-resolved env must not read as "missing". GPU is
+    best-effort-probed and skipped.
     """
     live = live or probe_environment()
     missing: list[dict] = []
@@ -163,6 +188,11 @@ def probe_missing(live: dict | None = None) -> list[dict]:
     for key in OPTIONAL_KEYS:
         if key == "gpu":
             continue  # GPU probe is best-effort — never a hard failure
+        if key == "conda_env":
+            # Availability-aware (roadmap 24): active or available => not missing.
+            if conda_env_state(live) == "missing":
+                missing.append({"key": key, "kind": "optional"})
+            continue
         tool = _get_tool(live, key)
         if not _extract_version(tool) and not tool.get("path"):
             missing.append({"key": key, "kind": "optional"})
