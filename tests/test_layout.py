@@ -438,3 +438,21 @@ def test_cache_hit_returns_requested_pages_only(tmp_path):
     layout.annotate_pages(pdf, [1, 2], cache_dir=tmp_path, layout_fn=fake_fn)
     got = layout.annotate_pages(pdf, [2], cache_dir=tmp_path, layout_fn=fake_fn)
     assert set(got.keys()) == {2}
+
+
+def test_skipped_image_blocks_still_embed():
+    """B40 (B37 regression): surya marks image blocks "skipped" by design
+    (skipped as OCR targets, not dropped — the base path embeds them). The
+    layout pass must embed them with their images-map indices intact.
+
+    Discriminating: a skipped image followed by a normal image — the regression
+    drops the skipped block AND shifts the normal block's index (it would embed
+    the first image on the second block), so both embeds are asserted.
+    """
+    page = _page(("Picture", "", [10, 200, 300, 400]),
+                 ("Picture", "", [10, 100, 300, 200]))
+    page["blocks"][0]["skipped"] = True
+    text, _ = layout.render_page(
+        page, images={(1, 0): "images/first.png", (1, 1): "images/second.png"})
+    assert "![page 1 image](images/first.png)" in text
+    assert "![page 1 image](images/second.png)" in text

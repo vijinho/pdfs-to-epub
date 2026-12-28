@@ -96,9 +96,25 @@ def render_page(page: dict, images: dict | None = None,
     for idx, b in enumerate(blocks):
         label = (b.get("label") or "").lower()
 
-        # Base parity first (B37): skipped/errored blocks never appear —
-        # role or not. The guard precedes the role branches so a role can
-        # never resurrect an excluded block.
+        # Image blocks first, exactly as the base path handles them (B40):
+        # surya marks image blocks "skipped" by design (skipped as OCR
+        # targets, not dropped) — so the skipped guard must not catch them;
+        # errored blocks never render, and the images-map index stays
+        # aligned. A role never applies here (B36: refine_roles skips image
+        # labels), so no role branch precedes the embed.
+        if label in _IMAGE_LABELS:
+            if b.get("error"):
+                continue
+            img_idx += 1
+            if images is None:
+                continue
+            rel = images.get((pno, img_idx))
+            if rel:
+                out_parts.append(f"![page {pno} image]({rel})")
+            continue
+
+        # Non-image blocks: skipped/errored never appear (B37) — the guard
+        # precedes the role branches so a role can't resurrect them.
         if b.get("skipped") or b.get("error"):
             continue
 
@@ -127,17 +143,6 @@ def render_page(page: dict, images: dict | None = None,
 
         if role == "formula":
             stats["formula"] += 1  # text kept via the base rendering below
-
-        if label in _IMAGE_LABELS:
-            # Base rules: blocks without a rendered image are dropped silently
-            # (errored blocks never reach here — the top guard excluded them).
-            img_idx += 1
-            if images is None:
-                continue
-            rel = images.get((pno, img_idx))
-            if rel:
-                out_parts.append(f"![page {pno} image]({rel})")
-            continue
 
         html = (b.get("html") or "").strip()
         if not html:
