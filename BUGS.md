@@ -52,5 +52,5 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## F. Documentation inconsistencies (docs vs code)
 
-- [ ] B25 (1/10). `docs/design.md` backend paragraph — stale validation claim + incomplete run signature. The paragraph says adding a backend = "one `register_backend` call + a settings-validation entry" (obsolete — `_parse_backend` validates against `available_backends()`, same drift as B18/B20) and lists `run(pdf, output_dir, *, parallel, dpi, cpu_cores, keep_alive, progress_cb)` — missing `page_range` (present in the `OCRBackend` Protocol). Repro: read design.md ~line 166-174 vs `ocr.py` Protocol. Expected vs actual: doc matches the Protocol + registration reality / two stale spots. Decision (2026-12-28): Option 1 — fix both in one pass (validation is automatic; add `page_range` to the signature), consistent with the B18/B20 corrections.
+(empty)
 

@@ -164,13 +164,13 @@ It resolves an `OCRBackend` from the factory in `pdfs_to_epub/ocr.py` and calls
 with a clear error (exit 2).
 
 `ocr.py` exposes the interface (`is_available()`, `run(pdf, output_dir, *,
-parallel, dpi, cpu_cores, keep_alive, progress_cb)`),
+parallel, dpi, cpu_cores, keep_alive, progress_cb, page_range)`),
 a registry (`register_backend` / `get_backend` / `available_backends`), and the
 named factory. Built-in backend: `surya` (`surya_worker.py`, `SuryaBackend`) — owns
 the `SURYA_INFERENCE_*`/`IMAGE_DPI_HIGHRES` env vars (values are parsed with `int()` guarded — an unparsable value warns and falls back to auto instead of crashing), the `surya_ocr` command, results.json parsing, Markdown generation, the `<out>/<stem>/<stem>.md` layout, a bounded timeout (on expiry the process group is killed via `killpg` and stdout is drained before `wait`), and the
 `surya` conda-env lookup. Adding a new engine = one new backend class +
-one `register_backend` call + a settings-validation entry — pipeline/CLI/GUI
-code stays unchanged.
+one `register_backend` call — settings validation is automatic (`_parse_backend`
+checks `available_backends()`), so pipeline/CLI/GUI code stays unchanged.
 
 ### Platform dispatch
 
