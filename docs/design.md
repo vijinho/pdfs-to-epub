@@ -45,7 +45,7 @@ Start
   → requirements check (yes/no per dependency)
   → resolve source + output folder
   → for each PDF, in sorted order:
-      if Markdown exists: skip OCR (CLI still rebuilds the EPUB; GUI skips entirely)
+      if non-empty Markdown exists: skip OCR (CLI still rebuilds the EPUB; GUI skips entirely)
       else: OCR → Markdown → inject metadata → build EPUB
   → print summary
 ```
@@ -86,7 +86,7 @@ If you are rebuilding this project in another language, the contract is:
 **Pipeline contract (per PDF):**
 1. Scan source folder recursively for `*.pdf` (case-insensitive, sorted, skip symlinked directories).
 2. For each PDF: compute `base` (filename stem), `rel` (source-relative parent subfolder), `md_file = <output>/<rel>/<base>/<base>.md`, `epub_file` = next to source PDF (default) or `<output>/<rel>/<base>/<base>.epub` (explicit output folder). Full examples: [Output layout](#output-layout).
-3. If Markdown already exists: skip OCR. CLI still builds the EPUB in the background; the GUI skips the file entirely.
+3. If non-empty Markdown already exists: skip OCR. CLI still builds the EPUB in the background; the GUI skips the file entirely.
 4. Otherwise run the OCR backend (external tool) → Markdown appears in output folder.
 5. If Markdown appeared: inject metadata (YAML front matter) and launch a background EPUB job (pandoc).
 6. Record status in `.progress.json` (`pending` / `done` / `failed` + reasons map + `timestamps` section: `created_at` on first pending, `finished_at` on done/failed, cleared on re-pending). Stale-but-done detection: a `done` status without `finished_at` is treated as untracked (no `stat` calls needed).
@@ -292,9 +292,9 @@ compute epub_file = <folder of the PDF> / base.epub
 
 # CLI / GUI layouts are identical — see [Output layout](#output-layout)
 
-if Markdown file exists and EPUB missing/failed:
+if non-empty Markdown file exists and EPUB missing/failed:
   # OCR skipped — re-run just the EPUB stage (CLI and GUI)
-elif Markdown file exists:
+elif non-empty Markdown file exists:
   skip count += 1
 else:
   run OCR (surya_ocr) on the PDF — per-page born-digital decision first
@@ -415,7 +415,7 @@ for each PDF (sorted, recursive):
       retry (fall back to existence check if untracked)
   else:
     run OCR (surya_ocr) into the output folder
-    if Markdown file exists:
+    if non-empty Markdown file exists:
       converted count += 1
       set status "done" in .progress.json
       inject PDF metadata
@@ -512,7 +512,7 @@ for each PDF (indexed):
   emit file_started(filename, index+1)
   compute md_file / epub_file per the shared layout (see Output layout)
 
-  if Markdown file exists:
+  if non-empty Markdown file exists:
     skipped count += 1   # the GUI skips entirely — no EPUB rebuild (the CLI rebuilds)
   else:
     t0 = current time
@@ -566,7 +566,7 @@ emit finished(converted, skipped, failed)
 - Key = absolute PDF path. The file is loaded at the start of a run and updated after each PDF.
 - All writes are single load-modify-save under an exclusive `flock` on `.progress.lock`, committed as a tmp-file + atomic rename (see Implementation notes) — no partial or torn `.progress.json` on crash, no lost middle updates across concurrent CLI/GUI writers.
 - The GUI pre-populates its Failed listing from the `failures` map at the start of each run, so stale failures from previous runs are visible (and re-queueable) immediately.
-- Resume logic (GUI and CLI): PDFs marked `done` are skipped entirely; PDFs marked `failed` or `pending` are retried; PDFs with no status fall back to the Markdown-existence check — if the Markdown exists, the PDF is treated as done and marked `done`.
+- Resume logic (GUI and CLI): PDFs marked `done` are skipped entirely; PDFs marked `failed` or `pending` are retried; PDFs with no status fall back to the Markdown check — non-empty Markdown means the PDF is treated as done and marked `done` (a zero-byte Markdown from a crash mid-write is re-OCRed, never skipped).
 - GUI: status is set to `done` after the EPUB jobs are waited for — rc-aware (`done` only when the job exits 0; a failed EPUB build marks `failed` with reason "EPUB build failed"). CLI: status is set to `done` after OCR + metadata (EPUB job launched in background) — EPUB failure is not tracked by the progress file.
 - The progress file is per output folder, not per run — a fresh run in the same output folder resumes from the same file.
 

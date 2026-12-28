@@ -45,7 +45,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## D. Low
 
-- [ ] B31 (2/10). "already converted" md-existence rule inconsistent — `pipeline.process_pdf` treats any existing md (incl. zero-byte) as converted, while the CLI's "Already converted" count and `progress.resolve_resume`/`reconcile_progress` require non-empty (`md_exists_nonempty`); `pipeline.run_pipeline`'s skip-count and unconverted filter also use `.exists()`. Repro: a zero-byte `<stem>/<stem>.md` (crash mid-write) — the resume path treats it as untracked, but `process_pdf` returns "skipped", so the CLI launches an EPUB-REBUILD from the empty markdown instead of re-OCRing. Expected vs actual: one rule everywhere — non-empty md = converted (the documented resume semantics in docs/design.md). Decision (2026-12-28): use `md_exists_nonempty` in `process_pdf` and in `run_pipeline`'s two checks; a zero-byte md now re-runs OCR instead of skip/rebuild.
+(empty)
 
 ## E. Not bugs (by design / out of scope)
 

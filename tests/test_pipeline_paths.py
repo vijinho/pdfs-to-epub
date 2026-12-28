@@ -7,7 +7,7 @@ from pathlib import Path
 
 from helpers import touch_pdf as _touch
 
-from pdfs_to_epub.pipeline import epub_path_for, find_pdfs, md_path_for, process_pdf
+from pdfs_to_epub.pipeline import cli_main, epub_path_for, find_pdfs, md_path_for, process_pdf
 
 
 def test_find_pdfs_recursive_sorted(tmp_path):
@@ -82,3 +82,30 @@ def test_process_pdf_already_converted_skips(tmp_path):
     result = process_pdf(pdf, tmp_path, out, 1, 96, 4, False)
     assert result["status"] == "skipped"
     assert result["already_converted"] is True
+
+
+def test_cli_main_list_counts_nonempty_md_only(tmp_path, capsys):
+    """B31: --list already_converted uses the non-empty rule.
+
+    cli_main (python -m pdfs_to_epub.pipeline) counted any existing md;
+    it now uses md_exists_nonempty — matching the CLI --list count in
+    cli.py. A zero-byte md is not "already converted".
+    """
+    import json
+
+    src = tmp_path / "src"
+    src.mkdir()
+    _touch(src / "a.pdf")
+    _touch(src / "b.pdf")
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "a" / "a.md").parent.mkdir(parents=True)
+    (out / "a" / "a.md").write_text("")  # zero-byte → not converted
+    (out / "b" / "b.md").parent.mkdir(parents=True)
+    (out / "b" / "b.md").write_text("done")  # non-empty → converted
+
+    rc = cli_main(["--list", "--source", str(src), "--output", str(out)])
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["total"] == 2
+    assert payload["already_converted"] == 1

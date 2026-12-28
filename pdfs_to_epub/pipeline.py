@@ -50,7 +50,7 @@ from .paths import (
     common_ancestor,  # noqa: F401  # re-exported: GUI imports pipeline.common_ancestor
     epub_path_for,
     find_pdfs,
-    md_exists_nonempty,  # noqa: F401  # re-exported: cli imports pipeline.md_exists_nonempty
+    md_exists_nonempty,  # re-exported: cli imports pipeline.md_exists_nonempty
     md_path_for,
 )
 from .validation import add_ocr_args, check_cpu_cores, check_dpi, check_parallel
@@ -123,10 +123,12 @@ def run_pipeline(
 
     logger.info("Found %d PDFs in %s", len(pdf_files), source_dir)
 
-    # Pre-scan: count already-converted PDFs (those with a matching .md file)
+    # Pre-scan: count already-converted PDFs. B31: non-empty Markdown is the
+    # rule everywhere (md_exists_nonempty — same owner as resolve_resume and
+    # the CLI count), so a zero-byte md (crash mid-write) is re-OCRed here too.
     skipped = 0
     for pdf in pdf_files:
-        if md_path_for(output_dir, source_dir, pdf, preserve_folders).exists():
+        if md_exists_nonempty(md_path_for(output_dir, source_dir, pdf, preserve_folders)):
             skipped += 1
 
     # Short-circuit: everything is already converted, nothing to do.
@@ -135,7 +137,8 @@ def run_pipeline(
         return {"total": len(pdf_files), "converted": 0, "skipped": len(pdf_files),
                 "failed": 0, "durations": {}, "failures": []}
 
-    unconverted = [p for p in pdf_files if not md_path_for(output_dir, source_dir, p, preserve_folders).exists()]
+    # B31: non-empty rule (md_exists_nonempty) — matches the pre-scan above.
+    unconverted = [p for p in pdf_files if not md_exists_nonempty(md_path_for(output_dir, source_dir, p, preserve_folders))]
     logger.info("Processing %d/%d PDFs", len(unconverted), len(pdf_files))
 
     # Process remaining PDFs
@@ -636,8 +639,10 @@ def process_pdf(
                     page_range=page_range, preserve_folders=preserve_folders,
                     force_ocr=force_ocr)
 
-    # Skip check: a Markdown file already present means this PDF was converted.
-    already_converted = ctx.md_file.exists()
+    # Skip check (B31): non-empty Markdown means this PDF was converted — the
+    # same rule as resolve_resume and the CLI's already-converted count; a
+    # zero-byte md (crash mid-write) re-runs OCR instead of skipping.
+    already_converted = md_exists_nonempty(ctx.md_file)
 
     result = {
         "status": None,
@@ -765,7 +770,9 @@ def cli_main(argv: list[str] | None = None) -> int:
             print(f"Error: {e}", file=sys.stderr)
             return 2
         pdfs = find_pdfs(source)
-        already = sum(1 for p in pdfs if md_path_for(output, source, p).exists())
+        # B31: non-empty rule (md_exists_nonempty) — matches the CLI --list
+        # count in cli.py; a zero-byte md is not "already converted".
+        already = sum(1 for p in pdfs if md_exists_nonempty(md_path_for(output, source, p)))
         emit_json({
             "pdfs": [str(p) for p in pdfs],
             "total": len(pdfs),

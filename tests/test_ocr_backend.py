@@ -104,6 +104,35 @@ def test_process_pdf_dispatches_through_backend(tmp_path):
         _BACKENDS.pop("fake", None)
 
 
+def test_process_pdf_zero_byte_md_reruns_ocr(tmp_path):
+    """B31: a zero-byte Markdown file does not count as converted.
+
+    The skip rule is non-empty Markdown everywhere (md_exists_nonempty —
+    the same owner as resolve_resume and the CLI count); a zero-byte md
+    (crash mid-write) re-runs OCR instead of returning "skipped".
+    """
+    from pdfs_to_epub.pipeline import process_pdf
+
+    register_backend(fake_backend())
+    try:
+        src = tmp_path / "src"
+        src.mkdir()
+        pdf = _touch(src / "doc.pdf")
+        out = tmp_path / "out"
+        out.mkdir()
+        # Crash mid-write: the md file exists but is empty.
+        empty_md = out / "doc" / "doc.md"
+        empty_md.parent.mkdir(parents=True)
+        empty_md.write_text("")
+        result = process_pdf(
+            pdf, src, out, 1, 96, 2, True, False, False, backend="fake",
+        )
+        assert result["already_converted"] is False
+        assert result["status"] == "converted"  # re-OCRed, not skipped
+    finally:
+        _BACKENDS.pop("fake", None)
+
+
 def test_validate_settings_marker_falls_back_to_surya():
     """Legacy "marker" name is not registered; falls back to the default backend."""
     from pdfs_to_epub.settings import validate_settings

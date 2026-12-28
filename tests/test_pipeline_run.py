@@ -64,6 +64,32 @@ def test_all_skipped_returns_early(monkeypatch, layout):
     assert result["failures"] == []
 
 
+def test_zero_byte_md_reruns_ocr(monkeypatch, layout):
+    """B31: a zero-byte Markdown does not count as already converted.
+
+    The pre-scan skip count and the unconverted filter use the non-empty
+    rule (md_exists_nonempty — same owner as resolve_resume); a zero-byte
+    md (crash mid-write) is reprocessed instead of skipped.
+    """
+    src, out, pdfs = layout
+    write_md(out, "a")  # non-empty → skipped
+    empty_md = out / "b" / "b.md"  # zero-byte → reprocessed
+    empty_md.parent.mkdir(parents=True)
+    empty_md.write_text("")
+    calls = []
+
+    def fake_full(pdf, output_dir, parallel, dpi, cores, pipeline_name, **kw):
+        """Test helper: fake_full."""
+        calls.append(pdf.stem)
+        return {"success": True, "md_file": "x", "epub_file": "y"}
+
+    monkeypatch.setattr(pipeline, "run_full_pipeline", fake_full)
+    result = pipeline.run_pipeline(src, out, 1, 96, 1)
+    assert result["skipped"] == 1  # only the non-empty md
+    assert result["converted"] == 2
+    assert sorted(calls) == ["b", "c"]  # the zero-byte md is re-OCRed
+
+
 def test_no_pdfs_returns_empty(monkeypatch, tmp_path):
     """Tests no pdfs returns empty."""
     src = tmp_path / "empty"
