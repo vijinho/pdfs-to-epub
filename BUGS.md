@@ -41,7 +41,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## C. Medium
 
-- [ ] B33 (2/10). `--snapshot` via the shim under-records conda env — `pdfs-to-epub.sh` execs the env python by absolute path (no `conda activate`), so `CONDA_DEFAULT_ENV` is unset and `surya_ocr` is off PATH; `probe_environment` records `conda_env: null` and a null surya path. Repro: `./pdfs-to-epub.sh --snapshot` from a shell without the env activated. Expected vs actual: full lock (as the committed one) vs null conda_env/surya path. Decision (2026-12-28): derive both from `sys.executable` in `probe_environment`.
+(empty)
 
 
 ## D. Low
