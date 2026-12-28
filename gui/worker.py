@@ -137,6 +137,12 @@ class ConversionWorker(QThread):
         # Counters used for the final summary emitted to the UI
         total = len(pdfs)
         converted = skipped = failed = 0
+        # Benchmark bookkeeping (item 26, opt-in `benchmark` setting) —
+        # durations keyed by relative path (the CLI's rel_path convention),
+        # failures mirroring the CLI's failures list; t_start is the wall-time origin.
+        t_start = time.time()
+        durations: dict[str, float] = {}
+        failures: list[dict] = []
 
         if not pdfs:
             # Nothing to do — emit an empty summary so the UI resets cleanly
@@ -206,6 +212,7 @@ class ConversionWorker(QThread):
                     if self._record_epub_state(key, epub_file_early, epub_result, pending_done):
                         converted -= 1
                         failed += 1
+                        failures.append({"pdf": self._rel_key(pdf), "error": "EPUB build failed to launch"})
                         self.file_done.emit(str(pdf), False, time.time() - t0, idx)  # failed: bar→0, ETA out
                         self.failed.emit(str(pdf), "EPUB build failed to launch")
                     elif epub_result == "skipped":
@@ -243,6 +250,10 @@ class ConversionWorker(QThread):
                     failed += 1
                     reason = reason or f"OCR failed ({backend.name} returned no result)"
                     set_status(self.output_dir, key, "failed", reason)
+                    # Benchmark bookkeeping (item 26): failed files carry their
+                    # measured wall time + failure reason — the CLI's row shape.
+                    durations[self._rel_key(pdf)] = elapsed
+                    failures.append({"pdf": self._rel_key(pdf), "error": reason})
                     self.log.emit(f"  [FAIL]  {pdf.name}: {reason}")
                     self.file_done.emit(str(pdf), False, elapsed, idx)
                     self.failed.emit(str(pdf), reason)
@@ -250,6 +261,9 @@ class ConversionWorker(QThread):
                     continue
 
                 converted += 1
+                # Benchmark bookkeeping (item 26): converted files carry their
+                # measured wall time (the CLI's durations convention).
+                durations[self._rel_key(pdf)] = elapsed
                 self.log.emit(f"  [DONE] {pdf.name} ({elapsed:.1f}s)")
                 self.file_done.emit(str(pdf), True, elapsed, idx)
 
@@ -262,6 +276,7 @@ class ConversionWorker(QThread):
                 if self._record_epub_state(key, epub_file, epub_result, pending_done):
                     converted -= 1
                     failed += 1
+                    failures.append({"pdf": self._rel_key(pdf), "error": "EPUB build failed to launch"})
                     self.epub_outcome.emit(str(pdf), False)
                     self.failed.emit(str(pdf), "EPUB build failed to launch")
                 elif epub_result == "skipped":
@@ -319,11 +334,20 @@ class ConversionWorker(QThread):
                     set_status(self.output_dir, key, "failed", "EPUB build failed")
                     self.epub_outcome.emit(key, False)
                     self.failed.emit(key, "EPUB build failed")
+                    # Benchmark bookkeeping (item 26): EPUB failures ride the
+                    # row's failures list — the CLI's post-retry shape.
+                    failures.append({"pdf": self._rel_key(Path(key)), "error": "EPUB build failed"})
                     bad_keys.add(key)
             if bad_keys:
                 # Files whose EPUB build failed (even after retries) do not count as converted.
                 converted -= len(bad_keys)
                 failed += len(bad_keys)
+            # Item 26: opt-in benchmark history row (settings `benchmark`) —
+            # mirrors the CLI's --benchmark collection. Skipped on cancel
+            # (an interrupt — the CLI never reaches its row write either).
+            if self.settings.get("benchmark") and not self._cancel.is_set():
+                self._append_benchmark_row(pdfs, backend_name, durations, failures,
+                                           total, converted, skipped, failed, t_start)
             self.finished.emit(converted, skipped, failed)
 
         except Exception as e:
@@ -347,6 +371,57 @@ class ConversionWorker(QThread):
         if preserve and rel is not None:
             return epub_path_for(Path(pdf).resolve(), self._source_dir(), self.output_dir, explicit)
         return epub_path_for(Path(pdf).resolve(), Path(pdf).parent, self.output_dir, explicit, preserve)
+
+    def _rel_key(self, pdf) -> str:
+        """Relative-path key for benchmark bookkeeping (the CLI's rel_path convention).
+
+        Relative to the source root when the PDF is under it; the file name
+        otherwise (lone PDFs outside the source root — the same fallback the
+        layout helpers use).
+        """
+        try:
+            return str(Path(pdf).resolve().relative_to(self._source_dir()))
+        except ValueError:
+            return Path(pdf).resolve().name
+
+    def _append_benchmark_row(self, pdfs: list[Path], backend_name: str,
+                              durations: dict[str, float], failures: list[dict],
+                              total: int, converted: int, skipped: int, failed: int,
+                              t_start: float) -> None:
+        """Append one benchmark history row (item 26 — mirrors the CLI's --benchmark).
+
+        Best-effort: a benchmark failure never breaks the run (logged as a
+        warning). The history location follows the shared resolve order
+        (repo-root benchmarks/history.jsonl in a checkout, else beside the
+        output folder) — the same file `--bench-report` reads, so GUI runs
+        now appear in trend reports (item 26 motivation).
+        """
+        try:
+            from pdfs_to_epub.benchlog import (
+                append_row,
+                build_row,
+                fingerprint,
+                page_count_for,
+                resolve_history_path,
+            )
+            from pdfs_to_epub.cli import _version  # canonical version owner
+
+            hist = resolve_history_path(output_dir=self.output_dir)
+            row = build_row(
+                version=_version(), backend=backend_name,
+                source=str(self._source_dir()), output=str(self.output_dir),
+                pages="all",  # the GUI has no page-range flag
+                page_count=page_count_for(pdfs),
+                pdfs=len(pdfs), durations=durations,
+                wall_seconds=time.time() - t_start,
+                total=total, converted=converted, skipped=skipped, failed=failed,
+                failures=failures, hw=fingerprint(),
+            )
+            append_row(hist, row)
+            self.log.emit(f"  Benchmark: appended history row to {hist}")
+        except Exception as e:
+            # Never let a benchmark failure break the run's completion.
+            self.log.emit(f"  [WARN] benchmark row failed: {e}")
 
     def _inject_metadata(self, pdf: Path, md_file: Path) -> None:
         """Inject PDF metadata as YAML front-matter into the Markdown file."""

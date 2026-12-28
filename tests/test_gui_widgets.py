@@ -111,8 +111,11 @@ def test_settings_dialog_values_roundtrip(gui, qtbot):
     qtbot.addWidget(dlg)
     values = dlg.values()
     for key in ("running_hours_enabled", "parallel", "dpi", "ocr_backend", "lang",
-                "keep_markdown", "font_sans", "font_mono", "save_logs", "output_dir"):
+                "keep_markdown", "benchmark", "font_sans", "font_mono", "save_logs", "output_dir"):
         assert key in values
+    # Item 26: benchmark is opt-in — the checkbox starts unchecked when the
+    # settings carry no value (the DEFAULTS do not turn it on).
+    assert dlg.benchmark.isChecked() is False
 
 
 def test_empty_list_conversion_warns(gui, monkeypatch, qtbot):

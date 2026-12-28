@@ -20,6 +20,7 @@ any manual edit.
 | `calibre` | bool | `false` | Push finished EPUBs into Calibre |
 | `strict_epub` | bool | `false` | Fail EPUB job if epubcheck reports ERROR/FATAL |
 | `preserve_folders` | bool | `true` | Preserve source-relative layout in the output tree |
+| `benchmark` | bool | `false` | GUI: append one benchmark history row when the run completes (mirrors the CLI's `--benchmark`) |
 | `ocr_backend` | enum | `"surya"` | One of `available_backends()` (`--list-backends`) |
 | `theme` | enum | `"dark"` | GUI only: `"dark"` or `"light"` |
 | `font_sans` | string | `""` (default) | GUI only: sans-serif family |

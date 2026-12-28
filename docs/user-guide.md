@@ -97,7 +97,9 @@ Settings dialog: run-during-hours toggle + Start/Stop hours, parallel workers,
 DPI, OCR backend (surya), output folder, save logs (+Log file row),
 keep intermediary Markdown (default on), preserve folder structure (default on —
 the source's relative subfolders are mirrored under the output root; set off for a
-flat `<output>/<stem>/<stem>.md` layout), sans/mono fonts, dark/light theme.
+flat `<output>/<stem>/<stem>.md` layout), benchmark history row (default off —
+a completed run appends one `benchlog` row, mirroring the CLI's `--benchmark`),
+sans/mono fonts, dark/light theme.
 Settings persist to `settings.yml`.
 
 Note on the `lang` key (BCP-47, e.g. "fr"): it feeds the EPUB front-matter

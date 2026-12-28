@@ -361,3 +361,87 @@ def test_worker_epub_retry_exhausted_marks_failed(monkeypatch, tmp_path):
     assert load_progress(out_dir)[key] == "failed"
     # epub_done: True = built, absent = not built — a failed build clears the marker.
     assert key not in load_epub_done(out_dir)
+
+
+def _benchmark_setup(monkeypatch, tmp_path, settings_extra=None):
+    """Shared setup for the benchmark-row tests (item 26).
+
+    Fake OCR + fake EPUBs (the no_gui_epubs helpers) and a redirected history
+    path so tests never touch the repo's benchmarks/history.jsonl. Returns
+    (worker, logs, out_dir, pdf, hist).
+    """
+    app()
+    src = tmp_path / "src"
+    src.mkdir()
+    pdf = touch_pdf(src / "book.pdf")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    settings = {"parallel": 1, "dpi": 96, "keep_markdown": True, "theme": "dark"}
+    settings.update(settings_extra or {})
+
+    import pdfs_to_epub.benchlog as benchlog_mod
+    import pdfs_to_epub.pipeline as pipeline
+
+    def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True):
+        """Test helper: fake_run_single_pdf."""
+        md = write_md(output_dir, pdf_path.stem, "# OCR\n")
+        return {"success": True, "path": str(md)}
+
+    monkeypatch.setattr(pipeline, "run_single_pdf", fake_run_single_pdf)
+    no_gui_epubs(gui, monkeypatch)
+    hist = tmp_path / "history.jsonl"
+    # Redirect the history resolution so the repo's own file stays untouched.
+    monkeypatch.setattr(benchlog_mod, "resolve_history_path",
+                        lambda explicit=None, output_dir=None, repo_root=None: hist)
+
+    worker = gui.ConversionWorker([pdf], out_dir, settings)
+    logs = []
+    worker.log.connect(logs.append)
+    return worker, logs, out_dir, pdf, hist
+
+
+def test_worker_appends_benchmark_row(monkeypatch, tmp_path):
+    """Item 26: with the `benchmark` setting on, a completed run appends one row."""
+    worker, logs, out_dir, pdf, hist = _benchmark_setup(monkeypatch, tmp_path, {"benchmark": True})
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+
+    worker.run()
+
+    assert finished == [(1, 0, 0)]
+    from pdfs_to_epub.benchlog import load_rows
+    rows = load_rows(hist)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["total"] == 1
+    assert row["converted"] == 1
+    assert row["backend"] == "surya"
+    assert "book.pdf" in row["durations"]  # rel-path key — the CLI's convention
+    assert isinstance(row["wall_seconds"], (int, float))
+    assert row["failures"] == []
+    assert any("Benchmark: appended history row" in m for m in logs)
+
+
+def test_worker_no_benchmark_row_by_default(monkeypatch, tmp_path):
+    """Item 26: the benchmark key is opt-in — no row without it."""
+    worker, logs, out_dir, pdf, hist = _benchmark_setup(monkeypatch, tmp_path)
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+
+    worker.run()
+
+    assert finished == [(1, 0, 0)]
+    assert not hist.exists()
+
+
+def test_worker_cancelled_run_appends_no_benchmark_row(monkeypatch, tmp_path):
+    """Item 26: a cancelled run appends no row (mirrors the CLI's interrupt)."""
+    worker, logs, out_dir, pdf, hist = _benchmark_setup(monkeypatch, tmp_path, {"benchmark": True})
+    worker.cancel()  # set before the run — the loop breaks on the first file
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+
+    worker.run()
+
+    assert finished == [(0, 0, 0)]
+    assert not hist.exists()

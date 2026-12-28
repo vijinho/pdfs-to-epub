@@ -64,6 +64,7 @@ PDFs are processed **serially** in the GUI and **in a bounded cross-PDF thread p
 | PDF discovery | Directory scan (recursive, sorted) | Drag & drop / folder selection |
 | Error handling | `|| true` tolerant; failures logged | Signals emitted; failures logged |
 | Intermediate files | `keep_markdown: false` deletes this run's Markdown | Same (checkbox, default keep ✅) |
+| Benchmark history | `--benchmark` flag appends a history row per run (opt-in) | `benchmark` settings key appends a row on completion (checkbox, default off) |
 | File list / pause-resume | N/A | List widget (extended selection); Convert button toggles pause/resume (between files) |
 | JSON output | `--json` → machine-readable summary | N/A |
 
@@ -114,7 +115,7 @@ If you are rebuilding this project in another language, the contract is:
 
 **CLI options:** the full flag set and defaults are documented in README.md §Usage (canonical reference). Environment variables owned by the conversion path: `SURYA_INFERENCE_PARALLEL` (`--parallel`), `IMAGE_DPI_HIGHRES` (`--dpi`).
 
-**Full key list for `settings.yml`:** `running_hours_enabled` (bool, false), `start_hour`/`stop_hour` (0–23, 0/8), `parallel` (1–64, auto), `dpi` (50–1200, auto-detected 96/192), `output_dir` (string, empty = default), `save_logs` (bool, false), `log_file` (string, empty), `keep_markdown` (bool, true), `lang` (string, "en" — feeds the EPUB front-matter/language tag only; the surya backend has no language flag and ignores it for OCR), `calibre` (bool, false), `strict_epub` (bool, false), `preserve_folders` (bool, true — preserve source-relative layout in the output tree; false = flat `<output>/<stem>/<stem>.{md,epub}`), `ocr_backend` (string, "surya"), `theme` ("dark"/"light"), `font_sans`/`font_mono` (string, empty = default).
+**Full key list for `settings.yml`:** `running_hours_enabled` (bool, false), `start_hour`/`stop_hour` (0–23, 0/8), `parallel` (1–64, auto), `dpi` (50–1200, auto-detected 96/192), `output_dir` (string, empty = default), `save_logs` (bool, false), `log_file` (string, empty), `keep_markdown` (bool, true), `lang` (string, "en" — feeds the EPUB front-matter/language tag only; the surya backend has no language flag and ignores it for OCR), `calibre` (bool, false), `strict_epub` (bool, false), `preserve_folders` (bool, true — preserve source-relative layout in the output tree; false = flat `<output>/<stem>/<stem>.{md,epub}`), `benchmark` (bool, false — GUI: append one benchmark history row when the run completes; mirrors the CLI's `--benchmark` flag), `ocr_backend` (string, "surya"), `theme` ("dark"/"light"), `font_sans`/`font_mono` (string, empty = default).
 
 ---
 

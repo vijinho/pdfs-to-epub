@@ -1,6 +1,6 @@
 # ROADMAP — possible future improvements
 
-Last reviewed: 2026-12-28 — item 25 shipped (GUI EPUB retry parity); item 22 open (AppImage distribution — exploration needed, not a confirmed shoe-in); items 26–27 open (added from the refactor-pass analysis)
+Last reviewed: 2026-12-28 — items 25–26 shipped (GUI EPUB retry parity; GUI benchmark history rows); item 22 open (AppImage distribution — exploration needed, not a confirmed shoe-in); item 27 open (CLI conversion-loop orchestrator)
 
 Work items with no confirmed defect — improvements and optimizations, ordered roughly by impact. None are committed or promised; suggestions to evaluate.
 
@@ -72,6 +72,5 @@ Permanent design decisions — kept for context, not work items.
 ## B. Improvements
 
 - [ ] 22. (8/10) AppImage distribution — exploration needed, not a confirmed shoe-in — ship a self-contained AppImage so the project runs without a repo checkout or conda setup. GUI-first target (the Dockerfile precedent: CLI in a container, GUI on the host — an AppImage would cover the GUI surface; the unified `--gui` launcher from item 21 would give the bundle a stable entry point). Open questions for the exploration pass: bundle the surya + GPU stack vs resolve it from the host (the Dockerfile chose host GPU passthrough — bundling torch/surya is large); GUI-only vs CLI-in-bundle; packaging tooling (`linuxdeploy` vs `appimage-builder`); size budget; read-only-mount behaviour (launchers must stay SCRIPT_DIR-relative — item 21's tests pin cwd-independence). Difficulty tag is a placeholder (8/10 — GPU/conda stack territory); re-estimate when the exploration starts. Decision line recorded when the item's cycle begins.
-- [ ] 26. (3/10) GUI benchmark history rows — CLI runs record a `--benchmark` history row (per-file durations, wall time, hardware fingerprint); GUI runs leave no history, so trend reports (`--bench-report`) miss GUI conversions entirely. Add an opt-in settings key (e.g. `benchmark`) that appends one `benchlog` row when `ConversionWorker` finishes successfully. Motivation: docs/benchmarking.md trends should cover both front ends. Found during the 2026-12-28 refactor pass.
 - [ ] 27. (5/10) CLI conversion-loop orchestrator — after the 2026-12-28 refactor pass extracted the report modes, `cli.main()` still carries the conversion loop with the `_dispatch`/`_handle` closures over large captured state (~500 lines); extracting a `RunState`/orchestrator object would make the loop hermetically testable without monkeypatching and shrink cli.py further. Motivation: cohesion follow-up to the refactor pass (docs/refactoring-guide.md). Found during the 2026-12-28 refactor pass.
 

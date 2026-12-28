@@ -85,6 +85,22 @@ def test_cli_settings_json_defaults_when_file_missing(tmp_path):
     assert j["keep_markdown"] is True
 
 
+def test_benchmark_key_is_opt_in(tmp_path):
+    """Item 26: the `benchmark` settings key defaults to False and round-trips.
+
+    validate_settings coerces it through _parse_bool like every other boolean
+    key; DEFAULTS carries False so an unset file keeps GUI benchmarking off.
+    """
+    assert default_settings()["benchmark"] is False
+    assert validate_settings({"benchmark": True})["benchmark"] is True
+    assert validate_settings({"benchmark": "true"})["benchmark"] is True
+    assert validate_settings({"benchmark": "bogus"})["benchmark"] is False
+    assert validate_settings({})["benchmark"] is False
+    f = tmp_path / "s.yaml"
+    save_settings({"parallel": 1, "dpi": 96, "benchmark": True}, settings_file=f)
+    assert load_settings(f)["benchmark"] is True
+
+
 def test_cli_settings_json_keep_markdown_matches_validate_settings(tmp_path):
     """B29: both settings views coerce keep_markdown with the same rule.
 

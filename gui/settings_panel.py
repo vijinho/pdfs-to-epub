@@ -119,6 +119,13 @@ class SettingsDialog(QDialog):
         self.preserve_folders.setChecked(settings.get("preserve_folders", True))
         form.addRow("", self.preserve_folders)
 
+        # Append one benchmark history row when the run finishes (item 26 —
+        # mirrors the CLI's --benchmark; opt-in, default off)
+        self.benchmark = QCheckBox("Append benchmark history row")
+        self.benchmark.setObjectName("benchmarkCheck")
+        self.benchmark.setChecked(settings.get("benchmark", False))
+        form.addRow("", self.benchmark)
+
 
         # Fonts (variable-width + fixed-width)
         families = sorted(available_families())
@@ -227,6 +234,7 @@ class SettingsDialog(QDialog):
             "log_file": self.log_file_edit.text().strip(),
             "keep_markdown": self.keep_markdown.isChecked(),
             "preserve_folders": self.preserve_folders.isChecked(),
+            "benchmark": self.benchmark.isChecked(),
             "ocr_backend": self.ocr_backend.currentText(),
             "lang": self.lang.text().strip() or "en",
             "font_sans": self.font_sans.currentText(),

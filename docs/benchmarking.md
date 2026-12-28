@@ -109,7 +109,7 @@ Rows land in the repo-root `benchmarks/history.jsonl` (same file `--benchmark` a
 
 - `surya` runs as a `surya_ocr` subprocess — on some boxes it has been seen to exit `-9` (SIGKILL); a failed run measured as "fast" is not a win.
 - EPUB construction time is included in every run — it is constant per file type, but absolute numbers are not comparable across different sample PDFs.
-- The GUI does not benchmark — all of this is CLI/shell.
+- The GUI benchmarks via the `benchmark` settings key (checkbox in the Settings dialog, default off): a completed GUI run appends one history row to the same `benchmarks/history.jsonl` the CLI writes — trend reports (`--bench-report`) cover both front ends. Cancelled GUI runs append no row (mirroring the CLI's interrupt behaviour); a benchmark failure never breaks the run.
 - `--benchmark` timing covers the whole per-PDF orchestration (OCR + metadata); EPUB jobs run in the background and are only reflected in wall time and `epub_failures`.
 
 ## 9. Example full run
