@@ -147,6 +147,7 @@ DEFAULTS = {
     "keep_markdown": True,
     "lang": "en",
     "calibre": False,
+    "on_complete": "",  # item 41: user script path run after each EPUB build (empty = disabled)
     "strict_epub": False,
     "preserve_folders": True,
     "benchmark": False,
@@ -187,6 +188,7 @@ def validate_settings(raw: dict) -> dict:
         "keep_markdown": _parse_bool(raw.get("keep_markdown"), True),
         "lang": _parse_lang(raw.get("lang"), "en"),
         "calibre": _parse_bool(raw.get("calibre"), False),
+        "on_complete": _parse_str(raw.get("on_complete"), ""),
         "strict_epub": _parse_bool(raw.get("strict_epub"), False),
         "preserve_folders": _parse_bool(raw.get("preserve_folders"), defaults["preserve_folders"]),
         "benchmark": _parse_bool(raw.get("benchmark"), defaults["benchmark"]),

@@ -126,6 +126,18 @@ class SettingsDialog(QDialog):
         self.benchmark.setChecked(settings.get("benchmark", False))
         form.addRow("", self.benchmark)
 
+        # Item 41: on-complete hook — a user script path run after each EPUB
+        # build completes (empty = disabled; warn-only on failure, never blocks)
+        self.on_complete_edit = QLineEdit(settings.get("on_complete", ""))
+        self.on_complete_edit.setObjectName("onCompleteEdit")
+        self.on_complete_edit.setPlaceholderText("(empty = disabled; e.g. ~/bin/tts-hook.sh)")
+        self.btn_on_complete_browse = QPushButton("Browse…")
+        self.btn_on_complete_browse.setObjectName("browseOnCompleteButton")
+        self.btn_on_complete_browse.clicked.connect(self._browse_on_complete)
+        hook_row = QHBoxLayout()
+        hook_row.addWidget(self.on_complete_edit)
+        hook_row.addWidget(self.btn_on_complete_browse)
+        form.addRow("On-complete script:", hook_row)
 
         # Fonts (variable-width + fixed-width)
         families = sorted(available_families())
@@ -210,6 +222,15 @@ class SettingsDialog(QDialog):
         if file:
             self.log_file_edit.setText(file)
 
+    def _browse_on_complete(self) -> None:
+        """Pick the on-complete script via the file dialog and store it."""
+        # Picker returns empty string when cancelled — only set on a real selection
+        file, _ = QFileDialog.getOpenFileName(
+            self, "Select on-complete script", self.on_complete_edit.text().strip() or "",
+            "All files (*);;Shell scripts (*.sh)")
+        if file:
+            self.on_complete_edit.setText(file)
+
     def _update_font_preview(self) -> None:
         """Update the preview labels to the chosen families."""
         sans = self.font_sans.currentText()
@@ -235,6 +256,7 @@ class SettingsDialog(QDialog):
             "keep_markdown": self.keep_markdown.isChecked(),
             "preserve_folders": self.preserve_folders.isChecked(),
             "benchmark": self.benchmark.isChecked(),
+            "on_complete": self.on_complete_edit.text().strip(),
             "ocr_backend": self.ocr_backend.currentText(),
             "lang": self.lang.text().strip() or "en",
             "font_sans": self.font_sans.currentText(),

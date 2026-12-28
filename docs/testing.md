@@ -267,7 +267,9 @@ wiring), `test_born_digital.py` (born-digital text-layer fast path),
 `test_gpu_warning.py` (GPU-detected-but-disabled warning),
 `test_gui_bridge.py` (CLI-args → settings.yml bridge),
 `test_imports.py` (CLI imports on a bare install — no optional extras),
-`test_info.py` (`--info` hardware report), `test_pages.py` (`--pages` range
+`test_info.py` (`--info` hardware report),
+`test_on_complete.py` (post-conversion completion hook — item 41: shared
+runner + settings key + CLI wiring), `test_pages.py` (`--pages` range
 parsing), `test_refactor_helpers.py` (refactor-helper public surface),
 `test_security.py` (docs/security.md mechanical rules),
 `test_settings_warning.py` (stale `parallel` pin nudge — settings.yml vs

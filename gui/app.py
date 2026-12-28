@@ -554,7 +554,7 @@ class MainWindow(QMainWindow):
             "• Markdown files are intermediate and hidden from the user\n"
             "• Settings: running hours, parallel workers, DPI, output folder, language,\n"
             "  OCR backend, keep-markdown, preserve-folders, benchmark-history, calibre push,\n"
-            "  strict-epub, fonts, theme, logs\n\n"
+            "  on-complete script, strict-epub, fonts, theme, logs\n\n"
             "Requires: the selected OCR backend (surya conda env for the surya backend), pandoc, python3.\n"
             "Optional: epubcheck, pypdfium2.")
 

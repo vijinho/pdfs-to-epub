@@ -75,6 +75,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--strict-epub", action="store_true")
     parser.add_argument("--lang", default=None)
     parser.add_argument("--calibre", action="store_true")
+    parser.add_argument("--on-complete", dest="on_complete", default=None)
     parser.add_argument("--pages", default=None)
     parser.add_argument("--force-ocr", action="store_true")
     parser.add_argument("--consensus", action="store_true")
@@ -129,6 +130,10 @@ def map_cli_args(argv: list[str]) -> tuple[dict, str | None, list[str]]:
         # Written verbatim, matching persist_backend() — settings validation
         # on load falls back to the default for an unknown name.
         overrides["ocr_backend"] = ns.ocr_backend
+    if ns.on_complete:
+        # Item 41: the hook script path is written verbatim (a missing script
+        # warns at run time, never at bridge time — warn-only stance).
+        overrides["on_complete"] = str(ns.on_complete)
     if ns.window is not None:
         if ns.window in WINDOW_SETTINGS:
             overrides.update(WINDOW_SETTINGS[ns.window])

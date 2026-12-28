@@ -278,3 +278,58 @@ def retry_failed_epubs(failed: list[tuple[str, Path, Path]], relaunch,
                 on_log(label, f"[EPUB-RETRY ✗] {label} (still failing after {attempts} attempts)")
             outcomes.append((label, False))
     return outcomes
+
+
+# Item 41: the on-complete hook's time budget. Generous by default — a TTS
+# narration of a whole book can take minutes — and a hung script is warned
+# about and abandoned, never allowed to block the run.
+HOOK_TIMEOUT_SECONDS = 300
+
+
+def run_completion_hook(script, epub_file: Path | None = None,
+                        md_file: Path | None = None,
+                        source_pdf: Path | None = None,
+                        timeout: float = HOOK_TIMEOUT_SECONDS) -> str | None:
+    """Run the user's on-complete script with the output file paths (item 41).
+
+    argv-list, no shell: ``[script, epub, md, source]`` — the script decides
+    what to do with the paths (TTS narration, notification, upload). Missing
+    paths are omitted (None inputs are never passed). Warn-only: returns
+    warning text (one line) on any failure — script missing, not executable,
+    timeout, or non-zero exit — and None on success or when no script is set;
+    never raises, never blocks the run (mirrors the EPUB-retry / accelerator
+    warning stance).
+
+    Args:
+        script: the user's script path (str or Path); empty/None disables.
+        epub_file: the built EPUB path (optional).
+        md_file: the intermediary Markdown path (optional).
+        source_pdf: the source PDF path (optional).
+        timeout: seconds before the script is abandoned (warn-only).
+
+    Returns:
+        Warning text on failure, None on success or disabled.
+    """
+    if not script:
+        return None  # hook disabled — nothing to run.
+    args = [str(script)]
+    for p in (epub_file, md_file, source_pdf):
+        if p is not None:
+            args.append(str(p))
+    try:
+        proc = subprocess.run(args, timeout=timeout,
+                              capture_output=True, text=True)
+    except FileNotFoundError:
+        return f"WARNING: on-complete script not found: {script}"
+    except PermissionError:
+        return f"WARNING: on-complete script is not executable: {script}"
+    except subprocess.TimeoutExpired:
+        return f"WARNING: on-complete script timed out after {timeout:.0f}s: {script}"
+    except OSError as e:
+        return f"WARNING: on-complete script could not run ({e}): {script}"
+    if proc.returncode != 0:
+        # Surface the script's own error text (tail) so the user sees why.
+        tail = (proc.stderr or proc.stdout or "").strip()
+        detail = f" — {tail[-200:]}" if tail else ""
+        return f"WARNING: on-complete script exited {proc.returncode}: {script}{detail}"
+    return None

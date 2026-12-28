@@ -22,6 +22,17 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- Post-conversion completion hook (roadmap 41): an opt-in user script
+  (`--on-complete` CLI flag / `on_complete` settings key / GUI "On-complete
+  script" field) fires after each EPUB build completes, receiving the
+  EPUB/Markdown/source paths as pass-through arguments (argv-list, no shell,
+  300 s timeout, warn-only on failure — never blocks the run). Shared runner
+  `epub_jobs.run_completion_hook()`, called by both front ends at their final
+  EPUB-resolution point (initial builds and successful retries alike; failures
+  never fire). 13 new tests (tests/test_on_complete.py + a settings-dialog
+  widget test); docs synced: README flag table + bridge list + GUI settings
+  list, settings.md schema + bridge, design.md key list, user-guide example
+  (TTS), GUI help text + docs-sync pin.
 - Stale-pin nudge (report-only): `cli._stale_parallel_warning` +
   `settings.explicit_parallel()` — when settings.yml pins `parallel` at most half
   the hardware-suggested value, a NOTE names both values and the fix (explicit

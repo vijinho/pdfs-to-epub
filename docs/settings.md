@@ -18,6 +18,7 @@ any manual edit.
 | `keep_markdown` | bool | `true` | Keep intermediate Markdown after EPUB build |
 | `lang` | BCP-47 | `"en"` | EPUB language tag |
 | `calibre` | bool | `false` | Push finished EPUBs into Calibre |
+| `on_complete` | string | `""` (disabled) | User script path run after each EPUB build completes — receives the EPUB/Markdown/source paths as arguments (argv-list, no shell); warn-only on failure (item 41) |
 | `strict_epub` | bool | `false` | Fail EPUB job if epubcheck reports ERROR/FATAL |
 | `preserve_folders` | bool | `true` | Preserve source-relative layout in the output tree |
 | `benchmark` | bool | `false` | GUI: append one benchmark history row when the run completes (mirrors the CLI's `--benchmark`) |
@@ -42,7 +43,7 @@ missing keys fall back to the defaults above.
 The GUI ignores argv, so `settings.yml` is the only channel that reaches it.
 `launch-gui.sh` (and `pdfs-to-epub.sh --gui`, which delegates to it) accepts
 CLI arguments: the mappable ones (`--dpi`, `--parallel`, `--ocr-backend`/
-`--backend`, `--lang`, `--calibre`, `--strict-epub`, `--window` → the
+`--backend`, `--lang`, `--calibre`, `--on-complete`, `--strict-epub`, `--window` → the
 running-hours keys, and an output-dir positional) are merge-written into this
 file by `pdfs_to_epub/gui_bridge.py` before the GUI launches — only the passed
 keys are written, fonts/theme and every other key survive. The write is

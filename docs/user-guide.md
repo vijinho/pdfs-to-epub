@@ -41,10 +41,25 @@ The full option reference is README.md §Usage (canonical). The most common:
 | `--json` | machine-readable summary to stdout |
 | `--dry-run` | print planned actions, no changes |
 | `--strict-epub` | fail the EPUB job if epubcheck reports ERROR/FATAL |
+| `--on-complete SCRIPT` | run a user script after each EPUB build completes — receives the EPUB/Markdown/source paths as arguments; warn-only on failure (also a GUI setting / `on_complete` in settings.yml) |
 | `--pages 1-50,83` | 1-indexed inclusive page range to OCR (default: all pages) |
 | `--watch <output_dir>` | live-tail `.progress.json` in the output folder (TUI, Ctrl-C to exit) — the positional arg is the output dir, not a source folder |
 | `--inbox DIR` | inbox watcher mode: convert everything present in DIR in one shot (cron-friendly); failures are quarantined to `<DIR>/quarantine`; a re-dropped name converts again only if its content changed |
 | `--inbox-wait SECONDS` | with `--inbox`: observe for up to SECONDS before draining (arrival detection via watchdog); default `0` = pure one-shot |
+
+**Completion hook** (`--on-complete`) — your script runs after each EPUB build
+completes and receives the output file paths as arguments (`"$1"` EPUB, `"$2"`
+Markdown, `"$3"` source PDF), so it can do whatever you like with them. Example:
+speak each book aloud with TTS as it finishes:
+
+```bash
+printf '#!/bin/sh\nsay -f "$2"\n' > ~/bin/tts-hook.sh && chmod +x ~/bin/tts-hook.sh
+pdfs-to-epub --on-complete ~/bin/tts-hook.sh samples/ output/
+```
+
+The same hook is settable in the GUI (Settings → **On-complete script**) and via
+`on_complete` in `settings.yml`. A failing or hung script warns (300 s timeout)
+but never blocks the run.
 
 **Inbox watcher mode** (`--inbox`) is drain-first: one run converts everything
 present in the watched folder and exits — no resident process, so cron (or a

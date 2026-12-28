@@ -225,14 +225,14 @@ Equivalent entry point: `./pdfs-to-epub.sh --gui` — the CLI shim delegates to
 `launch-gui.sh` (same flags, same behaviour, same exit codes); `--gui` may
 appear anywhere and the remaining args are forwarded verbatim. CLI flags passed
 alongside it (`--dpi`, `--parallel`, `--ocr-backend`, `--lang`, `--calibre`,
-`--strict-epub`, `--window`, output dir) are merged into `settings.yml` before
+`--on-complete`, `--strict-epub`, `--window`, output dir) are merged into `settings.yml` before
 the GUI launches — the GUI ignores argv, so settings.yml is the only channel;
 CLI-only flags warn once and are ignored ([docs/user-guide.md](docs/user-guide.md)
 §Desktop GUI).
 
 Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…), press Convert, and watch progress bars and a log console (hidden by default — click "Show Log"). EPUBs are saved next to the source PDFs (explicit output folder: inside it).
 
-Settings (persisted to `settings.yml`): run-during-hours toggle + Start/Stop hours (unchecked by default), parallel workers, DPI, OCR backend, output folder, save logs (+Log file row), keep intermediary markdown (default on), sans/mono font with preview, dark/light theme toggle.
+Settings (persisted to `settings.yml`): run-during-hours toggle + Start/Stop hours (unchecked by default), parallel workers, DPI, OCR backend, output folder, save logs (+Log file row), keep intermediary markdown (default on), on-complete script (item 41 hook), sans/mono font with preview, dark/light theme toggle.
 
 Full GUI walkthrough, including pause/resume, the Failed listing, crash-resume, and the inbox watcher pane: [docs/user-guide.md](docs/user-guide.md).
 
@@ -296,6 +296,7 @@ Schema: [docs/settings.md](docs/settings.md).
 | `--layout` | Opt-in layout-aware structure pass (roadmap 35) over OCR'd pages: surya's own block labels and heading levels restructure the Markdown — page-header/footer and page-number boilerplate stripped, heading levels kept, lists rendered, tables passed through; the optional Docling refinement (`pip install -e '.[layout]'`) adds footnote/code regions, predictions cached in the output directory; born-digital pages untouched; best-effort | off |
 | `--lang <BCP47>` | EPUB language tag (also via `lang` in settings.yml) | `en` |
 | `--calibre` | Push finished EPUBs into the Calibre library (also via `calibre` in settings.yml) | off |
+| `--on-complete SCRIPT` | Run a user script after each EPUB build completes — receives the EPUB/Markdown/source paths as arguments (also via `on_complete` in settings.yml; warn-only) | empty (disabled) |
 | `--strict-epub` | Fail the EPUB job if epubcheck reports ERROR/FATAL (also via `strict_epub` in settings.yml) | off |
 | `--watch <output_dir>` | Live-tail `.progress.json` (Ctrl-C to exit); positional arg = output dir | — |
 | `--help` | Show help and exit | — |

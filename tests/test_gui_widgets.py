@@ -123,6 +123,17 @@ def test_settings_dialog_save_logs_row_visibility(gui, qtbot):
     assert dlg.log_file_edit.isVisible() is False
 
 
+def test_settings_dialog_on_complete_roundtrip(gui, qtbot):
+    """Item 41: the on-complete script field round-trips through the dialog."""
+    module, win = gui
+    win.settings["on_complete"] = "/tmp/hook.sh"
+    dlg = module.SettingsDialog(win.settings, win)
+    qtbot.addWidget(dlg)
+    dlg.show()
+    assert dlg.on_complete_edit.text() == "/tmp/hook.sh"
+    assert dlg.values()["on_complete"] == "/tmp/hook.sh"
+
+
 def test_settings_dialog_values_roundtrip(gui, qtbot):
     module, win = gui
     dlg = module.SettingsDialog(win.settings, win)

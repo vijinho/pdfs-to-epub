@@ -11,6 +11,7 @@ from pdfs_to_epub.epub_jobs import (
     EpubJobTracker,
     launch_epub_job,
     retry_failed_epubs,
+    run_completion_hook,
     wait_with_progress,
 )
 from pdfs_to_epub.metadata import inject_metadata_for
@@ -323,6 +324,10 @@ class ConversionWorker(QThread):
                 ):
                     retry_ok[label] = ok
             bad_keys = set()
+            # Item 41: on-complete hook — one user script path for the whole
+            # run (settings `on_complete`); fired per successfully built EPUB
+            # below (initial builds and successful retries alike). Warn-only.
+            hook_script = str(self.settings.get("on_complete") or "").strip()
             for key, _epub_file in pending_done:
                 # Final outcome: initial success, or a successful retry (item 25).
                 ok = initial_ok[key] or retry_ok.get(key, False)
@@ -330,6 +335,12 @@ class ConversionWorker(QThread):
                 if ok:
                     set_status(self.output_dir, key, "done")
                     self.epub_outcome.emit(key, True)
+                    if hook_script:
+                        warn = run_completion_hook(
+                            hook_script, Path(_epub_file),
+                            self._md_path_for(Path(key)), Path(key))
+                        if warn:
+                            self.log.emit(warn)
                 else:
                     set_status(self.output_dir, key, "failed", "EPUB build failed")
                     self.epub_outcome.emit(key, False)

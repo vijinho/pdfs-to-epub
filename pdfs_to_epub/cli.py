@@ -39,7 +39,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .constants import CONDA_ENV
-from .epub_jobs import launch_epub_job, retry_failed_epubs, wait_with_progress
+from .epub_jobs import launch_epub_job, retry_failed_epubs, run_completion_hook, wait_with_progress
 from .pipeline import cover_for
 from .validation import (
     check_dpi,
@@ -680,6 +680,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--strict-epub", action="store_true", help="Fail the EPUB job if epubcheck reports ERROR/FATAL")
     parser.add_argument("--lang", default=None, metavar="BCP47", help="EPUB language tag (default: en; settings lang key)")
     parser.add_argument("--calibre", action="store_true", help="Push finished EPUBs into the Calibre library")
+    parser.add_argument("--on-complete", default=None, metavar="SCRIPT",
+                        help="Run a user script after each EPUB build completes, receiving the "
+                             "EPUB/Markdown/source paths as arguments (warn-only; settings on_complete key)")
     parser.add_argument("--pages", type=str, default=None, metavar="RANGE",
                         help="1-indexed inclusive page range to OCR (e.g. 1-50,83)")
     parser.add_argument("--force-ocr", action="store_true",
@@ -862,6 +865,8 @@ def main(argv: list[str] | None = None) -> int:
         overrides["lang"] = args.lang
     if args.calibre:
         overrides["calibre"] = True
+    if args.on_complete:
+        overrides["on_complete"] = str(args.on_complete)
     if args.ocr_backend:
         overrides["ocr_backend"] = args.ocr_backend
 
@@ -1098,6 +1103,22 @@ def main(argv: list[str] | None = None) -> int:
             done_pdf = rel_to_pdf.get(rel)
             if done_pdf is not None:
                 set_epub_done(output, str(done_pdf), st == "built")
+
+        # Item 41: on-complete hook — fire once per successfully built EPUB
+        # (initial builds and successful retries alike; failures never fire).
+        # Warn-only: a failed/hung script logs a warning and never blocks.
+        hook_script = str(settings.get("on_complete") or "").strip()
+        if hook_script:
+            for rel, st in epub_status.items():
+                if st != "built":
+                    continue
+                done_pdf = rel_to_pdf.get(rel)
+                if done_pdf is None:
+                    continue
+                md = md_path_for(output, source, done_pdf, preserve_folders)
+                warn = run_completion_hook(hook_script, tracked_epubs.get(rel), md, done_pdf)
+                if warn:
+                    _emit(f"  {warn}")
         if epub_failures:
             print(f"WARNING: {epub_failures} EPUB job(s) failed.", file=sys.stderr)
 
