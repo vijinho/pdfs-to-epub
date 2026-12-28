@@ -19,7 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v3.3.0 — tagged v3.3.0 (main) (2026-12-28)
 
 ### Changed
 - Git workflow — roadmap items and bug fixes each get their own working branch (`roadmap/<N>-<slug>` / `fix/B<N>-<slug>`), squash-merged into `main` when ready and deleted; other work unchanged (docs/git-workflow.md, AGENTS.md, BUGS.md, docs/roadmap.md, docs/releases.md).
