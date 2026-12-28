@@ -384,6 +384,9 @@ pdfs_to_epub/        Installable package — pipeline (orchestration) + cli (mai
                      metadata + hardware + platform + progress + conda + verify +
                      eta + json_utils + cleanup + extract_pdf_meta (standalone helper)
 pyproject.toml       Package metadata + console script (`pdfs-to-epub`)
+scripts/             ensure-env.sh (env checks), verify-fleet.sh (remote
+                     machine verification sweep — docs/testing.md),
+                     release.sh, check-latest-deps.py, lib/env.sh
 assets/fonts/        Bundled OFL 1.1 fonts (Sora + Intel One Mono, Reg+Bold) + OFL.txt
 docs/                user-guide.md, design.md, testing.md, roadmap.md, environment-locking.md,
                      GUI images

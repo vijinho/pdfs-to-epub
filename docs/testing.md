@@ -114,8 +114,26 @@ fixed in `096e9b7` / `e3f2e26` / `9ac66bd` — see troubleshooting below.
 
 ## Remote machine verification
 
-After pushing, verify on the remote machines (ssh aliases `k12`, `m1pro`,
-`macmini`; checkouts at `~/src/pdfs-to-epub`):
+**Codified as `scripts/verify-fleet.sh` (roadmap 30)** — the sweep below as a
+script, run after every release:
+
+```bash
+scripts/verify-fleet.sh              # every fleet alias
+scripts/verify-fleet.sh k12 m1pro    # a subset
+```
+
+Per ssh alias (`k12`, `m1pro`, `macmini`; checkouts at `~/src/pdfs-to-epub`)
+it: pulls `--ff-only` with machine-record conflict handling (stash/restore
+`environment.lock` / `benchmarks/history.jsonl` — the committed lock is the
+canonical snapshot, docs/environment-locking.md §Machine records), runs the
+gates (pytest offscreen, ruff/mypy where `.venv` has them, `--verify`
+informational — machine-record drift is expected on non-snapshot machines),
+CLI smoke (`--version`/`--check`/`--list-backends`), GUI smoke (`--check` plus
+an offscreen live-probe with orphan check), one e2e conversion
+(`--pages 1-2 --json`, rc + converted/failed/epub_failures + EPUB existence),
+and scratch-dir cleanup. Exit 0 only if every step on every machine passed.
+The manual steps below remain the fallback for a machine the script cannot
+reach:
 
 1. `git pull --ff-only` — if `environment.lock` shows locally modified, the
    committed file is the canonical snapshot: `git checkout -- environment.lock`
