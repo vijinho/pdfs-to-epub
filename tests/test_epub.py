@@ -40,6 +40,16 @@ def test_sanitize_moves_page_spans_out_of_headings(tmp_path):
     assert "<span id=\"page-8-0\"></span>" in text
 
 
+def test_sanitize_strips_fffe_and_ffff(tmp_path):
+    """Tests sanitize strips U+FFFE/U+FFFF (XML 1.0 forbids them — B32)."""
+    md = tmp_path / "a.md"
+    md.write_text("# Title\n\nsolar panels into grid\ufffecompliant AC\uffffmore\n")
+    assert sanitize_markdown(md) is True
+    text = md.read_text()
+    assert "\ufffe" not in text and "\uffff" not in text
+    assert "solar panels into gridcompliant ACmore" in text
+
+
 def test_sanitize_keeps_content(tmp_path):
     """Tests sanitize keeps content."""
     md = tmp_path / "a.md"

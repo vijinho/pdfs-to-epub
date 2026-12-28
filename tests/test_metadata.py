@@ -63,6 +63,15 @@ def test_inject_metadata_strips_control_characters(tmp_path):
     assert "\x01" not in md.read_text()
 
 
+def test_inject_metadata_strips_fffe_and_ffff(tmp_path):
+    """Tests inject metadata strips U+FFFE/U+FFFF (XML 1.0 forbids them — B32)."""
+    md = tmp_path / "b.md"
+    md.write_text("body with bad chars \ufffe\uffff\n")
+    inject_metadata(md, {"title": "T"})
+    text = md.read_text()
+    assert "\ufffe" not in text and "\uffff" not in text
+
+
 def test_inject_metadata_writes_sidecars(tmp_path):
     """Tests inject metadata writes sidecars."""
     md = tmp_path / "sub" / "b.md"

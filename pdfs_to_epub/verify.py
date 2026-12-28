@@ -84,10 +84,40 @@ def _epubcheck_version(path: str | None) -> str | None:
     return _tool_version(path, r"(\d+\.\d+\.\d+)")
 
 
+def _env_name_from_executable() -> str | None:
+    """Derive the conda env name from sys.executable (B33 fallback).
+
+    The launchers exec the env python directly (``exec "$ENV_PY" -m …``)
+    without ``conda activate``, so CONDA_DEFAULT_ENV is unset even though the
+    CLI runs inside the env. Conda env pythons live at ``…/envs/<name>/bin/…``
+    — scan the interpreter path for an ``envs`` component. No ``resolve()``:
+    symlinks may prefix the path (e.g. a symlinked home), and the env-name
+    component is unaffected, while resolving would canonicalize the recorded
+    paths and make the lockfile churn across machines.
+    """
+    parts = Path(sys.executable).parts
+    for i, part in enumerate(parts):
+        if part == "envs" and i + 1 < len(parts):
+            return parts[i + 1]
+    return None
+
+
+def _sibling_of_executable(name: str) -> str | None:
+    """Path to an executable next to sys.executable (the env's bin dir), or None (B33).
+
+    When the CLI is exec'd by absolute path the env's bin dir is not on PATH,
+    so ``shutil.which`` misses tools that live beside the interpreter (e.g.
+    the surya_ocr console script). Best-effort: None when absent.
+    """
+    candidate = Path(sys.executable).parent / name
+    return str(candidate) if candidate.exists() else None
+
+
 def probe_environment() -> dict:
     """Probe the live environment; every probe is best-effort (None on failure)."""
     python_path = sys.executable
-    surya_path = _which("surya_ocr")
+    # B33: PATH lookup first, then the env bin dir beside the interpreter.
+    surya_path = _which("surya_ocr") or _sibling_of_executable("surya_ocr")
     pandoc_path = _which("pandoc")
     epubcheck_path = _which("epubcheck")
 
@@ -107,7 +137,7 @@ def probe_environment() -> dict:
         "recorded_at": _now_iso(),
         "platform": detect_platform(),
         "python": {"version": sys.version.split()[0], "executable": python_path},
-        "conda_env": os.environ.get("CONDA_DEFAULT_ENV"),
+        "conda_env": os.environ.get("CONDA_DEFAULT_ENV") or _env_name_from_executable(),
         "surya_ocr": {"version": _pkg_version("surya-ocr"), "surya_ocr": surya_path},
         "pypdfium2": {"version": _pkg_version("pypdfium2")},
         "pandoc": {"version": _pandoc_version(pandoc_path), "path": pandoc_path},

@@ -53,6 +53,10 @@ def sanitize_markdown(md_file: Path) -> bool:
 
     text = original
 
+    # U+FFFE/U+FFFF: OCR output can carry them; XML 1.0 forbids both, so
+    # pandoc embeds them and epubcheck fatals the EPUB (RSC-016, B32).
+    text = text.replace("\ufffe", "").replace("\uffff", "")
+
     # Front matter written before the inject_metadata fix may carry junk.
     # Drop empty scalar keys and strip OCR markup from the title — a raw
     # HTML span or markdown link inside the title is rendered by pandoc as

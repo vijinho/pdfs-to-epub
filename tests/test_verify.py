@@ -393,3 +393,32 @@ def test_check_reports_missing_env(tmp_path, monkeypatch, capsys, fake_probes):
     out = capsys.readouterr().out
     assert rc == 1
     assert "[OPTIONAL] conda_env — missing" in out
+
+
+# ─── B33: snapshot via the shim must not under-record the conda env ──────────
+
+def test_probe_environment_derives_env_and_surya_from_executable(monkeypatch, tmp_path):
+    """B33: the launchers exec the env python directly (no CONDA_DEFAULT_ENV,
+    env bin not on PATH) — the snapshot must still record the env name and the
+    surya_ocr path, derived from sys.executable."""
+    bin_dir = tmp_path / "envs" / "pdfs-to-epub" / "bin"
+    bin_dir.mkdir(parents=True)
+    py = bin_dir / "python3"
+    py.touch()
+    surya = bin_dir / "surya_ocr"
+    surya.touch()
+
+    monkeypatch.setattr(sys, "executable", str(py))
+    monkeypatch.delenv("CONDA_DEFAULT_ENV", raising=False)
+    monkeypatch.setattr(verify, "_pkg_version", lambda name: {"surya-ocr": "0.24.1"}.get(name))
+    # PATH lookups miss the env bin dir (the shim case): only system tools resolve.
+    monkeypatch.setattr(verify, "_which", lambda name: {"pandoc": "/usr/bin/pandoc"}.get(name))
+    monkeypatch.setattr(verify, "_pandoc_version", lambda p: "3.15" if p else None)
+    monkeypatch.setattr(verify, "_epubcheck_version", lambda p: None)
+    monkeypatch.setattr("pdfs_to_epub.hardware.detect_gpu_vendor_and_name", lambda: (None, None), raising=False)
+    monkeypatch.setattr("pdfs_to_epub.hardware.detect_vram_mb", lambda: None, raising=False)
+
+    data = verify.probe_environment()
+    assert data["conda_env"] == "pdfs-to-epub"
+    assert data["surya_ocr"]["surya_ocr"] == str(surya)
+    assert data["surya_ocr"]["version"] == "0.24.1"

@@ -153,8 +153,9 @@ def inject_metadata(md_file: Path, metadata: dict, lang: str = "en") -> None:
         # Front matter already present — leave content untouched; do not
         # refresh the sidecar either (it may belong to a hand-edited file).
         return
-    # Strip XML-invalid control characters so Pandoc/epubcheck don't fail
-    cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", existing)
+    # Strip XML-invalid control characters (C0 controls + U+FFFE/U+FFFF,
+    # which XML 1.0 forbids — B32) so Pandoc/epubcheck don't fail.
+    cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", "", existing)
     if cleaned != existing:
         # Control characters removed — rewrite the file before anything else
         md_file.write_text(cleaned, encoding="utf-8")

@@ -169,6 +169,7 @@ outside `tmp_path`. Fast and unconditional.
 | `test_progress.py` | `progress.py` status round-trips + locked atomic writes + `ProgressStore` |
 | `test_stage_chain.py` | pipeline stage chain composition + result shapes |
 | `test_verify.py` | `verify.py` snapshot/restore facade (probes monkeypatched) |
+| `test_check_latest_deps.py` | `scripts/check-latest-deps.py` — dependency survey tool (http monkeypatched) |
 | `test_init.py` | package `__init__` lazy-import surface |
 | `test_epub.py` | `epub.py` `sanitize_markdown` (pure file transform) |
 | `test_calibre.py` | `calibre.py` push — no-CLI path returns False, never raises |
