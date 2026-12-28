@@ -669,8 +669,15 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError:
             # Ignore a malformed env var — warn and fall back to auto-detect.
             print(f"Warning: ignoring invalid SURYA_INFERENCE_PARALLEL={env_parallel!r} — using auto", file=sys.stderr)
+    env_dpi = os.environ.get("IMAGE_DPI_HIGHRES")
     if args.dpi is not None:
         overrides["dpi"] = args.dpi
+    elif env_dpi:
+        try:
+            overrides["dpi"] = check_dpi(int(env_dpi))
+        except (ValueError, TypeError):
+            # Ignore a malformed env var — warn and fall back to settings/auto.
+            print(f"Warning: ignoring invalid IMAGE_DPI_HIGHRES={env_dpi!r} — using settings/auto", file=sys.stderr)
     if args.strict_epub:
         overrides["strict_epub"] = True
     if args.lang:

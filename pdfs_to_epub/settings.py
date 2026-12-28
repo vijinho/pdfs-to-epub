@@ -26,7 +26,6 @@ from pathlib import Path
 
 import yaml
 
-from .constants import DEFAULT_DPI
 from .hardware import (
     default_dpi,
     parallel_default,
@@ -141,7 +140,7 @@ DEFAULTS = {
     "start_hour": 0,
     "stop_hour": 8,
     "parallel": 1,
-    "dpi": DEFAULT_DPI,
+    "dpi": None,  # hardware-derived; overridden in default_settings()
     "output_dir": "",
     "save_logs": False,
     "log_file": "",

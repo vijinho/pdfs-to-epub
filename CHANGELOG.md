@@ -19,6 +19,12 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
+## Unreleased
+
+### Fixed
+- B12 — `IMAGE_DPI_HIGHRES` env var now honored in the CLI (previously documented but ignored).
+- B14 — removed stale `DEFAULT_DPI` constant and `DEFAULTS["dpi"]` static value; `default_settings()` is the single auto-detection entry point.
+
 ## v3.1.0 — tagged v3.1.0 (main) (2026-12-28)
 
 ### Added
