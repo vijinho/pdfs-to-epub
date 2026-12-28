@@ -19,7 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v3.3.1 — tagged v3.3.1 (main) (2026-12-28)
 
 ### Changed
 - Release-readiness pass (2026-12-28): run before v3.3.1 per docs/releases.md §Release-readiness pass — docs audit (six-class checklist: names, numbers, structure claims, cross-doc consistency, dangling references, aspirational wording; one finding — a broken relative link in docs/releases.md — fixed in the same pass); bug sweep (0 open bugs; full suite 382 passed; integration 4 passed against real pandoc; B24/B25/B26 regression surfaces green); refactor/cohesion check (no new duplication; refactor-helper tests pass). Re-run after the fix: clean.
