@@ -43,6 +43,23 @@ def test_epub_path_for_default_next_to_pdf():
     assert p == Path("/src/sub/book.epub")
 
 
+def test_exists_nonempty_helpers(tmp_path):
+    """Tests md/epub exists-non-empty helpers: missing and empty are False, non-empty True."""
+    from pdfs_to_epub.paths import epub_exists_nonempty, md_exists_nonempty
+
+    assert md_exists_nonempty(tmp_path / "missing.md") is False
+    assert epub_exists_nonempty(tmp_path / "missing.epub") is False
+
+    empty = tmp_path / "empty.epub"
+    empty.write_text("")
+    assert epub_exists_nonempty(empty) is False
+
+    full = tmp_path / "full.epub"
+    full.write_text("x")
+    assert epub_exists_nonempty(full) is True
+    assert md_exists_nonempty(full) is True
+
+
 def test_process_pdf_dry_run_no_ocr_touch(tmp_path):
     """Tests process pdf dry run no ocr touch."""
     pdf = tmp_path / "book.pdf"

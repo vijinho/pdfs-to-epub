@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QWidget
 
 from pdfs_to_epub.epub_jobs import EpubJobTracker, launch_epub_job, wait_with_progress
 from pdfs_to_epub.metadata import inject_metadata_for
+from pdfs_to_epub.paths import epub_exists_nonempty, md_exists_nonempty
 from pdfs_to_epub.pipeline import cover_for
 
 
@@ -180,9 +181,9 @@ class ConversionWorker(QThread):
                 key = str(pdf)
                 status = progress.get(key)
                 md_file = self._md_path_for(pdf)
-                md_exists = md_file.exists() and md_file.stat().st_size > 0
+                md_exists = md_exists_nonempty(md_file)
                 epub_file_early = self._epub_path_for(pdf)
-                epub_ok = epub_file_early.exists() and epub_file_early.stat().st_size > 0
+                epub_ok = epub_exists_nonempty(epub_file_early)
 
                 epub_done_val = epub_done.get(key)
                 if md_exists and epub_ok and epub_done_val is not False:

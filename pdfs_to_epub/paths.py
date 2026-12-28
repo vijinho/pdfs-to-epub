@@ -69,6 +69,15 @@ def md_exists_nonempty(path: Path) -> bool:
         return False
 
 
+def epub_exists_nonempty(path: Path) -> bool:
+    """True when the EPUB file exists and is non-empty."""
+    path = Path(path)
+    try:
+        return path.exists() and path.stat().st_size > 0
+    except OSError:
+        return False
+
+
 def md_path_for(output_dir: Path, source_dir: Path, pdf: Path,
                 preserve_folders: bool = True) -> Path:
     """Return the Markdown path for a PDF.

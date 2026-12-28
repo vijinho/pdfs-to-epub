@@ -6,25 +6,18 @@ REM instead of a generic python.
 
 set "SCRIPT_DIR=%~dp0"
 
-REM Resolve python: py launcher first, then the pdfs-to-epub conda env, then
-REM the legacy surya env (older installs), then plain python.
+REM Resolve python: py launcher first, then the conda envs (pdfs-to-epub
+REM preferred; surya only as a legacy fallback), then plain python.
 set "PYTHON_EXE="
 where py >nul 2>&1 && set "PYTHON_EXE=py"
 if not defined PYTHON_EXE (
-    for %%P in (
-        "%USERPROFILE%\miniconda3\envs\pdfs-to-epub\python.exe"
-        "%USERPROFILE%\anaconda3\envs\pdfs-to-epub\python.exe"
-        "%USERPROFILE%\miniforge3\envs\pdfs-to-epub\python.exe"
-        "%USERPROFILE%\mambaforge\envs\pdfs-to-epub\python.exe"
-    ) do if exist "%%P" set "PYTHON_EXE=%%P"
-)
-if not defined PYTHON_EXE (
-    for %%P in (
-        "%USERPROFILE%\miniconda3\envs\surya\python.exe"
-        "%USERPROFILE%\anaconda3\envs\surya\python.exe"
-        "%USERPROFILE%\miniforge3\envs\surya\python.exe"
-        "%USERPROFILE%\mambaforge\envs\surya\python.exe"
-    ) do if exist "%%P" set "PYTHON_EXE=%%P"
+    for %%E in (pdfs-to-epub surya) do (
+        if not defined PYTHON_EXE (
+            for %%B in (miniconda3 anaconda3 miniforge3 mambaforge) do (
+                if exist "%USERPROFILE%\%%B\envs\%%E\python.exe" set "PYTHON_EXE=%USERPROFILE%\%%B\envs\%%E\python.exe"
+            )
+        )
+    )
 )
 if not defined PYTHON_EXE set "PYTHON_EXE=python"
 

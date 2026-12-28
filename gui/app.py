@@ -529,7 +529,6 @@ class MainWindow(QMainWindow):
         # Resolve output dir via the shared facade (D11: one resolution entry)
         from pdfs_to_epub.pipeline import common_ancestor
         from pdfs_to_epub.settings import resolve_context
-        # Resolve output dir via the shared facade (D11: one resolution entry)
         source = common_ancestor(self.pdfs)
         try:
             ctx = resolve_context(source, None, settings=self.settings)
@@ -575,34 +574,7 @@ class MainWindow(QMainWindow):
         self.failed_list.clear()
         self.eta_label.setText("ETA: —")
         self.current_label.setText("No file selected")
-        from pdfs_to_epub.progress import load_failures, load_progress
-        # Prior run state: failure reasons + per-file statuses (skip non-failed)
-        failures = load_failures(out)
-        statuses = load_progress(out)
-        from pdfs_to_epub.pipeline import common_ancestor, epub_path_for, md_path_for
-        src_root = common_ancestor([Path(p).resolve() for p in self.pdfs])
-        explicit = bool(self.settings.get("output_dir"))
-        for pdf in self.pdfs:
-            key = str(pdf.resolve())
-            # Only files marked failed in the prior run are re-validated
-            if statuses.get(key) != "failed":
-                continue
-            # Re-validate against current deliverables — a stale failure record
-            # whose md+epub now exist is not a real failure.
-            md: Path | None
-            ep: Path | None
-            try:
-                md = md_path_for(out, src_root, Path(pdf).resolve())
-                ep = epub_path_for(Path(pdf).resolve(), src_root, out, explicit)
-            except Exception:
-                md = ep = None
-            # Re-validate deliverables: a stale failure record whose md+epub now
-            # exist is not a real failure — drop it from the Failed list.
-            if (md is not None and ep is not None
-                    and md.exists() and md.stat().st_size > 0
-                    and ep.exists() and ep.stat().st_size > 0):
-                continue
-            self._add_failed_item(key, failures.get(key, "OCR failed"))
+        self._repopulate_failed(out)
         # Reset all queue items to muted (fresh run)
         for i in range(self.file_list.count()):
             self._set_item_color(self.file_list.item(i).text(), theme_colors(self.theme)["muted"])
@@ -621,6 +593,33 @@ class MainWindow(QMainWindow):
         self.worker.epub_outcome.connect(self._on_epub_outcome)
         self.worker.finished.connect(self._on_finished)
         self.worker.start()
+
+    def _repopulate_failed(self, out: Path) -> None:
+        """Re-populate the Failed list from the prior run's progress file.
+
+        Only PDFs marked failed are re-validated against current deliverables:
+        a stale failure record whose Markdown and EPUB now exist and are
+        non-empty is not a real failure and is dropped (shared check via
+        progress.deliverables_ok — same owner as the CLI resume path).
+        """
+        from pdfs_to_epub.pipeline import common_ancestor
+        from pdfs_to_epub.progress import deliverables_ok, load_failures, load_progress
+        # Prior run state: failure reasons + per-file statuses (skip non-failed)
+        failures = load_failures(out)
+        statuses = load_progress(out)
+        src_root = common_ancestor([Path(p).resolve() for p in self.pdfs])
+        explicit = bool(self.settings.get("output_dir"))
+        for pdf in self.pdfs:
+            key = str(pdf.resolve())
+            if statuses.get(key) != "failed":
+                continue
+            try:
+                ok = deliverables_ok(Path(pdf).resolve(), src_root, out, True, explicit)
+            except Exception:
+                ok = False  # path resolution failed — treat as still failed
+            if ok:
+                continue
+            self._add_failed_item(key, failures.get(key, "OCR failed"))
 
     def _compute_log_file_path(self) -> str | None:
         """Compute the timestamped log file path (or None if logging disabled)."""

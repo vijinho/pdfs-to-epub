@@ -314,16 +314,13 @@ def resolve_resume(output_dir: Path, source_dir: Path, pdf: Path,
       rebuild   — Markdown exists but EPUB missing, status in ("done", None)
                   (rebuild the EPUB only, no OCR).
     """
-    from .paths import epub_path_for, md_exists_nonempty, md_path_for
+    from .paths import epub_exists_nonempty, epub_path_for, md_exists_nonempty, md_path_for
 
     pdf = Path(pdf)
     md_file = md_path_for(output_dir, source_dir, pdf, preserve_folders)
     epub_file = epub_path_for(pdf, source_dir, output_dir, explicit_output, preserve_folders)
     md_exists = md_exists_nonempty(md_file)
-    try:
-        epub_ok = epub_file.exists() and epub_file.stat().st_size > 0
-    except OSError:
-        epub_ok = False
+    epub_ok = epub_exists_nonempty(epub_file)
     # epub_done=False: the recorded EPUB outcome was a failure — do not skip.
     # epub_done=None (missing marker, e.g. from a pre-v3 writer): fall back to
     # the md+epub existence check only.
@@ -341,17 +338,14 @@ def resolve_resume(output_dir: Path, source_dir: Path, pdf: Path,
     }
 
 
-def _deliverables_ok(pdf: Path, source: Path, output: Path,
+def deliverables_ok(pdf: Path, source: Path, output: Path,
                      preserve_folders: bool, explicit_output: bool) -> bool:
     """True when both the Markdown and EPUB deliverables for `pdf` exist and are nonempty."""
-    from .paths import epub_path_for, md_exists_nonempty, md_path_for
+    from .paths import epub_exists_nonempty, epub_path_for, md_exists_nonempty, md_path_for
     md = md_path_for(output, source, pdf, preserve_folders)
     epub = epub_path_for(pdf, source, output, explicit_output, preserve_folders)
     md_ok = md_exists_nonempty(md)
-    try:
-        epub_ok = epub.exists() and epub.stat().st_size > 0
-    except OSError:
-        epub_ok = False
+    epub_ok = epub_exists_nonempty(epub)
     return md_ok and epub_ok
 
 
@@ -375,7 +369,7 @@ def reconcile_progress(progress: dict, source: Path, output: Path,
             keep[key] = st
             continue
         try:
-            ok = _deliverables_ok(Path(key), source, output, preserve_folders, explicit_output)
+            ok = deliverables_ok(Path(key), source, output, preserve_folders, explicit_output)
         except Exception:
             ok = False
         if ok:
@@ -405,7 +399,7 @@ def prune_stale(output_dir: Path, source: Path | None = None,
             try:
                 pdf = Path(key)
                 src = Path(source) if source else Path(pdf).parent
-                ok = _deliverables_ok(pdf, src, output_dir, preserve_folders, explicit_output)
+                ok = deliverables_ok(pdf, src, output_dir, preserve_folders, explicit_output)
             except Exception:
                 ok = False
             if ok:
