@@ -101,7 +101,7 @@ Rows land in the repo-root `benchmarks/history.jsonl` (same file `--benchmark` a
 - [ ] Same sample PDF and same `--pages`.
 - [ ] Fresh output folder — no `.progress.json` reuse.
 - [ ] `--window off` (or settings window disabled) so a window pause doesn't inflate the time.
-- [ ] First run (model download / warmup) discarded; steady-state runs averaged.
+- [ ] First run (model download / warmup) discarded; steady-state runs averaged. A machine rejoining after a power-cycle or long offline period gets a throwaway warm-up pass first — the cold first run carries the model-load / filesystem-cache penalty (m1 2026-12-28: 145.9 s cold vs 119.4 s warm, ~26 s; the warm figure is the recorded one).
 - [ ] GPU free (`/opt/rocm/bin/amd-smi`); in-session GPU contention fails with `HIP out of memory`.
 - [ ] Settings identical — same settings.yml, same `--lang`, same dpi.
 

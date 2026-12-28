@@ -33,7 +33,12 @@ whole pass after each fix round until a full cycle finds nothing new:
    the stale doc in the same commit.
 2. **Bug sweep** — re-audit the surfaces touched since the last release and
    re-check previously fixed bugs for regressions; file new findings in
-   BUGS.md (do not fix silently).
+   BUGS.md (do not fix silently). The sweep is a fresh review of the code
+   itself: landing-time reviews, design notes, and CHANGELOG descriptions
+   record intent, not current state, and a green suite proves the pinned
+   behaviour, not the absence of unpinned defects (2026-12-28 lesson: the
+   v3.8.0 sweep initially leaned on landing-time reviews — the user had to
+   prompt a dedicated hunt before the surfaces were re-read).
 3. **Refactor/cohesion pass** — if the release touched many files, run the
    docs/refactoring-guide.md protocol (behaviour-preserving; findings table
    first, one refactoring per turn, gate after each).
@@ -90,6 +95,12 @@ The release **consumes** the `## Unreleased` section (it is renamed, not copied)
 Re-add `## Unreleased` when recording the next change — `release.sh`'s preflight
 requires a non-empty section, so a forgotten re-add fails loudly at the next
 release rather than silently.
+
+In the same post-release commit that re-adds `## Unreleased`, bump the README
+comparison-matrix maturity cell (the `License / maturity` row → `MIT · vX.Y.Z`)
+to the new version. `release.sh` does not touch it — the cell has drifted
+before (a v3.4.0 value stood until v3.7.0), so it is a named step here, not
+an assumption.
 
 ### One-time PyPI setup (trusted publishing)
 

@@ -21,6 +21,15 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+### Docs
+- Workflow lessons recorded (2026-12-28 session): releases.md §Post-release
+  convention gains the README comparison-matrix cell bump as a named step;
+  §Release-readiness bug sweep gains the "fresh review of the code itself"
+  clause (landing-time reviews and a green suite don't substitute for it);
+  benchmarking.md §7 checklist gains the rejoin warm-up rule (m1 cold
+  145.9 s vs warm 119.4 s); testing.md — fleet-list coupling rule
+  (§Remote machine verification) + verified-results snapshot semantics.
+
 ## v3.8.0 — tagged v3.8.0 (main) (2026-12-28)
 
 ### Added

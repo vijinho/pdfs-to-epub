@@ -97,7 +97,9 @@ Full suite (`.venv/bin/python -m pytest tests/ -q`) + one
 `--window off`; no `settings.yml` on any machine, so hardware auto-detection
 applies; wall time from CLI `--json`). Suite state: 630 tests at `690a7c0`
 (the suite grew with the completion-hook tests — item 41 — and the GUI
-dry-run tests — item 42). The conversion here is the born-digital
+dry-run tests — item 42). This table is a dated snapshot anchored to that
+sha — it is refreshed when a re-verification run happens, not continuously
+(do not churn it on unrelated commits). The conversion here is the born-digital
 fast path (no `--force-ocr`), so it is CPU/pandoc-bound and does not contend
 with the GPU parallel sweep measured in `docs/benchmarking.md`.
 
@@ -133,6 +135,11 @@ script, run after every release:
 scripts/verify-fleet.sh              # every fleet alias
 scripts/verify-fleet.sh k12 m1pro    # a subset
 ```
+
+The `FLEET` list in the script and the alias list below are the same fact in
+two places — when the fleet changes (a machine joins or leaves), update both
+in the same commit (m1 rejoined 2026-12-28: script + this section updated
+together).
 
 Per ssh alias (`k12`, `m1`, `m1pro`, `macmini`; checkouts at `~/src/pdfs-to-epub`)
 it: pulls `--ff-only` with machine-record conflict handling (stash/restore
