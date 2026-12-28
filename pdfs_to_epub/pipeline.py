@@ -205,6 +205,7 @@ class StageContext:
     progress_cb: object = None  # optional page-progress callback
     page_range: list[int] | None = None  # optional 1-indexed page restriction
     force_ocr: bool = False # skip the born-digital text-layer fast path (item 18)
+    consensus: bool = False # opt-in cross-engine consensus gate (roadmap 37)
     ocr_result: Path | None = None   # set by OcrStage (the .md path)
     metadata: dict | None = None     # set by MetadataStage
     metadata_error: str | None = None  # set if front-matter injection failed
@@ -242,6 +243,7 @@ class OcrStage:
             progress_cb=ctx.progress_cb,
             page_range=ctx.page_range,
             force_ocr=ctx.force_ocr,
+            consensus=ctx.consensus,
         )
         # Backend returning None means OCR failed; abort the chain via _OcrFailed.
         if result is None:
@@ -296,7 +298,8 @@ def _make_ctx(pdf_path: Path, output_dir: Path, parallel: int, dpi: int, cpu_cor
               explicit_output: bool | None = None, lang: str = "en",
               page_range: list[int] | None = None,
               preserve_folders: bool = True,
-              force_ocr: bool = False) -> StageContext:
+              force_ocr: bool = False,
+              consensus: bool = False) -> StageContext:
     """Build a StageContext from the caller's args (shared by run_single_pdf / run_full_pipeline)."""
     # Default source dir to the PDF's own directory (single-file invocations).
     source_dir = Path(source_dir) if source_dir is not None else Path(pdf_path).parent
@@ -315,6 +318,7 @@ def _make_ctx(pdf_path: Path, output_dir: Path, parallel: int, dpi: int, cpu_cor
         lang=lang,
         page_range=page_range,
         force_ocr=force_ocr,
+        consensus=consensus,
     )
 
 
@@ -612,6 +616,7 @@ def process_pdf(
     page_range: list[int] | None = None,
     preserve_folders: bool = True,
     force_ocr: bool = False,
+    consensus: bool = False,
 ) -> dict:
     """Run the per-PDF orchestration: skip check, OCR, metadata injection.
 
@@ -637,7 +642,7 @@ def process_pdf(
                     backend=backend, source_dir=source_dir,
                     explicit_output=explicit_output, lang=lang,
                     page_range=page_range, preserve_folders=preserve_folders,
-                    force_ocr=force_ocr)
+                    force_ocr=force_ocr, consensus=consensus)
 
     # Skip check (B31): non-empty Markdown means this PDF was converted — the
     # same rule as resolve_resume and the CLI's already-converted count; a

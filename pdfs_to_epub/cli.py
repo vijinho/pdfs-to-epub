@@ -616,6 +616,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="1-indexed inclusive page range to OCR (e.g. 1-50,83)")
     parser.add_argument("--force-ocr", action="store_true",
                         help="OCR every page (skip the born-digital text-layer fast path)")
+    parser.add_argument("--consensus", action="store_true",
+                        help="Opt-in cross-engine consensus: re-transcribe low-confidence/degenerate "
+                             "pages with Tesseract and flag disagreements in quality.json "
+                             "(requires the tesseract binary; default single-engine path untouched)")
     parser.add_argument("--setup", action="store_true", help="Check + report environment and exit")
     parser.add_argument("--info", action="store_true",
                         help="Print OS / arch / CPU / GPU detection table and exit")
@@ -935,7 +939,7 @@ def main(argv: list[str] | None = None) -> int:
         lang=lang, preserve_folders=preserve_folders, strict_epub=strict_epub,
         dry_run=args.dry_run, verbose=args.verbose, page_range=args.pages,
         force_ocr=args.force_ocr, jobs=args.jobs, window_end_hour=window_end_hour,
-        settings_start=settings_start, emit=_emit))
+        settings_start=settings_start, emit=_emit, consensus=args.consensus))
     run_conversion(state, pdfs, progress, epub_done,
                    is_stopped=lambda: _stop_requested,
                    process_pdf=process_pdf,

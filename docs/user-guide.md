@@ -95,8 +95,8 @@ also works: the launcher merges the mappable CLI flags — `--dpi`, `--parallel`
 and an output-directory positional — into `settings.yml` before the GUI launches
 (the GUI ignores argv, so settings.yml is the only channel that reaches it).
 The write is persistent: the values also apply to later plain GUI launches.
-CLI-only flags (`--pages`, `--force-ocr`, `--benchmark`, `--json`, `--watch`,
-`--cleanup`, …) warn once and are ignored. Schema detail:
+CLI-only flags (`--pages`, `--force-ocr`, `--consensus`, `--benchmark`,
+`--json`, `--watch`, `--cleanup`, …) warn once and are ignored. Schema detail:
 [docs/settings.md](settings.md) §CLI-args → GUI bridge.
 
 1. Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…).

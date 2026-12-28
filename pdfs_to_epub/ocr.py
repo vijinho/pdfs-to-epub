@@ -64,11 +64,16 @@ class OCRBackend(Protocol):
         lang: str | None = None,
         page_range: list[int] | None = None,
         force_ocr: bool = False,
+        consensus: bool = False,
     ) -> Path | None:
         """Convert one PDF to Markdown. Returns the Markdown path, or None on failure.
 
         force_ocr skips the born-digital text-layer fast path and OCRs every
         page (backends without a fast path simply ignore it).
+
+        consensus opts into the cross-engine consensus gate (roadmap 37): the
+        backend re-transcribes its least-trusted pages with a second engine
+        and flags disagreements for review (backends without the gate ignore it).
         """
         ...
 

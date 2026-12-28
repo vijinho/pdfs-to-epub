@@ -34,6 +34,7 @@ import threading  # reader thread draining subprocess stdout to avoid pipe-buffe
 from pathlib import Path  # path handling for pdf/output_dir
 
 from .conda import ensure_surya_env, find_env_bin  # conda env bootstrap + executable lookup
+from .consensus import consensus_check  # opt-in cross-engine consensus gate (roadmap 37)
 from .cover import _write_png, crop_bitmap_rows, rasterize_page
 from .hardware import (
     default_dpi,
@@ -476,6 +477,7 @@ def run_surya_single(
     lang: str | None = None,
     page_range: list[int] | None = None,
     force_ocr: bool = False,
+    consensus: bool = False,
 ) -> Path | None:
     """Run surya_ocr on a single PDF file (born-digital fast path aware).
 
@@ -501,6 +503,10 @@ def run_surya_single(
             those pages (converted to surya_ocr's 0-indexed --page_range).
             The fast path only decides within this set.
         force_ocr: Skip the born-digital decision and OCR every page.
+        consensus: Opt-in cross-engine consensus gate (roadmap 37): OCR pages
+            below the confidence floor or degenerate by repetition/length are
+            re-transcribed with Tesseract; disagreements flag the page's blocks
+            in quality.json ("consensus"). Best-effort — never blocks the run.
 
     Returns:
         Path to the generated Markdown file, or None if OCR failed.
@@ -598,6 +604,20 @@ def run_surya_single(
         rendered = _page_markdown(page, images)
         if rendered:
             page_texts[page.get("page", 0)] = rendered
+
+    # ── Opt-in consensus gate (roadmap 37) ───────────────────────────────
+    # Re-transcribes the least-trusted OCR pages (low mean confidence or
+    # degenerate text) with Tesseract; disagreements flag the page's blocks
+    # in quality.json. Annotation only — the Markdown keeps the primary
+    # engine's text. Best-effort: a failed pass never blocks the conversion.
+    consensus_report: dict | None = None
+    if consensus and results:
+        try:
+            consensus_report = consensus_check(results, stem, pdf_path, dpi,
+                                               page_texts=page_texts)
+        except Exception as e:
+            logger.warning("Consensus pass failed for %s: %s", pdf_path.name, e)
+
     parts = [page_texts[p] for p in sorted(page_texts) if page_texts[p]]
     markdown = "\n\n".join(parts) + ("\n" if parts else "")
     if not markdown.strip():
@@ -628,6 +648,9 @@ def run_surya_single(
             "text": sum(1 for m in recorded.values() if m == "text"),
             "ocr": sum(1 for m in recorded.values() if m == "ocr"),
         }
+        if consensus_report is not None:
+            # Roadmap 37: the consensus gate's findings ride in the same file.
+            quality["consensus"] = consensus_report
         (mdc_dir / "quality.json").write_text(json.dumps(quality, indent=2), encoding="utf-8")
     except Exception as e:
         logger.warning("Failed to write quality report for %s: %s", pdf_path.name, e)
@@ -664,8 +687,14 @@ class SuryaBackend:
         lang: str | None = None,
         page_range: list[int] | None = None,
         force_ocr: bool = False,
+        consensus: bool = False,
     ) -> Path | None:
-        """Run surya_ocr via the backend wrapper."""
+        """Run surya_ocr via the backend wrapper.
+
+        consensus opts into the cross-engine consensus gate (roadmap 37):
+        low-confidence/degenerate pages get a Tesseract re-transcription and
+        disagreements are flagged in quality.json.
+        """
         return run_surya_single(
             pdf_path,
             output_dir,
@@ -677,6 +706,7 @@ class SuryaBackend:
             lang,
             page_range,
             force_ocr=force_ocr,
+            consensus=consensus,
         )
 
 

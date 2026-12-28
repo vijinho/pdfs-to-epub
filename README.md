@@ -40,7 +40,7 @@ but no resume; scans fall back to Tesseract/RapidOCR.
 | **Born-digital path** | ✅ per-page text-layer vs OCR decision | ✅ preserves born-digital text (PDF input) | ⚠️ page-render OCR (scanned-book focus) | ✅ text layer primary |
 | **Batch + resume** | ✅ folders + `.progress.json` crash-resume (CLI + GUI) | ❌ per-book (GPU-fleet fan-out within a book) | ❌ no resume (concurrent OCR executor) | ⚠️ folder batch (`--report`), no resume |
 | **Outputs** | Markdown + EPUB3 (Pandoc) | EPUB3 (adaptive reflow/facsimile, page-list nav) | Markdown, EPUB, translated/bilingual EPUB, translated PDF | EPUB3 + self-contained HTML (no Markdown) |
-| **Quality signal** | ✅ per-block confidence report | ✅ per-page confidence, CER/WER eval harness, cross-engine consensus | ❌ | ❌ (dev-only corpus accuracy scripts) |
+| **Quality signal** | ✅ per-block confidence report + opt-in cross-engine consensus (`--consensus`, Tesseract second pass) | ✅ per-page confidence, CER/WER eval harness, cross-engine consensus | ❌ | ❌ (dev-only corpus accuracy scripts) |
 | **Metadata / cover / library** | ✅ PDF metadata → front matter, rendered cover, optional Calibre push | ❌ | ❌ | ✅ cover + title/author/language detection |
 | **GUI** | ✅ PySide6 desktop app | ❌ | ❌ (CLI + Python library) | ❌ |
 | **License / maturity** | MIT · v3.4.0 | none · 0★ · 25 commits | MIT · ~7.0k★ · active | AGPL-3.0 · PyPI 1.1.0 · 2★ |
@@ -283,6 +283,7 @@ Schema: [docs/settings.md](docs/settings.md).
 | `--json` | Emit a machine-readable JSON summary (`total`/`converted`/`skipped`/`failed`/`window_count`/`quarantined` + per-PDF status + per-file `seconds` for converted/failed + failures) to stdout; human output suppressed, warnings to stderr | — |
 | `--pages 1-50,83` | 1-indexed inclusive range to OCR (default: all pages) | — |
 | `--force-ocr` | OCR every page — skip the born-digital text-layer fast path (pages with a good embedded text layer skip OCR; see [docs/design.md](docs/design.md) §Born-digital fast path) | off |
+| `--consensus` | Opt-in cross-engine consensus (roadmap 37): pages below the confidence floor or degenerate by repetition/length tests are re-transcribed with Tesseract; disagreements flag the page's blocks in `quality.json` for review (requires the `tesseract` binary; best-effort — never blocks a conversion; the default single-engine path is untouched) | off |
 | `--lang <BCP47>` | EPUB language tag (also via `lang` in settings.yml) | `en` |
 | `--calibre` | Push finished EPUBs into the Calibre library (also via `calibre` in settings.yml) | off |
 | `--strict-epub` | Fail the EPUB job if epubcheck reports ERROR/FATAL (also via `strict_epub` in settings.yml) | off |

@@ -217,6 +217,7 @@ filesystem, real progress file. `tmp_path` everywhere.
 | File | Covers |
 |------|--------|
 | `test_cli_integration.py` | CLI `main()` — dry-run JSON, converted/failed/skipped, keep-markdown, progress bookkeeping |
+| `test_consensus.py` | Cross-engine consensus gate (roadmap 37) — confidence-floor/degeneracy selection, Tesseract comparison + block flagging, quality.json merge, default path untouched, pipeline/CLI wiring; hermetic via injected transcriber |
 | `test_gui_worker.py` | GUI `ConversionWorker` — skip/done/failed loop, signals, resume |
 | `test_inbox.py` | Inbox watcher mode (roadmap 38) — size-stability guard, quarantine record + containment, re-drop policy, report shape, observation window (watchdog + polling fallback); CLI `--inbox` end-to-end (quarantine on failure, unchanged re-drop skip, validation exits, `--json` quarantined field) |
 | `test_pipeline_run.py` | `pipeline.run_pipeline` — counting, early-skip |

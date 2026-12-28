@@ -52,7 +52,8 @@ def fake_process(result_factory):
 
     def fake(pdf, source_dir, output_dir, parallel, dpi, cpu_cores,
              explicit_output, dry_run=False, verbose=False, backend=None,
-             lang="en", page_range=None, preserve_folders=True, force_ocr=False):
+             lang="en", page_range=None, preserve_folders=True, force_ocr=False,
+             consensus=False):
         """Test helper: fake — record and return the factory's result."""
         calls.append(Path(pdf))
         return result_factory(Path(pdf))
