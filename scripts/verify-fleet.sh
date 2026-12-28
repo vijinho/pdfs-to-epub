@@ -28,7 +28,7 @@
 
 set -euo pipefail
 
-FLEET=(k12 m1pro macmini)   # ssh aliases (docs/testing.md §Remote machine verification)
+FLEET=(k12 m1 m1pro macmini)   # ssh aliases (docs/testing.md §Remote machine verification)
 
 if [[ $# -gt 0 ]]; then
     MACHINES=("$@")

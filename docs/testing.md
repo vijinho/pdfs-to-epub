@@ -134,7 +134,7 @@ scripts/verify-fleet.sh              # every fleet alias
 scripts/verify-fleet.sh k12 m1pro    # a subset
 ```
 
-Per ssh alias (`k12`, `m1pro`, `macmini`; checkouts at `~/src/pdfs-to-epub`)
+Per ssh alias (`k12`, `m1`, `m1pro`, `macmini`; checkouts at `~/src/pdfs-to-epub`)
 it: pulls `--ff-only` with machine-record conflict handling (stash/restore
 `environment.lock` / `benchmarks/history.jsonl` — the committed lock is the
 canonical snapshot, docs/environment-locking.md §Machine records), runs the

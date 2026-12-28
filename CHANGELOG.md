@@ -37,6 +37,10 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   entry sequence), README GUI walkthrough, GUI help text.
 
 ### Docs
+- verify-fleet.sh: m1 joins the fleet sweep (the machine rejoined the fleet
+  2026-12-28 after a power-cycle; its test venv exists per CONTRIBUTING's
+  documented command) — the FLEET list + testing.md §Remote machine
+  verification updated.
 - m1 air re-verification (2026-12-28): the machine rejoined the fleet after a
   power-cycle. testing.md — verified-results table gains the m1 row (630 tests
   at `690a7c0`: 28.6 s pytest, 3.5 s e2e conversion; every row refreshed to the
