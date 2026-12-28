@@ -19,7 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v3.7.0 — tagged v3.7.0 (main) (2026-12-28)
 
 ### Added
 - Post-conversion completion hook (roadmap 41): an opt-in user script
