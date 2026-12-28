@@ -19,7 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v3.5.0 — tagged v3.5.0 (main) (2026-12-28)
 
 _Rationale: MINOR (v3.5.0) — new workflow surface (`scripts/check-latest-deps.py` dependency survey) plus B32/B33 fixes and the toolchain refresh; maintainer's call, 2026-12-28._
 
