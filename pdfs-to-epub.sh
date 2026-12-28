@@ -10,10 +10,29 @@
 #
 # Usage:
 #   ./pdfs-to-epub.sh [options] <source_dir> [output_dir]
+#   ./pdfs-to-epub.sh --gui [gui-launcher flags]   # desktop GUI (delegates to launch-gui.sh)
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# --gui: launch the desktop GUI instead of the CLI. The flag may appear at any
+# position; it is stripped and the remaining args are forwarded verbatim to
+# launch-gui.sh, which owns all GUI flag semantics, env resolution, and exit
+# codes. Dispatch happens before the env scan below (launch-gui.sh resolves the
+# env itself) and via SCRIPT_DIR so the shim works from any cwd.
+GUI_MODE=0
+FORWARD_ARGS=()
+for _arg in "$@"; do
+    if [[ "$_arg" == "--gui" ]]; then
+        GUI_MODE=1
+    else
+        FORWARD_ARGS+=("$_arg")
+    fi
+done
+if [[ "$GUI_MODE" -eq 1 ]]; then
+    exec "$SCRIPT_DIR/launch-gui.sh" ${FORWARD_ARGS[@]+"${FORWARD_ARGS[@]}"}
+fi
 
 # If the backend is not pinned, surya auto-detects: NVIDIA -> vllm (docker).
 # If docker is absent or the NVIDIA container toolkit is removed

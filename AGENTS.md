@@ -198,7 +198,7 @@ Run/usage details live in README.md; GUI details in docs/user-guide.md.
 
 ## Entry points
 
-- CLI: the console script `pdfs-to-epub` (`pdfs_to_epub/cli.py`) plus the thin Bash shim `pdfs-to-epub.sh` (conda activation + console-script call). The CLI owns only conda activation, window-pausing, and background EPUB jobs; everything else lives in `pdfs_to_epub/pipeline.py` (shared with the GUI).
-- GUI: the `gui/` PySide6 package (entry `pdfs-to-epub-gui.py`; launchers `launch-gui.sh`/`.command`/`.bat`).
+- CLI: the console script `pdfs-to-epub` (`pdfs_to_epub/cli.py`) plus the thin Bash shim `pdfs-to-epub.sh` (conda activation + console-script call). The CLI owns only conda activation, window-pausing, and background EPUB jobs; everything else lives in `pdfs_to_epub/pipeline.py` (shared with the GUI). `pdfs-to-epub.sh --gui` is the unified GUI entry point — it delegates to `launch-gui.sh` (dispatch before the env scan; remaining args forwarded verbatim).
+- GUI: the `gui/` PySide6 package (entry `pdfs-to-epub-gui.py`; launchers `launch-gui.sh`/`.command`/`.bat`; also reachable via `pdfs-to-epub.sh --gui`).
 - Settings precedence (canonical: `docs/settings.md` + `docs/design.md`): CLI option > env var > `settings.yml` > auto-detection.
 

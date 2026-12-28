@@ -141,6 +141,64 @@ def test_check_prints_nothing_on_stdout(tmp_path):
     assert r.stdout.strip() == ""
 
 
+# --- pdfs-to-epub.sh --gui dispatch (roadmap 21) ---
+
+
+def _repo_with_stub_gui(tmp_path):
+    """Copy the CLI shim next to a stub launch-gui.sh that prints its args.
+
+    The shim execs "$SCRIPT_DIR/launch-gui.sh", so copying the shim next to a
+    stub pins both the delegation target and the SCRIPT_DIR-relative resolution
+    (a stub launch-gui.sh in the repo root would not isolate the test).
+    """
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    shim = repo / "pdfs-to-epub.sh"
+    shim.write_text((ROOT / "pdfs-to-epub.sh").read_text())
+    shim.chmod(0o755)
+    stub = repo / "launch-gui.sh"
+    stub.write_text('#!/bin/bash\necho "GUI_LAUNCHED:$*"\n')
+    stub.chmod(0o755)
+    return repo
+
+
+def test_gui_flag_delegates_to_gui_launcher(tmp_path):
+    """--gui delegates to launch-gui.sh; remaining args forwarded verbatim."""
+    repo = _repo_with_stub_gui(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    r = subprocess.run(
+        ["bash", str(repo / "pdfs-to-epub.sh"), "--gui", "--check", "foo"],
+        capture_output=True, text=True, timeout=60, cwd=str(elsewhere),
+    )
+    assert r.returncode == 0, r.stderr
+    assert "GUI_LAUNCHED:--check foo" in r.stdout
+
+
+def test_gui_flag_any_position_is_stripped(tmp_path):
+    """--gui may appear at any position; it is stripped, other args forwarded as-is."""
+    repo = _repo_with_stub_gui(tmp_path)
+    r = subprocess.run(
+        ["bash", str(repo / "pdfs-to-epub.sh"), "foo", "--gui", "--bar"],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert r.returncode == 0, r.stderr
+    assert "GUI_LAUNCHED:foo --bar" in r.stdout
+
+
+def test_gui_dispatch_precedes_env_resolution(tmp_path):
+    """--gui dispatches before the shim's env scan: a missing env still delegates."""
+    home, _ = _make_home(tmp_path, with_env=False)
+    repo = _repo_with_stub_gui(tmp_path)
+    env = _env(Path(home).parent, home)
+    r = subprocess.run(
+        ["bash", str(repo / "pdfs-to-epub.sh"), "--gui"],
+        capture_output=True, text=True, timeout=60, env=env,
+    )
+    assert r.returncode == 0, r.stderr
+    assert "GUI_LAUNCHED:" in r.stdout
+
+
 # --- launch-gui.sh report modes never launch the GUI ---
 
 def test_launch_gui_check_exits_without_gui(tmp_path):

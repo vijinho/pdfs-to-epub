@@ -74,6 +74,9 @@ Prefer one env over a `.venv`? A single `pdfs-to-epub` conda env with surya-ocr 
 ./launch-gui.sh
 ```
 
+Equivalent: `./pdfs-to-epub.sh --gui` — the CLI shim delegates to `launch-gui.sh`
+(same flags, same behaviour, same exit codes).
+
 1. Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…).
 2. Press **Convert** — toggles ▶ Convert / Processing… / ▶ Resume / Cancel. Pause is between files only; Cancel stops immediately.
 3. Watch the overall bar + ETA (rolling average of the last 5 files) and the

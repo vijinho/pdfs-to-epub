@@ -182,6 +182,9 @@ the `pdfs-to-epub` conda env via `scripts/lib/env.sh`: they scan the usual conda
 bases for `conda.sh`, then use `$CONDA_BASE/envs/pdfs-to-epub/bin/python3`. If the
 env is missing, the launcher creates it and installs the required packages
 (auto-fix) — no manual config or activation needed. `launch-gui.sh` additionally
-accepts a working local `.venv` as a last resort. The Windows launcher
+accepts a working local `.venv` as a last resort. `pdfs-to-epub.sh --gui` is the
+unified GUI entry point: the shim delegates to `launch-gui.sh` before its own env
+scan (launch-gui.sh resolves the env itself), so the GUI path is unaffected by
+the shim's CLI env logic. The Windows launcher
 (`launch-gui.bat`, experimental) tries the `pdfs-to-epub` env first and the legacy
 `surya` env second; on Linux/macOS there is no `surya`-env fallback.

@@ -8,7 +8,7 @@ Scanned PDFs are where books go to die: perfectly good pages, locked inside a fo
 
 It is built for real libraries — hundreds of books, where OCR quality matters more than speed, and where the output is meant to slot straight into an AI workflow.
 
-**Quick start:** `./pdfs-to-epub.sh <source_dir>` (or the desktop GUI: `./launch-gui.sh`) — from a repo checkout, with the `pdfs-to-epub` conda env.
+**Quick start:** `./pdfs-to-epub.sh <source_dir>` (or the desktop GUI: `./launch-gui.sh`, or `./pdfs-to-epub.sh --gui`) — from a repo checkout, with the `pdfs-to-epub` conda env.
 
 **Why you will enjoy using it:**
 
@@ -189,6 +189,10 @@ exit non-zero if anything is missing) and `./launch-gui.sh --no-install`
 `scripts/lib/env.sh` (sourced by `scripts/ensure-env.sh`, `setup.sh`,
 `launch-gui.sh` and `pdfs-to-epub.sh`).
 
+Equivalent entry point: `./pdfs-to-epub.sh --gui` — the CLI shim delegates to
+`launch-gui.sh` (same flags, same behaviour, same exit codes); `--gui` may
+appear anywhere and the remaining args are forwarded verbatim.
+
 Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…), press Convert, and watch progress bars and a log console (hidden by default — click "Show Log"). EPUBs are saved next to the source PDFs (explicit output folder: inside it).
 
 Settings (persisted to `settings.yml`): run-during-hours toggle + Start/Stop hours (unchecked by default), parallel workers, DPI, OCR backend, output folder, save logs (+Log file row), keep intermediary markdown (default on), sans/mono font with preview, dark/light theme toggle.
@@ -340,7 +344,8 @@ Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between releases are tracked
 ## Project structure
 
 ```
-pdfs-to-epub.sh      Thin Bash shim — conda activation + console script
+pdfs-to-epub.sh      Thin Bash shim — conda activation + console script;
+                     `--gui` delegates to launch-gui.sh (unified entry point)
 pdfs-to-epub-gui.py  Thin GUI entry — launches the gui/ package
 launch-gui.sh        Bash wrapper for the GUI (.command/.bat variants too)
 gui/                 PySide6 GUI package — app (MainWindow), worker (conversion
