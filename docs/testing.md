@@ -73,7 +73,7 @@ settings.yml deleted so hardware auto-detection applies; wall time from CLI `--j
 |---------|--------|-------|------------|-----------------|
 | ryzen | 12.3 s | 370 passed | ✅ 1 EPUB | 16.5 s |
 | k12 | 13.7 s | 370 passed | ✅ 1 EPUB | 16.0 s |
-| m1 | 5.4 s | 369 passed, 1 skipped | ✅ 1 EPUB | 150.6 s |
+| m1 | 5.4 s | 369 passed, 1 skipped | ✅ 1 EPUB | 134.7 s |
 | m1pro | 5.3 s | 369 passed, 1 skipped | ✅ 1 EPUB | 30.9 s |
 | macmini | 5.3 s | 369 passed, 1 skipped | ✅ 1 EPUB | 41.6 s |
 

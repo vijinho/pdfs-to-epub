@@ -83,7 +83,7 @@ time ./pdfs-to-epub.sh "samples/SN10HR1B Datasheet_EN.pdf" /tmp/bench-sn10 --pag
 |---------|----|-----|------|-----|-------------|-----------|------------------|------|
 | ryzen | CachyOS Linux 7.4.0 | Ryzen 9 7900X (12C / 24T) | 62 GiB | Radeon RX 7900 XTX (24 GB) | surya (ROCm, libggml-hip) | 16.3 s | 1 / 0 | built |
 | k12 | CachyOS Linux 7.4.0 | Ryzen 7 H 255 (8C / 16T) | 14 GiB | GeForce RTX 5060 Ti (16 GB) | surya (CUDA, libggml-cuda) | 11.8 s | 1 / 0 | built |
-| m1 | macOS 27.2.1 | Apple M1 (8C) | 16 GiB | Apple M1 (7-core GPU) | surya (Metal, libggml-metal) | 107.3 s | 1 / 0 | built |
+| m1 | macOS 27.2.1 | Apple M1 (8C) | 16 GiB | Apple M1 (7-core GPU) | surya (Metal, libggml-metal 1.3.0) | 103.2 s | 1 / 0 | built |
 | m1pro | macOS 27.3.0 | Apple M1 Pro (10C) | 32 GiB | Apple M1 Pro (16-core GPU) | surya (Metal, libggml-metal) | 30.7 s | 1 / 0 | built |
 | macmini | macOS 27.3.0 | Apple M6 (12C) | 16 GiB | Apple M6 (12-core GPU) | surya (Metal, libggml-metal) | 28.2 s | 1 / 0 | built |
 
@@ -91,6 +91,6 @@ Per-file outcome (all machines): `converted` (code 0), `failures[]` empty, `epub
 Backend: surya subprocess; Python 3.12.16 (Linux/macOS), 3.14.11 (k12).
 
 Notes:
-- Linux machines are faster than the Macs on this sample — the M1 is the slowest (107.3 s); the M1 Pro/M6 are back near Linux speed (30.7 s / 28.2 s). Plausibly M1's Metal/llama.cpp build is older (libggml-metal 1.1.1) vs the others (1.3.0).
+- Linux machines are faster than the Macs on this sample — the M1 is the slowest (103.2 s); the M1 Pro/M6 are back near Linux speed (30.7 s / 28.2 s). The M1's libggml-metal was upgraded 1.1.1 → 1.3.0 on 2026-12-28 (matching the other Macs); the speedup was marginal (107.3 → 103.2 s SN10; 150.6 → 134.7 s ONKYO), so the remaining gap is plausibly the fanless 8C/7-core GPU itself, not the Metal build.
 - These runs are steady-state-adjacent: fresh output folders but models already warm on every machine; `settings.yml` was deleted and hardware auto-detection (GPU tiers) applied on every machine.
 - Hardware details (GPU/backend/env) are the same as the testing.md table.
