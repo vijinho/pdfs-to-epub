@@ -11,7 +11,10 @@ PySide6==6.12.1
 # (the CI minimum leg, roadmap 28). Pinned unconditionally so the lock is
 # complete for every supported Python; the package is inert on 3.11+.
 tomli==2.5.0
-# Inbox watcher mode (roadmap 38): watchdog 7.x provides the arrival-detection
+# Inbox watcher mode (roadmap 38): watchdog provides the arrival-detection
 # Observer (inotify/FSEvents/kqueue — the recorded decision adopted it over
-# hand-rolled backends). Pure Python, py3-universal — no marker drift like B34.
-watchdog==7.1.1
+# hand-rolled backends). B35: pinned at 6.0.0 (requires-python >=3.9) — 7.x
+# requires >=3.11, which breaks the CI matrix's 3.10 leg (declared minimum,
+# item 28); the 6.x Observer/PatternMatchingEventHandler API is identical for
+# the inbox use, so the decision's "7.x" is superseded.
+watchdog==6.0.0

@@ -21,7 +21,7 @@ classifiers = [
 ]
 dependencies = [
     "PyYAML>=6.0",
-    "watchdog>=7.0",
+    "watchdog>=6.0",
 ]
 
 [project.optional-dependencies]
