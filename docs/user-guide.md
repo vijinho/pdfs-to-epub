@@ -60,9 +60,9 @@ Named windows always start at midnight. A settings-based window (`--window off` 
 
 | Backend | Needs | Notes |
 |---------|-------|-------|
-| `surya` (default) | `surya` conda env + `llama-server` | AMD ROCm / NVIDIA; best quality; conda env auto-activated by CLI |
+| `surya` (default) | `pdfs-to-epub` conda env + `llama-server` | AMD ROCm / NVIDIA; best quality; conda env auto-activated by CLI |
 
-Adding another engine later: write a `SuryaBackend`-style class in a `<name>_backend.py` module, register it via `register_backend` in `pdfs_to_epub/ocr.py`, and add it to the settings validation. Pipeline/CLI/GUI code stays unchanged.
+Adding another engine later: write a `SuryaBackend`-style class in a `<name>_backend.py` module and register it via `register_backend` in `pdfs_to_epub/ocr.py` — settings validation is automatic (`_parse_backend` checks `available_backends()`); pipeline/CLI/GUI code stays unchanged.
 
 ### Conda env
 
