@@ -4,7 +4,7 @@ Maintainer-facing release process. First-time contributors don't need this.
 
 ## Branch strategy
 
-`main` (working + released) · per-item working branches for roadmap items and bug fixes (`roadmap/<N>-…`, `fix/B<N>-…`, squash-merged into `main` then deleted) · optional isolated `feat/`/`chore/`/`docs/` branch. Full strategy, naming, and agent protocol: [docs/git-workflow.md](docs/git-workflow.md).
+`main` (working + released) · per-item working branches for roadmap items and bug fixes (`roadmap/<N>-…`, `fix/B<N>-…`, squash-merged into `main` then deleted) · optional isolated `feat/`/`chore/`/`docs/` branch. Full strategy, naming, and agent protocol: [git-workflow.md](git-workflow.md).
 
 ## Choosing the version
 
