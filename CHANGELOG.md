@@ -19,7 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v3.1.0 — tagged v3.1.0 (main) (2026-12-28)
 
 ### Added
 - `docs/benchmarking.md` §8: all-machine SN10HR1B Datasheet_EN.pdf test-run table (pages 1-3, window off, 2026-12-28) — ryzen 11.7 s, k12 12.8 s, m1 93.1 s, m1pro 19.7 s, macmini 27.8 s; hardware specs inline.
