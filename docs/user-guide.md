@@ -89,8 +89,11 @@ CLI-only flags (`--pages`, `--force-ocr`, `--benchmark`, `--json`, `--watch`,
 
 1. Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…).
 2. Press **Convert** — toggles ▶ Convert / Processing… / ▶ Resume / Cancel. Pause is between files only; Cancel stops immediately.
-3. Watch the overall bar + ETA (rolling average of the last 5 files) and the
-   per-file bar. The Failed listing shows each failure with its reason;
+3. Watch the overall bar + ETA and the per-file bar. Before a run, the ETA
+   label shows an estimate for the queued files (from this machine's benchmark
+   history, or hardware-tier defaults — best-effort, never blocks Convert);
+   during the run it switches to the rolling average of the last 5 files. The
+   Failed listing shows each failure with its reason;
    **Re-queue Failed** returns the selected (or all) failed files to the queue.
 
 Settings dialog: run-during-hours toggle + Start/Stop hours, parallel workers,

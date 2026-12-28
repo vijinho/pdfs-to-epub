@@ -28,7 +28,14 @@ from PySide6.QtWidgets import (
 )
 
 from pdfs_to_epub.cleanup import delete_intermediate_markdown, should_cleanup
-from pdfs_to_epub.eta import eta_seconds, format_eta, rolling_avg
+from pdfs_to_epub.eta import (
+    eta_seconds,
+    format_eta,
+    history_seconds_per_file,
+    pre_run_seconds,
+    rolling_avg,
+    tier_seconds_per_file,
+)
 from pdfs_to_epub.settings import SETTINGS_FILE, load_settings, save_settings
 from pdfs_to_epub.window_hours import in_window
 
@@ -417,6 +424,44 @@ class MainWindow(QMainWindow):
             return
         self.btn_convert.setText("▶ Convert")
         self.btn_convert.setEnabled(bool(self.pdfs))
+        # Pre-run ETA refresh (roadmap 39): every file-list change routes
+        # through here; the early return above keeps it idle-only, so the
+        # in-run rolling-average ETA (_update_eta) is never clobbered.
+        self._update_pre_run_eta()
+
+    def _pre_run_seconds_per_file(self) -> float:
+        """Per-file seconds for the pre-run estimate: this machine's benchmark
+        history when available, hardware-tier default otherwise (roadmap 39).
+
+        Best-effort — any failure (no repo, unreadable history, probe error)
+        falls through to the tier default; never raises into the UI.
+        """
+        try:
+            import socket
+
+            from pdfs_to_epub.benchlog import load_rows, resolve_history_path
+            rows = load_rows(resolve_history_path())
+            avg = history_seconds_per_file(rows, machine=socket.gethostname())
+            if avg:
+                return avg
+        except Exception:
+            pass  # history unavailable — the tier default below covers it
+        return tier_seconds_per_file()
+
+    def _update_pre_run_eta(self) -> None:
+        """Pre-run ETA (roadmap 39): estimated total time for the queued files.
+
+        Shown next to Convert while idle — the machine's own benchmark history
+        when available, the hardware-tier default otherwise. No history is
+        not an error, and this never blocks conversion (best-effort).
+        """
+        if not self.pdfs:
+            self.eta_label.setText("ETA: —")
+            return
+        seconds = pre_run_seconds(len(self.pdfs), self._pre_run_seconds_per_file())
+        self.eta_label.setText(
+            f"ETA: {format_eta(seconds)} (estimate)" if seconds is not None else "ETA: —"
+        )
 
     # ── Settings ──
 
@@ -437,6 +482,8 @@ class MainWindow(QMainWindow):
             "PDFs → EPUB Converter\n\n"
             "• Add PDFs or folders (drag & drop, or buttons)\n"
             "• Press Convert to OCR each PDF and build an EPUB\n"
+            "• The ETA label shows a pre-run estimate while idle (this machine's benchmark\n"
+            "  history, or hardware defaults) and the rolling average during a run\n"
             "• EPUBs are saved next to the source PDF (or into an explicit output folder)\n"
             "• Markdown files are intermediate and hidden from the user\n"
             "• Settings: running hours, parallel workers, DPI, output folder, language,\n"

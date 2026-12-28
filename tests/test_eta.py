@@ -1,5 +1,14 @@
 """Real tests for the pure ETA helpers."""
-from pdfs_to_epub.eta import eta_seconds, format_eta, rolling_avg
+import pytest
+
+from pdfs_to_epub.eta import (
+    eta_seconds,
+    format_eta,
+    history_seconds_per_file,
+    pre_run_seconds,
+    rolling_avg,
+    tier_seconds_per_file,
+)
 
 
 def test_rolling_avg_empty():
@@ -34,3 +43,46 @@ def test_format_eta():
     assert format_eta(30) == "~30s"
     assert format_eta(120) == "~2.0 min"
     assert format_eta(7200) == "~2.0 h"
+
+
+# --- Pre-run ETA (roadmap 39) --------------------------------------------
+
+def test_pre_run_seconds_scales_and_refuses_empty():
+    """Pre-run estimate scales with the queue; empty queue / zero rate → None."""
+    assert pre_run_seconds(4, 16.0) == 64.0
+    assert pre_run_seconds(0, 16.0) is None
+    assert pre_run_seconds(4, 0) is None
+
+
+def test_history_seconds_per_file():
+    """History rate = wall/pdfs on this machine's rows, rolling window (roadmap 39)."""
+    rows = [
+        {"machine": "a", "wall_seconds": 40.0, "pdfs": 2},   # 20.0 s/file
+        {"machine": "a", "wall_seconds": 30.0, "pdfs": 2},   # 15.0 s/file
+        {"machine": "b", "wall_seconds": 90.0, "pdfs": 3},   # other machine — filtered
+        {"machine": "a", "wall_seconds": 0.0, "pdfs": 0},    # unusable — skipped
+    ]
+    assert history_seconds_per_file(rows, machine="a") == 17.5   # (20+15)/2
+    assert history_seconds_per_file(rows) == pytest.approx(21.666666, abs=1e-3)  # all machines
+    assert history_seconds_per_file([], machine="a") is None     # no history — not an error
+    assert history_seconds_per_file(rows, machine="c") is None   # no rows for this machine
+
+
+def test_tier_seconds_per_file(monkeypatch):
+    """Tier defaults: macOS 40 / ≥20 GB 16 / 12–20 GB 18 / else 30 (roadmap 39).
+
+    Values are fleet-measured (2026-12-28): macOS forced-OCR 37.8–41.5 s/file,
+    RX 7900 XTX 15.8–17.1 s/file.
+    """
+    import pdfs_to_epub.hardware as hw_mod
+    import pdfs_to_epub.platform as plat_mod
+
+    monkeypatch.setattr(plat_mod, "detect_platform", lambda: "linux")
+    monkeypatch.setattr(hw_mod, "detect_vram_mb", lambda: 24576)
+    assert tier_seconds_per_file() == 16.0
+    monkeypatch.setattr(hw_mod, "detect_vram_mb", lambda: 16384)
+    assert tier_seconds_per_file() == 18.0
+    monkeypatch.setattr(hw_mod, "detect_vram_mb", lambda: 0)
+    assert tier_seconds_per_file() == 30.0
+    monkeypatch.setattr(plat_mod, "detect_platform", lambda: "macos")
+    assert tier_seconds_per_file() == 40.0

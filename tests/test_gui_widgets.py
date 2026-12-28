@@ -65,6 +65,20 @@ def test_clear_list_resets_state(gui, tmp_path):
     assert win.btn_convert.isEnabled() is False
 
 
+def test_pre_run_eta_shows_estimate_and_clears(gui, tmp_path, monkeypatch):
+    """Pre-run ETA (roadmap 39): estimate next to Convert on file-list change.
+
+    The per-file rate is pinned via the history lookup so the assertion is
+    deterministic (2 files × 16 s = ~32s); clearing the queue resets it.
+    """
+    module, win = gui
+    monkeypatch.setattr(win, "_pre_run_seconds_per_file", lambda: 16.0)
+    win._add_paths([touch_pdf(tmp_path / "a.pdf"), touch_pdf(tmp_path / "b.pdf")])
+    assert win.eta_label.text() == "ETA: ~32s (estimate)"
+    QTest.mouseClick(win.btn_clear, Qt.LeftButton)
+    assert win.eta_label.text() == "ETA: —"
+
+
 def test_theme_toggle_flips_icon_and_theme(gui):
     module, win = gui
     before = win.theme
