@@ -72,6 +72,27 @@ work that outlives one sitting may use a `feat/`/`refactor/`/`chore/`/`docs/`
 branch: checkpoint on `main` first, branch off, verify, merge (direct for small
 work; PR as the maintainer prefers otherwise), `git branch -d` afterwards.
 
+### After pushing: verify, don't assume
+
+A `git push` that returns without error is not a finished push — verify what
+actually landed and whether CI is happy before the work counts as done:
+
+1. **Check the push itself** — a non-zero exit or a rejected update
+   (non-fast-forward, auth failure) means the push did not land; resolve and
+   push again.
+2. **Check CI via `gh`** — `gh run watch <id> --exit-status`, or
+   `gh run list --repo vijinho/pdfs-to-epub --limit 3` and, for a red run,
+   `gh run view <id> --log-failed`. The run for your commit must be green.
+3. **If red or the push failed: fix what is necessary and try again** — fix
+   forward (`main` or the working branch), commit, push, re-check. Iterate
+   until green; never leave `main` red across sessions (B26 lesson: a red
+   `epub-conformance` run sat unnoticed for a day because the local gate did
+   not cover it).
+
+Local gates (ruff + mypy + pytest) do not cover CI-only jobs — the
+`epub-conformance` toolchain surface fails only in CI, so this check is the
+only place that drift surfaces.
+
 ## Code agent sessions
 
 When using a code agent (see `docs/refactoring-guide.md`):
@@ -88,7 +109,7 @@ When using a code agent (see `docs/refactoring-guide.md`):
 - Roadmap items and bug fixes land via their own working branch (`roadmap/<N>-…` / `fix/B<N>-…`), squash-merged into `main` — never committed directly on `main`.
 - `CHANGELOG.md` `## Unreleased` entry + docs check in the same commit as the change.
 - Verify step is not optional — see CONTRIBUTING §5.
-- Pushing/PR: only when the user asks; agents never push or open PRs.
+- Push only when the user asks; after every push, verify via `gh` that CI is green and fix red forward, retrying until green (§After pushing: verify, don't assume). Agents never open PRs — the human owner does.
 
 ## What NOT to do
 
