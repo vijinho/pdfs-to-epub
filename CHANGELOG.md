@@ -37,6 +37,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - B21 — `docs/benchmarking.md` §8 consistency: header now describes the actual run (4-PDF samples set, all pages); the contradictory "M1 is the slowest" note dropped (table data untouched); a pointer line records the pages 1-3 single-sample figures (CHANGELOG v3.1.0 §8).
 - B22 — GUI help dialog (`gui/app.py` `_show_help()`) now lists the full settings surface (running hours, parallel workers, DPI, output folder, language, OCR backend, keep-markdown, preserve-folders, calibre push, strict-epub, fonts, theme, logs); the output-location line corrected to the `output`-subfolder default.
 - B23 — CHANGELOG history gap recorded: the CI coverage floor was reduced 65→60 in 677a61f (2026-12-26, "ci: … set coverage gate to CI-measured floor") — sample/GPU-dependent tests are skipped on GitHub runners (`samples/` untracked), so the CI-measured floor (~61.6%) sits below the local ~67%; the gate was set just under the CI-measured floor and is to be raised deliberately once sample-independent tests close the gap (per the ci.yml comment).
+- B24 — GUI help dialog EPUB placement line corrected: "EPUBs are saved next to the source PDF (or into an explicit output folder)" — matching `epub_path_for` (default: beside the source PDF; explicit output folder: inside it); the B22 edit had stated the output-folder default instead. README.md:191 verified correct (same rule) — unchanged.
 
 ## v3.2.0 — tagged v3.2.0 (main) (2026-12-28)
 

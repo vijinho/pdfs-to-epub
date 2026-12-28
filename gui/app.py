@@ -437,7 +437,7 @@ class MainWindow(QMainWindow):
             "PDFs → EPUB Converter\n\n"
             "• Add PDFs or folders (drag & drop, or buttons)\n"
             "• Press Convert to OCR each PDF and build an EPUB\n"
-            "• EPUBs are saved into the output folder (default: `output` under the source folder)\n"
+            "• EPUBs are saved next to the source PDF (or into an explicit output folder)\n"
             "• Markdown files are intermediate and hidden from the user\n"
             "• Settings: running hours, parallel workers, DPI, output folder, language,\n"
             "  OCR backend, keep-markdown, preserve-folders, calibre push, strict-epub,\n"
