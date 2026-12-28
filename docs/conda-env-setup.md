@@ -4,11 +4,11 @@ This guide sets up a self-contained conda env called `pdfs-to-epub` with the
 default OCR backend (`surya`) working in one environment. It exists so you
 don't need a separate `.venv` and a separate `surya` conda env — one env holds it.
 
-> The project launchers (`launch-gui.sh`, `pdfs-to-epub.sh`) prefer this env when it exists — it is resolved by scanning the usual conda bases and used for the default backend (surya included). The `.venv` / `surya`-env fallbacks remain as a last resort.
+> The project launchers (`launch-gui.sh`, `pdfs-to-epub.sh`) prefer this env when it exists — it is resolved by scanning the usual conda bases and used for the default backend (surya included). A working `.venv` is a last resort in `launch-gui.sh` only; there is no legacy `surya`-env fallback — if the `pdfs-to-epub` env is missing, the launchers create and populate it automatically (`scripts/lib/env.sh` auto-fix).
 
 ## macOS
 
-On macOS the `surya` env is the working env (`~/miniconda3/envs/pdfs-to-epub`, python 3.12, PySide6 GUI) — the `pdfs-to-epub` env does not exist and the `.venv` is broken (dangling symlink). The launchers fall back to `surya` automatically. macOS-specific layout, traps and verification: [setup-macos.md](setup-macos.md).
+On macOS the `pdfs-to-epub` env is the working env (`~/miniconda3/envs/pdfs-to-epub`, python 3.12, PySide6 GUI) — the same env name used on Linux. `launch-gui.command` delegates to `launch-gui.sh`, which resolves the env via `scripts/lib/env.sh` (`CONDA_ENV=pdfs-to-epub`); there is no legacy `surya` env fallback. A local `.venv` may be broken (dangling symlink) — `launch-gui.sh` only uses a `.venv` that actually works, as a last resort. macOS-specific layout, traps and verification: [setup-macos.md](setup-macos.md).
 
 ## 1. Create the env
 

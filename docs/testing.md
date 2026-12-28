@@ -57,7 +57,7 @@ machine-local wall time for the full `pytest -q` run (GUI tests included,
 
 Notes:
 - Linux machines run `pdfs_to_epub` via a `pdfs-to-epub` conda env named for the
-  project; Macs use the legacy `surya` env and rely on the launcher fallback.
+  project; Macs use the same `pdfs-to-epub` env (see the Env column above).
 - Mac mini's brew-cask conda layout is only reachable via `conda info --base`
   (see `docs/setup-macos.md`).
 - `samples/` is gitignored and local-only — fresh checkouts need the ONKYO

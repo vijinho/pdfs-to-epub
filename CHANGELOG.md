@@ -32,6 +32,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - B16 — `docs/design.md` settings key list corrected: `preserve_folders` now documented as `true` + honoured (was "false — legacy/ignored"); full key list audited against `settings.py` DEFAULTS/validate — `preserve_folders` was the only drift.
 - B17 — `docs/refactoring-guide.md` refreshed to the current architecture: surya backend via the `ocr` registry, `gui/` package + thin GUI entry, current module list, updated invariants (`.progress.json` timestamps/epub_done, GUI public names), hardware-derived dpi/parallel note, project test commands, refactor-branch workflow.
 - B18 — `ocr.py` module docstring corrected: dropped the false "legacy aliases" claim; `run` inputs now list `page_range`; the "add it to settings.py validation" step replaced with the reality that `_parse_backend` validates against `available_backends()` (registration suffices).
+- B19 — legacy `surya` conda-env name drift fixed: `launch-gui.bat` now resolves `envs\pdfs-to-epub` first (legacy `envs\surya` kept as a guarded secondary fallback); `docs/conda-env-setup.md` and `docs/testing.md` aligned with `scripts/lib/env.sh` reality (macOS uses the `pdfs-to-epub` env; no legacy env fallback; `.venv` last-resort only in `launch-gui.sh`).
 
 ## v3.2.0 — tagged v3.2.0 (main) (2026-12-28)
 
