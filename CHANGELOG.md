@@ -22,6 +22,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Changed
+- `AGENTS.md` — remote URL corrected to `https://github.com/vijinho/pdfs-to-epub.git` (HTTPS), matching the configured `origin` (was documented as SSH).
 - `docs/roadmap.md` — Section B cleared per its lifecycle rule (removal = shipped): items 4–15 and 17 were implemented and verified (history in v3.0.0/v3.2.0 above); item 16 (memoized hardware probes) closed as moot — the probes are already `@cache`'d — and moved to Section A (out of scope) with its Decision line. Item 7 note: the fallback chain is tested as surya/unknown→exit-2/unavailable-warning; the `marker_single` backend does not exist in this codebase.
 
 ## v3.2.0 — tagged v3.2.0 (main) (2026-12-28)
