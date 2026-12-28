@@ -35,6 +35,8 @@ Read the **Overview** first; the **Re-implementation guide** is the contract; th
 
 **Key constraint:** EPUB is the only deliverable shown to the user; Markdown is intermediate.
 
+**Design principle (2026-12-28): accuracy outranks speed.** When a trade-off arises between conversion fidelity and throughput, fidelity wins — e.g. boilerplate stripping (headers, footers, page numbers, running titles) on OCR'd and text-layered books is a first-class requirement, not an optimisation; structure beats raw text. Recorded from the roadmap triage (items 34/35 carry the acceptance gates); applies project-wide.
+
 **The pipeline, in plain words:**
 
 ```

@@ -14,7 +14,7 @@ code before acting.
 
 ## Boundaries
 
-- Push only when asked — commits stay local by default. "Ready" = tests green + docs updated in the same commit + CHANGELOG entry added.
+- Push only when asked — commits stay local by default. **Standing exception:** roadmap/bug-fix work may be pushed autonomously — `roadmap/<N>-…` / `fix/B<N>-…` branches pushed when ready and squash-merged into `main` without a per-push ask, with CI watched green after every push (the §Git workflow rule). Everything else stays local until asked. "Ready" = tests green + docs updated in the same commit + CHANGELOG entry added.
 - Never add dependencies beyond what's needed; no new packages/services without asking.
 - Never remove the `sleep` in `wait_for_window` — it prevents a busy-loop that would spin the CPU/GPU during the pause window.
 - Never touch `sys.platform` in call sites — import from `pdfs_to_epub.platform`.
@@ -26,7 +26,7 @@ Follow [docs/security.md](docs/security.md) during any audit, review, or code ch
 
 ## Git workflow
 
-**Pushing:** commits stay local until the user asks. When asked, push to `origin` (`main`) — the remote is `https://github.com/vijinho/pdfs-to-epub.git` (HTTPS); use `git push` for the branch (or `gh` for GitHub-side inspection and PRs). See Boundaries.
+**Pushing:** commits stay local until the user asks — standing exception for roadmap/bug-fix work: §Boundaries. When asked, push to `origin` (`main`) — the remote is `https://github.com/vijinho/pdfs-to-epub.git` (HTTPS); use `git push` for the branch (or `gh` for GitHub-side inspection and PRs). See Boundaries.
 
 **Remote work with GitHub: use `gh`.** if brew is installed, `gh` maybe at `/home/linuxbrew/.linuxbrew/bin/gh` (not on PATH) — prepend it to PATH or use the full path. Inspect via `gh pr view` / `gh issue view` / `gh run list` / `gh release list`; pushes (`git push`) and GitHub writes (`gh pr create`, etc.) are permitted when the user asks. When the user asks to push, run `git push` (or the `gh` write) after the commit and report the result.
 
@@ -170,7 +170,7 @@ When blocked by a repeating condition (same error recurring, infinite loop, same
 
 ## Design reference
 
-See [docs/design.md](docs/design.md) — the unified design reference, plain-English pseudo-code (no programming language syntax). Read it as prose, not code.
+See [docs/design.md](docs/design.md) — the unified design reference, plain-English pseudo-code (no programming language syntax). Read it as prose, not code. Standing design principle: **accuracy outranks speed** (docs/design.md §Overview) — it governs trade-offs project-wide.
 
 **Rule:** any change to the CLI (`cli.py`, `pdfs-to-epub.sh`, `pipeline.py`) or the GUI (`pdfs-to-epub-gui.py`, `launch-gui.sh`) must be reflected in `docs/design.md` in the same change. A change that leaves design.md stale is not complete.
 
