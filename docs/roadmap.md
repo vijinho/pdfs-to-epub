@@ -1,6 +1,6 @@
 # ROADMAP — possible future improvements
 
-Last reviewed: 2026-12-28 — shipped items removed (post v3.2.0 cleanup)
+Last reviewed: 2026-12-28 — shipped items removed; items 18–20 added (research pass)
 
 Work items with no confirmed defect — improvements and optimizations, ordered roughly by impact. None are committed or promised; suggestions to evaluate.
 
@@ -67,4 +67,10 @@ Permanent design decisions — kept for context, not work items.
 - Windows — pipeline is POSIX-only; `platform.py` raises `UnsupportedPlatformError` deliberately. Decision (2026-12-26): no action (by design), revisit only with a real need.
 - DRM / protected PDFs — not supported, no plan. Decision (2026-12-26): no action (by design).
 - Memoized hardware probes — `detect_vram_mb()`/`detect_cpu_cores()`/`detect_ram_mb()` are already `@cache`'d; nothing left to memoize. Decision (2026-12-28): no action (by design) — former roadmap item 16, closed as moot.
+
+## B. Improvements
+
+- [ ] 18. (5/10) Born-digital fast path — use the PDF's embedded text layer instead of OCR when a page already has good text: per-page extraction via pypdfium2 (lazy import — it is the optional `metadata` extra; fall back to OCR when absent), a per-page char-count/image-coverage threshold to decide text-layer vs OCR, a `--force-ocr` override, and the chosen mode recorded per page in `quality.json`. Motivation: digital-native PDFs currently pay full OCR cost, and their clean text has zero OCR errors. Decision (2026-12-28): lazy pypdfium2 extraction + per-page threshold heuristic + `--force-ocr` override; no new dependency.
+- [ ] 19. (4/10) OCR language handling — `surya_ocr` CLI has no language flag (verified 2026-12-28 via `--help`; Surya 2.5 auto-detects 90+ languages), and `lang` today feeds only the EPUB metadata. Verify auto-detection quality on the Dutch sample (`samples/EcoFlow STREAM Microinverter_*.pdf`), document the actual behaviour in user-guide/design, and add a per-PDF language override only for backends that accept one. Decision (2026-12-28): verify-then-decide — run the Dutch sample first; the docs update happens regardless of the outcome.
+- [ ] 20. (3/10) Per-file timing + bench.py documented/tested — add per-PDF durations to `--json` and the human summary (`docs/benchmarking.md` notes `--json` emits counts but no durations today); document `bench.py` usage in `docs/benchmarking.md` (the doc claims no bench mode exists); add hermetic tests for the `benchmarks/history.jsonl` row append; seed `history.jsonl` (currently empty) from a sample run. Decision (2026-12-28): add per-PDF durations to `--json` + summary; document bench.py; test the append hermetically.
 
