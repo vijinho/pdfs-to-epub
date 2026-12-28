@@ -27,12 +27,25 @@ def test_setup_json_exit_codes(tmp_path):
     report = json.loads(proc.stdout)
     from pdfs_to_epub.platform import detect_platform
     assert report["platform"] == detect_platform()
+    # The canonical project version is reported too (roadmap 33) — one
+    # derivation shared with the CLI banner and benchlog rows.
+    assert isinstance(report.get("version"), str) and report["version"]
     assert isinstance(report["tools"], list) and report["tools"]
     for tool in report["tools"]:
         assert tool["status"] in ("ok", "missing")
     # surya_ocr is expected missing in the test env → required missing → 1
     required_missing = any(t["required"] and t["status"] != "ok" for t in report["tools"])
     assert proc.returncode == (1 if required_missing else (2 if any(not t["required"] and t["status"] != "ok" for t in report["tools"]) else 0))
+
+
+def test_setup_report_prints_version_line(capsys):
+    """_print_setup_report: the human report leads with the canonical version line (roadmap 33)."""
+    from pdfs_to_epub.cli import _print_setup_report
+    _print_setup_report({"version": "9.9.9", "platform": "linux", "python": "3.12.0",
+                         "cores": None, "ram_mb": None, "gpu": None, "vram_mb": None,
+                         "tools": []})
+    out = capsys.readouterr().out
+    assert out.startswith("Version:   9.9.9")
 
 
 def test_interruptible_sleep_exits_on_sigterm():

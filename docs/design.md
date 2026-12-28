@@ -270,6 +270,8 @@ The **CLI** activates in a subprocess and prepends the env's `bin` to PATH (cond
 
 `llama-server` is classified optional (the environment check passes without it), but the surya backend needs it at run time — OCR fails without it. The report also includes the hardware summary (cores/RAM/GPU/VRAM, best-effort).
 
+Both reports also carry the project's own version via `cli._version()` — the one canonical derivation (roadmap 33), shared with the CLI banner (`--version`) and the benchlog rows (CLI `--benchmark`, `bench.py`, GUI worker): a dev checkout (`.git` beside the package) reports `git describe --tags --always`, because an editable install's dist metadata can be stale (observed: a 3.3.1 dist-info on a v3.5.0+11 checkout); an installed dist reports `importlib.metadata`; each branch falls through to the other on failure, then to `"unknown"`. `--check` leads with a `pdfs-to-epub <version>` line; `--setup` includes the version as its first human line and a `version` key in the JSON report.
+
 The `--check` conda-env probe (`verify.probe_missing`) classifies the env by availability, not just activity: the launchers exec the env python directly (no `conda activate`), so `CONDA_DEFAULT_ENV` is unset even on a healthy machine — the env is then reported `[INFO] conda_env — available (not active)` instead of `missing` (roadmap 24). `--setup` and `--verify` are unaffected.
 
 ### Source and output resolution

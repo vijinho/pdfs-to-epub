@@ -61,23 +61,37 @@ WINDOWS = {
 
 
 def _version() -> str:
-    """Return the package version: importlib.metadata, then git describe, then fallback."""
+    """Return the canonical project version — the one derivation every surface uses.
+
+    Canonical derivation (roadmap 33): a dev checkout (a `.git` beside the
+    package directory) reports `git describe --tags --always`, because an
+    editable install's dist metadata can be stale (observed: a 3.3.1 dist-info
+    on a v3.5.0+11 checkout) while git describe reflects the true checkout.
+    An installed dist (no checkout — site-packages) reports importlib.metadata.
+    Each branch falls through to the other on failure, then to "unknown".
+    The CLI banner, benchlog rows (cli/bench.py/GUI worker), and the
+    --check/--setup reports all read this one function, so they agree on every
+    machine.
+    """
+    repo_root = Path(__file__).resolve().parent.parent
+    if (repo_root / ".git").exists():
+        # Dev checkout (also covers worktrees — `.git` is a file there).
+        try:
+            out = subprocess.check_output(
+                ["git", "-C", str(repo_root), "describe", "--tags", "--always"],
+                stderr=subprocess.DEVNULL, text=True,
+            ).strip()
+            if out:
+                return out
+        except Exception:
+            # git unavailable in the checkout — fall through to the dist metadata.
+            logger.debug("git describe failed", exc_info=True)
     try:
         from importlib.metadata import version
         return version("pdfs-to-epub")
     except Exception:
-        # Not installed as a dist (e.g. running from a checkout) — fall through to git.
+        # Not installed as a dist either — the fallback string keeps reporting alive.
         logger.debug("importlib.metadata version failed", exc_info=True)
-    try:
-        out = subprocess.check_output(
-            ["git", "-C", str(Path(__file__).resolve().parent.parent), "describe", "--tags", "--always"],
-            stderr=subprocess.DEVNULL, text=True,
-        ).strip()
-        if out:
-            return out
-    except Exception:
-        # git unavailable or not a repo — fall through to the fallback string.
-        logger.debug("git describe failed", exc_info=True)
     return "unknown"
 
 
@@ -150,6 +164,7 @@ def _setup_report() -> dict:
     _check("llama-server", False, "Build llama.cpp with ROCm: https://github.com/ggml-org/llama.cpp — put llama-server on PATH")
 
     return {
+        "version": _version(),
         "platform": detect_platform(),
         "python": sys.version.split()[0],
         "cores": hw.get("cores"), "ram_mb": hw.get("ram_mb"),
@@ -159,7 +174,8 @@ def _setup_report() -> dict:
 
 
 def _print_setup_report(report: dict) -> None:
-    """Human-readable setup/doctor report (platform, python, hw, tools)."""
+    """Human-readable setup/doctor report (version, platform, python, hw, tools)."""
+    print(f"Version:   {report.get('version', 'unknown')}")
     print(f"Platform:  {report['platform']}")
     print(f"Python:    {report['python']}")
     if report.get("cores"):
@@ -461,6 +477,9 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
 
     if args.check:
         from .verify import conda_env_state, probe_missing
+        # Identify the reporting build first (roadmap 33): one canonical
+        # version derivation, so fleet checks say which version probed.
+        print(f"pdfs-to-epub {_version()}")
         missing = probe_missing()
         for m in missing:
             print(f"[{m['kind'].upper()}] {m['key']} — missing")

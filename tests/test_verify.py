@@ -382,6 +382,17 @@ def test_check_reports_available_env_not_missing(tmp_path, monkeypatch, capsys, 
     assert "conda_env — missing" not in out
 
 
+def test_check_leads_with_canonical_version_line(tmp_path, monkeypatch, capsys, fake_probes):
+    """--check: leads with the canonical version line so fleet checks name their build (roadmap 33)."""
+    from pdfs_to_epub.cli import _version, main
+    monkeypatch.delenv("CONDA_DEFAULT_ENV", raising=False)
+    monkeypatch.setenv("HOME", str(_fake_home(tmp_path, with_env=True)))
+    rc = main(["--check"])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert out.startswith(f"pdfs-to-epub {_version()}")
+
+
 def test_check_reports_missing_env(tmp_path, monkeypatch, capsys, fake_probes):
     """--check: a truly absent env is reported missing and exits 1."""
     import pdfs_to_epub.conda as conda

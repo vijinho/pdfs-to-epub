@@ -12,6 +12,7 @@ import pytest
 from helpers import FakeProc, fake_hw, no_conda, no_epubs, touch_pdf
 from helpers import settings_file as mk_settings_file
 
+import pdfs_to_epub.cli as cli
 import pdfs_to_epub.pipeline as pipeline
 from pdfs_to_epub.cli import main
 
@@ -215,6 +216,58 @@ def test_version():
     )
     assert result.returncode == 0
     assert "pdfs-to-epub" in result.stdout
+
+
+def test_version_prefers_git_describe_in_checkout(monkeypatch, tmp_path):
+    """_version: a dev checkout reports git describe — a stale editable dist-info loses (roadmap 33)."""
+    root = Path(str(tmp_path)).resolve()
+    # A `.git` marker beside the package directory marks the dev checkout
+    # (a file also works — git worktrees carry one).
+    (root / ".git").write_text("gitdir: fake\n")
+    monkeypatch.setattr(cli, "__file__", str(root / "pdfs_to_epub" / "cli.py"))
+    monkeypatch.setattr(cli.subprocess, "check_output",
+                        lambda *a, **k: "v9.9.9-3-gabc1234\n")
+    # Even when dist metadata would resolve, the checkout derivation wins.
+    monkeypatch.setattr("importlib.metadata.version", lambda name: "3.3.1")
+    assert cli._version() == "v9.9.9-3-gabc1234"
+
+
+def test_version_uses_dist_metadata_when_installed(monkeypatch, tmp_path):
+    """_version: an installed dist (no checkout beside the package) reports importlib.metadata."""
+    root = Path(str(tmp_path)).resolve()
+    # No `.git` anywhere up the site-packages layout — the installed-dist path.
+    monkeypatch.setattr(cli, "__file__",
+                        str(root / "lib" / "site-packages" / "pdfs_to_epub" / "cli.py"))
+    monkeypatch.setattr("importlib.metadata.version", lambda name: "3.5.0")
+    assert cli._version() == "3.5.0"
+
+
+def test_version_falls_back_to_dist_metadata_when_git_fails(monkeypatch, tmp_path):
+    """_version: a checkout with git unavailable falls through to the dist metadata."""
+    root = Path(str(tmp_path)).resolve()
+    (root / ".git").mkdir()
+    monkeypatch.setattr(cli, "__file__", str(root / "pdfs_to_epub" / "cli.py"))
+
+    def _no_git(*a, **k):
+        """Test helper: _no_git."""
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(cli.subprocess, "check_output", _no_git)
+    monkeypatch.setattr("importlib.metadata.version", lambda name: "3.5.0")
+    assert cli._version() == "3.5.0"
+
+
+def test_version_unknown_when_no_source_available(monkeypatch, tmp_path):
+    """_version: no checkout and no dist metadata — the fallback string keeps reporting alive."""
+    root = Path(str(tmp_path)).resolve()
+    monkeypatch.setattr(cli, "__file__", str(root / "pkg" / "cli.py"))
+
+    def _no_metadata(name):
+        """Test helper: _no_metadata."""
+        raise Exception("no dist")
+
+    monkeypatch.setattr("importlib.metadata.version", _no_metadata)
+    assert cli._version() == "unknown"
 
 
 def test_single_pdf_source_processes_only_that_file(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):

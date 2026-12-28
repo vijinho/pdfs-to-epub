@@ -106,7 +106,7 @@ The default engine is **surya** (Surya 2.5 VLM). The backend seam is designed fo
 - **Apple Silicon** — Metal backend via llama.cpp; verified (see Platform support). No `--platform` flag yet (docs-only first).
 - **CPU-only** — works (serial-ish, 4-worker cap), but Surya 2.5 is GPU-bound in practice; expect roughly 5–10× slower and no auto parallelism beyond 2–4 workers.
 - `--parallel` overrides the VRAM/RAM auto-pick; `--dpi`/`--lang` tune output quality and the EPUB language tag.
-- `pdfs-to-epub --setup` prints the environment report (tools plus a CPU/RAM/GPU/VRAM summary); `--info` prints the OS/arch/CPU/GPU detection table.
+- `pdfs-to-epub --setup` prints the environment report (version, tools plus a CPU/RAM/GPU/VRAM summary); `--info` prints the OS/arch/CPU/GPU detection table.
 
 ## Platform support
 
