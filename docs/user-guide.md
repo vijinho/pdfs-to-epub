@@ -47,9 +47,13 @@ Common options:
 | `--calibre` | push finished EPUBs into the Calibre library (settings `calibre`) |
 | `--pages 1-50,83` | 1-indexed inclusive page range to OCR (default: all pages) |
 | `--setup` | print the detected environment report and exit |
+| `--info` | print the OS / arch / CPU / GPU detection table and exit |
+| `--check` | probe the environment, list missing tools, exit (never writes files) |
 | `--list-backends` | list registered OCR backends (name, availability, default) and exit — pairs with `--json` |
 | `--ocr-backend NAME` | override the backend for this run (default: settings `ocr_backend` key) |
 | `--snapshot` / `--verify` / `--verify-restore` | environment drift check against `environment.lock` (`--lock <path>` to override) — full guide: [environment-locking.md](environment-locking.md) |
+| `--cleanup` | sweep orphan `.tmp`/`.lock`/`.progress.json` files older than 24h under the given dir (never touches `.run.lock`) and exit |
+| `--cleanup-dry-run` | report what `--cleanup` would remove without deleting (implies `--cleanup`) |
 
 Named windows always start at midnight. A settings-based window (`--window off` + `running_hours_enabled` in settings.yml, or the GUI toggle) can start/stop mid-day and wraps midnight (e.g. 22–06); the CLI sleeps until the window next opens.
 

@@ -57,13 +57,14 @@ Also in the table: [pdf2epub](https://github.com/jfensign/pdf2epub) (inbox watch
 | `conda` | optional but recommended | Conda env activation (`surya` env) |
 | `llama-server` | yes | Serves the Surya 2.5 VLM (llama.cpp, ROCm) |
 
-(all tools: see `pdfs-to-epub --help`)
+(tool availability: `pdfs-to-epub --check` / `--setup`; hardware detection: `--info`)
 
 ### OCR backend
 
 The default engine is **surya** (Surya 2.5 VLM). The backend seam is designed for
 further engines: a new backend = one `SuryaBackend`-style class + one
-`register_backend` call in `pdfs_to_epub/ocr.py` + a settings-validation entry.
+`register_backend` call in `pdfs_to_epub/ocr.py` — settings validation is
+automatic (`_parse_backend` checks `available_backends()`).
 
 - List registered backends: `pdfs-to-epub --list-backends` (`--json` for machine-readable).
 - Override the backend for a run: `pdfs-to-epub --ocr-backend surya <source_dir>`
@@ -223,21 +224,51 @@ Precedence: CLI option > env var > `settings.yml` > auto-detection. Default file
 | `<source_dir>` | Folder containing the PDFs (or a single PDF file) | required |
 | `[output_dir]` | Folder for Markdown files | `output` subfolder within the source folder |
 
+**Conversion**
+
 | Option | Description | Default |
 |--------|-------------|---------|
 | `--window <name>` | `off` (no pause), `default` (00:00–06:59) | `off` |
 | `--parallel <n>` | `SURYA_INFERENCE_PARALLEL` | auto-detected (8 ≥16 GB VRAM, 4 ≥8 GB, 2 ≥4 GB, `min(cpu_cores,4)` no GPU) |
 | `--jobs <n>` | — (cross-PDF thread pool) | `1` (serial) |
-| `--dpi <n>` | `IMAGE_DPI_HIGHRES` | `96` |
+| `--dpi <n>` | `IMAGE_DPI_HIGHRES` | auto-detected (96/192) |
 | `--settings <path>` | Path to the settings.yml file to read defaults from | `~/.config/pdfs-to-epub/settings.yml` |
 | `--dry-run` | Print what would be done without doing it | — |
 | `--verbose` | Print extra debug output (env vars, per-PDF actions) | — |
 | `--version` | Print the version and exit | — |
 | `--json` | Emit a machine-readable JSON summary (`total`/`converted`/`skipped`/`failed`/`window_count` + per-PDF status + failures) to stdout; human output suppressed, warnings to stderr | — |
 | `--pages 1-50,83` | 1-indexed inclusive range to OCR (default: all pages) | — |
-| `--watch <output_dir>` | Live-tail `.progress.json` (Ctrl-C to exit); positional arg = output dir | — |
+| `--lang <BCP47>` | EPUB language tag (also via `lang` in settings.yml) | `en` |
+| `--calibre` | Push finished EPUBs into the Calibre library (also via `calibre` in settings.yml) | off |
 | `--strict-epub` | Fail the EPUB job if epubcheck reports ERROR/FATAL (also via `strict_epub` in settings.yml) | off |
-| `--help` | Show help (including debug info) | — |
+| `--watch <output_dir>` | Live-tail `.progress.json` (Ctrl-C to exit); positional arg = output dir | — |
+| `--help` | Show help and exit | — |
+
+**Backends**
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--list-backends` | List available OCR backends (name, availability, default) and exit | — |
+| `--ocr-backend NAME` | OCR backend override for this run; persists to settings.yml (alias `--backend`); `--list-backends` shows registered names | settings `ocr_backend` (`surya`) |
+
+**Environment**
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--setup` | Check + report environment and exit | — |
+| `--check` | Probe the environment, list missing tools, exit (never writes files) | — |
+| `--info` | Print OS / arch / CPU / GPU detection table and exit | — |
+| `--snapshot` | Record the current environment into the lockfile and exit | — |
+| `--verify` | Diff live environment against the lockfile; exit 0 match / 1 required drift / 2 optional-only drift | — |
+| `--verify-restore` | Print exact reinstall commands for drifting tools (never modifies anything; refuses mid-run) | — |
+| `--lock <path>` | Path to environment.lock | `<repo root>/environment.lock` |
+
+**Maintenance**
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--cleanup` | Sweep orphan `.tmp`/`.lock`/`.progress.json` files older than 24h under the given dir (never touches `.run.lock`) and exit | — |
+| `--cleanup-dry-run` | Report what `--cleanup` would remove without deleting (implies `--cleanup`) | — |
 
 ```bash
 pdfs-to-epub /path/to/pdfs                               # all PDFs in a folder
