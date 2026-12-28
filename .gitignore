@@ -1,6 +1,10 @@
 output/
 samples/*.pdf
 settings.yml
+
+# Secrets — never commit (docs/security.md)
+.env*
+
 __pycache__/
 samples/output/
 samples/*.epub

@@ -25,6 +25,12 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
+# Cap (seconds) for the smi probe subprocesses. A hung probe raises
+# TimeoutExpired, which the surrounding try/except turns into a fall-through
+# to the next probe / CPU-only result — never a stalled pipeline
+# (docs/security.md: every external tool call carries an explicit timeout).
+_PROBE_TIMEOUT_S = 15
+
 
 @cache
 def detect_vram_mb() -> int:
@@ -38,7 +44,7 @@ def detect_vram_mb() -> int:
         try:
             out = subprocess.check_output(
                 ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
-                text=True, stderr=subprocess.DEVNULL
+                text=True, stderr=subprocess.DEVNULL, timeout=_PROBE_TIMEOUT_S
             )
             # Take the first GPU's line; strip and parse the bare MB integer
             return int(out.strip().splitlines()[0].strip())
@@ -50,7 +56,8 @@ def detect_vram_mb() -> int:
     if shutil.which("rocm-smi"):
         try:
             out = subprocess.check_output(
-                ["rocm-smi", "--showmeminfo", "VRAM"], text=True, stderr=subprocess.DEVNULL
+                ["rocm-smi", "--showmeminfo", "VRAM"], text=True, stderr=subprocess.DEVNULL,
+                timeout=_PROBE_TIMEOUT_S
             )
             m = re.search(r"VRAM Total Memory \(B\):\s*(\d+)", out)
             if m:
@@ -63,7 +70,8 @@ def detect_vram_mb() -> int:
     if shutil.which("amdsmi"):
         try:
             out = subprocess.check_output(
-                ["amdsmi", "--showmeminfo"], text=True, stderr=subprocess.DEVNULL
+                ["amdsmi", "--showmeminfo"], text=True, stderr=subprocess.DEVNULL,
+                timeout=_PROBE_TIMEOUT_S
             )
             m = re.search(r"VRAM Total Memory \(B\):\s*(\d+)", out)
             if m:
@@ -284,7 +292,7 @@ def detect_gpu_vendor_and_name() -> tuple[str, str]:
                 try:
                     out = subprocess.check_output(
                         ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-                        text=True, stderr=subprocess.DEVNULL
+                        text=True, stderr=subprocess.DEVNULL, timeout=_PROBE_TIMEOUT_S
                     )
                     return ("nvidia", out.strip().strip().strip('"'))
                 except Exception:
@@ -295,7 +303,7 @@ def detect_gpu_vendor_and_name() -> tuple[str, str]:
             if shutil.which("rocm-smi"):
                 out = subprocess.check_output(
                     ["rocm-smi", "--showproductname"],
-                    text=True, stderr=subprocess.DEVNULL
+                    text=True, stderr=subprocess.DEVNULL, timeout=_PROBE_TIMEOUT_S
                 )
                 m = re.search(r"Card Series:\s*(.+)", out)
                 if m:
@@ -306,7 +314,7 @@ def detect_gpu_vendor_and_name() -> tuple[str, str]:
             elif shutil.which("amdsmi"):
                 out = subprocess.check_output(
                     ["amdsmi", "--showproductname"],
-                    text=True, stderr=subprocess.DEVNULL
+                    text=True, stderr=subprocess.DEVNULL, timeout=_PROBE_TIMEOUT_S
                 )
                 lines = out.strip().split("\n")
                 if lines:
