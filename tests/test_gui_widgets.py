@@ -121,3 +121,43 @@ def test_empty_list_conversion_warns(gui, monkeypatch, qtbot):
     module.QMessageBox.warning = lambda *a, **k: calls.append(a) or 0
     win._on_convert_clicked()
     assert calls  # warning shown, no crash
+
+
+def test_repopulate_failed_honours_preserve_folders_setting(gui, tmp_path):
+    """B30: the Failed re-population validates against the worker's layout.
+
+    With preserve_folders=False the worker places Markdown flat
+    (<out>/<stem>/<stem>.md); a stale failure whose deliverables exist at
+    the flat layout must be dropped — the old hardcoded True checked the
+    preserved layout and kept it listed. Without the deliverables the
+    failure stays listed (both directions pinned).
+    """
+    import json
+
+    module, win = gui
+    pdf = touch_pdf(tmp_path / "src" / "a" / "book.pdf")
+    pdf = pdf.resolve()
+    out = tmp_path / "out"
+    out.mkdir()
+    # Flat layout (preserve_folders=False): md under out/<stem>/, epub beside the PDF
+    flat_md = out / "book" / "book.md"
+    flat_md.parent.mkdir(parents=True)
+    flat_md.write_text("# t\n")
+    (tmp_path / "src" / "a" / "book.epub").write_bytes(b"x")
+    win.pdfs = [pdf]
+    win.settings = dict(win.settings, preserve_folders=False, output_dir="")
+    (out / ".progress.json").write_text(json.dumps({
+        "pdfs": {str(pdf): "failed"},
+        "failures": {str(pdf): "OCR failed"},
+    }))
+
+    win._repopulate_failed(out)
+    # Both deliverables exist at the flat layout → stale failure dropped
+    assert win.failed_list.count() == 0
+
+    # Without the deliverables the failure stays listed
+    flat_md.unlink()
+    (tmp_path / "src" / "a" / "book.epub").unlink()
+    win.failed_list.clear()
+    win._repopulate_failed(out)
+    assert win.failed_list.count() == 1

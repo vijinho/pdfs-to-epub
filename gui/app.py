@@ -600,7 +600,9 @@ class MainWindow(QMainWindow):
         Only PDFs marked failed are re-validated against current deliverables:
         a stale failure record whose Markdown and EPUB now exist and are
         non-empty is not a real failure and is dropped (shared check via
-        progress.deliverables_ok — same owner as the CLI resume path).
+        progress.deliverables_ok — same owner as the CLI resume path). The
+        layout matches the worker's placement: preserve_folders comes from
+        settings, so a flat-layout run validates the flat paths (B30).
         """
         from pdfs_to_epub.pipeline import common_ancestor
         from pdfs_to_epub.progress import deliverables_ok, load_failures, load_progress
@@ -609,12 +611,13 @@ class MainWindow(QMainWindow):
         statuses = load_progress(out)
         src_root = common_ancestor([Path(p).resolve() for p in self.pdfs])
         explicit = bool(self.settings.get("output_dir"))
+        preserve = bool(self.settings.get("preserve_folders", True))
         for pdf in self.pdfs:
             key = str(pdf.resolve())
             if statuses.get(key) != "failed":
                 continue
             try:
-                ok = deliverables_ok(Path(pdf).resolve(), src_root, out, True, explicit)
+                ok = deliverables_ok(Path(pdf).resolve(), src_root, out, preserve, explicit)
             except Exception:
                 ok = False  # path resolution failed — treat as still failed
             if ok:
