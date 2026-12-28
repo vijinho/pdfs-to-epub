@@ -22,6 +22,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Changed
+- docs/roadmap.md: added items 28–39 from the post-v3.4.0 review — 28 CI multi-Python matrix, 29 setup-contract CI job, 30 `verify-fleet.sh`, 31 coverage-floor ratchet, 32 macOS GPU/VRAM probe, 33 unified version reporting, 34 born-digital structure extraction, 35 layout-aware mode for scans, 36 MLX backend evaluation, 37 cross-engine consensus on low-confidence pages, 38 inbox watcher mode, 39 GUI pre-run ETA — plus a Section-A decision formalizing translation as out of scope (delegated to dedicated tools). Items 22 and 27 remain open.
 - README "Comparison with similar tools" refreshed from online research (2026-12-28): facts verified against each project's README/docs + the GitHub API; fixed the self-contradictory "Dual output ✅ (EPUB only)" row; added born-digital path, quality-signal, metadata/cover/library, and license/maturity rows; corrected pdfs-to-epub's GPU row (Apple Metal was missing — verified on the fleet); pdf-craft updated to v2.0.0 / ~7.0k★ / DeepSeek-OCR-2+Unlimited+MiniCPM backends; pdf2epub3 corrected (folder batch exists, no resume; AGPL; HTML output); epubOCR documented accurately (no license file, pluggable engines, fleet fan-out); "Also notable" expanded (jfensign/pdf2epub, codicology, sahaf) plus the Markdown-first engines note.
 
 ## v3.4.0 — tagged v3.4.0 (main) (2026-12-28)
