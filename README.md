@@ -106,7 +106,7 @@ The default engine is **surya** (Surya 2.5 VLM). The backend seam is designed fo
 - **Apple Silicon** — Metal backend via llama.cpp; verified (see Platform support). No `--platform` flag yet (docs-only first).
 - **CPU-only** — works (serial-ish, 4-worker cap), but Surya 2.5 is GPU-bound in practice; expect roughly 5–10× slower and no auto parallelism beyond 2–4 workers.
 - `--parallel` overrides the VRAM/RAM auto-pick; `--dpi`/`--lang` tune output quality and the EPUB language tag.
-- `pdfs-to-epub --setup` prints the environment report (version, tools plus a CPU/RAM/GPU/VRAM summary); `--info` prints the OS/arch/CPU/GPU detection table.
+- `pdfs-to-epub --setup` prints the environment report (version, tools plus a CPU/RAM/GPU/VRAM summary); `--info` prints the OS/arch/CPU/GPU/NPU/MLX detection table.
 
 ## Platform support
 
@@ -313,7 +313,7 @@ Schema: [docs/settings.md](docs/settings.md).
 |--------|-------------|---------|
 | `--setup` | Check + report environment and exit | — |
 | `--check` | Probe the environment, list missing tools, exit (never writes files) | — |
-| `--info` | Print OS / arch / CPU / GPU detection table and exit | — |
+| `--info` | Print OS / arch / CPU / GPU / NPU / MLX detection table and exit | — |
 | `--snapshot` | Record the current environment into the lockfile and exit | — |
 | `--verify` | Diff live environment against the lockfile; exit 0 match / 1 required drift / 2 optional-only drift | — |
 | `--verify-restore` | Print exact reinstall commands for drifting tools (never modifies anything; refuses mid-run) | — |

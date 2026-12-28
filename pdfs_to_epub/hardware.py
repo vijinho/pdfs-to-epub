@@ -430,6 +430,66 @@ def detect_gpu_vendor_and_name() -> tuple[str, str]:
     return ("unknown", "unknown")
 
 
+# NPU/MLX accelerator probes (report-only — see detect_npu/detect_mlx).
+# Best-effort, never raises; module-level roots so tests can point the
+# probes at tmp dirs (same pattern as _cgroup_root / PDFS_TO_EPUB_CGROUP_ROOT).
+_NPU_ACPI_IDS = frozenset({"AMDI0050"})  # AMD XDNA (Ryzen AI); extend per vendor
+_ACPI_DEVICE_ROOT = Path("/sys/bus/acpi/devices")
+_DEV_ROOT = Path("/dev")
+
+
+@cache
+def detect_npu() -> str | None:
+    """Best-effort NPU detection — report-only, no inference path uses an NPU yet.
+
+    The probe is reserved so a future NPU backend lands against a real
+    fingerprint field instead of a new one; today it feeds the --info table,
+    the benchmark hw fingerprint, and the GPU-not-enabled warning (so the
+    "CPU will be used" claim covers every accelerator path).
+
+    Linux: ACPI device ids for known NPUs (AMD XDNA "Ryzen AI" = AMDI0050),
+    then the Linux accel subsystem char devices (/dev/accelN — NPUs and
+    other accelerators expose themselves there). macOS: the Apple Neural
+    Engine has no cheap userspace probe — None (not probeable).
+
+    Returns:
+        Human-readable NPU name, or None when no NPU is detected.
+    """
+    from .platform import detect_platform
+    if detect_platform() == "macos":
+        return None
+    try:
+        if _ACPI_DEVICE_ROOT.is_dir():
+            for entry in _ACPI_DEVICE_ROOT.iterdir():
+                if entry.name.split(":", 1)[0] in _NPU_ACPI_IDS:
+                    return "AMD XDNA (Ryzen AI)"
+        for dev in sorted(_DEV_ROOT.glob("accel*")):
+            return f"NPU accelerator ({dev.name})"
+    except Exception:
+        logger.debug('ignored exception', exc_info=True)
+    return None
+
+
+@cache
+def detect_mlx() -> bool:
+    """Whether the MLX OCR stack is installed — report-only (roadmap 36: no action).
+
+    Probes mlx_vlm — the package surya's experimental MLX backend runs
+    through (opt-in via SURYA_INFERENCE_BACKEND=mlx + SURYA_MLX_MODEL;
+    docs/surya.md §7). A plain import check: False wherever the package is
+    absent, True where it is installed and inert until the env vars are set.
+    The measured win is machine-class-conditional (1.64x on the 16 GB Mac,
+    parity on 32 GB — docs/surya.md §7), which is why this reports rather
+    than switches the backend default.
+    """
+    try:
+        import importlib.util
+        return importlib.util.find_spec("mlx_vlm") is not None
+    except Exception:
+        logger.debug('ignored exception', exc_info=True)
+    return False
+
+
 def detect_hardware() -> dict:
     """Detect hardware and return a dictionary of detected values.
 
@@ -441,6 +501,8 @@ def detect_hardware() -> dict:
             - "vram_mb": total VRAM in MB
             - "gpu_name": GPU model name
             - "gpu_vendor": GPU vendor
+            - "npu": NPU name or None (detect_npu; report-only)
+            - "mlx": whether the MLX OCR stack is installed (detect_mlx)
     """
     return {
         "cores": detect_cpu_cores(),
@@ -449,6 +511,8 @@ def detect_hardware() -> dict:
         "vram_mb": detect_vram_mb(),
         "gpu_name": detect_gpu_vendor_and_name()[1],
         "gpu_vendor": detect_gpu_vendor(),
+        "npu": detect_npu(),
+        "mlx": detect_mlx(),
     }
 
 

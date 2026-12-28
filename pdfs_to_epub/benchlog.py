@@ -42,9 +42,11 @@ def fingerprint() -> dict:
     """Hardware fingerprint for benchmark rows (hardware.py + platform.py).
 
     Returns:
-        Dict with os, cores, cpu, ram_mb, vram_mb, gpu, gpu_vendor — the
-        machine identity a trend report groups on (best-effort probes; any
-        failed probe falls back to the hardware.py defaults, never raises).
+        Dict with os, cores, cpu, ram_mb, vram_mb, gpu, gpu_vendor, npu,
+        mlx — the machine identity a trend report groups on (best-effort
+        probes; any failed probe falls back to the hardware.py defaults,
+        never raises). npu/mlx are report-only accelerator state (the
+        machine class the MLX win is conditional on — docs/surya.md §7).
     """
     from .hardware import detect_hardware
     from .platform import detect_platform
@@ -58,6 +60,8 @@ def fingerprint() -> dict:
         "vram_mb": hw["vram_mb"],
         "gpu": hw["gpu_name"],
         "gpu_vendor": hw["gpu_vendor"],
+        "npu": hw.get("npu"),
+        "mlx": hw.get("mlx"),
     }
 
 

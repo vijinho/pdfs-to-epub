@@ -152,6 +152,15 @@ Activate the conda env (`conda activate pdfs-to-epub`) or install
 `surya-ocr`. The CLI activates the env automatically if it can find it; if
 activation fails it warns and continues.
 
+**"WARNING: GPU … detected but not enabled for this project"**
+The CLI found a GPU but the matching llama.cpp ggml backend library
+(ROCm/CUDA/Metal) is missing, so inference falls back to CPU — the run
+continues (warn, never blocks). Check the ggml backend lib and GPU drivers.
+`--info` prints the full detection table: the GPU-enabled state, the backend
+lib, and the accelerator state (NPU / MLX lines). On Apple Silicon an
+installed MLX stack is an opt-in GPU path even when the ggml lib is missing
+(`SURYA_INFERENCE_BACKEND=mlx`; docs/surya.md §7).
+
 **No EPUB produced / `[EPUB ✗]`**
 Check pandoc is installed (`pandoc --version`). The build is tolerated: the
 pipeline continues and reports the failure. A failed build is retried up to

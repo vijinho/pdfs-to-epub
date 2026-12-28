@@ -188,7 +188,7 @@ def _print_setup_report(report: dict) -> None:
 
 
 def _info_report() -> dict:
-    """Build the OS/arch/CPU/RAM/GPU detection report (shared source of truth)."""
+    """Build the OS/arch/CPU/RAM/GPU/NPU/MLX detection report (shared source of truth)."""
     from .hardware import detect_arch, detect_hardware, gpu_backend_lib, gpu_enabled
     from .platform import detect_platform
 
@@ -204,6 +204,8 @@ def _info_report() -> dict:
         "vram_mb": hw["vram_mb"],
         "gpu_enabled": gpu_enabled(),
         "backend_lib": gpu_backend_lib(),
+        "npu": hw.get("npu"),
+        "mlx": hw.get("mlx"),
         "python": sys.version.split()[0],
     }
 
@@ -223,6 +225,14 @@ def _print_info(report: dict) -> None:
     print(f"VRAM:        {vram} MB{vram_note}" if vram else "VRAM:        (not probeable)")
     print(f"GPU enabled: {'yes' if report['gpu_enabled'] else 'no'}")
     print(f"Backend lib: {report['backend_lib'] or '(none found)'}")
+    # Accelerator state (NPU/MLX) — report-only; the MLX opt-in and the
+    # machine-class-conditional win are documented in docs/surya.md §7.
+    npu = report.get("npu")
+    print(f"NPU:         {npu}" if npu else "NPU:         (none detected)")
+    if report.get("mlx"):
+        print("MLX:         installed (opt-in via SURYA_INFERENCE_BACKEND=mlx — docs/surya.md §7)")
+    else:
+        print("MLX:         not installed")
 
 
 def _gpu_not_enabled_warning(report: dict | None = None) -> str | None:
@@ -230,7 +240,10 @@ def _gpu_not_enabled_warning(report: dict | None = None) -> str | None:
 
     Returns None when no GPU is detected (nothing to warn about) or when the
     GPU is usable. The warning text mirrors the backend warning pattern:
-    single-line, printed to stderr.
+    single-line, printed to stderr. Accelerator context (NPU/MLX) is appended
+    so the "CPU will be used for inference" claim covers every accelerator
+    path — an installed MLX stack is a real GPU path on Apple Silicon even
+    when the ggml backend lib is missing (docs/surya.md §7).
     """
     report = report if report is not None else _info_report()
     name = (report.get("gpu") or "").strip()
@@ -241,9 +254,17 @@ def _gpu_not_enabled_warning(report: dict | None = None) -> str | None:
     if report.get("gpu_enabled"):
         return None
     label = f"{name or 'GPU'} ({vendor})" if vendor != "unknown" else (name or "GPU")
-    return (f"WARNING: GPU {label} detected but not enabled for this project — "
+    warn = (f"WARNING: GPU {label} detected but not enabled for this project — "
             "GPU not being utilized; CPU will be used for inference. "
             "Check the llama.cpp ggml backend (ROCm/CUDA/Metal) and GPU drivers.")
+    npu = (report.get("npu") or "").strip()
+    if npu:
+        warn += (f" NPU {npu} detected — not used by the OCR stack "
+                 "(no NPU inference path yet).")
+    if report.get("mlx"):
+        warn += (" MLX is installed — opt-in GPU path on Apple Silicon "
+                 "(SURYA_INFERENCE_BACKEND=mlx, docs/surya.md §7).")
+    return warn
 
 
 

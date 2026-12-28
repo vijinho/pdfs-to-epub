@@ -373,3 +373,110 @@ def test_macos_unified_vram_flows_to_tiers(monkeypatch):
     # Probe-failure fallbacks still hold when the probe reports 0:
     assert auto_parallel(0, 10) == 5       # M1 Pro cores tier (unchanged)
     assert auto_dpi(0, 10, 32768) == 192   # macOS RAM branch (unchanged)
+
+
+# ── NPU / MLX accelerator probes (report-only; the GPU-warning extension) ──
+
+def test_detect_npu_linux_acpi_hit(monkeypatch, tmp_path):
+    """Linux NPU probe: an AMD XDNA ACPI device id (AMDI0050) is detected."""
+    import pdfs_to_epub.hardware as hw
+
+    acpi = tmp_path / "acpi"
+    acpi.mkdir()
+    (acpi / "AMDI0050:00").mkdir()
+    monkeypatch.setattr(hw, "_ACPI_DEVICE_ROOT", acpi)
+    monkeypatch.setattr(hw, "_DEV_ROOT", tmp_path)
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")
+    hw.detect_npu.cache_clear()
+    try:
+        assert hw.detect_npu() == "AMD XDNA (Ryzen AI)"
+    finally:
+        hw.detect_npu.cache_clear()
+
+
+def test_detect_npu_linux_dev_accel_fallback(monkeypatch, tmp_path):
+    """No ACPI hit → the /dev/accelN accel-subsystem char device is the fallback."""
+    import pdfs_to_epub.hardware as hw
+
+    acpi = tmp_path / "acpi"
+    acpi.mkdir()  # empty — no ACPI id match
+    dev = tmp_path / "dev"
+    dev.mkdir()
+    (dev / "accel0").write_text("")
+    monkeypatch.setattr(hw, "_ACPI_DEVICE_ROOT", acpi)
+    monkeypatch.setattr(hw, "_DEV_ROOT", dev)
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")
+    hw.detect_npu.cache_clear()
+    try:
+        assert hw.detect_npu() == "NPU accelerator (accel0)"
+    finally:
+        hw.detect_npu.cache_clear()
+
+
+def test_detect_npu_linux_none(monkeypatch, tmp_path):
+    """No ACPI id and no accel device → None (no NPU)."""
+    import pdfs_to_epub.hardware as hw
+
+    acpi = tmp_path / "acpi"
+    acpi.mkdir()
+    dev = tmp_path / "dev"
+    dev.mkdir()
+    monkeypatch.setattr(hw, "_ACPI_DEVICE_ROOT", acpi)
+    monkeypatch.setattr(hw, "_DEV_ROOT", dev)
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")
+    hw.detect_npu.cache_clear()
+    try:
+        assert hw.detect_npu() is None
+    finally:
+        hw.detect_npu.cache_clear()
+
+
+def test_detect_npu_macos_not_probeable(monkeypatch):
+    """macOS: the Apple Neural Engine has no cheap userspace probe → None."""
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "macos")
+    hw.detect_npu.cache_clear()
+    try:
+        assert hw.detect_npu() is None
+    finally:
+        hw.detect_npu.cache_clear()
+
+
+def test_detect_npu_probe_failure_degrades(monkeypatch):
+    """A failing probe degrades to None, never raises."""
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setattr(hw, "_ACPI_DEVICE_ROOT", hw.Path("/nonexistent-acpi"))
+    monkeypatch.setattr(hw, "_DEV_ROOT", hw.Path("/nonexistent-dev"))
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")
+    hw.detect_npu.cache_clear()
+    try:
+        assert hw.detect_npu() is None
+    finally:
+        hw.detect_npu.cache_clear()
+
+
+def test_detect_mlx_installed(monkeypatch):
+    """mlx_vlm present → True (the surya MLX backend's runtime package)."""
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setattr("importlib.util.find_spec",
+                        lambda name: object() if name == "mlx_vlm" else None)
+    hw.detect_mlx.cache_clear()
+    try:
+        assert hw.detect_mlx() is True
+    finally:
+        hw.detect_mlx.cache_clear()
+
+
+def test_detect_mlx_absent(monkeypatch):
+    """mlx_vlm absent → False (non-Mac fleet machines; inert elsewhere)."""
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
+    hw.detect_mlx.cache_clear()
+    try:
+        assert hw.detect_mlx() is False
+    finally:
+        hw.detect_mlx.cache_clear()

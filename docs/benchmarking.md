@@ -72,7 +72,7 @@ Pure formatting over the JSONL (no re-running, no file writes): per machine — 
 | `wall_seconds` | whole-run wall time |
 | `total`/`converted`/`skipped`/`failed` | run counts |
 | `failures` | `[{pdf, error}]` from the run |
-| `hw` | hardware fingerprint via `hardware.py` (os, cores, cpu, ram_mb, vram_mb, gpu, gpu_vendor) |
+| `hw` | hardware fingerprint via `hardware.py` (os, cores, cpu, ram_mb, vram_mb, gpu, gpu_vendor, npu, mlx — the last two report-only accelerator state; docs/design.md §Hardware auto-detection) |
 | `iteration` | 1-based iteration number — `bench.py` only; None for single CLI runs |
 
 ## 5. Repeat runs — `bench.py`

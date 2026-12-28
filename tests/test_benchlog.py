@@ -139,11 +139,13 @@ def test_fingerprint_shape(monkeypatch):
     monkeypatch.setattr(hardware, "detect_hardware", lambda: {
         "cores": 8, "model": "test cpu", "ram_mb": 32768, "vram_mb": 4096,
         "gpu_name": "test gpu", "gpu_vendor": "AMD",
+        "npu": None, "mlx": False,
     })
     monkeypatch.setattr(platform, "detect_platform", lambda: "linux")
     fp = benchlog.fingerprint()
     assert fp == {"os": "linux", "cores": 8, "cpu": "test cpu", "ram_mb": 32768,
-                  "vram_mb": 4096, "gpu": "test gpu", "gpu_vendor": "AMD"}
+                  "vram_mb": 4096, "gpu": "test gpu", "gpu_vendor": "AMD",
+                  "npu": None, "mlx": False}
 
 
 def _real_pdf(pages: int, path: Path) -> Path:
@@ -254,7 +256,8 @@ def test_cli_benchmark_appends_history_row(monkeypatch, bench_env, tmp_path, cap
     assert row["failed"] == 0
     assert row["failures"] == []
     assert row["iteration"] is None
-    assert set(row["hw"]) == {"os", "cores", "cpu", "ram_mb", "vram_mb", "gpu", "gpu_vendor"}
+    assert set(row["hw"]) == {"os", "cores", "cpu", "ram_mb", "vram_mb", "gpu",
+                              "gpu_vendor", "npu", "mlx"}
 
 
 def test_cli_json_per_pdf_carries_seconds(monkeypatch, bench_env, tmp_path, capsys):

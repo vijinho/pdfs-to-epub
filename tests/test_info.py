@@ -15,6 +15,9 @@ def test_info_table_exits_zero_and_prints_gpu(capsys):
     assert "CPU:" in out
     assert "GPU:" in out
     assert "GPU enabled:" in out
+    # Accelerator lines always render (none/installed states).
+    assert "NPU:" in out
+    assert "MLX:" in out
 
 
 def test_info_json_smoke(capsys):
@@ -23,7 +26,7 @@ def test_info_json_smoke(capsys):
     assert rc == 0
     data = json.loads(out)
     for key in ("os", "arch", "cpu", "cores", "ram_mb", "gpu", "gpu_vendor",
-                "vram_mb", "gpu_enabled", "backend_lib", "python"):
+                "vram_mb", "gpu_enabled", "backend_lib", "npu", "mlx", "python"):
         assert key in data
 
 
@@ -62,6 +65,7 @@ def test_info_table_matches_table_columns(capsys, monkeypatch):
     monkeypatch.setattr(hw_mod, "detect_hardware", lambda: {
         "cores": 12, "model": "Fake CPU", "ram_mb": 16384,
         "vram_mb": 24560, "gpu_name": "Fake GPU", "gpu_vendor": "amd",
+        "npu": "AMD XDNA (Ryzen AI)", "mlx": True,
     })
     monkeypatch.setattr(hw_mod, "detect_arch", lambda: "x86_64")
     monkeypatch.setattr(hw_mod, "gpu_enabled", lambda: True)
@@ -75,6 +79,25 @@ def test_info_table_matches_table_columns(capsys, monkeypatch):
     assert "Fake GPU" in out
     assert "x86_64" in out
     assert "yes" in out
+    # Accelerator columns render from the fingerprint (NPU name / MLX state).
+    assert "AMD XDNA (Ryzen AI)" in out
+    assert "SURYA_INFERENCE_BACKEND=mlx" in out
+
+
+def test_print_info_npu_mlx_lines(capsys):
+    """NPU/MLX lines render both states: none/not-installed and detected/installed."""
+    from pdfs_to_epub.cli import _print_info
+    base = {"os": "linux", "arch": "x86_64", "cpu": "Ryzen", "cores": 12,
+            "ram_mb": 65536, "gpu": "AMD Radeon RX 7900 XTX", "gpu_vendor": "amd",
+            "vram_mb": 24564, "gpu_enabled": True, "backend_lib": None}
+    _print_info({**base, "npu": None, "mlx": False})
+    out_none = capsys.readouterr().out
+    assert "NPU:         (none detected)" in out_none
+    assert "MLX:         not installed" in out_none
+    _print_info({**base, "npu": "NPU accelerator (accel0)", "mlx": True})
+    out_some = capsys.readouterr().out
+    assert "NPU:         NPU accelerator (accel0)" in out_some
+    assert "MLX:         installed" in out_some
 
 
 def test_print_info_vram_note_macos_unified(capsys):
