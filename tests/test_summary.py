@@ -65,7 +65,9 @@ def test_dry_run_prints_markdown_summary(monkeypatch, capsys, tmp_path):
     out_txt = capsys.readouterr().out
     assert rc == 0
     assert "## Run summary" in out_txt
-    assert ("| Machine |" in out_txt and "| ryzen |" in out_txt) or "| " in out_txt
+    # The Markdown summary carries the results table — pin the header row;
+    # the machine cell is host-dependent, so its value is not pinned.
+    assert "| Machine |" in out_txt
 
 
 def test_dry_run_json_payload_carries_summary(monkeypatch, capsys, tmp_path):

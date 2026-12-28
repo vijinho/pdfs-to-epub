@@ -140,6 +140,28 @@ def test_restore_commands_contains_pins_no_sudo(lock_path, fake_probes):
     assert "sudo" not in text.lower()
 
 
+def test_restore_commands_dispatches_per_platform():
+    """macos→brew, windows→winget, linux→apt-get: the pandoc hint matches the platform."""
+    # lock dict mirrors the real dependency lock: the shim consumes it to build per-platform hints
+    lock = {"pandoc": {"version": "3.1.11"}, "epubcheck": {}, "surya_ocr": {}, "pypdfium2": {}}
+    for platform, expected in [("macos", "brew install pandoc"), ("windows", "winget install pandoc"),
+                               ("linux", "apt-get install pandoc")]:
+        lines = restore_commands(lock, platform=platform)
+        assert any(expected in line for line in lines), (platform, lines)  # platform-specific hint
+
+
+def test_restore_commands_default_platform_is_host():
+    """restore_commands defaults to the host platform when no platform arg is given."""
+    from pdfs_to_epub.platform import detect_platform
+
+    lock = {"pandoc": {"version": "3.1.11"}, "epubcheck": {}, "surya_ocr": {}, "pypdfium2": {}}
+    lines = restore_commands(lock)  # no platform arg → defaults to host
+    expected = {"macos": "brew install pandoc", "windows": "winget install pandoc",
+                "linux": "apt-get install pandoc"}.get(detect_platform())
+    if expected:  # unknown platforms have no hint contract
+        assert any(expected in line for line in lines)
+
+
 def test_mid_run_check(tmp_path):
     """Tests mid run check."""
     from pdfs_to_epub.progress import set_status

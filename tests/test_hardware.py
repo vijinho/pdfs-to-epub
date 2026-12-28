@@ -1,7 +1,9 @@
 """Real tests for pdfs_to_epub.hardware auto-detect threshold logic.
 
-detect_vram_mb / detect_cpu_model / detect_gpu_vendor etc. are machine-dependent
-(subprocess / platform probes) and are covered by stubs in test_stubs.py.
+The threshold tables (auto_parallel / auto_dpi) are pure functions pinned here;
+the machine-dependent probes (detect_vram_mb / detect_cpu_model / detect_ram_mb /
+detect_gpu_vendor) are stub-driven below (B27 coverage — the former test_stubs.py
+file was retired when these real probe tests landed).
 """
 
 import os
@@ -79,10 +81,11 @@ def test_detect_cpu_cores_cgroup_v2(cgroup_env):
     assert hw.detect_ram_mb() == 1024
 
 
-def test_cgroup_max_falls_back_to_host(tmp_path, monkeypatch):
-    """Tests cgroup max falls back to host."""
+def test_cgroup_max_falls_back_to_host(cgroup_env, monkeypatch):
+    """A missing cgroup scope falls back to the host core count."""
     import pdfs_to_epub.hardware as hw
-    monkeypatch.setenv("PDFS_TO_EPUB_CGROUP_ROOT", str(tmp_path))
+    # The fixture sets the root env + clears caches; point the scope at a
+    # path that does not exist so the cgroup read fails and we fall back.
     monkeypatch.setattr(hw, "_cgroup_self_path", lambda: "/nope")
     hw.detect_cpu_cores.cache_clear()
     try:
@@ -202,10 +205,11 @@ def test_detect_ram_mb_cgroup_wins_over_host_probe(monkeypatch, tmp_path):
         hw.detect_ram_mb.cache_clear()
 
 
-def test_detect_ram_mb_macos_sysctl(monkeypatch):
+def test_detect_ram_mb_macos_sysctl(monkeypatch, tmp_path):
     """macOS RAM comes from sysctl hw.memsize, bytes → MB (B27)."""
     import pdfs_to_epub.hardware as hw
 
+    monkeypatch.setenv("PDFS_TO_EPUB_CGROUP_ROOT", str(tmp_path))  # empty root → cgroup never wins
     monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "macos")
     # 32 GiB expressed in bytes → 32768 MB, matching the /proc/meminfo unit
     monkeypatch.setattr(
@@ -219,10 +223,11 @@ def test_detect_ram_mb_macos_sysctl(monkeypatch):
         hw.detect_ram_mb.cache_clear()
 
 
-def test_detect_ram_mb_macos_probe_failure_returns_zero(monkeypatch):
+def test_detect_ram_mb_macos_probe_failure_returns_zero(monkeypatch, tmp_path):
     """A failing sysctl probe degrades to 0, never raises (B27)."""
     import pdfs_to_epub.hardware as hw
 
+    monkeypatch.setenv("PDFS_TO_EPUB_CGROUP_ROOT", str(tmp_path))  # empty root → cgroup never wins
     monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "macos")
 
     def _boom(*a, **k):

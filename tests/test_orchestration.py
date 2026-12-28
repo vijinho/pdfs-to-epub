@@ -189,17 +189,6 @@ def test_tracker_timeout_marks_rc_minus_one_and_kills():
     proc.wait.assert_called()
 
 
-def test_tracker_timeout_reaps_with_wait():
-    """Timeout calls wait() best-effort so the job is actually reaped."""
-    proc = MagicMock()
-    proc.poll = MagicMock(return_value=None)
-
-    tracker = epub_jobs.EpubJobTracker()
-    tracker.add(proc, "x")
-    assert tracker.wait_all(timeout=0.001) == [("x", -1)]
-    proc.wait.assert_called()
-
-
 def test_tracker_wait_all_survives_wait_exception_not_timeout():
     """Tests tracker wait all survives wait exception not timeout."""
     proc = MagicMock()

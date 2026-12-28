@@ -40,17 +40,6 @@ def test_sanitize_moves_page_spans_out_of_headings(tmp_path):
     assert "<span id=\"page-8-0\"></span>" in text
 
 
-def test_sanitize_strips_empty_subject_front_matter(tmp_path):
-    """Tests sanitize strips empty subject front matter."""
-    md = tmp_path / "a.md"
-    md.write_text("---\ntitle: T\nsubject: ''\nauthor: ''\ndate: '2026-01-01'\n---\n\nBody\n")
-    sanitize_markdown(md)
-    text = md.read_text()
-    assert "subject:" not in text
-    assert "author:" not in text
-    assert "title: T" in text
-
-
 def test_sanitize_keeps_content(tmp_path):
     """Tests sanitize keeps content."""
     md = tmp_path / "a.md"
@@ -76,12 +65,14 @@ def test_sanitize_cleans_markup_in_front_matter_title(tmp_path):
 
 
 def test_sanitize_drops_empty_subject_keeps_other_keys(tmp_path):
-    """Tests sanitize drops empty subject keeps other keys."""
+    """Empty subject/author front-matter keys drop; title + unknown keys survive."""
     md = tmp_path / "a.md"
-    md.write_text("---\ntitle: T\nsubject: ''\npublisher: Acme\n---\n\nBody\n")
+    md.write_text("---\ntitle: T\nsubject: ''\nauthor: ''\npublisher: Acme\n---\n\nBody\n")
     sanitize_markdown(md)
     text = md.read_text()
     assert "subject:" not in text
+    assert "author:" not in text
+    assert "title: T" in text
     assert "publisher: Acme" in text  # unknown keys preserved
 
 

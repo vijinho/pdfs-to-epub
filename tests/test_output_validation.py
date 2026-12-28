@@ -8,7 +8,6 @@ from helpers import touch_pdf as _touch
 
 import pdfs_to_epub.pipeline as pipeline
 from pdfs_to_epub.pipeline import (
-    epub_path_for,
     find_pdfs,
     process_pdf,
     resolve_output_dir,
@@ -126,14 +125,6 @@ def test_find_pdfs_keeps_symlinked_files(tmp_path):
     assert link_file in found
 
 
-def test_find_pdfs_sorted_and_case_insensitive(tmp_path):
-    """Tests find pdfs sorted and case insensitive."""
-    _touch(tmp_path / "b.PDF")
-    _touch(tmp_path / "a.pdf")
-    found = find_pdfs(tmp_path)
-    assert [p.name for p in found] == ["a.pdf", "b.PDF"]
-
-
 # ── pipeline/CLI-level enforcement ────────────────────────────────────────────
 
 def test_process_pdf_refuses_system_output(tmp_path):
@@ -143,15 +134,6 @@ def test_process_pdf_refuses_system_output(tmp_path):
     pdf = _touch(src / "a.pdf")
     with pytest.raises(ValueError, match="system path"):
         process_pdf(pdf, src, Path("/etc"), 1, 96, 1, True)
-
-
-def test_epub_path_default_next_to_pdf(tmp_path):
-    """Tests epub path default next to pdf."""
-    src = tmp_path / "src"
-    src.mkdir()
-    pdf = _touch(src / "a.pdf")
-    out = epub_path_for(pdf, src, tmp_path / "out", explicit_output=False)
-    assert out == src / "a.epub"
 
 
 def test_check_inside_refuses_escape(tmp_path):

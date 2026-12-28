@@ -15,12 +15,12 @@ def test_cover_invalid_file_returns_none(tmp_path):
 
 
 def test_cover_renders_real_pdf(tmp_path):
-    """Rendering a real sample PDF produces a PNG cover."""
+    """Rendering a generated PDF produces a PNG cover."""
     pytest.importorskip("pypdfium2")
-    from pathlib import Path
-    samples = Path(__file__).resolve().parent.parent / "samples"
-    pdf = next(samples.rglob("*.pdf"), None)
-    if pdf is None:
-        pytest.skip("no sample PDF under samples/")
+    from helpers import make_pdf
+    # A real generated PDF in place of the (local-only) samples/ tree —
+    # cover_image renders page 0 of any valid PDF.
+    pdf = tmp_path / "book.pdf"
+    pdf.write_bytes(make_pdf([{"text": "x", "image": True}]))
     out = cover_image(pdf, tmp_path)
     assert out is not None and out.exists() and out.suffix == ".png"

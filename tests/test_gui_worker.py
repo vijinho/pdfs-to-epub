@@ -9,7 +9,7 @@ keep_markdown flow — everything except the actual OCR subprocess.
 from pathlib import Path
 
 import pytest
-from helpers import load_gui_module, no_gui_epubs, qapp, touch_pdf, write_md
+from helpers import FakeProc, load_gui_module, no_gui_epubs, qapp, touch_pdf, write_md
 
 gui = load_gui_module()
 
@@ -19,38 +19,47 @@ def app():
     return qapp()
 
 
-@pytest.fixture
-def worker_setup(monkeypatch, tmp_path):
-    """Minimal window-free worker + a recording fake run_single_pdf."""
+def _worker_env(monkeypatch, tmp_path, settings_extra=None, fake_epubs=True):
+    """Shared worker scaffolding: one placeholder PDF, fake OCR, worker + log sink.
+
+    fake_epubs=True neutralizes pandoc spawning (no_gui_epubs); False leaves
+    _make_epub/_wait_for_epub_jobs real so tests can patch launch_epub_job
+    instead (the retry tests script the EPUB exit codes that way). Returns
+    (worker, logs, calls, out_dir, pdf).
+    """
     app()
     src = tmp_path / "src"
     src.mkdir()
     pdf = touch_pdf(src / "book.pdf")
-
     out_dir = tmp_path / "out"
     out_dir.mkdir()
-    settings = {"parallel": 1, "dpi": 96,                 "keep_markdown": True, "theme": "dark"}
+    settings = {"parallel": 1, "dpi": 96, "keep_markdown": True, "theme": "dark"}
+    settings.update(settings_extra or {})
 
     import pdfs_to_epub.pipeline as pipeline
 
+    calls = []
+
     def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True):
-        # Simulate OCR producing the markdown file for the PDF
         """Test helper: fake_run_single_pdf."""
+        calls.append(pdf_path)
         md = write_md(output_dir, pdf_path.stem, "# OCR\n")
         return {"success": True, "path": str(md)}
 
-    calls = []
-
-    def spy(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True):
-        """Test helper: spy."""
-        calls.append(pdf_path)
-        return fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, cores, progress_cb, backend, lang)
-
-    monkeypatch.setattr(pipeline, "run_single_pdf", spy)
-    # Never shell out to pandoc in tests
-    no_gui_epubs(gui, monkeypatch)
+    monkeypatch.setattr(pipeline, "run_single_pdf", fake_run_single_pdf)
+    if fake_epubs:
+        no_gui_epubs(gui, monkeypatch)
 
     worker = gui.ConversionWorker([pdf], out_dir, settings)
+    logs = []
+    worker.log.connect(logs.append)
+    return worker, logs, calls, out_dir, pdf
+
+
+@pytest.fixture
+def worker_setup(monkeypatch, tmp_path):
+    """Minimal window-free worker + a recording fake run_single_pdf."""
+    worker, _logs, calls, out_dir, pdf = _worker_env(monkeypatch, tmp_path)
     return worker, calls, pdf, out_dir
 
 
@@ -267,61 +276,27 @@ def test_record_epub_state_owns_outcome_mutations(tmp_path):
     assert "/c.pdf" not in load_epub_done(out_dir)
 
 
-class _FakeProc:
-    """Subprocess stand-in reporting a scripted exit code (item 25 tests)."""
-
-    def __init__(self, rc):
-        """Script the exit code poll()/wait() report."""
-        self._rc = rc
-
-    def poll(self):
-        """Report the scripted exit code (job already finished)."""
-        return self._rc
-
-    def kill(self):
-        """No-op — the fake job is already done."""
-
-    def wait(self, timeout=None):
-        """Report the scripted exit code."""
-        return self._rc
-
-
 def _retry_setup(monkeypatch, tmp_path, rc_seq):
     """Shared setup for the worker retry tests: fake OCR + scripted EPUB builds.
 
     Returns (worker, logs, out_dir, pdf). The worker's launch_epub_job is
     patched to hand out FakeProcs from rc_seq; backoff waits are patched out.
+    fake_epubs=False keeps _make_epub real so launch_epub_job is the single
+    patched surface (no_gui_epubs would bypass it).
     """
-    app()
-    src = tmp_path / "src"
-    src.mkdir()
-    pdf = touch_pdf(src / "book.pdf")
-    out_dir = tmp_path / "out"
-    out_dir.mkdir()
-    settings = {"parallel": 1, "dpi": 96, "keep_markdown": True, "theme": "dark"}
+    worker, logs, _calls, out_dir, pdf = _worker_env(monkeypatch, tmp_path, fake_epubs=False)
 
     import gui.worker as worker_mod
     import pdfs_to_epub.epub_jobs as epub_jobs_mod
-    import pdfs_to_epub.pipeline as pipeline
-
-    def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True):
-        """Test helper: fake_run_single_pdf."""
-        md = write_md(output_dir, pdf_path.stem, "# OCR\n")
-        return {"success": True, "path": str(md)}
-
-    monkeypatch.setattr(pipeline, "run_single_pdf", fake_run_single_pdf)
 
     def fake_launch(md, epub, strict_epub=False, cover=None):
         """Launch a fake job with the next scripted exit code."""
-        return _FakeProc(next(rc_seq)), "launched"
+        return FakeProc(next(rc_seq)), "launched"
 
     monkeypatch.setattr(worker_mod, "launch_epub_job", fake_launch)
     # No real backoff waits during the test.
     monkeypatch.setattr(epub_jobs_mod, "_backoff_wait", lambda cancel_event, seconds: False)
 
-    worker = gui.ConversionWorker([pdf], out_dir, settings)
-    logs = []
-    worker.log.connect(logs.append)
     return worker, logs, out_dir, pdf
 
 
@@ -366,43 +341,23 @@ def test_worker_epub_retry_exhausted_marks_failed(monkeypatch, tmp_path):
 def _benchmark_setup(monkeypatch, tmp_path, settings_extra=None):
     """Shared setup for the benchmark-row tests (item 26).
 
-    Fake OCR + fake EPUBs (the no_gui_epubs helpers) and a redirected history
-    path so tests never touch the repo's benchmarks/history.jsonl. Returns
-    (worker, logs, out_dir, pdf, hist).
+    Fake OCR + fake EPUBs and a redirected history path so tests never touch
+    the repo's benchmarks/history.jsonl. Returns (worker, logs, hist).
     """
-    app()
-    src = tmp_path / "src"
-    src.mkdir()
-    pdf = touch_pdf(src / "book.pdf")
-    out_dir = tmp_path / "out"
-    out_dir.mkdir()
-    settings = {"parallel": 1, "dpi": 96, "keep_markdown": True, "theme": "dark"}
-    settings.update(settings_extra or {})
+    worker, logs, _calls, _out_dir, _pdf = _worker_env(monkeypatch, tmp_path, settings_extra)
 
     import pdfs_to_epub.benchlog as benchlog_mod
-    import pdfs_to_epub.pipeline as pipeline
-
-    def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True):
-        """Test helper: fake_run_single_pdf."""
-        md = write_md(output_dir, pdf_path.stem, "# OCR\n")
-        return {"success": True, "path": str(md)}
-
-    monkeypatch.setattr(pipeline, "run_single_pdf", fake_run_single_pdf)
-    no_gui_epubs(gui, monkeypatch)
     hist = tmp_path / "history.jsonl"
     # Redirect the history resolution so the repo's own file stays untouched.
     monkeypatch.setattr(benchlog_mod, "resolve_history_path",
                         lambda explicit=None, output_dir=None, repo_root=None: hist)
 
-    worker = gui.ConversionWorker([pdf], out_dir, settings)
-    logs = []
-    worker.log.connect(logs.append)
-    return worker, logs, out_dir, pdf, hist
+    return worker, logs, hist
 
 
 def test_worker_appends_benchmark_row(monkeypatch, tmp_path):
     """Item 26: with the `benchmark` setting on, a completed run appends one row."""
-    worker, logs, out_dir, pdf, hist = _benchmark_setup(monkeypatch, tmp_path, {"benchmark": True})
+    worker, logs, hist = _benchmark_setup(monkeypatch, tmp_path, {"benchmark": True})
     finished = []
     worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
 
@@ -424,7 +379,7 @@ def test_worker_appends_benchmark_row(monkeypatch, tmp_path):
 
 def test_worker_no_benchmark_row_by_default(monkeypatch, tmp_path):
     """Item 26: the benchmark key is opt-in — no row without it."""
-    worker, logs, out_dir, pdf, hist = _benchmark_setup(monkeypatch, tmp_path)
+    worker, logs, hist = _benchmark_setup(monkeypatch, tmp_path)
     finished = []
     worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
 
@@ -436,7 +391,7 @@ def test_worker_no_benchmark_row_by_default(monkeypatch, tmp_path):
 
 def test_worker_cancelled_run_appends_no_benchmark_row(monkeypatch, tmp_path):
     """Item 26: a cancelled run appends no row (mirrors the CLI's interrupt)."""
-    worker, logs, out_dir, pdf, hist = _benchmark_setup(monkeypatch, tmp_path, {"benchmark": True})
+    worker, logs, hist = _benchmark_setup(monkeypatch, tmp_path, {"benchmark": True})
     worker.cancel()  # set before the run — the loop breaks on the first file
     finished = []
     worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))

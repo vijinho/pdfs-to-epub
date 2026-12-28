@@ -11,12 +11,12 @@ _BLOCK = """
 import sys
 
 class _Blocker:
-    def find_module(self, name, path=None):
-        if name.startswith("pypdfium2"):
-            return self
+    def find_spec(self, name, path=None, target=None):
+        # Modern finder protocol (find_module/load_module were removed in
+        # py3.12 — a blocker using them silently never blocks).
+        if name == "pypdfium2" or name.startswith("pypdfium2."):
+            raise ImportError("pypdfium2 blocked by test")
         return None
-    def load_module(self, name):
-        raise ImportError("pypdfium2 blocked by test")
 
 sys.meta_path.insert(0, _Blocker())
 import pdfs_to_epub.cli

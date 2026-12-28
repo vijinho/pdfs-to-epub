@@ -129,18 +129,17 @@ def test_load_resume_progress_corrupt_file_is_empty(tmp_path):
     assert load_resume_progress(tmp_path) == ({}, [])
 
 
-def test_load_resume_progress_drops_stale_done_keys(tmp_path):
+def test_load_resume_progress_splits_stale_from_clean(tmp_path):
+    """Done-keys without finished_at are stale (dropped + reported); with one, kept."""
     from pdfs_to_epub.progress import PROGRESS_FILE, load_resume_progress
+    # No finished_at → stale: dropped from the map and reported for logging.
     (tmp_path / PROGRESS_FILE).write_text(
         json.dumps({"pdfs": {"/a.pdf": "done", "/b.pdf": "pending"},
                     "timestamps": {"/a.pdf": {}, "/b.pdf": {}}}))
     progress, stale = load_resume_progress(tmp_path)
     assert progress == {"/b.pdf": "pending"}
     assert stale == ["/a.pdf"]
-
-
-def test_load_resume_progress_keeps_clean_done_keys(tmp_path):
-    from pdfs_to_epub.progress import PROGRESS_FILE, load_resume_progress
+    # finished_at present → kept, nothing stale.
     (tmp_path / PROGRESS_FILE).write_text(
         json.dumps({"pdfs": {"/a.pdf": "done"},
                     "timestamps": {"/a.pdf": {"finished_at": "2026-01-01T00:00:00"}}}))
@@ -221,9 +220,10 @@ def test_render_block_image_writes_png(tmp_path):
     images = {}
     rel = _render_block_image(bmp, (1, 1, 8, 8), 1.0, 2, 0, tmp_path, images, "Picture")
     assert rel == "images/p2_0.png"
-    assert images.get((2, 0)) == rel or rel
+    # The helper only returns the relative path — storing under images[(pno, idx)]
+    # is the caller's job, so the dict must stay untouched here.
+    assert images == {}
     assert (tmp_path / "p2_0.png").exists()
-    # caller stores under images[(pno, idx)]; the helper returns only rel here
 
 
 def test_render_block_image_dedups_filename(tmp_path):

@@ -8,26 +8,9 @@ attempts, exponential backoff messages, None-relaunch-as-win, cancel abort.
 import threading
 from pathlib import Path
 
+from helpers import FakeProc
+
 from pdfs_to_epub import epub_jobs
-
-
-class FakeProc:
-    """A subprocess stand-in whose poll()/wait() report a scripted exit code."""
-
-    def __init__(self, rc):
-        """Script the single exit code poll() reports."""
-        self._rc = rc
-
-    def poll(self):
-        """Report the scripted exit code (job is already finished)."""
-        return self._rc
-
-    def kill(self):
-        """No-op — the fake job is already done."""
-
-    def wait(self, timeout=None):
-        """Report the scripted exit code."""
-        return self._rc
 
 
 def _no_sleep(monkeypatch):

@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 import pytest
-from helpers import fake_hw, no_conda, no_epubs, touch_pdf
+from helpers import FakeProc, fake_hw, no_conda, no_epubs, touch_pdf
 from helpers import settings_file as mk_settings_file
 
 import pdfs_to_epub.pipeline as pipeline
@@ -325,24 +325,6 @@ def test_epub_failure_retried_by_shared_owner(monkeypatch, fake_pdf, settings_fi
     out_dir = tmp_path / "out"
     md = out_dir / "book" / "book.md"
     monkeypatch.setattr(pipeline, "process_pdf", fake_process_factory(md, tmp_path))
-
-    class FakeProc:
-        """Subprocess stand-in reporting a scripted exit code."""
-
-        def __init__(self, rc):
-            """Script the exit code poll()/wait() report."""
-            self._rc = rc
-
-        def poll(self):
-            """Report the scripted exit code (job already finished)."""
-            return self._rc
-
-        def kill(self):
-            """No-op — the fake job is already done."""
-
-        def wait(self, timeout=None):
-            """Report the scripted exit code."""
-            return self._rc
 
     rc_seq = iter([1, 0])  # initial build fails; the retry succeeds
 

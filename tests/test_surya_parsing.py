@@ -1,6 +1,5 @@
 """Reading-order regression test (A3) + surya parsing helpers."""
 
-from pathlib import Path
 
 import pytest
 
@@ -89,15 +88,14 @@ def test_image_blocks_dropped_without_images_map():
 
 
 def test_extract_block_images_writes_real_png(tmp_path):
-    """Picture blocks over a real sample PDF render to a real PNG file."""
-    samples = Path(__file__).resolve().parent.parent / "samples"
-    pdf = next(samples.rglob("*.pdf"), None) if samples.exists() else None
-    if pdf is None:
-        pytest.skip("no sample PDF under samples/")
-    # First real block on page 1, cropped to a small region of the page
+    """Picture blocks over a generated PDF render to a real PNG file."""
+    pdfium = pytest.importorskip("pypdfium2")
 
-    import pypdfium2  # noqa: F401
-    import pypdfium2 as pdfium
+    # Build a real 1-page PDF in place of the (local-only) samples/ tree —
+    # extract_block_images renders doc[page-1], so page 1 needs one page.
+    from helpers import make_pdf
+    pdf = tmp_path / "book.pdf"
+    pdf.write_bytes(make_pdf([{"text": "x"}]))
 
     from pdfs_to_epub.surya_worker import extract_block_images
     doc = pdfium.PdfDocument(str(pdf))

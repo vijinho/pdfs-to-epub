@@ -93,15 +93,6 @@ def test_detect_platform_uname_raises_still_unknown(monkeypatch):
     assert detect_platform() == "unknown"
 
 
-def test_detect_platform_linux_is_host_fact():
-    """On this host, detect_platform() agrees with sys.platform."""
-    import sys
-    sp = sys.platform
-    expected = ("linux" if sp.startswith("linux")
-                else {"darwin": "macos", "win32": "windows"}.get(sp, "unknown"))
-    assert detect_platform() == expected
-
-
 # ─── Unsupported backends raise, never silently mis-detect ─────────────────
 
 def test_locate_conda_sh_windows_raises(monkeypatch):
@@ -152,11 +143,13 @@ def test_freebsd_raises_via_uname(monkeypatch):
 # ─── conda shims (delegation) ──────────────────────────────────────────────
 
 def test_locate_conda_sh_delegates(monkeypatch):
-    """Tests locate conda sh delegates."""
-    fake = types.SimpleNamespace(path="/opt/conda/etc/profile.d/conda.sh")  # stand-in for find_conda_sh result
-    # Stub the conda module's find_conda_sh to return a Path with the expected name
-    monkeypatch.setattr("pdfs_to_epub.conda.find_conda_sh", lambda: __import__("pathlib").Path(fake.path))
-    assert locate_conda_sh().name == "conda.sh"
+    """locate_conda_sh returns exactly the path find_conda_sh reports (delegation)."""
+    from pathlib import Path
+    fake = Path("/opt/conda/etc/profile.d/conda.sh")  # stand-in for find_conda_sh result
+    # Stub the conda module's find_conda_sh; the shim must return that exact path,
+    # not merely any path with the expected basename.
+    monkeypatch.setattr("pdfs_to_epub.conda.find_conda_sh", lambda: fake)
+    assert locate_conda_sh() == fake
 
 
 def test_activate_conda_cmd_returns_bash_command(monkeypatch, tmp_path):
@@ -225,19 +218,16 @@ def test_total_memory_mib_linux_delegates(monkeypatch):
 
 
 def test_total_memory_mib_macos_delegates(monkeypatch):
-    """Tests total memory mib macos delegates to hardware (B27: sysctl hw.memsize)."""
+    """Tests total memory mib macos delegates to hardware (B27: sysctl hw.memsize).
+
+    The shim is a pure pass-through after the platform gate, so a non-zero
+    stub proves delegation; the degrade-to-0-on-probe-failure behaviour lives
+    in hardware.detect_ram_mb (covered in test_hardware.py).
+    """
     monkeypatch.setattr(sys, "platform", "darwin")
     import pdfs_to_epub.hardware as hw
     monkeypatch.setattr(hw, "detect_ram_mb", lambda: 16384)  # stub the sysctl probe
     assert total_memory_mib() == 16384
-
-
-def test_total_memory_mib_macos_probe_failure_returns_zero(monkeypatch):
-    """Tests total memory mib macos probe failure returns zero."""
-    monkeypatch.setattr(sys, "platform", "darwin")
-    import pdfs_to_epub.hardware as hw
-    monkeypatch.setattr(hw, "detect_ram_mb", lambda: 0)  # probe failed → 0
-    assert total_memory_mib() == 0  # degrade to 0 on failure
 
 
 # ─── launcher shims ────────────────────────────────────────────────────────
@@ -255,26 +245,6 @@ def test_launcher_name_per_platform(monkeypatch):
         monkeypatch.setattr(sys, "platform", sp)
         monkeypatch.setattr(os, "uname", _fake_uname(uname_sysname))  # fake uname for the fallback branch
         assert launcher_name() == expected, sp  # per-platform launcher name
-
-
-def test_launcher_command_per_platform(monkeypatch):
-    """Tests launcher command per platform."""
-    monkeypatch.setattr(sys, "platform", "darwin")
-    assert launcher_command() == "./launch-gui.command"  # macOS-style invocation
-    monkeypatch.setattr(sys, "platform", "win32")
-    assert launcher_command() == "./launch-gui.bat"      # Windows-style invocation
-    monkeypatch.setattr(sys, "platform", "linux")
-    assert launcher_command() == "./launch-gui.sh"       # Linux-style invocation
-
-
-# ─── launcher files exist for every platform name ──────────────────────────
-
-def test_launcher_files_exist():
-    """Launcher files exist for every platform's command."""
-    from pathlib import Path
-    root = Path(__file__).resolve().parent.parent  # repo root (tests/ → parent.parent)
-    for name in ("launch-gui.sh", "launch-gui.command", "launch-gui.bat"):  # all platform launchers
-        assert (root / name).exists(), name  # ship launcher for every supported platform
 
 
 def test_launcher_bat_and_command_reference_existing_gui():
@@ -298,26 +268,3 @@ def test_launcher_command_points_at_existing_file(monkeypatch):
         cmd = launcher_command()
         assert cmd == f"./{name}"                       # command matches the per-platform launcher
         assert (root / name).is_file(), name             # the named launcher ships in the repo
-
-
-# ─── call-site integration ─────────────────────────────────────────────────
-
-def test_restore_commands_dispatches_per_platform():
-    """macos→darwin, windows→win32, linux→linux: pandoc hint matches the key."""
-    from pdfs_to_epub.verify import restore_commands
-    # lock dict mirrors the real dependency lock: the shim consumes it to build per-platform restore hints
-    lock = {"pandoc": {"version": "3.1.11"}, "epubcheck": {}, "surya_ocr": {}, "pypdfium2": {}}
-    for platform, expected in [("macos", "brew install pandoc"), ("windows", "winget install pandoc"),
-                               ("linux", "apt-get install pandoc")]:
-        lines = restore_commands(lock, platform=platform)
-        assert any(expected in line for line in lines), (platform, lines)  # platform-specific hint
-
-
-def test_restore_commands_default_platform_is_host():
-    """Tests restore commands default platform is host."""
-    from pdfs_to_epub.verify import restore_commands
-    lock = {"pandoc": {"version": "3.1.11"}, "epubcheck": {}, "surya_ocr": {}, "pypdfium2": {}}
-    lines = restore_commands(lock)  # no platform arg → defaults to host
-    import sys
-    hint = "brew install pandoc" if sys.platform.startswith("darwin") else "apt-get install pandoc"
-    assert any(hint in line for line in lines)

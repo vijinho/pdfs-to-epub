@@ -30,6 +30,102 @@ _GUI_PATH = Path(__file__).resolve().parent.parent / "pdfs-to-epub-gui.py"
 _APP = None
 
 
+class FakeProc:
+    """Subprocess stand-in reporting a scripted exit code (poll/wait/kill).
+
+    Shared by the EPUB retry tests (owner + worker + CLI delegation): one
+    place owns the fake-job shape so every front end scripts rc the same way.
+    """
+
+    def __init__(self, rc):
+        """Script the exit code poll()/wait() report."""
+        self._rc = rc
+
+    def poll(self):
+        """Report the scripted exit code (job already finished)."""
+        return self._rc
+
+    def kill(self):
+        """No-op — the fake job is already done."""
+
+    def wait(self, timeout=None):
+        """Report the scripted exit code."""
+        return self._rc
+
+
+def _escape_pdf_string(text: str) -> str:
+    """Escape a PDF string literal: backslash, parens."""
+    return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def make_pdf(pages: list) -> bytes:
+    """Build a minimal valid PDF; one page per entry in `pages`.
+
+    Shared by the born-digital, cover, and surya-parsing tests — hand-written
+    bytes (no pypdfium2 needed to build), so every machine can generate real
+    PDFs hermetically instead of depending on a local samples/ tree.
+
+    Each entry: {"text": str | None, "image": bool}. Text is drawn as a
+    single Helvetica Tj at 72,720; an image is a 2x2 gray XObject scaled to
+    the full page (image coverage ~1.0). Page size 612x792 pt (Letter).
+    """
+    n = len(pages)
+    # Object map: 1 catalog, 2 pages, 3 font; page i (0-indexed) occupies
+    # 4+3i (page obj), 5+3i (content stream), 6+3i (image xobject, when present).
+    objs: dict = {}
+    kids = " ".join(f"{4 + 3 * i} 0 R" for i in range(n))
+    objs[1] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    objs[2] = f"<< /Type /Pages /Kids [{kids}] /Count {n} >>".encode()
+    objs[3] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+
+    for i, spec in enumerate(pages):
+        page_obj, content_obj = 4 + 3 * i, 5 + 3 * i
+        img_obj = 6 + 3 * i
+        resources = "/Font << /F1 3 0 R >>"
+        if spec.get("image"):
+            resources += f" /XObject << /Im0 {img_obj} 0 R >>"
+        objs[page_obj] = (
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"/Resources << {resources} >> /Contents {content_obj} 0 R >>"
+        ).encode()
+        # Content stream: text draw and/or full-page image placement.
+        parts = []
+        if spec.get("text"):
+            parts.append(f"BT /F1 12 Tf 72 720 Td ({_escape_pdf_string(spec['text'])}) Tj ET")
+        if spec.get("image"):
+            parts.append("q 612 0 0 792 0 0 cm /Im0 Do Q")
+        stream = "\n".join(parts).encode() or b" "
+        objs[content_obj] = (
+            f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"\nendstream"
+        )
+        if spec.get("image"):
+            # 2x2 gray image: 4 raw bytes, no filter.
+            objs[img_obj] = (
+                b"<< /Type /XObject /Subtype /Image /Width 2 /Height 2 "
+                b"/ColorSpace /DeviceGray /BitsPerComponent 8 /Length 4 >>\n"
+                b"stream\n\x00\x00\x00\x00\nendstream"
+            )
+
+    # xref table with real offsets.
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets: dict = {}
+    for num in sorted(objs):
+        offsets[num] = len(out)
+        out += f"{num} 0 obj\n".encode() + objs[num] + b"\nendobj\n"
+    xref_pos = len(out)
+    size = max(objs) + 1
+    out += f"xref\n0 {size}\n".encode()
+    out += b"0000000000 65535 f \n"
+    for num in range(1, size):
+        if num in offsets:
+            out += f"{num:010d} 00000 n \n".encode()
+        else:
+            # Gap (e.g. an unused image slot) — a free entry keeps the table valid.
+            out += f"{num:010d} 00000 f \n".encode()
+    out += f"trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode()
+    return bytes(out)
+
+
 def touch_pdf(path, data=b"%PDF-1.4"):
     """Write a placeholder PDF at path (creating parents); return it."""
     path = Path(path)  # Accept both str and Path callers uniformly.

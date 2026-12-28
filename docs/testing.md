@@ -17,7 +17,8 @@ How the test suite is laid out, how to run it, and what the gate is.
 .venv/bin/python -m pytest tests/test_progress.py
 .venv/bin/python -m pytest tests/test_metadata.py::test_inject_metadata_writes_front_matter
 
-# the opt-in integration test (real pandoc + fixture) — skipped by default
+# the integration-gated golden test (real pandoc + fixture) — runs by default,
+# skips when pandoc is absent
 .venv/bin/python -m pytest tests/test_epub_integration.py -m integration
 
 # just the pytest-qt GUI widget tests (marker gui)
@@ -87,9 +88,12 @@ settings.yml deleted so hardware auto-detection applies; wall time from CLI `--j
 | m1pro | 5.3 s | 369 passed, 1 skipped | ✅ 1 EPUB | 30.9 s |
 | macmini | 5.3 s | 369 passed, 1 skipped | ✅ 1 EPUB | 41.6 s |
 
-The one skip on the Macs is a pre-existing optional test. GUI tests are included
-(`pytest-qt` installed in every env; offscreen). The Linux-vs-macOS deltas were
-fixed in `096e9b7` / `e3f2e26` / `9ac66bd` — see troubleshooting below.
+The one skip on the Macs was a pre-existing optional test; the skip posture has
+since changed — the samples-dependent skips (cover, surya-parsing) were promoted
+to generated-PDF tests (`helpers.make_pdf`), so the suite now skips nothing on
+profiled machines (integration tests run wherever pandoc is installed). GUI tests
+are included (`pytest-qt` installed in every env; offscreen). The Linux-vs-macOS
+deltas were fixed in `096e9b7` / `e3f2e26` / `9ac66bd` — see troubleshooting below.
 
 ## Shared test scaffolding (`tests/helpers.py`)
 
@@ -99,6 +103,7 @@ Repeated test-side boilerplate lives in `tests/helpers.py` — import it with
 | Helper | Use |
 |---|---|
 | `touch_pdf(path)` | write a placeholder PDF at `path` (creates parents) |
+| `make_pdf(pages)` | build a minimal valid PDF (real text layers / image XObjects, hand-written bytes) → bytes |
 | `layout(tmp_path, names)` | `src/` + `out/` under `tmp_path` with one placeholder PDF per name → `(src, out, [pdfs])` |
 | `write_md(out, stem, text)` | write `<out>/<stem>/<stem>.md` (the OCR write shape) and return it |
 | `settings_file(tmp_path, content)` | write `tmp_path/settings.yml` → path |
@@ -124,7 +129,7 @@ outside `tmp_path`. Fast and unconditional.
 | `test_eta.py` | `eta.py` — `eta_seconds` / `rolling_avg` / `format_eta` |
 | `test_json_utils.py` | `json_utils.py` — `load_json` / `save_json` / `emit_json` |
 | `test_settings.py` | `settings.py` — validation / load / save / `--json` |
-| `test_new_features.py` | `ProgressStore`, `--setup` report, conda facade |
+| `test_new_features.py` | `--setup` report, conda facade, interruptible sleep |
 | `test_metadata.py` | `metadata.py` — front-matter injection, heading fallback, date path |
 | `test_lang.py` | `--lang` flag / settings key flows into front-matter lang |
 | `test_hardware.py` | `hardware.py` auto-detect thresholds (probes monkeypatched) |
@@ -133,8 +138,8 @@ outside `tmp_path`. Fast and unconditional.
 | `test_output_validation.py` | output-dir resolution, `find_pdfs` symlink-skip, containment |
 | `test_parse_settings_resolve_context.py` | `parse_settings` + `resolve_context` |
 | `test_pipeline_paths.py` | `md_path_for` / `epub_path_for` path math |
-| `test_platform.py` | `platform.py` dispatch (31 tests, monkeypatched OS calls) |
-| `test_progress.py` | `progress.py` status round-trips + locked atomic writes |
+| `test_platform.py` | `platform.py` dispatch (25 tests, monkeypatched OS calls) |
+| `test_progress.py` | `progress.py` status round-trips + locked atomic writes + `ProgressStore` |
 | `test_stage_chain.py` | pipeline stage chain composition + result shapes |
 | `test_verify.py` | `verify.py` snapshot/restore facade (probes monkeypatched) |
 | `test_init.py` | package `__init__` lazy-import surface |
@@ -157,19 +162,20 @@ filesystem, real progress file. `tmp_path` everywhere.
 | `test_gui_worker.py` | GUI `ConversionWorker` — skip/done/failed loop, signals, resume |
 | `test_pipeline_run.py` | `pipeline.run_pipeline` — counting, early-skip |
 
-**3. GUI widget tests (pytest-qt, marker `gui`)** — `test_gui_widgets.py` (11 tests).
+**3. GUI widget tests (pytest-qt, marker `gui`)** — `test_gui_widgets.py` (12 tests).
 Drives the real `MainWindow`/`SettingsDialog` offscreen via the `qtbot` fixture and
 `QTest` clicks; widgets are located by `objectName`. Covers: construction, objectName
 findability, empty-list Convert disabled, add/clear list state, theme toggle, log
-toggle, settings dialog running-hours/save-logs toggles, values round-trip, empty-list
-warning. Skips nothing; never starts OCR or pandoc.
+toggle, settings dialog running-hours/save-logs toggles, values round-trip,
+repopulate-failed honours `preserve_folders` (B30), empty-list warning. Skips
+nothing; never starts OCR or pandoc.
 
 **4. Integration-gated golden test** — real subprocess, opt-in:
 `test_epub_integration.py` (4 tests, `@pytest.mark.integration`, needs pandoc):
 sanitize→epub golden, golden-fixture epubcheck, cover embedded in EPUB, EPUB 3.3
 accessibility metadata.
 
-**Script tests** — `test_setup_scripts.py` (11) + `test_setup_scripts_isolated.py` (12) exercise `setup.sh` / `launch-gui.sh` / `pdfs-to-epub.sh` / `scripts/ensure-env.sh` / `scripts/lib/env.sh` via subprocess (never creates envs, never installs).
+**Script tests** — `test_setup_scripts.py` (7) + `test_setup_scripts_isolated.py` (24) exercise `setup.sh` / `launch-gui.sh` / `pdfs-to-epub.sh` / `scripts/ensure-env.sh` / `scripts/lib/env.sh` via subprocess (never creates envs, never installs). The isolated file also drives `env_nvidia_backend_fallback` and `env_all_env_python` hermetically (device-node check pointed at fake paths).
 
 Current snapshot: see `pytest tests/` for the current counts (CI floor 60%; see `.github/workflows/ci.yml`). Drift expected; the floor, not this number, is the contract.
 

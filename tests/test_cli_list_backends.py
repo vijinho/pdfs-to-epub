@@ -69,7 +69,13 @@ class TestOcrBackendFlag:
         assert "OCR:       surya" in out
 
     def test_flag_unknown_backend_exits_2(self, capsys, tmp_path):
-        rc = main(["--ocr-backend", "bogus", "--dry-run", str(tmp_path)])
+        """An unknown --ocr-backend is an exit-2 contract error."""
+        # --settings pins the settings source — without it main() reads the
+        # real home settings.yml (a machine-dependent leak).
+        from helpers import settings_file as mk_settings
+
+        settings = mk_settings(tmp_path, "ocr_backend: surya\n")
+        rc = main(["--ocr-backend", "bogus", "--dry-run", "--settings", str(settings), str(tmp_path)])
         assert rc == 2
         err = capsys.readouterr().err
         assert "unknown OCR backend" in err

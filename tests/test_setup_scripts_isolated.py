@@ -315,3 +315,112 @@ def test_setup_sh_missing_env_fails_cleanly(tmp_path):
     assert r.returncode == 1
     # env is missing -> setup attempts creation and reports it cleanly
     assert "could not create the conda environment" in r.stderr or "Setup could not complete" in r.stderr
+
+
+# --- scripts/lib/env.sh: shared env functions (R3 extraction) ---
+
+def _bash():
+    """Absolute bash path — the test env's PATH may not contain bash."""
+    import shutil
+    return shutil.which("bash") or "/bin/bash"
+
+
+def _env_lib_copy(tmp_path):
+    """Copy scripts/lib/env.sh with the NVIDIA device check pointed at fake paths.
+
+    The real check tests /dev/nvidia0 || /proc/driver/nvidia/version — host
+    truth that needs root to fake. Rewriting those two paths in a copy lets
+    the fallback test drive every branch hermetically. Returns (lib_path, node)
+    where `node` is the fake device file to touch for the NVIDIA-present cases.
+    """
+    lib = (ROOT / "scripts" / "lib" / "env.sh").read_text()
+    node = tmp_path / "nvidia0"
+    lib = lib.replace("/dev/nvidia0", str(node))
+    lib = lib.replace("/proc/driver/nvidia/version", str(tmp_path / "nvversion"))
+    lib_path = tmp_path / "env_lib.sh"
+    lib_path.write_text(lib)
+    return lib_path, node
+
+
+def _run_fallback(tmp_path, lib_path, backend=None):
+    """Source the lib copy, call env_nvidia_backend_fallback, echo the backend var.
+
+    PATH holds only tmp_path/bin — docker/nvidia-ctk resolve only when stubbed,
+    never from the host. Returns the exported SURYA_INFERENCE_BACKEND ("" unset).
+    """
+    env = os.environ.copy()
+    env["PATH"] = str(tmp_path / "bin")
+    env.pop("SURYA_INFERENCE_BACKEND", None)
+    if backend is not None:
+        env["SURYA_INFERENCE_BACKEND"] = backend
+    r = subprocess.run(
+        [_bash(), "-c", f'source "{lib_path}"; env_nvidia_backend_fallback; printf \'%s\' "$SURYA_INFERENCE_BACKEND"'],
+        capture_output=True, text=True, timeout=60, env=env,
+    )
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+def test_nvidia_fallback_exports_llamacpp_without_docker(tmp_path):
+    """NVIDIA present + no docker/nvidia-ctk → llamacpp (vllm cannot start)."""
+    lib_path, node = _env_lib_copy(tmp_path)
+    node.touch()  # fake NVIDIA device node
+    assert _run_fallback(tmp_path, lib_path) == "llamacpp"
+
+
+def test_nvidia_fallback_keeps_pinned_backend(tmp_path):
+    """A pinned SURYA_INFERENCE_BACKEND is never overridden."""
+    lib_path, node = _env_lib_copy(tmp_path)
+    node.touch()
+    assert _run_fallback(tmp_path, lib_path, backend="vllm") == "vllm"
+
+
+def test_nvidia_fallback_silent_when_docker_and_toolkit_present(tmp_path):
+    """NVIDIA present + docker + nvidia-ctk on PATH → surya auto-detects (no export)."""
+    lib_path, node = _env_lib_copy(tmp_path)
+    node.touch()
+    _stub_bin(tmp_path / "bin" / "docker")
+    _stub_bin(tmp_path / "bin" / "nvidia-ctk")
+    assert _run_fallback(tmp_path, lib_path) == ""
+
+
+def test_nvidia_fallback_silent_without_nvidia(tmp_path):
+    """No NVIDIA node → no export regardless of docker presence."""
+    lib_path, _node = _env_lib_copy(tmp_path)
+    assert _run_fallback(tmp_path, lib_path) == ""
+
+
+def test_all_env_python_finds_home_layout_env(tmp_path):
+    """env_all_env_python resolves envs/$CONDA_ENV/bin/python3 from the home layout."""
+    home = tmp_path / "home"
+    env_bin = home / "miniconda3" / "envs" / "pdfs-to-epub" / "bin"
+    env_bin.mkdir(parents=True)
+    _stub_bin(env_bin / "python3")
+    lib_path = tmp_path / "env_lib.sh"
+    lib_path.write_text((ROOT / "scripts" / "lib" / "env.sh").read_text())
+    env = os.environ.copy()
+    env["HOME"] = str(home)
+    env["PATH"] = "/usr/bin:/bin"  # no conda on PATH → the home-layout scan only
+    r = subprocess.run(
+        [_bash(), "-c", f'source "{lib_path}"; env_all_env_python; printf \'%s\' "$ALL_ENV_PY"'],
+        capture_output=True, text=True, timeout=60, env=env,
+    )
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == str(env_bin / "python3")
+
+
+def test_all_env_python_empty_when_no_env(tmp_path):
+    """env_all_env_python leaves ALL_ENV_PY empty when no env python exists."""
+    home = tmp_path / "home"
+    home.mkdir()
+    lib_path = tmp_path / "env_lib.sh"
+    lib_path.write_text((ROOT / "scripts" / "lib" / "env.sh").read_text())
+    env = os.environ.copy()
+    env["HOME"] = str(home)
+    env["PATH"] = "/usr/bin:/bin"
+    r = subprocess.run(
+        [_bash(), "-c", f'source "{lib_path}"; env_all_env_python; printf \'%s\' "$ALL_ENV_PY"'],
+        capture_output=True, text=True, timeout=60, env=env,
+    )
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == ""

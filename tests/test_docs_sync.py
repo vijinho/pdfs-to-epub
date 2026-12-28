@@ -73,7 +73,7 @@ def test_gui_help_lists_settings_surface():
     seg = src[src.index("def _show_help"):src.index("def _yaml_path")]
     terms = ("running hours", "parallel workers", "DPI", "output folder",
              "language", "OCR backend", "keep-markdown", "preserve-folders",
-             "calibre", "strict-epub", "fonts", "theme", "logs")
+             "benchmark-history", "calibre", "strict-epub", "fonts", "theme", "logs")
     missing = [t for t in terms if t not in seg]
     assert not missing, f"GUI help is missing settings terms: {missing}"
 

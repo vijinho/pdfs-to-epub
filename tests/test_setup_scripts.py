@@ -53,10 +53,13 @@ def test_ensure_env_unknown_flag_rejected():
 
 
 def test_ensure_env_missing_reports_lines():
-    """If anything is missing, MISSING lines are reported; never print python path."""
+    """--check reports MISSING lines for absent requireds; never prints the resolved env python."""
     r = _run("scripts/ensure-env.sh", "--check")
     if r.returncode == 1:
         assert "MISSING" in r.stderr
+    # check mode only verifies — the resolved interpreter path (default-mode
+    # stdout) must not appear here.
+    assert "bin/python" not in (r.stdout + r.stderr)
 
 
 def test_launch_gui_check_does_not_launch_gui():

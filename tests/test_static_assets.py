@@ -19,19 +19,26 @@ def test_font_assets_present():
     assert (fonts / "OFL.txt").is_file()
 
 
-def test_package_imports_without_repo_assets(monkeypatch):
-    """The pdfs_to_epub CLI package must import with no assets/ directory."""
+def test_package_imports_without_repo_assets():
+    """The pdfs_to_epub CLI package must import with no assets/ directory.
+
+    Isolated in a subprocess: a warm session already has the package modules
+    cached, so an in-process reload would not re-exercise the import chain.
+    """
     import shutil
+    import subprocess
+
     assets = ROOT / "assets"
     backup = ROOT / ".assets_backup_test"
     if assets.exists():
         shutil.move(str(assets), str(backup))
     try:
-        import importlib
-
-        import pdfs_to_epub
-        importlib.reload(pdfs_to_epub)
-        from pdfs_to_epub import cli, pipeline  # noqa: F401
+        proc = subprocess.run(
+            [sys.executable, "-c",
+             "import pdfs_to_epub.cli, pdfs_to_epub.pipeline; print('IMPORTS_OK')"],
+            capture_output=True, text=True, timeout=60, cwd=str(ROOT),
+        )
+        assert "IMPORTS_OK" in proc.stdout, proc.stderr
     finally:
         if backup.exists():
             shutil.move(str(backup), str(assets))

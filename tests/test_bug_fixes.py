@@ -64,35 +64,6 @@ def test_cli_epub_rebuild_when_md_exists_epub_missing(monkeypatch, tmp_path, cap
     assert data["per_pdf"][0]["epub"] in ("built", "failed", "skipped", "pending")
 
 
-def test_cli_skips_when_md_and_epub_exist(monkeypatch, tmp_path, capsys):
-    """B2: md + epub present → full skip (process_pdf never called)."""
-    no_conda(monkeypatch)
-    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
-    no_epubs(monkeypatch)
-    src = tmp_path / "src"
-    src.mkdir()
-    touch_pdf(src / "book.pdf")
-    out_dir = tmp_path / "out"
-    out_dir.mkdir()
-    md = out_dir / "book" / "book.md"
-    md.parent.mkdir(parents=True)
-    md.write_text("# done\n")
-    (out_dir / "book" / "book.epub").write_bytes(b"epub")
-    from pdfs_to_epub.progress import set_status
-    set_status(out_dir, str(src / "book.pdf"), "done")
-
-    def boom(*a, **k):
-        raise AssertionError("process_pdf must not be called")
-    monkeypatch.setattr(pipeline, "process_pdf", boom)
-    settings = mk_settings_file(tmp_path)
-    rc = cli_main(["--json", "--settings", str(settings), str(src), str(out_dir)])
-    import json
-    data = json.loads(capsys.readouterr().out)
-    assert rc == 0
-    assert data["skipped"] == 1
-    assert data["converted"] == 0
-
-
 def test_gui_flat_layout_namespaces_by_parent(monkeypatch, tmp_path):
     """B1: same-stem PDFs in different subfolders get distinct markdown paths."""
     from helpers import load_gui_module, qapp
