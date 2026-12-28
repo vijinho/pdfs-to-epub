@@ -102,7 +102,9 @@ done
 if [[ -n "$ALL_ENV_PY" ]]; then
     run_cli_bridge "$ALL_ENV_PY" ${BRIDGE_ARGS[@]+"${BRIDGE_ARGS[@]}"}
     export PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}"
-    exec "$ALL_ENV_PY" "$SCRIPT_DIR/pdfs-to-epub-gui.py" "${GUI_ARGS[@]}"
+    # Empty-array-safe expansion — bash < 4.4 + set -u treats "${GUI_ARGS[@]}"
+    # as unbound when the array is empty (B28).
+    exec "$ALL_ENV_PY" "$SCRIPT_DIR/pdfs-to-epub-gui.py" ${GUI_ARGS[@]+"${GUI_ARGS[@]}"}
 fi
 
 if ! ENV_PY="$(bash "$SCRIPT_DIR/scripts/ensure-env.sh" "${ENFORCE_ARGS[@]}")"; then
@@ -117,4 +119,5 @@ fi
 
 export CONDA_ENV=pdfs-to-epub
 run_cli_bridge "$ENV_PY" ${BRIDGE_ARGS[@]+"${BRIDGE_ARGS[@]}"}
-exec "$ENV_PY" "$SCRIPT_DIR/pdfs-to-epub-gui.py" "${GUI_ARGS[@]}"
+# Empty-array-safe expansion (B28 — see the fast path above).
+exec "$ENV_PY" "$SCRIPT_DIR/pdfs-to-epub-gui.py" ${GUI_ARGS[@]+"${GUI_ARGS[@]}"}
