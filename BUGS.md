@@ -52,4 +52,4 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## F. Documentation inconsistencies (docs vs code)
 
-- [ ] B23 (1/10). `CHANGELOG.md` coverage-floor history gap — the v2.2.2 entry claims CI enforces `--cov-fail-under=65`; both workflows now enforce 60; the reduction was never recorded in any entry. Repro: grep `cov-fail-under` in CHANGELOG vs `.github/workflows/`. Expected vs actual: every floor change recorded / silent 65→60. Decision (2026-12-28): Option 2 — investigate then record: the reduction was made in 677a61f (2026-12-26, "ci: … set coverage gate to CI-measured floor") and never recorded; add a line under ## Unreleased noting the 65→60 reduction, citing 677a61f and the rationale (CI-runners-measured floor ~61.6% vs local ~67%; gate set just under the CI-measured floor, local floor restoration to follow).
+(empty)
