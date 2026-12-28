@@ -22,6 +22,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Docs
+- docs/roadmap.md: MCP server recorded in Section A (out of scope by design) — evaluated 2026-12-28: shell-driven agents need no MCP, item 38 covers hands-free automation, and the `--json`/structured sidecars already provide the machine-readable surface; revisit only with a concrete chat-client need, via an item-36-style evaluation spike.
 - docs/roadmap.md: sharpened item 38 (inbox watcher) — ranked decision points for the cycle (resident daemon vs one-shot drain mode; systemd user unit vs launchd WatchPaths; arrival detection, partial-file guard, re-drop policy), quarantine reuses the `.progress.json` machinery with a test-pinned report shape, and the watched folder is called out as a new docs/security.md trust boundary; GUI companion split out as new item 40 per the no-scope-creep rule.
 
 ## v3.5.0 — tagged v3.5.0 (main) (2026-12-28)

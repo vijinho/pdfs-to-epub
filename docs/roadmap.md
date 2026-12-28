@@ -1,6 +1,6 @@
 # ROADMAP — possible future improvements
 
-Last reviewed: 2026-12-28 — v3.4.0 released; post-release review added items 28–39 (process/infrastructure, fleet, and feature ideas from the test audit, fleet verification, and the tool-comparison research) plus the translation Section-A decision; items 22 and 27 remain open. Same day post-v3.5.0: item 38 sharpened (daemon-vs-drain decision point, arrival semantics, quarantine reuse, security boundary); its GUI companion split out as item 40.
+Last reviewed: 2026-12-28 — v3.4.0 released; post-release review added items 28–39 (process/infrastructure, fleet, and feature ideas from the test audit, fleet verification, and the tool-comparison research) plus the translation Section-A decision; items 22 and 27 remain open. Same day post-v3.5.0: item 38 sharpened (daemon-vs-drain decision point, arrival semantics, quarantine reuse, security boundary); its GUI companion split out as item 40; MCP server recorded in Section A (no action by design).
 
 Work items with no confirmed defect — improvements and optimizations, ordered roughly by impact. None are committed or promised; suggestions to evaluate.
 
@@ -69,6 +69,7 @@ Permanent design decisions — kept for context, not work items.
 - Memoized hardware probes — `detect_vram_mb()`/`detect_cpu_cores()`/`detect_ram_mb()` are already `@cache`'d; nothing left to memoize. Decision (2026-12-28): no action (by design) — former roadmap item 16, closed as moot.
 - OCR language handling — the surya backend has no language flag (Surya 2.5 auto-detects 90+ languages); `lang` feeds the EPUB front matter only. Verified end-to-end on the English EcoFlow STREAM sample (2026-12-28): correct English throughout, no gap. Decision (2026-12-28): no action (by design) — former roadmap item 19; add a per-PDF language override only if a future backend accepts a language flag.
 - Translation — a separate workload (model choice, API keys/quota, output policy) delegated to dedicated tools; pdf-craft v2.0.0 is the reference implementation (translates during conversion, bilingual EPUBs, writes translations back onto pages). Decision (2026-12-28): no action (by design) — formalizes the README §Comparison stance ("The ❌ is intentional").
+- MCP server — exposing the tool to AI clients over the Model Context Protocol was evaluated 2026-12-28 and rejected for now: coding agents drive the CLI via shell (no MCP needed — the v3.5.0 session itself was fully shell-driven), item 38 (inbox watcher) already covers hands-free automation, and the global `--json` run summary + structured sidecars (benchlog.jsonl, quality.json, .progress.json) already provide the machine-readable surface a future MCP wrapper would re-expose. Revisit only with a concrete chat-client user need (e.g. Claude Desktop "convert my PDFs"); an evaluation spike would then follow the item-36 (MLX) pattern, outcome may be "no action". Decision (2026-12-28): no action (by design).
 
 ## B. Improvements
 
