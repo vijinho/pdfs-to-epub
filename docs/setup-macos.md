@@ -62,8 +62,9 @@ only the deltas and traps that are macOS-specific.
   stack (llama.cpp/Metal and MLX both target the GPU, not the ANE).
 - **`requirements-minimal.txt` (untracked, Mac-local):** the minimal pin set used to
   seed the pdfs-to-epub env (PySide6, pypdfium2, opencv, etc.). Needed for fresh installs.
-  `requirements.txt` on the same Mac is corrupt (bogus `tesseract-same-as-python3`
-  line + an embedded paste) — do not use it.
+  The corrupt `requirements.txt` that used to sit beside it (bogus
+  `tesseract-same-as-python3` line + an embedded paste) was removed on 2026-12-28 —
+  do not recreate it.
 
 ## Steps
 
