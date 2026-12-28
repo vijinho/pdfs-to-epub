@@ -372,8 +372,12 @@ def cli_settings_json(settings_file=None) -> dict:
         "stop_hour": _parse_int_loose(raw.get("stop_hour")),
         "output_dir": str(raw.get("output_dir") or "").strip(),
         "ocr_backend": str(raw.get("ocr_backend") or "").strip() or "surya",
-        # Boolean from bool or string token; default true when unset.
-        "keep_markdown": raw.get("keep_markdown", True) if isinstance(raw.get("keep_markdown"), bool) else (str(raw.get("keep_markdown", "true")).strip().lower() not in ("false", "no", "0", "off")),
+        # B29: the canonical check_bool owner (_parse_bool) — the same rule
+        # validate_settings applies to every other boolean key. This was an
+        # inline falsy-token variant (false/no/0/off) that disagreed with
+        # validate_settings on unparseable strings ("bogus": True here,
+        # False there) and on non-bool truthy values.
+        "keep_markdown": _parse_bool(raw.get("keep_markdown"), True),
     }
 
 

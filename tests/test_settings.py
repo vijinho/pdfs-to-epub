@@ -85,6 +85,38 @@ def test_cli_settings_json_defaults_when_file_missing(tmp_path):
     assert j["keep_markdown"] is True
 
 
+def test_cli_settings_json_keep_markdown_matches_validate_settings(tmp_path):
+    """B29: both settings views coerce keep_markdown with the same rule.
+
+    cli_settings_json used an inline falsy-token rule that disagreed with
+    validate_settings (check_bool) on unparseable strings; both now go
+    through _parse_bool — one owner, one answer.
+    """
+    f = tmp_path / "s.yaml"
+    # Unparseable string: both views say False (check_bool truthy set).
+    f.write_text("keep_markdown: bogus\n")
+    assert cli_settings_json(f)["keep_markdown"] is False
+    assert validate_settings({"keep_markdown": "bogus"})["keep_markdown"] is False
+    # Falsy tokens agree in both views (YAML parses false/no/off as bool False).
+    for token in ("false", "no", "off"):
+        f.write_text(f"keep_markdown: {token}\n")
+        assert cli_settings_json(f)["keep_markdown"] is False
+    # Truthy tokens agree in both views.
+    for token in ("true", "yes", "1", "on"):
+        f.write_text(f"keep_markdown: {token}\n")
+        assert cli_settings_json(f)["keep_markdown"] is True
+    # YAML int 0 is neither str nor bool → check_bool falls to the default
+    # (True) in BOTH views — the pre-fix JSON view said False for 0; the
+    # canonical owner (validate_settings/check_bool) wins, per B29's decision.
+    f.write_text("keep_markdown: 0\n")
+    assert cli_settings_json(f)["keep_markdown"] is True
+    assert validate_settings({"keep_markdown": 0})["keep_markdown"] is True
+    # Missing key defaults True in both views.
+    f.write_text("parallel: 4\n")
+    assert cli_settings_json(f)["keep_markdown"] is True
+    assert validate_settings({})["keep_markdown"] is True
+
+
 def test_preserve_folders_defaults_true():
     """Tests preserve folders defaults to True (preserved layout)."""
     assert default_settings()["preserve_folders"] is True
