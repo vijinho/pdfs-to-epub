@@ -19,6 +19,11 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
+## Unreleased
+
+### Docs
+- docs/roadmap.md: sharpened item 38 (inbox watcher) — ranked decision points for the cycle (resident daemon vs one-shot drain mode; systemd user unit vs launchd WatchPaths; arrival detection, partial-file guard, re-drop policy), quarantine reuses the `.progress.json` machinery with a test-pinned report shape, and the watched folder is called out as a new docs/security.md trust boundary; GUI companion split out as new item 40 per the no-scope-creep rule.
+
 ## v3.5.0 — tagged v3.5.0 (main) (2026-12-28)
 
 _Rationale: MINOR (v3.5.0) — new workflow surface (`scripts/check-latest-deps.py` dependency survey) plus B32/B33 fixes and the toolchain refresh; maintainer's call, 2026-12-28._
