@@ -124,3 +124,23 @@ def test_layout_table_lists_every_test_file():
     assert not missing, f"docs/testing.md does not mention: {missing}"
     stale = sorted(mentioned - on_disk)
     assert not stale, f"docs/testing.md names files that do not exist: {stale}"
+
+def test_cli_only_flags_lists_match_bridge():
+    """The settings.md + user-guide.md CLI-only flag lists equal
+    gui_bridge.CLI_ONLY_FLAGS exactly.
+
+    The lists are exhaustive by design (no "…" excerpts): adding a CLI-only
+    flag without updating both docs fails here instead of waiting for a later
+    audit — --layout needed a three-file manual update on 2026-12-28.
+    """
+    from pdfs_to_epub import gui_bridge
+
+    expected = {f"--{name.replace('_', '-')}" for name in gui_bridge.CLI_ONLY_FLAGS}
+    for doc in ("docs/settings.md", "docs/user-guide.md"):
+        lists = re.findall(r"CLI-only flags \(([^)]*)\)", _read(doc))
+        assert lists, f"{doc}: no CLI-only flag list found"
+        for listed in lists:
+            found = set(re.findall(r"--[\w-]+", listed))
+            assert found == expected, \
+                f"{doc}: CLI-only list drift — missing {sorted(expected - found)}, " \
+                f"extra {sorted(found - expected)}"
