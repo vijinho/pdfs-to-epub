@@ -83,9 +83,13 @@ actually landed and whether CI is happy before the work counts as done:
 2. **Check CI via `gh`** — `gh run watch <id> --exit-status`, or
    `gh run list --repo vijinho/pdfs-to-epub --limit 3` and, for a red run,
    `gh run view <id> --log-failed`. The run for your commit must be green.
-   Query `gh run list --commit <sha>` with the **full SHA** (`git rev-parse
-   HEAD`) — a short SHA has returned an empty list twice (2026-12-28), which
-   reads as "no run yet"; when in doubt, query by branch instead.
+   Finding the run: `gh run list --commit <sha>` returns an empty list when
+   the run is not registered yet (immediately after a push) and for any commit
+   other than the push head (one push = one run, on the head commit — short
+   SHAs have also returned empty). Robust pattern: query by branch
+   (`gh run list --branch main --limit 1`) in a short retry loop until the id
+   is non-empty, then confirm the run's head SHA matches your pushed commit
+   (`gh run view <id> --json headSha`) before trusting its conclusion.
 3. **If red or the push failed: fix what is necessary and try again** — fix
    forward (`main` or the working branch), commit, push, re-check. Iterate
    until green; never leave `main` red across sessions (B26 lesson: a red
