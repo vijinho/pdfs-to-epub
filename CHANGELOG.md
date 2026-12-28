@@ -19,7 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v3.4.0 — tagged v3.4.0 (main) (2026-12-28)
 
 ### Fixed
 - Test-venv setup docs were underspecified: `pip install -e '.[dev]'` leaves out PySide6 (GUI tests) and pypdfium2 (page-count probe), so a fresh venv following CONTRIBUTING/README failed collection (pytest-qt binding error + bare `import pypdfium2` in test_benchlog.py). Docs now specify `.[dev,gui,metadata]` (README packaging note + CONTRIBUTING local setup); `tests/test_benchlog.py` importorskips pypdfium2 in its real-PDF helper, so a dev-only venv skips the probe test instead of erroring the module. Found while verifying the remote installations (k12 had no test venv at all — created and gated).
