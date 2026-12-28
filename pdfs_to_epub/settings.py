@@ -28,6 +28,7 @@ import yaml
 
 from .constants import DEFAULT_DPI
 from .hardware import (
+    default_dpi,
     parallel_default,
 )
 
@@ -162,6 +163,8 @@ def default_settings() -> dict:
         **DEFAULTS,
         # Override the static parallel default with a hardware-derived value.
         "parallel": parallel_default(),
+        # Override the static dpi default with a hardware-derived one.
+        "dpi": default_dpi(),
     }
 
 

@@ -350,6 +350,16 @@ def auto_parallel(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
     GPU VRAM is the primary driver; CPU cores cap the result.
     RAM is considered only for CPU-only systems.
 
+    Tiers (docs/surya.md §4, compiled December 2026):
+      - VRAM >= 20 GB: 8 (desktop RX 7900 XTX 24 GB)
+      - VRAM 12-20 GB: 6 (mini PC RTX 5060 Ti 16 GB)
+      - VRAM 8-12 GB: 4 (smaller NVIDIA/AMD cards)
+      - VRAM 4-8 GB: 2
+      - VRAM < 4 GB: 1
+      - No VRAM, macOS unified memory: 1 (M1, <=9 cores) / 5 (M1 Pro, 10 cores)
+        / 3 (M6, >=11 cores)
+      - No VRAM, other CPU-only: min(cores, 4), scaled down on low-RAM boxes
+
     Args:
         vram_mb: GPU VRAM in MB.
         cpu_cores: Number of CPU cores.
@@ -359,6 +369,15 @@ def auto_parallel(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
         Recommended number of parallel workers.
     """
     if vram_mb is None or vram_mb == 0:
+        from .platform import detect_platform
+        if detect_platform() == "macos":
+            # Apple Silicon unified memory: no discrete VRAM probe — tier by
+            # core count, the discriminator between M1/M1 Pro/M6.
+            if cpu_cores <= 9:
+                return 1
+            if cpu_cores == 10:
+                return 5
+            return 3
         # No GPU: CPU cores capped at 4, further scaled down on low-RAM boxes
         n = min(cpu_cores, 4)
         if ram_mb and ram_mb < 2048:
@@ -368,19 +387,49 @@ def auto_parallel(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
         return max(1, n)
 
     # GPU VRAM-tier thresholds
-    if vram_mb >= 16384:
+    if vram_mb >= 20480:
         n = 8
+    elif vram_mb >= 12288:
+        n = 6
     elif vram_mb >= 8192:
         n = 4
     elif vram_mb >= 4096:
         n = 2
     else:
         # Small GPU: conservative
-        n = 2
+        n = 1
 
     # Cap by CPU cores
     n = min(n, cpu_cores)
     return max(1, n)
+
+
+def auto_dpi(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
+    """Auto-detect OCR image DPI based on hardware (docs/surya.md §4).
+
+    192 covers ≥16 GB VRAM desktops/mini PCs and M1 Pro-class Macs (~32 GB
+    unified memory); everything else stays at 96 (fanless M1, M1 mini, low-RAM
+    boxes).
+
+    Args:
+        vram_mb: GPU VRAM in MB.
+        cpu_cores: Number of CPU cores.
+        ram_mb: Total system RAM in MB.
+
+    Returns:
+        Recommended image DPI (96 or 192).
+    """
+    if vram_mb and vram_mb >= 16384:
+        return 192
+    from .platform import detect_platform
+    if detect_platform() == "macos" and ram_mb >= 24576:
+        return 192
+    return 96
+
+
+def default_dpi() -> int:
+    """Hardware-derived default OCR image DPI (single entry point)."""
+    return auto_dpi(detect_vram_mb(), detect_cpu_cores(), detect_ram_mb())
 
 
 if __name__ == "__main__":

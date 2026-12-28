@@ -109,7 +109,7 @@ If you are rebuilding this project in another language, the contract is:
 
 **Exit codes:** 0 = success (including tolerated failures); 2 = usage error / unknown option; 1 = unexpected errors.
 
-**Full key list for `settings.yml`:** `running_hours_enabled` (bool, false), `start_hour`/`stop_hour` (0–23, 0/8), `parallel` (1–64, auto), `dpi` (50–1200, 96), `output_dir` (string, empty = default), `save_logs` (bool, false), `log_file` (string, empty), `keep_markdown` (bool, true), `lang` (string, "en" — feeds the EPUB front-matter/language tag only; the surya backend has no language flag and ignores it for OCR), `calibre` (bool, false), `strict_epub` (bool, false), `preserve_folders` (bool, false — legacy/ignored; layout now always namespaces by source parent), `ocr_backend` (string, "surya"), `theme` ("dark"/"light"), `font_sans`/`font_mono` (string, empty = default).
+**Full key list for `settings.yml`:** `running_hours_enabled` (bool, false), `start_hour`/`stop_hour` (0–23, 0/8), `parallel` (1–64, auto), `dpi` (50–1200, auto-detected 96/192), `output_dir` (string, empty = default), `save_logs` (bool, false), `log_file` (string, empty), `keep_markdown` (bool, true), `lang` (string, "en" — feeds the EPUB front-matter/language tag only; the surya backend has no language flag and ignores it for OCR), `calibre` (bool, false), `strict_epub` (bool, false), `preserve_folders` (bool, false — legacy/ignored; layout now always namespaces by source parent), `ocr_backend` (string, "surya"), `theme` ("dark"/"light"), `font_sans`/`font_mono` (string, empty = default).
 
 ---
 
@@ -141,10 +141,15 @@ Detected via: CPU cores and RAM (cgroup v2 `cpu.max` / `memory.max` or v1 `cpu.c
 
 | Parameter | Threshold | Value |
 |-----------|-----------|-------|
-| `SURYA_INFERENCE_PARALLEL` | ≥ 16 GB VRAM | 8 |
+| `SURYA_INFERENCE_PARALLEL` | ≥ 20 GB VRAM | 8 |
+| | ≥ 12 GB VRAM | 6 |
 | | ≥ 8 GB VRAM | 4 |
 | | ≥ 4 GB VRAM | 2 |
-| | no GPU | the smaller of (CPU cores, 4) |
+| | < 4 GB VRAM | 1 |
+| | no GPU, macOS unified memory | 1 (≤ 9 cores) / 5 (10 cores) / 3 (≥ 11 cores) |
+| | no GPU, other CPU-only | the smaller of (CPU cores, 4), RAM-scaled |
+| `IMAGE_DPI_HIGHRES` | ≥ 16 GB VRAM, or macOS with ≥ 24 GB RAM | 192 |
+| | otherwise | 96 |
 | `OMP_NUM_THREADS` / `MKL_NUM_THREADS` / `OPENBLAS_NUM_THREADS` | — | all cores |
 
 Explicit CLI options, settings, and existing environment variables take precedence.
@@ -370,7 +375,7 @@ pdfs-to-epub [options] <source_dir> [output_dir]
 | `--window <name>` | — (no env var; settings-based window via `settings.yml`) | `off` (default), `default` (00:00–06:59) |
 | `--parallel <n>` | `SURYA_INFERENCE_PARALLEL` | auto-detected from VRAM |
 | `--jobs <n>` | — | 1 (serial); >1 dispatches PDFs to a thread pool |
-| `--dpi <n>` | `IMAGE_DPI_HIGHRES` | 96 |
+| `--dpi <n>` | `IMAGE_DPI_HIGHRES` | auto-detected |
 | `--settings <path>` | — | `~/.config/pdfs-to-epub/settings.yml` |
 | `--dry-run` | — | — (prints planned actions, no changes) |
 | `--pages 1-50,83` | — | — (1-indexed inclusive OCR range; default: all pages) |
@@ -517,7 +522,7 @@ emit finished(converted, skipped, failed)
 | Start hour | dropdown (00–23) | 00 |
 | Stop hour | dropdown (00–23) | 08 |
 | Parallel workers | number spinner (1–64) | auto |
-| DPI | dropdown (50, 64, 96, 128, 150, 200, 300, 400, 500, 600, 1200) | 96 |
+| DPI | dropdown (50, 64, 96, 128, 150, 200, 300, 400, 500, 600, 1200) | auto-detected (96/192) |
 | Output folder | text field + Browse… button | empty |
 | Save logs | checkbox | ❌ |
 | Log file | text field + Browse… button | `<source>/pdfs-to-epub.log` |

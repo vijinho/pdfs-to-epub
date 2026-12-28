@@ -32,7 +32,7 @@ def test_validate_settings_out_of_range_falls_back_to_default():
     # Out-of-range values are replaced by the (auto-detected) default, not clamped
     """Tests validate settings out of range falls back to default."""
     assert validate_settings({"parallel": 999})["parallel"] == default_settings()["parallel"]
-    assert validate_settings({"dpi": 5})["dpi"] == 96
+    assert validate_settings({"dpi": 5})["dpi"] == default_settings()["dpi"]
     assert validate_settings({"start_hour": 99})["start_hour"] == 0
     assert validate_settings({"parallel": 2})["parallel"] == 2  # in-range kept
 

@@ -28,13 +28,14 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .constants import COVER_DPI, DEFAULT_DPI
+from .constants import COVER_DPI
 from .cover import cover_image
 from .epub import make_epub
 
 # Local imports
 from .hardware import (
     auto_parallel,
+    default_dpi,
     detect_cpu_cores,
     detect_ram_mb,
     detect_vram_mb,
@@ -423,7 +424,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="Source directory containing the PDFs")
     parser.add_argument("--output", type=Path, default=None,
                         help="Output directory (default: <source>/output)")
-    add_ocr_args(parser, dpi_default=DEFAULT_DPI)
+    add_ocr_args(parser, dpi_default=None)
     parser.add_argument("--pipeline", choices=("full", "ocr-only"), default="full",
                         help="full = OCR + metadata + EPUB; ocr-only = OCR only")
     args = parser.parse_args(argv)
@@ -432,7 +433,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.parallel:
             args.parallel = check_parallel(args.parallel)
-        args.dpi = check_dpi(args.dpi)
+        args.dpi = check_dpi(args.dpi) if args.dpi is not None else default_dpi()
     except ValueError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 2
@@ -694,7 +695,7 @@ def cli_main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pdf", type=Path, help="Single PDF to process")
     parser.add_argument("--source", type=Path, help="Source directory")
     parser.add_argument("--output", type=Path, help="Output directory")
-    add_ocr_args(parser, dpi_default=DEFAULT_DPI)
+    add_ocr_args(parser, dpi_default=None)
     parser.add_argument("--cpu-cores", type=int, default=0, help="CPU cores (0 = auto)")
     parser.add_argument("--explicit-output", action="store_true", help="Output folder was explicitly given")
     parser.add_argument("--dry-run", action="store_true", help="Print planned actions without doing them")
@@ -705,7 +706,7 @@ def cli_main(argv: list[str] | None = None) -> int:
     try:
         if args.parallel:
             args.parallel = check_parallel(args.parallel)
-        args.dpi = check_dpi(args.dpi)
+        args.dpi = check_dpi(args.dpi) if args.dpi is not None else default_dpi()
         if args.cpu_cores:
             args.cpu_cores = check_cpu_cores(args.cpu_cores)
     except ValueError as e:

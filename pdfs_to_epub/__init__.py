@@ -1,7 +1,9 @@
 """Shared library for pdfs-to-epub pipeline."""
 
 from .hardware import (
+    auto_dpi,
     auto_parallel,
+    default_dpi,
     detect_cpu_cores,
     detect_hardware,
     detect_ram_mb,
@@ -30,9 +32,11 @@ from .surya_worker import (
 
 __all__ = [
     "SETTINGS_FILE",
+    "auto_dpi",
     "auto_parallel",
     "available_backends",
     "cli_settings_json",
+    "default_dpi",
     "default_settings",
     "detect_cpu_cores",
     "detect_hardware",

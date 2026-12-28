@@ -11,7 +11,7 @@ any manual edit.
 | `start_hour` | int 0–23 | `0` | Window start (exclusive end handled by `stop_hour`) |
 | `stop_hour` | int 0–23 | `8` | Window end |
 | `parallel` | int 1–64 | hardware-derived | OCR inference workers |
-| `dpi` | int 50–1200 | `96` (DEFAULT_DPI) | Raster DPI |
+| `dpi` | int 50–1200 | hardware-derived (`96`/`192`) | Raster DPI |
 | `output_dir` | string | `""` (unset) | Explicit output root; unset → `<source>/output` |
 | `save_logs` | bool | `false` | GUI: keep timestamped log file |
 | `log_file` | string | `""` | GUI: log file path |

@@ -78,7 +78,7 @@ class SettingsDialog(QDialog):
         # DPI for OCR rasterization; uncommon values already saved are preserved
         self.dpi = QComboBox()
         self.dpi.setObjectName("dpiCombo")
-        self.dpi.addItems(["50", "64", "96", "128", "150", "200", "300", "400", "500", "600", "1200"])
+        self.dpi.addItems(["50", "64", "96", "128", "150", "192", "200", "300", "400", "500", "600", "1200"])
         cur_dpi = str(settings["dpi"])
         idx = self.dpi.findText(cur_dpi)
         if idx < 0:

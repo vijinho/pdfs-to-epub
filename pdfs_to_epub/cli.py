@@ -378,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=None,
                         help="Cross-PDF thread count (default: 1, serial)")
     parser.add_argument("--dpi", type=int, default=None,
-                        help="IMAGE_DPI_HIGHRES (default: 96)")
+                        help="IMAGE_DPI_HIGHRES (default: auto-detected)")
     parser.add_argument("--settings", type=Path, default=None,
                         help="Path to settings.yml (default: ~/.config/pdfs-to-epub/settings.yml)")
     parser.add_argument("--dry-run", action="store_true", help="Print what would be done without doing it")

@@ -26,9 +26,11 @@ import threading  # reader thread draining subprocess stdout to avoid pipe-buffe
 from pathlib import Path  # path handling for pdf/output_dir
 
 from .conda import ensure_surya_env, find_env_bin  # conda env bootstrap + executable lookup
-from .constants import DEFAULT_DPI
 from .cover import _write_png, crop_bitmap_rows, rasterize_page
-from .hardware import detect_cpu_cores  # CLI auto-detect
+from .hardware import (
+    default_dpi,
+    detect_cpu_cores,  # CLI auto-detect
+)
 from .paths import flat_md_path  # low-level PNG writer for block images
 from .validation import (  # 1-indexed pages -> 0-indexed surya --page_range
     add_ocr_args,
@@ -602,7 +604,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run OCR with surya_ocr")
     parser.add_argument("pdf_path", type=Path, help="Path to the input PDF")
     parser.add_argument("--output_dir", type=Path, required=True, help="Output directory")
-    add_ocr_args(parser, dpi_default=DEFAULT_DPI)
+    add_ocr_args(parser, dpi_default=None)
     parser.add_argument("--cpu-cores", type=int, default=None, help="CPU cores (auto if omitted)")
     parser.add_argument("--no-keep-alive", action="store_true", help="Stop the inference server after this PDF")
 
@@ -613,7 +615,7 @@ if __name__ == "__main__":
         # Validate explicit user overrides; only validate when provided
         if args.parallel:
             args.parallel = check_parallel(args.parallel)
-        args.dpi = check_dpi(args.dpi)
+        args.dpi = check_dpi(args.dpi) if args.dpi is not None else default_dpi()
         if args.cpu_cores is not None:
             args.cpu_cores = check_cpu_cores(args.cpu_cores)
         if not args.pdf_path.is_file():
