@@ -19,7 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v3.6.0 — tagged v3.6.0 (main) (2026-12-28)
 
 ### Changed
 - Docs-sync guard: the settings.md + user-guide.md CLI-only flag lists are now exhaustive and pinned to `gui_bridge.CLI_ONLY_FLAGS` exactly (`test_cli_only_flags_lists_match_bridge`) — adding a CLI-only flag without updating both docs fails the suite instead of waiting for a later audit (the lists' dest-vs-flag underscore/dash mismatch was caught by the pin on first run). 586 tests total.
