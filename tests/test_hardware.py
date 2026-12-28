@@ -47,8 +47,9 @@ def test_auto_parallel_caps_at_cpu_cores():
     assert auto_parallel(16, 1) == 1
 
 
-def test_auto_parallel_no_gpu_uses_min_cores_four():
+def test_auto_parallel_no_gpu_uses_min_cores_four(monkeypatch):
     """Tests auto parallel no gpu uses min cores four."""
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")
     assert auto_parallel(0, 16) == 4
     assert auto_parallel(0, 2) == 2
     assert auto_parallel(0, 1) == 1
