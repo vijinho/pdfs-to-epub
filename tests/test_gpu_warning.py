@@ -2,7 +2,8 @@
 
 
 import pdfs_to_epub.hardware as hw_mod
-from pdfs_to_epub.cli import _gpu_not_enabled_warning, main
+import pdfs_to_epub.platform as platform_mod
+from pdfs_to_epub.cli import _gpu_not_enabled_warning, _mlx_not_active_warning, main
 
 
 def _patch(monkeypatch, name="Fake GPU", vendor="amd", enabled=False,
@@ -72,3 +73,73 @@ def test_warning_printed_to_stderr_in_main(monkeypatch, capsys, tmp_path):
     captured = capsys.readouterr()
     assert rc == 0
     assert "GPU" in captured.err and "not enabled" in captured.err
+
+
+def _patch_mlx(monkeypatch, os_name="macos", enabled=True, mlx=True):
+    """Patch detection for the MLX-not-active warning (Apple Silicon, GPU on).
+
+    Mirrors _patch but forces os_name (the warning is macOS-only) and defaults
+    the GPU enabled (the warning covers the GPU-enabled path; the disabled case
+    is owned by _gpu_not_enabled_warning).
+    """
+    monkeypatch.setattr(hw_mod, "detect_hardware", lambda: {
+        "cores": 8, "model": "Apple M6", "ram_mb": 16384,
+        "vram_mb": 16384, "gpu_name": "Apple M6", "gpu_vendor": "apple",
+        "npu": None, "mlx": mlx,
+    })
+    monkeypatch.setattr(hw_mod, "gpu_enabled", lambda: enabled)
+    monkeypatch.setattr(platform_mod, "detect_platform", lambda: os_name)
+
+
+def test_mlx_warning_when_installed_but_not_opted_in(monkeypatch):
+    """Apple Silicon + MLX installed + GPU on + not opted in → nudge to opt in."""
+    _patch_mlx(monkeypatch)
+    monkeypatch.delenv("SURYA_INFERENCE_BACKEND", raising=False)
+    warn = _mlx_not_active_warning()
+    assert warn is not None
+    assert "MLX is installed but not active" in warn
+    assert "SURYA_INFERENCE_BACKEND=mlx" in warn
+    assert "2.4x faster" in warn  # the measured machine-class-conditional win
+
+
+def test_mlx_silent_when_opted_in(monkeypatch):
+    """SURYA_INFERENCE_BACKEND=mlx → already opted in, no warning."""
+    _patch_mlx(monkeypatch)
+    monkeypatch.setenv("SURYA_INFERENCE_BACKEND", "mlx")
+    assert _mlx_not_active_warning() is None
+
+
+def test_mlx_silent_when_not_installed(monkeypatch):
+    """MLX not installed → nothing to nudge about."""
+    _patch_mlx(monkeypatch, mlx=False)
+    monkeypatch.delenv("SURYA_INFERENCE_BACKEND", raising=False)
+    assert _mlx_not_active_warning() is None
+
+
+def test_mlx_silent_when_gpu_disabled(monkeypatch):
+    """GPU disabled → _gpu_not_enabled_warning owns the MLX note, not this one."""
+    _patch_mlx(monkeypatch, enabled=False)
+    monkeypatch.delenv("SURYA_INFERENCE_BACKEND", raising=False)
+    assert _mlx_not_active_warning() is None
+
+
+def test_mlx_silent_on_linux(monkeypatch):
+    """Non-macOS → no MLX nudge (MLX is an Apple Silicon path)."""
+    _patch_mlx(monkeypatch, os_name="linux")
+    monkeypatch.delenv("SURYA_INFERENCE_BACKEND", raising=False)
+    assert _mlx_not_active_warning() is None
+
+
+def test_mlx_warning_printed_to_stderr_in_main(monkeypatch, capsys, tmp_path):
+    """main() prints the MLX nudge to stderr on --dry-run, never blocks the run."""
+    _patch_mlx(monkeypatch)
+    monkeypatch.delenv("SURYA_INFERENCE_BACKEND", raising=False)
+    from helpers import layout, no_conda, settings_file
+
+    src, out, pdfs = layout(tmp_path, ["a.pdf"])
+    sfile = settings_file(tmp_path)
+    no_conda(monkeypatch)
+    rc = main(["--dry-run", "--settings", str(sfile), str(src), str(out)])
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert "MLX is installed but not active" in captured.err

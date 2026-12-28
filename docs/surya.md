@@ -68,6 +68,31 @@ SURYA_INFERENCE_PARALLEL=4
 
 Light desktop use (browsing, office work) barely touches the GPU and won't matter.
 
+**Resident-LLM VRAM budget (llama.cpp / amd-engine).** When a local LLM server is
+*already loaded* on the card — the common always-on-assistant case — it competes
+with surya for the same VRAM, and OCR slows down. Budget rule for a 24 GB card:
+
+- Surya 2.5 peaks at **4.3 GB (Q8) / 4.8 GB (bf16)** and wants **5–6 GB free**
+  headroom (§2). Reserve **6–8 GB free** → the LLM's *weights + KV cache + fixed
+  reserves* must stay **≤ 16–18 GB**.
+- **Quantise the weights** to fit that budget (IQ3/Q3 for a large MoE; not
+  fp16/bf16 weights on a 24 GB card).
+- **KV cache grows linearly with `--ctx`** — halving the context roughly halves
+  the KV cache. A 262k context at Q8 is several GB; drop to 64–128k unless a long
+  context is actually needed.
+- **Trim the fixed reserves** (`--prefix-cache-mb`, `--vision-reserve`) to what you
+  use — these are reserved regardless of need.
+- **Verify before converting:** `rocm-smi --showmeminfo vram` must show **≥ 6 GB
+  free**; otherwise reduce ctx/reserves or the model, or accept slower contended
+  OCR.
+
+Worked example (the ryzen host): a 35B MoE at IQ3_XXS with `--ctx 262144 --kv q8`
+plus `--prefix-cache-mb 6144`, `--vision-reserve 2560` and `--preload` fills ~99%
+of the 24 GB card (< 1 GB free), so OCR runs under contention
+(docs/benchmarking.md §8). Dropping the context to 128k and the prefix cache to
+~2 GB frees several GB and restores surya headroom. The same budget logic applies
+to any shared-GPU desktop; the numbers scale with the card's total VRAM.
+
 ---
 
 ### 4.2 Mini PC: 16 GB RAM + RTX 5060 Ti 16 GB
@@ -175,6 +200,44 @@ as the probe-failure fallback. The table above is manual guidance compiled
 before the probe existed — auto-detection supersedes it when no explicit
 setting is given; set `SURYA_INFERENCE_PARALLEL` / DPI to pin a value.
 
+### 5.1 Measured parallel curves — fleet sweep (2026-12-28)
+
+Real-world validation of the auto-detection tiers above. Workload: one
+`Manual_A-9050_30_En.pdf` (pages 1-8, `--force-ocr`) per parallel value per
+machine, warm (inference servers stay alive between runs), fresh output folder,
+no `settings.yml` (so auto-detection applies). Per-file seconds (lower is
+better); default backend (llama.cpp) unless noted:
+
+| Machine (auto tier) | p1 | p2 | p4 | p6 | p8 | Measured optimum |
+|---|---|---|---|---|---|---|
+| k12 — RTX 5060 Ti 16 GB (6) | 34.8 | 27.1 | 20.3 | **14.0** | 15.1 | **6 — matches tier** |
+| ryzen — RX 7900 XTX 24 GB (8) | 77.0 | 71.4 | 57.8 | 93.1 | **41.0** | 8 (contention-noisy) |
+| m1pro — M1 Pro 32 GB (8) | 109.5 | 79.6 | **41.8** | 43.1 | 44.0 | 4 (tier 8 within ~5%) |
+| macmini — M6 16 GB (6) | 93.6 | 83.8 | 65.1 | 54.1 | **41.5** | ≥ 8 (monotonic) |
+
+Findings:
+
+- **k12 validates the VRAM-tier model** — the 16 GB tier (6) is the measured
+  optimum, with an overshoot at 8. Clean, uncontended run; this is the reference.
+- **ryzen is contention-noisy** — the card is shared with an always-on local LLM
+  (§4.1 resident-LLM budget; docs/benchmarking.md §8), so the parallel=6 spike
+  (93.1 s) is LLM activity, not a hardware limit. The tier (8, VRAM-based) stands
+  and the best point is p8; under contention ~6 is the more robust operating
+  point. Do not read these as free-GPU numbers.
+- **Apple Silicon tiers are a rough approximation** — measured optima: M1 Pro
+  32 GB → 4 (tier 8 is within ~5% of optimal, a shallow penalty) and M6 16 GB →
+  monotonic to ≥ 8 (no overshoot). The unified-memory tier model does not track
+  the discrete-VRAM optimum one-to-one, but the deviations are shallow on this
+  workload, so **no tier change is warranted** (accuracy outranks speed;
+  single-machine, single-workload data).
+- **MLX changes the Mac picture** — on macmini the MLX backend is ~2.4–3× faster
+  than llama.cpp at equal parallel and also monotonic (§7); m1pro is at parity.
+  Read the Mac tier guidance together with the MLX option.
+
+Conclusion: the VRAM-tier auto-detection is validated on the clean discrete-GPU
+machine (k12). The Mac tiers are retained as documented; the measured optima
+above are recorded so future tuning has data.
+
 ---
 
 ## 6. General Rules
@@ -214,6 +277,36 @@ additive on both machines (no surya dependency conflicts).
 Cold-start note: the first-ever MLX run on m1pro took 44.34 s (the ~12 s
 one-time model load included); on macmini even the cold MLX run (83.0 wall)
 beat the warm llama.cpp run (109.6).
+
+**Fleet-sweep confirmation (2026-12-28, independent workload — A-9050 pages
+1-8 `--force-ocr`, parallel axis; §5.1):** the same machine-class split
+reproduces. **macmini (M6 16 GB): MLX ~2.4–3× faster** than llama.cpp at every
+parallel and monotonic (p8 17.5 vs 41.5 s/file). **m1pro (M1 Pro 32 GB): no
+speedup** — parity at p2 (76.8 vs 79.6) and slower at p4–p8 (p4 54.6 vs 41.8),
+so llama.cpp stays the faster default there. The recorded no-action decision
+below stands.
+
+**Cross-machine context (same fleet sweep — best per-file seconds at each
+machine's optimum parallel):**
+
+| Machine + backend | Best s/file |
+|---|---|
+| macmini M6 16 GB + **MLX** | **17.5** (p8) |
+| k12 RTX 5060 Ti 16 GB + llama.cpp (clean) | 14.0 (p6) |
+| ryzen RX 7900 XTX 24 GB + llama.cpp (contended) | 41.0 (p8) |
+| macmini M6 16 GB + llama.cpp | 41.5 (p8) |
+| m1pro M1 Pro 32 GB + llama.cpp | 41.8 (p4) |
+| m1pro M1 Pro 32 GB + MLX | 49.4 (p8) |
+
+- **M6 + MLX lands in the dedicated-GPU-PC league:** ~2.4× faster than either
+  Mac on llama.cpp, and within ~25% of the clean k12 RTX 5060 Ti (17.5 vs 14.0).
+  The ryzen RX 7900 XTX's 41.0 is under contention (§4.1 resident-LLM budget;
+  docs/benchmarking.md §8) — uncontended it is comparable to the k12, so M6 +
+  MLX is comparable to both GPU PCs, on half the memory (16 GB; the workload
+  peaks at 4.3–4.8 GB, so the M1 Pro's extra 32 GB buys no OCR speed here).
+- **On the same backend the chips are close:** M6 vs M1 Pro on llama.cpp are tied
+  at their optima (41.5 vs 41.8) — the M6's edge is entirely the MLX path (2.4×
+  on the M6, parity/slower on the M1 Pro).
 
 **Quality:** MLX output tracks llama.cpp closely — sequence similarity 0.976
 (ONKYO, m1pro, reproducible across runs), 0.974 (ONKYO, macmini), 0.996

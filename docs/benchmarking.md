@@ -111,6 +111,7 @@ Rows land in the repo-root `benchmarks/history.jsonl` (same file `--benchmark` a
 - EPUB construction time is included in every run — it is constant per file type, but absolute numbers are not comparable across different sample PDFs.
 - The GUI benchmarks via the `benchmark` settings key (checkbox in the Settings dialog, default off): a completed GUI run appends one history row to the same `benchmarks/history.jsonl` the CLI writes — trend reports (`--bench-report`) cover both front ends. Cancelled GUI runs append no row (mirroring the CLI's interrupt behaviour); a benchmark failure never breaks the run.
 - `--benchmark` timing covers the whole per-PDF orchestration (OCR + metadata); EPUB jobs run in the background and are only reflected in wall time and `epub_failures`.
+- **ryzen's GPU is shared with an always-on local LLM.** A preloaded Qwen4-35B server (`systemd-inhibit`) plus a surya keep-alive `llama-server` occupy the RX 7900 XTX; VRAM sits ~99% allocated and the GPU ~93% busy in normal operation. Numbers recorded on ryzen are therefore **under contention** — representative of ryzen's real shared-GPU usage, not free-GPU throughput. For a free-GPU reference use k12 / m1pro / macmini (clean). Shared-GPU concurrency guidance: docs/surya.md §4.1.
 
 ## 9. Example full run
 
@@ -178,3 +179,37 @@ Notes:
 - Version stamps: earlier history rows carry `3.0.0` (stale `.venv` dist
   metadata, refreshed mid-session) or a git-describe fallback; all eight rows in
   this table report `3.3.1` (installed package metadata).
+
+## 12. Fleet parallel/backend sweep — auto-detection validation (2026-12-28)
+
+Workload: one `Manual_A-9050_30_En.pdf` (pages 1-8, `--force-ocr`, `--window off`,
+fresh output folder, no `settings.yml`), warm (inference servers stay alive between
+runs), per-file seconds. Validates the auto-detection parallel tiers
+(docs/surya.md §5.1) and the MLX backend axis (docs/surya.md §7).
+
+**Default backend (llama.cpp) — throughput vs parallel (per-file seconds):**
+
+| Machine (auto tier) | p1 | p2 | p4 | p6 | p8 |
+|---|---|---|---|---|---|
+| k12 — RTX 5060 Ti 16 GB (6) | 34.8 | 27.1 | 20.3 | **14.0** | 15.1 |
+| ryzen — RX 7900 XTX 24 GB (8) | 77.0 | 71.4 | 57.8 | 93.1 | **41.0** |
+| m1pro — M1 Pro 32 GB (8) | 109.5 | 79.6 | **41.8** | 43.1 | 44.0 |
+| macmini — M6 16 GB (6) | 93.6 | 83.8 | 65.1 | 54.1 | **41.5** |
+
+k12 validates the VRAM-tier model (tier 6 = measured optimum, overshoot at 8).
+ryzen is under contention (always-on local LLM, §8) — its parallel=6 spike is LLM
+activity, not a hardware limit. The Apple Silicon tiers are a rough approximation
+(m1pro optimum 4, macmini monotonic to ≥8); deviations are shallow, no tier change.
+
+**MLX backend (Apple Silicon opt-in) — per-file seconds:**
+
+| Machine | p2 | p4 | p6 | p8 |
+|---|---|---|---|---|
+| **macmini — M6 16 GB, MLX** | 36.0 | 22.8 | 18.0 | **17.5** |
+| m1pro — M1 Pro 32 GB, MLX | 76.8 | 54.6 | 50.2 | 49.4 |
+
+MLX is ~2.4–3× faster than llama.cpp on the M6 16 GB Mac and at parity/slower on
+the M1 Pro 32 GB (docs/surya.md §7). **The M6 + MLX combination (17.5 s/file) lands
+in the dedicated-GPU-PC league** — within ~25% of the clean k12 RTX 5060 Ti (14.0),
+and faster than the contended ryzen RX 7900 XTX (41.0), on half the memory (the
+workload peaks at 4.3–4.8 GB).

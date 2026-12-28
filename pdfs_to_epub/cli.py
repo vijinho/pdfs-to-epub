@@ -267,6 +267,29 @@ def _gpu_not_enabled_warning(report: dict | None = None) -> str | None:
     return warn
 
 
+def _mlx_not_active_warning(report: dict | None = None) -> str | None:
+    """Report-only nudge when Apple Silicon has MLX installed but it is not opted in.
+
+    MLX is surya's experimental Apple Silicon backend; on the fleet M6 16 GB Mac
+    it measured ~2.4x faster than the default llama.cpp stack (parity on the
+    M1 Pro 32 GB) — docs/surya.md §7. Fires only when the GPU is enabled (the
+    disabled case is already covered by _gpu_not_enabled_warning's MLX note) and
+    SURYA_INFERENCE_BACKEND is not set to mlx. Never blocks; one stderr line.
+    """
+    report = report if report is not None else _info_report()
+    if report.get("os") != "macos":
+        return None
+    if not report.get("gpu_enabled"):
+        return None  # GPU disabled — _gpu_not_enabled_warning covers the MLX note.
+    if not report.get("mlx"):
+        return None
+    if os.environ.get("SURYA_INFERENCE_BACKEND", "").strip().lower() == "mlx":
+        return None  # already opted in.
+    return ("NOTE: MLX is installed but not active — it measured ~2.4x faster on "
+            "the M6 16 GB Mac (parity on the M1 Pro 32 GB). Opt in via "
+            "SURYA_INFERENCE_BACKEND=mlx + SURYA_MLX_MODEL (docs/surya.md §7).")
+
+
 
 def _run_summary(source: Path, single_pdf: Path | None, pages_raw: str | None,
                  total: int, converted: int, skipped: int, failures: list[dict],
@@ -838,8 +861,12 @@ def main(argv: list[str] | None = None) -> int:
         # Non-surya backend missing — warn but continue (backend may be usable another way).
         print(warn, file=sys.stderr)
 
-    if warn := _gpu_not_enabled_warning():
+    report = _info_report()
+    if warn := _gpu_not_enabled_warning(report):
         # GPU present but unusable — GPU unused, fall back to CPU (warn, never block).
+        print(warn, file=sys.stderr)
+    if warn := _mlx_not_active_warning(report):
+        # Apple Silicon with MLX installed but not opted in — nudge to opt in (warn, never block).
         print(warn, file=sys.stderr)
 
     cores = ctx["cores"]

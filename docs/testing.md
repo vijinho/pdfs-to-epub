@@ -90,20 +90,22 @@ Notes:
 - `samples/` is gitignored and local-only — fresh checkouts need the ONKYO
   sample copied in (see `docs/conda-env-setup.md` troubleshooting).
 
-## Verified test results (2026-12-28, post-audit)
+## Verified test results (2026-12-28, re-verified post-accelerator-extension)
 
 Full suite (`.venv/bin/python -m pytest tests/ -q`) + one
 `ONKYO_A-9030_datasheet_EN.pdf` conversion per machine (2 pages, `--pages 1-2`,
 `--window off`; no `settings.yml` on any machine, so hardware auto-detection
-applies; wall time from CLI `--json`). Suite state: 469 tests after the
-2026-12-28 audit.
+applies; wall time from CLI `--json`). Suite state: 598 tests at `43a9f60`
+(accelerator state reporting — NPU/MLX). The conversion here is the born-digital
+fast path (no `--force-ocr`), so it is CPU/pandoc-bound and does not contend
+with the GPU parallel sweep measured in `docs/benchmarking.md`.
 
 | Machine | pytest | Tests | Conversion | Conversion time |
 |---------|--------|-------|------------|-----------------|
-| ryzen | 13.7 s | 469 passed | ✅ 1 EPUB | 2.4 s |
-| k12 | 15.2 s | 469 passed | ✅ 1 EPUB | 2.7 s |
-| m1pro | 17.0 s | 469 passed | ✅ 1 EPUB | 2.7 s |
-| macmini | 13.3 s | 469 passed | ✅ 1 EPUB | 2.0 s |
+| ryzen | 20.8 s | 598 passed | ✅ 1 EPUB | 2.4 s |
+| k12 | 21.6 s | 598 passed | ✅ 1 EPUB | 2.6 s |
+| m1pro | 27.6 s | 598 passed | ✅ 1 EPUB | 3.3 s |
+| macmini | 22.5 s | 598 passed | ✅ 1 EPUB | 2.5 s |
 
 (m1 air: offline at verification time — no route to host.) The suite skips
 nothing on any of these machines: the samples-dependent skips (cover,
@@ -111,6 +113,13 @@ surya-parsing) were promoted to generated-PDF tests (`helpers.make_pdf`), and
 the integration test runs wherever pandoc is installed. GUI tests are included
 (`pytest-qt` installed in every env; offscreen). The Linux-vs-macOS deltas were
 fixed in `096e9b7` / `e3f2e26` / `9ac66bd` — see troubleshooting below.
+
+OCR-backend note: the conversion column above is the born-digital fast path (the
+embedded text layer serves both pages, so no OCR runs) — it is backend-independent,
+and the MLX backend does not affect it. For OCR throughput, the macmini M6 with the
+MLX backend measured ~2.4× faster than llama.cpp (17.5 vs 41.5 s/file on the A-9050
+pages 1-8 `--force-ocr` workload); the m1pro M1 Pro is at parity with MLX. See
+docs/benchmarking.md §12 and docs/surya.md §7.
 
 ## Remote machine verification
 

@@ -161,6 +161,21 @@ lib, and the accelerator state (NPU / MLX lines). On Apple Silicon an
 installed MLX stack is an opt-in GPU path even when the ggml lib is missing
 (`SURYA_INFERENCE_BACKEND=mlx`; docs/surya.md §7).
 
+**OCR is slow on a shared-GPU desktop — the GPU already runs a resident LLM**
+An always-on local LLM server shares the card's VRAM with surya, so OCR runs
+under contention (slower). On a 24 GB card leave **6–8 GB free** for surya (peak
+4.3–4.8 GB) by keeping the LLM's model + context + reserves **≤ 16–18 GB**
+(quantise down, cut `--ctx`, trim `--prefix-cache-mb`/`--vision-reserve`), and
+check `rocm-smi --showmeminfo vram` shows ≥ 6 GB free before converting. Per-machine
+budget: docs/surya.md §4.1 (VRAM floor §2).
+
+**"NOTE: MLX is installed but not active"**
+On Apple Silicon, surya's MLX backend is an opt-in GPU accelerator. The note means
+MLX is installed but the run is using the default llama.cpp/Metal stack. It measured
+~2.4× faster on the M6 16 GB Mac (parity on the M1 Pro 32 GB) — opt in with
+`SURYA_INFERENCE_BACKEND=mlx` + `SURYA_MLX_MODEL` (docs/surya.md §7). Warn-only,
+never blocks.
+
 **No EPUB produced / `[EPUB ✗]`**
 Check pandoc is installed (`pandoc --version`). The build is tolerated: the
 pipeline continues and reports the failure. A failed build is retried up to
