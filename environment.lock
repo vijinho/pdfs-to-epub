@@ -1,15 +1,15 @@
 version: 1
-recorded_at: '2026-12-25T13:29:44+00:00'
+recorded_at: '2026-12-28T03:14:29+00:00'
 platform: linux
 python:
   version: 3.12.16
-  executable: /home/vijay/miniconda3/envs/surya/bin/python
-conda_env: surya
+  executable: /home/vijay/miniconda3/envs/pdfs-to-epub/bin/python3
+conda_env: pdfs-to-epub
 surya_ocr:
   version: 0.24.1
-  surya_ocr: /home/vijay/miniconda3/envs/surya/bin/surya_ocr
+  surya_ocr: /home/vijay/miniconda3/envs/pdfs-to-epub/bin/surya_ocr
 pypdfium2:
-  version: 5.16.0
+  version: 5.16.1
 pandoc:
   version: '3.11'
   path: /usr/sbin/pandoc
