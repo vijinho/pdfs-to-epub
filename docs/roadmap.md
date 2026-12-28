@@ -99,3 +99,4 @@ All Section B items implemented and verified 2026-12-27 (tests green). Note: ite
 - [x] 16. (2/10) Memoized hardware probes — cross-refs B13.
   - Decision (2026-12-28): No work — `detect_vram_mb()`, `detect_cpu_cores()` and `detect_ram_mb()` are already `@cache`d; item closed as moot.
 - [ ] 17. (3/10) settings.yml staleness — `~/.config/pdfs-to-epub/settings.yml` can hold a stale `dpi:`/`parallel:` from before the auto-detection tiers landed (e.g. dpi: 96 on a 192-capable machine). Add a `settings.yml` schema-version note + a `--refresh-defaults`/migration that rewrites stale-auto-derived keys to auto-detected values, or make settings omit them and let `default_settings()` win.
+  - Decision (2026-12-28): Option 2 — settings.yml omits auto-derived `dpi:`/`parallel:` keys; `default_settings()` wins when unset, explicit user values still apply. Do NOT implement yet — awaiting start signal.
