@@ -31,6 +31,7 @@ import logging
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -224,6 +225,55 @@ def _gpu_not_enabled_warning(report: dict | None = None) -> str | None:
     return (f"WARNING: GPU {label} detected but not enabled for this project — "
             "GPU not being utilized; CPU will be used for inference. "
             "Check the llama.cpp ggml backend (ROCm/CUDA/Metal) and GPU drivers.")
+
+
+
+def _run_summary(source: Path, single_pdf: Path | None, pages_raw: str | None,
+                 total: int, converted: int, skipped: int, failures: list[dict],
+                 epub_failures: int, window_count: int, wall_seconds: float,
+                 backend_name: str, gpu: str, vram: int, cores: int, gpu_enabled: bool,
+                 backend_lib: str | None, python_ver: str, date: str) -> dict:
+    """Build the machine-readable run summary shared by the markdown and --json outputs."""
+    return {
+        "machine": socket.gethostname(),
+        "date": date,
+        "sample": single_pdf.name if single_pdf else f"{total} PDF(s) in {source.name}",
+        "pages": pages_raw or "all",
+        "total": total,
+        "converted": converted,
+        "skipped": skipped,
+        "failed": len(failures),
+        "epub_failures": epub_failures,
+        "window_count": window_count,
+        "wall_seconds": round(wall_seconds, 1),
+        "backend": backend_name,
+        "gpu": gpu,
+        "vram_mb": vram,
+        "cores": cores,
+        "gpu_enabled": gpu_enabled,
+        "backend_lib": backend_lib,
+        "python": python_ver,
+    }
+
+
+def _markdown_summary(s: dict) -> str:
+    """Render a copy/paste-ready markdown results table for docs/benchmarking.md."""
+    gpu_cell = s["gpu"] or "(not detected)"
+    if s["gpu_enabled"] is False and gpu_cell != "(not detected)" and gpu_cell != "unknown":
+        gpu_cell = f"{gpu_cell} (GPU not enabled)"
+    lib = s["backend_lib"] or "(none found)"
+    row = (
+        f"| {s['machine']} | {s['sample']} | {s['pages']} | {s['converted']} | "
+        f"{s['failed']} | {s['epub_failures']} | {s['wall_seconds']} s | "
+        f"{s['backend']} | {gpu_cell} | {lib} |"
+    )
+    return "\n".join([
+        "## Run summary",
+        "",
+        "| Machine | Sample | Pages | Converted | Failed | EPUB failures | Wall time | Backend | GPU | Backend lib |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+        row,
+    ])
 
 
 def _window_bounds(args_window: str, settings: dict) -> tuple[str, int, int | None]:
@@ -563,6 +613,8 @@ def main(argv: list[str] | None = None) -> int:
         """Printer silenced when --json is requested (warnings keep going to stderr)."""
         if not args.json:
             print(*a, **kw)
+
+    _run_start = time.time()
 
     from .cleanup import delete_intermediate_markdown, should_cleanup
     from .json_utils import emit_json
@@ -1048,8 +1100,24 @@ def main(argv: list[str] | None = None) -> int:
     if _stop_requested:
         _print("Interrupted.")
         return 130
+    # Markdown results table (copy/paste-ready for docs/benchmarking.md),
+    # or the same fields as JSON inside the --json payload.
+    from .hardware import gpu_backend_lib, gpu_enabled
+    summary = _run_summary(
+        source=source, single_pdf=single_pdf, pages_raw=args.pages_raw if args.pages else None,
+        total=total, converted=total_converted, skipped=skipped, failures=failures,
+        epub_failures=epub_failures, window_count=window_count,
+        wall_seconds=time.time() - _run_start, backend_name=backend_name,
+        gpu=gpu, vram=vram, cores=cores, gpu_enabled=gpu_enabled(),
+        backend_lib=gpu_backend_lib(), python_ver=sys.version.split()[0],
+        date=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    )
+    if not args.json:
+        _print()
+        _print(_markdown_summary(summary))
     if args.json:
         emit_json({
+            "summary": summary,
             "total": total,
             "converted": total_converted,
             "skipped": skipped,
