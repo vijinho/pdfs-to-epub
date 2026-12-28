@@ -207,7 +207,8 @@ def test_keep_markdown_false_deletes_generated_files(monkeypatch, fake_pdf, tmp_
 def test_version():
     # Real: prints the version from package metadata without touching conda/GPU
     """Tests version."""
-    import subprocess, sys
+    import subprocess
+    import sys
     result = subprocess.run(
         [sys.executable, "-m", "pdfs_to_epub.cli", "--version"],
         capture_output=True, text=True,

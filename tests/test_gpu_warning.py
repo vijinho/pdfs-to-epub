@@ -1,6 +1,5 @@
 """Tests for the GPU-detected-but-disabled warning in the CLI."""
 
-import pytest
 
 import pdfs_to_epub.hardware as hw_mod
 from pdfs_to_epub.cli import _gpu_not_enabled_warning, main
@@ -35,7 +34,7 @@ def test_silent_when_no_gpu_detected(monkeypatch):
 def test_warning_printed_to_stderr_in_main(monkeypatch, capsys, tmp_path):
     """main() prints the warning to stderr on --dry-run, never blocks the run."""
     _patch(monkeypatch, enabled=False)
-    from helpers import layout, settings_file, no_conda, touch_pdf
+    from helpers import layout, no_conda, settings_file
 
     src, out, pdfs = layout(tmp_path, ["a.pdf"])
     sfile = settings_file(tmp_path)

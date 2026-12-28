@@ -1,11 +1,11 @@
 """Tests for the copy/paste-ready run summary (markdown + --json)."""
 
 import json
-
-from pdfs_to_epub.cli import _markdown_summary, _run_summary, main
 from pathlib import Path
 
-from helpers import layout, settings_file, no_conda
+from helpers import layout, no_conda, settings_file
+
+from pdfs_to_epub.cli import _markdown_summary, _run_summary, main
 
 _SRC = Path("/tmp/fake-src")
 
@@ -65,7 +65,7 @@ def test_dry_run_prints_markdown_summary(monkeypatch, capsys, tmp_path):
     out_txt = capsys.readouterr().out
     assert rc == 0
     assert "## Run summary" in out_txt
-    assert "| Machine |" in out_txt and "| ryzen |" in out_txt or "| " in out_txt
+    assert ("| Machine |" in out_txt and "| ryzen |" in out_txt) or "| " in out_txt
 
 
 def test_dry_run_json_payload_carries_summary(monkeypatch, capsys, tmp_path):
