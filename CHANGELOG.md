@@ -31,6 +31,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - B15 — EPUB cover now embedded: pandoc 3.11's EPUB writer keys off `cover-image` metadata, not `cover`; the wrong key was silently ignored so every EPUB shipped cover-less despite the cover PNG being rendered beside the Markdown. Hermetic cmd-capture test (`test_epub.py`) + integration assertion on the built zip (`test_epub_integration.py`).
 - B16 — `docs/design.md` settings key list corrected: `preserve_folders` now documented as `true` + honoured (was "false — legacy/ignored"); full key list audited against `settings.py` DEFAULTS/validate — `preserve_folders` was the only drift.
 - B17 — `docs/refactoring-guide.md` refreshed to the current architecture: surya backend via the `ocr` registry, `gui/` package + thin GUI entry, current module list, updated invariants (`.progress.json` timestamps/epub_done, GUI public names), hardware-derived dpi/parallel note, project test commands, refactor-branch workflow.
+- B18 — `ocr.py` module docstring corrected: dropped the false "legacy aliases" claim; `run` inputs now list `page_range`; the "add it to settings.py validation" step replaced with the reality that `_parse_backend` validates against `available_backends()` (registration suffices).
 
 ## v3.2.0 — tagged v3.2.0 (main) (2026-12-28)
 

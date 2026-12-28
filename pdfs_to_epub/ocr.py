@@ -8,8 +8,9 @@ Purpose:
 
 Inputs:
     ``register_backend`` instances (SuryaBackend), a backend name
-    (settings file > default "surya", with legacy aliases), and a ``run`` call with
-    a PDF path plus output dir / parallel / dpi / cpu_cores / keep_alive / progress_cb.
+    (settings file > default "surya"), and a ``run`` call with
+    a PDF path plus output dir / parallel / dpi / cpu_cores / keep_alive /
+    progress_cb / page_range.
 
 Outputs:
     ``run()`` returns the Markdown path on success, or ``None`` on failure.
@@ -25,7 +26,8 @@ Adding a new engine means:
   1. Write a ``SuryaBackend``-style class in a ``<name>_backend.py`` module (or in
      ``ocr.py``) with the same interface.
   2. Register it in ``_BACKENDS`` (or via ``register_backend``).
-  3. Add it to ``settings.py`` validation.
+  3. Nothing else — ``settings.py`` validates backend names against
+     ``available_backends()``, so a registered backend is accepted automatically.
 
 The pipeline, CLI, and GUI all resolve the backend name once (settings file > default ``"surya"``) and pass the backend through — no surya-specific
 imports remain outside the surya backend module.
