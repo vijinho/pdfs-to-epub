@@ -121,7 +121,9 @@ The launchers (`launch-gui.sh`, `pdfs-to-epub.sh`, `setup.sh`) create and popula
 > - `requirements.in` (and its lockfile `requirements-lock.txt`) pins the
 >   *runtime* deps only: `PyYAML`, `pypdfium2`, `PySide6`. Dev tools
 >   (`pytest`, `pytest-qt`, `ruff`, `mypy`) live in the `dev` extra — install with
->   `pip install -e '.[dev]'` (used by CI).
+>   `pip install -e '.[dev]'` (used by CI). The full hermetic test suite also
+>   exercises the GUI and the pypdfium2 page-count probes, so a contributor venv
+>   needs those runtime deps too: `pip install -e '.[dev,gui,metadata]'`.
 > - `surya-ocr` is intentionally not in `requirements.in`: it is installed by
 >   `./setup.sh` into the `pdfs-to-epub` conda env (see above), which also brings
 >   the `surya_ocr` binary and the llama-server Metal/ROCm build.

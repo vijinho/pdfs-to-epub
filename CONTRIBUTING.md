@@ -10,7 +10,9 @@ Requires Python 3.10+.
 
 ```bash
 python -m venv .venv
-.venv/bin/pip install -e '.[dev]'
+# dev tools + the runtime deps the suite exercises: PySide6 (GUI tests) and
+# pypdfium2 (page-count/cover probes). `.[dev]` alone leaves those out.
+.venv/bin/pip install -e '.[dev,gui,metadata]'
 ```
 
 Run the hermetic test suite (no GPU, no conda env needed):

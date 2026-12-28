@@ -13,7 +13,6 @@ import time
 from pathlib import Path
 from typing import Any
 
-import pypdfium2 as pdfium
 import pytest
 from helpers import fake_hw, no_conda, no_epubs, touch_pdf
 from helpers import settings_file as mk_settings_file
@@ -148,7 +147,12 @@ def test_fingerprint_shape(monkeypatch):
 
 
 def _real_pdf(pages: int, path: Path) -> Path:
-    """Write a real `pages`-page PDF via pypdfium2 (page-count probes need one)."""
+    """Write a real `pages`-page PDF via pypdfium2 (page-count probes need one).
+
+    pypdfium2 is the optional `metadata` extra — importorskip so a
+    dev-only venv skips the probe test instead of failing collection.
+    """
+    pdfium = pytest.importorskip("pypdfium2")
     doc = pdfium.PdfDocument.new()
     for _ in range(pages):
         doc.new_page(612, 792)
