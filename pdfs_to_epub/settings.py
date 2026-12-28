@@ -245,6 +245,28 @@ def save_settings(settings: dict, settings_file=None) -> None:
         pass
 
 
+def explicit_parallel(settings_file=None) -> int | None:
+    """Return the settings.yml's explicit parallel pin, or None when absent/invalid.
+
+    Only the file's own key counts: auto-derived values are stripped on save
+    (_strip_auto_derived), so a present key means deliberate user intent. Used by
+    the CLI's stale-override nudge (cli._stale_parallel_warning — report-only,
+    never blocks). Range mirrors validate_settings (1-64).
+    """
+    try:
+        path = Path(settings_file) if settings_file else SETTINGS_FILE
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return None  # missing/unreadable/corrupt file — nothing to nudge about.
+    if not isinstance(raw, dict):
+        return None
+    pin = raw.get("parallel")
+    # bool is a subclass of int — exclude it so `parallel: true` is not a pin.
+    if isinstance(pin, bool) or not isinstance(pin, int):
+        return None
+    return pin if 1 <= pin <= 64 else None
+
+
 def parse_settings(settings_file=None, overrides=None) -> dict:
     """Parsed, validated settings: defaults <- settings.yml <- CLI/GUI overrides.
 

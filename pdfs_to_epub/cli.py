@@ -290,6 +290,30 @@ def _mlx_not_active_warning(report: dict | None = None) -> str | None:
             "SURYA_INFERENCE_BACKEND=mlx + SURYA_MLX_MODEL (docs/surya.md §7).")
 
 
+def _stale_parallel_warning(settings_file=None) -> str | None:
+    """Report-only nudge when settings.yml pins parallel below the hardware suggestion.
+
+    settings.yml wins over auto-detection (precedence: CLI > env > settings.yml >
+    auto). The pin is deliberate intent (auto-derived values are stripped on save —
+    settings._strip_auto_derived), but it can go stale: pin parallel=2 on an old
+    machine, upgrade the hardware, and the run stays silently slower. Fires only
+    when the current hardware suggests at least twice the pinned value (a close
+    pin or a pin above the suggestion is left alone). Warn-only, never blocks;
+    one stderr line (mirrors _gpu_not_enabled_warning / _mlx_not_active_warning).
+    """
+    from .hardware import parallel_default
+    from .settings import explicit_parallel
+
+    pinned = explicit_parallel(settings_file)
+    if pinned is None:
+        return None
+    suggested = parallel_default()
+    if suggested < 2 * pinned:
+        return None
+    return (f"NOTE: settings.yml pins parallel={pinned} but the detected hardware "
+            f"suggests {suggested} — remove the 'parallel' key to track hardware "
+            "automatically (docs/settings.md).")
+
 
 def _run_summary(source: Path, single_pdf: Path | None, pages_raw: str | None,
                  total: int, converted: int, skipped: int, failures: list[dict],
@@ -867,6 +891,11 @@ def main(argv: list[str] | None = None) -> int:
         print(warn, file=sys.stderr)
     if warn := _mlx_not_active_warning(report):
         # Apple Silicon with MLX installed but not opted in — nudge to opt in (warn, never block).
+        print(warn, file=sys.stderr)
+    if "parallel" not in overrides and (warn := _stale_parallel_warning(args.settings)):
+        # settings.yml pins parallel below the hardware suggestion — nudge to unpin
+        # (warn, never block). Skipped when this run already overrides parallel via
+        # CLI flag or SURYA_INFERENCE_PARALLEL env (both land in `overrides`).
         print(warn, file=sys.stderr)
 
     cores = ctx["cores"]

@@ -1,0 +1,109 @@
+"""Tests for the stale-parallel-pin nudge (settings.yml explicit override vs hardware).
+
+settings.yml wins over auto-detection; an explicit parallel pin is deliberate
+intent (auto-derived values are stripped on save — settings._strip_auto_derived),
+but it can go stale after a hardware change. cli._stale_parallel_warning nudges
+when the hardware suggests at least twice the pinned value (report-only, never
+blocks). settings.explicit_parallel reads only the file's own key.
+"""
+
+import pdfs_to_epub.hardware as hw_mod
+from pdfs_to_epub.cli import _stale_parallel_warning, main
+
+
+def _write(tmp_path, content):
+    """Write a settings.yml under tmp_path; return its path."""
+    f = tmp_path / "settings.yml"
+    f.write_text(content, encoding="utf-8")
+    return f
+
+
+def _patch(monkeypatch, suggestion):
+    """Patch the hardware-suggested parallel (cli imports it at call time)."""
+    monkeypatch.setattr(hw_mod, "parallel_default", lambda: suggestion)
+
+
+def test_nudge_when_pin_below_half_suggestion(monkeypatch, tmp_path):
+    """Pin 2 vs suggested 6 → nudge naming both values and the fix."""
+    _patch(monkeypatch, 6)
+    f = _write(tmp_path, "parallel: 2\nkeep_markdown: true\n")
+    warn = _stale_parallel_warning(f)
+    assert warn is not None
+    assert "pins parallel=2" in warn
+    assert "suggests 6" in warn
+    assert "remove the 'parallel' key" in warn
+
+
+def test_silent_when_pin_close_to_suggestion(monkeypatch, tmp_path):
+    """Pin 5 vs suggested 8 (ratio < 2) → left alone."""
+    _patch(monkeypatch, 8)
+    f = _write(tmp_path, "parallel: 5\n")
+    assert _stale_parallel_warning(f) is None
+
+
+def test_silent_when_pin_above_suggestion(monkeypatch, tmp_path):
+    """Pin 8 vs suggested 6 → the pin exceeds the suggestion; not stale-low."""
+    _patch(monkeypatch, 6)
+    f = _write(tmp_path, "parallel: 8\n")
+    assert _stale_parallel_warning(f) is None
+
+
+def test_silent_when_no_parallel_key(monkeypatch, tmp_path):
+    """File without a parallel key → auto tracks hardware, nothing to nudge."""
+    _patch(monkeypatch, 8)
+    f = _write(tmp_path, "keep_markdown: true\ndpi: 96\n")
+    assert _stale_parallel_warning(f) is None
+
+
+def test_silent_when_file_missing(monkeypatch, tmp_path):
+    """Missing settings file → no pin, no nudge."""
+    _patch(monkeypatch, 8)
+    assert _stale_parallel_warning(tmp_path / "missing.yml") is None
+
+
+def test_silent_on_invalid_pins(monkeypatch, tmp_path):
+    """Non-int / out-of-range / bool pins are not pins (range mirrors validation)."""
+    _patch(monkeypatch, 8)
+    for bad in ("parallel: abc\n", "parallel: 0\n", "parallel: 65\n", "parallel: true\n"):
+        assert _stale_parallel_warning(_write(tmp_path, bad)) is None, bad
+
+
+def _patch_main(monkeypatch):
+    """Patch detection for the main() integration (GPU enabled, linux)."""
+    monkeypatch.setattr(hw_mod, "detect_hardware", lambda: {
+        "cores": 8, "model": "test cpu", "ram_mb": 16384,
+        "vram_mb": 24576, "gpu_name": "test gpu", "gpu_vendor": "NVIDIA",
+        "npu": None, "mlx": False,
+    })
+    monkeypatch.setattr(hw_mod, "gpu_enabled", lambda: True)
+    monkeypatch.setattr(hw_mod, "parallel_default", lambda: 6)
+
+
+def test_stale_pin_printed_to_stderr_in_main(monkeypatch, capsys, tmp_path):
+    """main() prints the nudge on --dry-run, never blocks the run."""
+    _patch_main(monkeypatch)
+    from helpers import layout, no_conda, settings_file
+
+    src, out, _pdfs = layout(tmp_path, ["a.pdf"])
+    sfile = settings_file(tmp_path, "parallel: 2\nkeep_markdown: true\n")
+    no_conda(monkeypatch)
+    rc = main(["--dry-run", "--settings", str(sfile), str(src), str(out)])
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert "settings.yml pins parallel=2" in captured.err
+    assert "suggests 6" in captured.err
+
+
+def test_stale_pin_silent_when_run_overrides_parallel(monkeypatch, capsys, tmp_path):
+    """A --parallel override on the same run silences the nudge (user is managing it)."""
+    _patch_main(monkeypatch)
+    from helpers import layout, no_conda, settings_file
+
+    src, out, _pdfs = layout(tmp_path, ["a.pdf"])
+    sfile = settings_file(tmp_path, "parallel: 2\nkeep_markdown: true\n")
+    no_conda(monkeypatch)
+    rc = main(["--dry-run", "--parallel", "8", "--settings", str(sfile),
+               str(src), str(out)])
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert "settings.yml pins parallel" not in captured.err

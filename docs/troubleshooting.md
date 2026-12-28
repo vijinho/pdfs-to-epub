@@ -102,6 +102,13 @@ for surya (peak 4.3–4.8 GB): keep the LLM's model + context + reserves
 ≤ 16–18 GB, and check `rocm-smi --showmeminfo vram` shows ≥ 6 GB free before
 converting. Per-machine budget: [surya.md](surya.md) §4.1.
 
+**Slower than expected — a stale `parallel` pin in settings.yml** — an explicit
+`parallel` override wins over auto-detection, so a pin set on an old machine can
+silently hold back a hardware upgrade. The CLI prints
+`NOTE: settings.yml pins parallel=N but the detected hardware suggests M` —
+remove the `parallel` key (or pass `--parallel`) to track hardware automatically.
+Auto-derived values are never written to the file unless you override them.
+
 Throughput tuning and measured curves: [surya.md](surya.md) ·
 [benchmarking.md](benchmarking.md).
 

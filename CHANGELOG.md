@@ -21,6 +21,16 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+### Added
+- Stale-pin nudge (report-only): `cli._stale_parallel_warning` +
+  `settings.explicit_parallel()` — when settings.yml pins `parallel` at most half
+  the hardware-suggested value, a NOTE names both values and the fix (explicit
+  overrides win over auto-detection and can go stale after a hardware change; a
+  CLI `--parallel` or `SURYA_INFERENCE_PARALLEL` override on the same run
+  silences it). Warn-only, never blocks — mirrors the accelerator warnings.
+  8 new tests (tests/test_settings_warning.py). Docs: design.md warning state,
+  troubleshooting.md performance entry.
+
 ### Docs
 - End-user help hub: new docs/troubleshooting.md — symptom-driven troubleshooting
   (installation, conversion & OCR, runs/resume, EPUB & output, performance) plus a

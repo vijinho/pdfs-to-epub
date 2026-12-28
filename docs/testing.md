@@ -270,7 +270,8 @@ wiring), `test_born_digital.py` (born-digital text-layer fast path),
 `test_info.py` (`--info` hardware report), `test_pages.py` (`--pages` range
 parsing), `test_refactor_helpers.py` (refactor-helper public surface),
 `test_security.py` (docs/security.md mechanical rules),
-`test_static_assets.py` (GUI/docker static assets exist),
+`test_settings_warning.py` (stale `parallel` pin nudge — settings.yml vs
+hardware), `test_static_assets.py` (GUI/docker static assets exist),
 `test_summary.py` (run-summary format), `test_viewer.py` (progress TUI).
 `tests/test_docs_sync.py` pins that every `tests/test_*.py` file is named in
 this section and that every name listed exists.
