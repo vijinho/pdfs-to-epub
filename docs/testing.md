@@ -66,15 +66,16 @@ Notes:
 ## Verified test results (2026-12-28)
 
 Full suite (`pytest tests/ -q` in the `pdfs-to-epub` conda env) + one
-`ONKYO_A-9030_datasheet_EN.pdf` conversion per machine:
+`ONKYO_A-9030_datasheet_EN.pdf` conversion per machine (2 pages, `--pages 1-2`,
+settings.yml deleted so hardware auto-detection applies; wall time from CLI `--json`).
 
 | Machine | pytest | Tests | Conversion | Conversion time |
 |---------|--------|-------|------------|-----------------|
-| ryzen | 11.9 s | 368 passed | ✅ 1 EPUB | ~16 s |
-| k12 | 13.5 s | 368 passed | ✅ 1 EPUB | ~21 s |
-| m1 | 5.5 s | 367 passed, 1 skipped | ✅ 1 EPUB | ~94 s |
-| m1pro | 5.4 s | 367 passed, 1 skipped | ✅ 1 EPUB | ~45 s |
-| macmini | 5.8 s | 367 passed, 1 skipped | ✅ 1 EPUB | ~41 s |
+| ryzen | 12.3 s | 370 passed | ✅ 1 EPUB | 16.5 s |
+| k12 | 13.7 s | 370 passed | ✅ 1 EPUB | 16.0 s |
+| m1 | 5.4 s | 369 passed, 1 skipped | ✅ 1 EPUB | 150.6 s |
+| m1pro | 5.3 s | 369 passed, 1 skipped | ✅ 1 EPUB | 30.9 s |
+| macmini | 5.3 s | 369 passed, 1 skipped | ✅ 1 EPUB | 41.6 s |
 
 The one skip on the Macs is a pre-existing optional test. GUI tests are included
 (`pytest-qt` installed in every env; offscreen). The Linux-vs-macOS deltas were
