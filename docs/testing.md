@@ -54,6 +54,13 @@ one hardcoding a machine name).
   against the toolchain pinned in `environment.lock` — toolchain drift fails only
   in CI, never locally. `tests/test_docs_sync.py` pins the workflow's toolchain to
   the lockfile (B26 guard).
+- **`setup-contract` job (roadmap 29):** builds a fresh venv, installs via the
+  command documented in CONTRIBUTING.md (the extras are read from the docs at
+  runtime — never hardcoded — the pattern matches the docs-sync pin), and runs
+  the hermetic suite. It pins that the documented setup actually works: the
+  docs-sync test pins the install-command *text*, this job pins that the command
+  produces a venv the suite runs in (the `.[dev]`-alone collection failure
+  lesson).
 - **CI red but local green?** Compare toolchains first: CI jobs must install the
   `environment.lock` versions (pandoc/epubcheck) — `apt-get install pandoc` drifts
   (B26: Ubuntu shipped 3.7.0.2 vs locked 3.11 → cover-assertion failure and

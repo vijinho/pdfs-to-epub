@@ -137,7 +137,7 @@ Semantic Versioning (`vMAJOR.MINOR.PATCH`); releases tagged on `main`; changes t
 
 ### Linting & CI
 
-`ruff` (config in `pyproject.toml`) enforces style/imports/bug-pattern rules. The CI `test` job: `pip-audit -r requirements-lock.txt`, installs from the lockfile (`pip install -r requirements-lock.txt && pip install -e . --no-deps` + `.[dev]`), then ruff, mypy, and pytest with a coverage floor. The `epub-conformance` job runs `pytest -m integration` against the toolchain pinned in `environment.lock` (pandoc/epubcheck versions derived from the lockfile — B26: apt drift broke this once). Release gating (release.sh) additionally runs the integration suite and watches CI green before tagging.
+`ruff` (config in `pyproject.toml`) enforces style/imports/bug-pattern rules. The CI `test` job: `pip-audit -r requirements-lock.txt`, installs from the lockfile (`pip install -r requirements-lock.txt && pip install -e . --no-deps` + `.[dev]`), then ruff, mypy, and pytest with a coverage floor. The `epub-conformance` job runs `pytest -m integration` against the toolchain pinned in `environment.lock` (pandoc/epubcheck versions derived from the lockfile — B26: apt drift broke this once). The `setup-contract` job (roadmap 29) builds a fresh venv, installs via the command documented in CONTRIBUTING.md — the extras are read from the docs at runtime, never hardcoded — and runs the hermetic suite: docs drift fails the job instead of a later audit (the `.[dev]`-alone collection failure lesson). Release gating (release.sh) additionally runs the integration suite and watches CI green before tagging.
 
 ### Hardware auto-detection
 

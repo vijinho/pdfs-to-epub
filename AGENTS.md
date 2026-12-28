@@ -120,7 +120,8 @@ for every change:
   `pytest -m integration` is opt-in (real pandoc + fixture); `pytest -m gui`
   runs the pytest-qt widget tests offscreen.
 - **The gate:** pre-commit — `ruff check .` + the full suite; CI adds mypy,
-  pip-audit, and the coverage floor (75%), plus the `epub-conformance` job.
+  pip-audit, and the coverage floor (75%), plus the `epub-conformance` and
+  `setup-contract` jobs.
   Suite red = never commit.
 - **Helpers:** reuse `tests/helpers.py` (`touch_pdf`, `layout`, `write_md`,
   `settings_file`, `fake_hw`, `fake_backend`, `no_conda`/`no_epubs`/`no_gui_epubs`,
