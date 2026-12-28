@@ -21,6 +21,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+_Rationale: MINOR (v3.5.0) — new workflow surface (`scripts/check-latest-deps.py` dependency survey) plus B32/B33 fixes and the toolchain refresh; maintainer's call, 2026-12-28._
+
 ### Changed
 - Dependency refresh to latest versions (2026-12-28): pypdfium2 5.16.0 → 5.16.1 (`requirements.in` + regenerated `requirements-lock.txt`); pandoc 3.11 → 3.15 installed to `~/.local/bin` and `environment.lock` re-snapshotted (`--verify` reports match; CI `epub-conformance` derives its pandoc pin from the lockfile — B26). Verified already at latest: PyYAML 6.0.5, PySide6 6.12.1, surya-ocr 0.24.1, epubcheck 5.4.0. Gate per docs/dependency-updates.md: full suite (471) + integration (4) green, sample round-trip → epubcheck clean, ruff/mypy/pip-audit green.
 - docs/roadmap.md: added items 28–39 from the post-v3.4.0 review — 28 CI multi-Python matrix, 29 setup-contract CI job, 30 `verify-fleet.sh`, 31 coverage-floor ratchet, 32 macOS GPU/VRAM probe, 33 unified version reporting, 34 born-digital structure extraction, 35 layout-aware mode for scans, 36 MLX backend evaluation, 37 cross-engine consensus on low-confidence pages, 38 inbox watcher mode, 39 GUI pre-run ETA — plus a Section-A decision formalizing translation as out of scope (delegated to dedicated tools). Items 22 and 27 remain open.
