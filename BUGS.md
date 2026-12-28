@@ -55,7 +55,10 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## D. Low
 
-(empty)
+- [ ] B36 (1/10). Layout refinement promotes image blocks, misaligning later embeds — `refine_roles` (pdfs_to_epub/layout.py) assigns footnote/code/formula roles to any block whose centre lands in a Docling region, including Picture blocks; a promoted image block skips `render_page`'s `img_idx` increment while `extract_block_images` still holds its key in the `images` map, so every later image on the page embeds the wrong crop. Repro: two Picture blocks, the first inside a footnote region → the second embeds the first's image. Expected vs actual: embeds stay aligned by position / later embeds shift by one. Decision (2026-12-28): `refine_roles` skips image-label blocks — images keep their base rendering.
+- [ ] B37 (1/10). Layout roles resurrect skipped/errored blocks — `render_page` runs the role branch before the skipped/error guard, so a skipped block carrying a role still renders (the base path never shows skipped blocks). Repro: skipped Text block + footnote role → `[^fn1]` reference + definition emitted. Expected vs actual: block never appears / appears via the role. Decision (2026-12-28): hoist the skipped/error guard above the role branch (base parity regardless of role).
+- [ ] B38 (1/10). Footnote names collide across pages — `render_page` numbers footnotes per page (`[^fn1]` on every page), but pages are joined into one document before pandoc; duplicate names resolve to a single definition, so a reference shows the wrong page's footnote text. Repro: two pages each with one footnote → both define `[^fn1]`. Expected vs actual: unique names across the document / collision. Decision (2026-12-28): page-prefix the names (`[^p<PAGE>fn<N>]`).
+- [ ] B39 (1/10). Cached layout annotations return more pages than requested — `annotate_pages`' cache-hit path returns the cached page set unfiltered; a subset query (a `--pages` run over the same content) gets the full cached set. No effect on today's per-page-lookup callers, but the returned shape violates the function's contract. Repro: cache written for pages [1,2], query with [2] → `{1, 2}` returned. Expected vs actual: only the requested pages / the full cached set. Decision (2026-12-28): filter the loaded cache to the requested pages.
 
 ## E. Not bugs (by design / out of scope)
 
