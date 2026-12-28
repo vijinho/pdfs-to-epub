@@ -280,7 +280,9 @@ wiring), `test_born_digital.py` (born-digital text-layer fast path),
 `test_info.py` (`--info` hardware report),
 `test_on_complete.py` (post-conversion completion hook — item 41: shared
 runner + settings key + CLI wiring), `test_pages.py` (`--pages` range
-parsing), `test_refactor_helpers.py` (refactor-helper public surface),
+parsing), `test_power.py` (power sampler platform backends + µW/mW unit
+rules — item 43), `test_refactor_helpers.py` (refactor-helper public
+surface),
 `test_security.py` (docs/security.md mechanical rules),
 `test_settings_warning.py` (stale `parallel` pin nudge — settings.yml vs
 hardware), `test_static_assets.py` (GUI/docker static assets exist),

@@ -56,13 +56,36 @@ def test_build_row_schema_and_rounding():
     assert set(row) == {
         "ts", "machine", "version", "backend", "source", "output", "pages",
         "page_count", "pdfs", "durations", "wall_seconds", "total", "converted",
-        "skipped", "failed", "failures", "hw", "iteration",
+        "skipped", "failed", "failures", "hw", "iteration", "power",
     }
     assert row["machine"] == socket.gethostname()
     assert row["version"] == "9.9.9"
     assert row["durations"] == {"a.pdf": 1.23}  # round(1.23456, 2)
     assert row["wall_seconds"] == 2.3  # round(2.345, 1)
     assert row["iteration"] is None  # CLI runs carry no iteration
+    assert row["power"] is None  # unmeasured — the key stays present (stable schema)
+
+
+def test_build_row_power_section():
+    """power measurements derive energy_wh + pages_per_kwh (item 43)."""
+    row = _sample_row(
+        power={"cpu_w": 30.0, "gpu_w": 20.0, "total_w": 50.0,
+               "seconds": 72.0, "source": "rapl+nvidia"},
+        page_count=10,
+    )
+    p = row["power"]
+    assert p["energy_wh"] == 1.0           # 50 W × 72 s / 3600
+    assert p["pages_per_kwh"] == 10000.0   # 10 pages / 0.001 kWh
+    assert p["total_w"] == 50.0 and p["source"] == "rapl+nvidia"
+    # Without a page count the Wh figure stands alone.
+    assert "pages_per_kwh" not in _sample_row(power=p, page_count=None)["power"]
+
+
+def test_build_row_power_unusable():
+    """No power, zero total, or garbage values → the power section is None."""
+    assert _sample_row()["power"] is None
+    assert _sample_row(power={"total_w": 0, "seconds": 10.0})["power"] is None
+    assert _sample_row(power={"total_w": "garbage"})["power"] is None
 
 
 def test_build_row_iteration_for_bench():
@@ -199,6 +222,18 @@ def test_format_report_groups_and_stats():
     assert "mean 2.0 s/page" in ryzen_seg
 
 
+def test_format_report_energy_line():
+    """Rows that measured power add the mean energy + pages/kWh line (item 43)."""
+    rows = [
+        _sample_row(machine="m1", power={"cpu_w": 30.0, "gpu_w": 20.0, "total_w": 50.0,
+                                          "seconds": 72.0, "source": "rapl+nvidia"},
+                    page_count=10),
+        _sample_row(machine="m1"),  # no power — excluded from the mean
+    ]
+    report = format_report(rows)
+    assert "energy: mean 1.00 Wh | pages/kWh mean 10000.0" in report
+
+
 def test_format_report_empty():
     """Empty history renders a placeholder, never raises."""
     assert format_report([]) == "(no rows)"
@@ -258,6 +293,37 @@ def test_cli_benchmark_appends_history_row(monkeypatch, bench_env, tmp_path, cap
     assert row["iteration"] is None
     assert set(row["hw"]) == {"os", "cores", "cpu", "ram_mb", "vram_mb", "gpu",
                               "gpu_vendor", "npu", "mlx"}
+
+
+def test_cli_benchmark_row_carries_power(monkeypatch, bench_env, tmp_path, capsys):
+    """--benchmark runs sample power (item 43); the row carries the measurements."""
+    import pdfs_to_epub.power as power_mod
+    src, sf = bench_env
+    hist = tmp_path / "hist.jsonl"
+    monkeypatch.setattr(pipeline, "process_pdf",
+                        _slow_convert(tmp_path / "out" / "a" / "a.md", tmp_path))
+
+    class FakeSampler:
+        """Test helper: a sampler returning fixed measurements."""
+
+        def start(self) -> None:
+            """Test helper: start."""
+
+        def add_inactive(self, seconds: float) -> None:
+            """Test helper: add_inactive."""
+
+        def stop(self) -> dict:
+            """Test helper: stop."""
+            return {"cpu_w": 30.0, "gpu_w": 20.0, "total_w": 50.0,
+                    "seconds": 42.0, "source": "rapl+nvidia"}
+
+    monkeypatch.setattr(power_mod, "PowerSampler", FakeSampler)
+    rc = main(["--benchmark", str(hist), "--settings", str(sf), str(src), str(tmp_path / "out")])
+    assert rc == 0
+    row = load_rows(hist)[0]
+    assert row["power"]["source"] == "rapl+nvidia"
+    assert row["power"]["total_w"] == 50.0
+    assert row["power"]["energy_wh"] == pytest.approx(50.0 * 42.0 / 3600.0, abs=0.01)
 
 
 def test_cli_json_per_pdf_carries_seconds(monkeypatch, bench_env, tmp_path, capsys):

@@ -69,7 +69,8 @@ def build_row(*, version: str, backend: str, source: str, output: str, pages: st
               page_count: int | None, pdfs: int, durations: dict[str, float],
               wall_seconds: float, total: int, converted: int, skipped: int,
               failed: int, failures: list[dict], hw: dict,
-              iteration: int | None = None, machine: str | None = None) -> dict:
+              iteration: int | None = None, machine: str | None = None,
+              power: dict | None = None) -> dict:
     """Assemble one benchmark history row (pure — easy to test).
 
     Args:
@@ -88,6 +89,11 @@ def build_row(*, version: str, backend: str, source: str, output: str, pages: st
             single CLI runs (the key is present either way for a stable schema).
         machine: hostname override — defaults to socket.gethostname(); tests
             pin several "machines" without touching the environment.
+        power: PowerSampler.stop() output (item 43) — mean watts + net
+            seconds; None when unmeasured. When present with a usable
+            total_w, the row's power section gains energy_wh and (with a
+            known page_count) pages_per_kwh. The key is present either way
+            for a stable schema.
 
     Returns:
         JSON-serializable dict — one line of the history JSONL.
@@ -111,7 +117,38 @@ def build_row(*, version: str, backend: str, source: str, output: str, pages: st
         "failures": list(failures),
         "hw": hw,
         "iteration": iteration,
+        "power": _power_section(power, page_count),
     }
+
+
+def _power_section(power: dict | None, page_count: int | None) -> dict | None:
+    """Derive the row's energy fields from sampler output (pure — testable).
+
+    energy_wh = total_w × net_seconds / 3600; pages_per_kwh = page_count /
+    (energy_wh / 1000) when a page count is known. Returns None when no
+    usable total_w was measured — the row's power key stays present either
+    way (stable schema; rows predating item 43 simply lack the key, and
+    readers use .get()).
+    """
+    if not power or not power.get("total_w"):
+        return None
+    try:
+        total_w = float(power["total_w"])
+        seconds = float(power.get("seconds") or 0)
+    except (TypeError, ValueError):
+        return None
+    energy_wh = total_w * seconds / 3600.0
+    section = {
+        "cpu_w": power.get("cpu_w"),
+        "gpu_w": power.get("gpu_w"),
+        "total_w": round(total_w, 1),
+        "seconds": round(seconds, 1),
+        "source": power.get("source", ""),
+        "energy_wh": round(energy_wh, 2),
+    }
+    if page_count and energy_wh > 0:
+        section["pages_per_kwh"] = round(page_count / (energy_wh / 1000.0), 1)
+    return section
 
 
 def find_repo_root(start: Path) -> Path | None:
@@ -223,8 +260,10 @@ def format_report(rows: list[dict]) -> str:
     """Render the trend report (pure formatting — no file access).
 
     Groups rows by machine; per machine prints the latest run's identity and
-    outcome, the wall-time mean/min/max across that machine's rows, and the
-    mean seconds/page throughput over rows with a known page count.
+    outcome, the wall-time mean/min/max across that machine's rows, the
+    mean seconds/page throughput over rows with a known page count, and —
+    over rows that measured power (item 43) — the mean energy in Wh and
+    pages/kWh.
     """
     if not rows:
         return "(no rows)"
@@ -261,5 +300,17 @@ def format_report(rows: list[dict]) -> str:
             )
         if throughput:
             lines.append(f"  throughput: mean {sum(throughput) / len(throughput):.1f} s/page")
+        # Energy view (item 43) — only rows that actually measured power.
+        energy = [float(r["power"]["energy_wh"]) for r in machine_rows
+                  if isinstance(r.get("power"), dict)
+                  and isinstance(r["power"].get("energy_wh"), (int, float))]
+        ppk = [float(r["power"]["pages_per_kwh"]) for r in machine_rows
+               if isinstance(r.get("power"), dict)
+               and isinstance(r["power"].get("pages_per_kwh"), (int, float))]
+        if energy:
+            line = f"  energy: mean {sum(energy) / len(energy):.2f} Wh"
+            if ppk:
+                line += f" | pages/kWh mean {sum(ppk) / len(ppk):.1f}"
+            lines.append(line)
         lines.append("")
     return "\n".join(lines).rstrip()

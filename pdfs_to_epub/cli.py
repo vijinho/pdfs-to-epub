@@ -320,8 +320,14 @@ def _run_summary(source: Path, single_pdf: Path | None, pages_raw: str | None,
                  epub_failures: int, window_count: int, wall_seconds: float,
                  backend_name: str, gpu: str, vram: int, cores: int, gpu_enabled: bool,
                  backend_lib: str | None, python_ver: str, date: str,
-                 quarantined: list[dict] | None = None) -> dict:
-    """Build the machine-readable run summary shared by the markdown and --json outputs."""
+                 quarantined: list[dict] | None = None,
+                 power: dict | None = None) -> dict:
+    """Build the machine-readable run summary shared by the markdown and --json outputs.
+
+    power (item 43) is the PowerSampler measurement when a --benchmark run
+    sampled it, None otherwise — the key is present either way (stable
+    schema, mirroring quarantined).
+    """
     return {
         "machine": socket.gethostname(),
         "date": date,
@@ -343,11 +349,18 @@ def _run_summary(source: Path, single_pdf: Path | None, pages_raw: str | None,
         "python": python_ver,
         # Inbox quarantine record (roadmap 38) — empty outside --inbox mode.
         "quarantined": quarantined or [],
+        "power": power,
     }
 
 
 def _markdown_summary(s: dict) -> str:
-    """Render a copy/paste-ready markdown results table for docs/benchmarking.md."""
+    """Render a copy/paste-ready markdown results table for docs/benchmarking.md.
+
+    Appends an energy line (item 43) when the summary carries power
+    measurements (--benchmark runs with a sampled source); the Wh figure is
+    total_w × net seconds — pages/kWh lives in the history row and
+    --bench-report, which know the page count.
+    """
     gpu_cell = s["gpu"] or "(not detected)"
     if s["gpu_enabled"] is False and gpu_cell != "(not detected)" and gpu_cell != "unknown":
         gpu_cell = f"{gpu_cell} (GPU not enabled)"
@@ -357,13 +370,25 @@ def _markdown_summary(s: dict) -> str:
         f"{s['failed']} | {s['epub_failures']} | {s['wall_seconds']} s | "
         f"{s['backend']} | {gpu_cell} | {lib} |"
     )
-    return "\n".join([
+    lines = [
         "## Run summary",
         "",
         "| Machine | Sample | Pages | Converted | Failed | EPUB failures | Wall time | Backend | GPU | Backend lib |",
         "|---|---|---|---|---|---|---|---|---|---|",
         row,
-    ])
+    ]
+    p = s.get("power")
+    if isinstance(p, dict) and p.get("total_w"):
+        energy_wh = float(p["total_w"]) * float(p.get("seconds") or 0) / 3600.0
+        detail = []
+        if p.get("cpu_w") is not None:
+            detail.append(f"CPU {p['cpu_w']} W")
+        if p.get("gpu_w") is not None:
+            detail.append(f"GPU {p['gpu_w']} W")
+        detail_s = f" ({' + '.join(detail)} avg)" if detail else ""
+        lines.append("")
+        lines.append(f"Energy: {energy_wh:.2f} Wh{detail_s} over {p.get('seconds')} s")
+    return "\n".join(lines)
 
 
 def _window_bounds(args_window: str, settings: dict) -> tuple[str, int, int | None]:
@@ -805,6 +830,15 @@ def main(argv: list[str] | None = None) -> int:
 
     _run_start = time.time()
 
+    # Energy sampling for --benchmark runs (item 43): wraps the measured
+    # window; window sleeps are subtracted at the wait_for_window call site
+    # so the energy figure reflects conversion work, not idle pause time.
+    _power_sampler = None
+    if args.benchmark is not None and not args.dry_run:
+        from .power import PowerSampler
+        _power_sampler = PowerSampler()
+        _power_sampler.start()
+
     from .cleanup import delete_intermediate_markdown, should_cleanup
     from .json_utils import emit_json
     from .ocr import backend_unavailable_warning
@@ -1028,11 +1062,23 @@ def main(argv: list[str] | None = None) -> int:
         force_ocr=args.force_ocr, jobs=args.jobs, window_end_hour=window_end_hour,
         settings_start=settings_start, emit=_emit, consensus=args.consensus,
         layout=args.layout))
+    # Window-sleep tracking for the energy figure (item 43): when the
+    # sampler is active, record how long each window pause slept so the
+    # row's energy excludes idle pause time (the sampler's add_inactive).
+    if _power_sampler is not None:
+        def _tracked_wait_for_window(*a, **kw) -> None:
+            """Run the window wait, recording sleep time for the energy figure."""
+            t0 = time.time()
+            _wait_for_window(*a, **kw)
+            _power_sampler.add_inactive(time.time() - t0)
+        wait_for_window_fn = _tracked_wait_for_window
+    else:
+        wait_for_window_fn = _wait_for_window
     run_conversion(state, pdfs, progress, epub_done,
                    is_stopped=lambda: _stop_requested,
                    process_pdf=process_pdf,
                    make_epub_bg=_make_epub_bg,
-                   wait_for_window=_wait_for_window)
+                   wait_for_window=wait_for_window_fn)
     # Loop results live on the orchestrator; the downstream stages below read
     # them through these aliases (failures is appended to by the EPUB retry
     # pass — the same list object).
@@ -1191,6 +1237,10 @@ def main(argv: list[str] | None = None) -> int:
     if _stop_requested:
         _emit("Interrupted.")
         return 130
+    # End the energy measurement window (item 43) — the summary and the
+    # benchmark row below both carry the measurements (None when not sampled).
+    power_measurements = _power_sampler.stop() if _power_sampler is not None else None
+
     # Markdown results table (copy/paste-ready for docs/benchmarking.md),
     # or the same fields as JSON inside the --json payload.
     from .hardware import gpu_backend_lib, gpu_enabled
@@ -1202,7 +1252,7 @@ def main(argv: list[str] | None = None) -> int:
         gpu=gpu, vram=vram, cores=cores, gpu_enabled=gpu_enabled(),
         backend_lib=gpu_backend_lib(), python_ver=sys.version.split()[0],
         date=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        quarantined=quarantined,
+        quarantined=quarantined, power=power_measurements,
     )
     if not args.json:
         _emit()
@@ -1244,6 +1294,7 @@ def main(argv: list[str] | None = None) -> int:
             total=total, converted=total_converted, skipped=skipped, failed=len(failures),
             failures=failures,
             hw=fingerprint(),
+            power=power_measurements,
         )
         append_row(hist, row)
         print(f"Benchmark: appended history row to {hist}", file=sys.stderr)

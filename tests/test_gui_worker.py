@@ -378,6 +378,37 @@ def test_worker_appends_benchmark_row(monkeypatch, tmp_path):
     assert any("Benchmark: appended history row" in m for m in logs)
 
 
+def test_worker_benchmark_row_carries_power(monkeypatch, tmp_path):
+    """Item 43: the GUI run samples power; the row carries the measurements."""
+    import pdfs_to_epub.power as power_mod
+    worker, logs, hist = _benchmark_setup(monkeypatch, tmp_path, {"benchmark": True})
+
+    class FakeSampler:
+        """Test helper: a sampler returning fixed measurements."""
+
+        def start(self) -> None:
+            """Test helper: start."""
+
+        def add_inactive(self, seconds: float) -> None:
+            """Test helper: add_inactive."""
+
+        def stop(self) -> dict:
+            """Test helper: stop."""
+            return {"cpu_w": 12.0, "gpu_w": 8.0, "total_w": 20.0,
+                    "seconds": 30.0, "source": "powermetrics"}
+
+    monkeypatch.setattr(power_mod, "PowerSampler", FakeSampler)
+    worker.run()
+
+    from pdfs_to_epub.benchlog import load_rows
+    rows = load_rows(hist)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["power"]["source"] == "powermetrics"
+    assert row["power"]["total_w"] == 20.0
+    assert row["power"]["energy_wh"] == pytest.approx(20.0 * 30.0 / 3600.0, abs=0.01)
+
+
 def test_worker_no_benchmark_row_by_default(monkeypatch, tmp_path):
     """Item 26: the benchmark key is opt-in — no row without it."""
     worker, logs, hist = _benchmark_setup(monkeypatch, tmp_path)

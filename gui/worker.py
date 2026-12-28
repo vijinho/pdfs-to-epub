@@ -154,6 +154,16 @@ class ConversionWorker(QThread):
             return
 
         backend_name = self.settings.get("ocr_backend", "surya")
+        # Energy sampling (item 43) — wraps the conversion loop like the
+        # CLI's --benchmark window; the history row below carries the
+        # measurement. Same gate as the row write (benchmark setting on,
+        # not a dry run) — the GUI has no window pause, so no inactive
+        # time to subtract.
+        _power_sampler = None
+        if self.settings.get("benchmark") and not self.dry_run:
+            from pdfs_to_epub.power import PowerSampler
+            _power_sampler = PowerSampler()
+            _power_sampler.start()
         # The surya backend ignores the `lang` setting; warn so the user knows
         if backend_name == "surya" and (self.settings.get("lang", "en") or "en") != "en":
             self.log.emit("WARNING: surya backend ignores the `lang` setting — the EPUB tag reflects it, but OCR runs backend-detected.")
@@ -390,8 +400,10 @@ class ConversionWorker(QThread):
             # (an interrupt — the CLI never reaches its row write either) and
             # on dry runs (item 42 — CLI parity: --dry-run skips the row).
             if self.settings.get("benchmark") and not self._cancel.is_set() and not self.dry_run:
+                power_measurements = _power_sampler.stop() if _power_sampler is not None else None
                 self._append_benchmark_row(pdfs, backend_name, durations, failures,
-                                           total, converted, skipped, failed, t_start)
+                                           total, converted, skipped, failed, t_start,
+                                           power=power_measurements)
             self.finished.emit(converted, skipped, failed)
 
         except Exception as e:
@@ -431,7 +443,7 @@ class ConversionWorker(QThread):
     def _append_benchmark_row(self, pdfs: list[Path], backend_name: str,
                               durations: dict[str, float], failures: list[dict],
                               total: int, converted: int, skipped: int, failed: int,
-                              t_start: float) -> None:
+                              t_start: float, power: dict | None = None) -> None:
         """Append one benchmark history row (item 26 — mirrors the CLI's --benchmark).
 
         Best-effort: a benchmark failure never breaks the run (logged as a
@@ -439,6 +451,9 @@ class ConversionWorker(QThread):
         (repo-root benchmarks/history.jsonl in a checkout, else beside the
         output folder) — the same file `--bench-report` reads, so GUI runs
         now appear in trend reports (item 26 motivation).
+
+        power (item 43) is the PowerSampler measurement for the run window,
+        None when unmeasured — passed through to build_row like the CLI.
         """
         try:
             from pdfs_to_epub.benchlog import (
@@ -459,7 +474,7 @@ class ConversionWorker(QThread):
                 pdfs=len(pdfs), durations=durations,
                 wall_seconds=time.time() - t_start,
                 total=total, converted=converted, skipped=skipped, failed=failed,
-                failures=failures, hw=fingerprint(),
+                failures=failures, hw=fingerprint(), power=power,
             )
             append_row(hist, row)
             self.log.emit(f"  Benchmark: appended history row to {hist}")
