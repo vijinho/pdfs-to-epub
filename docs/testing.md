@@ -90,22 +90,22 @@ Notes:
 - `samples/` is gitignored and local-only — fresh checkouts need the ONKYO
   sample copied in (see `docs/conda-env-setup.md` troubleshooting).
 
-## Verified test results (2026-12-28, re-verified post-accelerator-extension)
+## Verified test results (2026-12-28, re-verified post-completion-hook)
 
 Full suite (`.venv/bin/python -m pytest tests/ -q`) + one
 `ONKYO_A-9030_datasheet_EN.pdf` conversion per machine (2 pages, `--pages 1-2`,
 `--window off`; no `settings.yml` on any machine, so hardware auto-detection
-applies; wall time from CLI `--json`). Suite state: 598 tests at `43a9f60`
-(accelerator state reporting — NPU/MLX). The conversion here is the born-digital
+applies; wall time from CLI `--json`). Suite state: 625 tests at `64e1c53`
+(the suite grew with the completion-hook tests — item 41). The conversion here is the born-digital
 fast path (no `--force-ocr`), so it is CPU/pandoc-bound and does not contend
 with the GPU parallel sweep measured in `docs/benchmarking.md`.
 
 | Machine | pytest | Tests | Conversion | Conversion time |
 |---------|--------|-------|------------|-----------------|
-| ryzen | 20.8 s | 598 passed | ✅ 1 EPUB | 2.4 s |
-| k12 | 21.6 s | 598 passed | ✅ 1 EPUB | 2.6 s |
-| m1pro | 27.6 s | 598 passed | ✅ 1 EPUB | 3.3 s |
-| macmini | 22.5 s | 598 passed | ✅ 1 EPUB | 2.5 s |
+| ryzen | 20.7 s | 625 passed | ✅ 1 EPUB | 2.3 s |
+| k12 | 22.0 s | 625 passed | ✅ 1 EPUB | 2.6 s |
+| m1pro | 26.2 s | 625 passed | ✅ 1 EPUB | 3.0 s |
+| macmini | 21.0 s | 625 passed | ✅ 1 EPUB | 2.2 s |
 
 (m1 air: offline at verification time — no route to host.) The suite skips
 nothing on any of these machines: the samples-dependent skips (cover,
