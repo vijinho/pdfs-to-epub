@@ -19,7 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v3.8.0 — tagged v3.8.0 (main) (2026-12-28)
 
 ### Added
 - GUI dry-run surface (roadmap 42): a transient "Dry run" checkbox next to
