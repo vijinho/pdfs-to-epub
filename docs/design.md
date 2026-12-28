@@ -484,6 +484,8 @@ App starts → MainWindow (gui/app.py):
   drop zone (drag & drop, folders scanned recursively)
   file list (extended selection; color-coded: muted=queued, amber=active, green=done, red=failed)
   controls (Add PDFs, Add Folder, Remove, Clear, Convert/Pause/Resume, Cancel, Re-queue Failed, Show Log)
+  inbox watcher pane (hidden by default; 📥 Inbox header toggle — roadmap 40:
+    folder picker + Refresh + queue status + Quarantine/Retry Failed actions)
   overall progress bar + ETA (rolling avg of last 5 durations × remaining; "ETA: —" with no timing yet)
   current-file label + per-file progress bar
   Failed listing (one entry per failed file + reason; Re-queue Failed resets to pending)
@@ -493,6 +495,24 @@ App starts → MainWindow (gui/app.py):
       completes → waits for background EPUB jobs → summary line;
       intermediate Markdown deleted unless keep_markdown is set
 ```
+
+**Inbox watcher pane (roadmap 40, drain-aligned):** the GUI surface for the item-38
+watcher — a collapsible pane (hidden by default, 📥 Inbox header toggle, same pattern
+as the YAML pane). Choosing a folder (`_set_inbox_folder`) or pressing Refresh runs a
+**one-shot scan** (`_scan_inbox`): `find_pdfs` + the shared `apply_inbox_policy` (the
+same item-38 machinery the CLI `--inbox` mode runs — quarantine-folder exclusion,
+size-stability guard, re-drop policy), then the queue mirrors the inbox contents
+(replace — the watched folder is the source of truth) and the status line reports
+ready/skipped counts. Convert drains whatever the scan queued through the existing
+`_start_conversion` path (source resolution, run lock, ConversionWorker — full reuse,
+no new worker code). Failures land in the existing Failed listing; the pane's two
+actions operate on it: **Quarantine Failed** moves each failed file still under the
+watched inbox to `<inbox>/quarantine` via the shared `quarantine_pdf` (fingerprint
+record) and prunes queue + listing; **Retry Failed** re-queues (shared `_requeue_failed`
+semantics) and starts the drain immediately. GUI-side quarantine is a user action —
+the CLI `--inbox` mode quarantines automatically after the run (deliberate divergence:
+the GUI surfaces the decision, the CLI automates it). No resident watcher: each scan
+is a one-shot snapshot; the daemon on/off toggle stays deferred with item 38(a).
 
 **Entry sequence:**
 

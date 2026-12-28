@@ -225,7 +225,7 @@ Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…), pr
 
 Settings (persisted to `settings.yml`): run-during-hours toggle + Start/Stop hours (unchecked by default), parallel workers, DPI, OCR backend, output folder, save logs (+Log file row), keep intermediary markdown (default on), sans/mono font with preview, dark/light theme toggle.
 
-Full GUI walkthrough, including pause/resume, the Failed listing, and crash-resume: [docs/user-guide.md](docs/user-guide.md).
+Full GUI walkthrough, including pause/resume, the Failed listing, crash-resume, and the inbox watcher pane: [docs/user-guide.md](docs/user-guide.md).
 
 ### CLI
 

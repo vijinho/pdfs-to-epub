@@ -221,13 +221,17 @@ filesystem, real progress file. `tmp_path` everywhere.
 | `test_inbox.py` | Inbox watcher mode (roadmap 38) — size-stability guard, quarantine record + containment, re-drop policy, report shape, observation window (watchdog + polling fallback); CLI `--inbox` end-to-end (quarantine on failure, unchanged re-drop skip, validation exits, `--json` quarantined field) |
 | `test_pipeline_run.py` | `pipeline.run_pipeline` — counting, early-skip |
 
-**3. GUI widget tests (pytest-qt, marker `gui`)** — `test_gui_widgets.py` (13 tests).
+**3. GUI widget tests (pytest-qt, marker `gui`)** — `test_gui_widgets.py` (20 tests).
 Drives the real `MainWindow`/`SettingsDialog` offscreen via the `qtbot` fixture and
 `QTest` clicks; widgets are located by `objectName`. Covers: construction, objectName
 findability, empty-list Convert disabled, add/clear list state, theme toggle, log
 toggle, settings dialog running-hours/save-logs toggles, values round-trip,
-repopulate-failed honours `preserve_folders` (B30), empty-list warning, and the
-pre-run ETA label (roadmap 39 — estimate on file-list change, reset on clear). Skips
+repopulate-failed honours `preserve_folders` (B30), empty-list warning, the
+pre-run ETA label (roadmap 39 — estimate on file-list change, reset on clear),
+and the inbox watcher pane (roadmap 40 — hidden-by-default toggle, folder-choose
+scan populating the queue with the quarantine folder excluded, partial-file skip,
+dialog-driven folder pick, Quarantine Failed moving + fingerprint record + queue
+pruning, Retry Failed re-queue + drain start, action-button gating). Skips
 nothing; never starts OCR or pandoc.
 
 **4. Integration-gated golden test** — real subprocess, opt-in:

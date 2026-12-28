@@ -108,6 +108,26 @@ CLI-only flags (`--pages`, `--force-ocr`, `--benchmark`, `--json`, `--watch`,
    Failed listing shows each failure with its reason;
    **Re-queue Failed** returns the selected (or all) failed files to the queue.
 
+**Inbox watcher pane** — press the **📥 Inbox** header button to open the
+watched-folder pane (the GUI surface of the CLI's `--inbox` mode; drain-aligned,
+no resident process):
+
+1. **Choose…** picks the inbox folder; the pane scans it and the queue mirrors
+   what the folder holds (the `quarantine/` subfolder is excluded, partial files
+   are skipped until stable, unchanged re-drops are skipped — the same policies
+   as the CLI `--inbox` mode). The status line reports ready/skipped counts.
+2. **Refresh** re-checks the folder — new arrivals are picked up; each scan is a
+   one-shot snapshot (cron-style delivery tools like `rclone sync` into the
+   folder between scans).
+3. **Convert** drains the inbox in one shot — the existing conversion path, no
+   new machinery.
+4. After a run with failures, **Quarantine Failed** moves the failed files to
+   `<inbox>/quarantine` (fingerprint recorded; a re-dropped name converts again
+   only if its content changed) and **Retry Failed** re-queues them and starts
+   the drain immediately. Selection semantics match Re-queue Failed: selected
+   files, or all when nothing is selected. In the GUI quarantine is your
+   decision; the CLI `--inbox` mode quarantines automatically after the run.
+
 Settings dialog: run-during-hours toggle + Start/Stop hours, parallel workers,
 DPI, OCR backend (surya), output folder, save logs (+Log file row),
 keep intermediary Markdown (default on), preserve folder structure (default on —

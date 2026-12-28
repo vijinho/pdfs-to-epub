@@ -10,7 +10,7 @@ import pytest
 from helpers import load_gui_module, touch_pdf
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QFileDialog, QWidget
 
 pytestmark = pytest.mark.gui
 
@@ -38,7 +38,11 @@ def test_object_names_findable(gui):
                  "addFilesButton", "addFolderButton", "removeButton", "clearButton",
                  "convertButton", "cancelButton", "toggleLogButton", "requeueButton",
                  "fileList", "overallBar", "etaLabel", "currentFileLabel", "currentBar",
-                 "failedGroup", "failedList", "logConsole", "statusBar"):
+                 "failedGroup", "failedList", "logConsole", "statusBar",
+                 # Inbox watcher pane (roadmap 40)
+                 "inboxButton", "inboxGroup", "inboxFolderLabel", "inboxFolderButton",
+                 "inboxRefreshButton", "inboxStatus", "inboxQuarantineButton",
+                 "inboxRetryButton"):
         assert win.findChild(QWidget, name) is not None, name
 
 
@@ -178,3 +182,133 @@ def test_repopulate_failed_honours_preserve_folders_setting(gui, tmp_path):
     win.failed_list.clear()
     win._repopulate_failed(out)
     assert win.failed_list.count() == 1
+
+
+# ── Inbox watcher pane (roadmap 40) — drain-aligned GUI surface ──
+
+def test_inbox_pane_hidden_by_default_and_toggles(gui):
+    """The inbox pane is hidden until the header button toggles it."""
+    module, win = gui
+    assert win.inbox_group.isVisible() is False
+    QTest.mouseClick(win.btn_inbox, Qt.LeftButton)
+    assert win.inbox_group.isVisible() is True
+    QTest.mouseClick(win.btn_inbox, Qt.LeftButton)
+    assert win.inbox_group.isVisible() is False
+
+
+def test_set_inbox_folder_populates_queue_and_status(gui, tmp_path, monkeypatch):
+    """Choosing an inbox folder scans it: the queue mirrors the inbox, the
+    quarantine folder is excluded, and the status line reports the counts."""
+    import pdfs_to_epub.inbox as inbox_mod
+    monkeypatch.setattr(inbox_mod.time, "sleep", lambda _s: None)  # instant stability polls
+    module, win = gui
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    touch_pdf(inbox / "a.pdf")
+    touch_pdf(inbox / "b.pdf")
+    touch_pdf(inbox / "quarantine" / "q.pdf")  # quarantined name — never re-scanned
+    win._set_inbox_folder(inbox)
+    assert win.inbox_folder == inbox
+    assert win.inbox_folder_label.text() == str(inbox)
+    assert win.file_list.count() == 2
+    texts = [win.file_list.item(i).text() for i in range(win.file_list.count())]
+    assert all("q.pdf" not in t for t in texts)  # quarantine folder excluded
+    assert "2 ready" in win.inbox_status_label.text()
+    assert win.btn_convert.isEnabled() is True
+
+
+def test_inbox_scan_skips_partial_files_with_note(gui, tmp_path, monkeypatch):
+    """The size-stability guard applies at scan time: a growing file is
+    skipped and counted in the status line (Refresh re-checks later)."""
+    import pdfs_to_epub.inbox as inbox_mod
+    module, win = gui
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    touch_pdf(inbox / "stable.pdf")
+    growing = touch_pdf(inbox / "growing.pdf")
+
+    def _grow(_s):
+        """Test helper: _grow — the file grows between the two stability polls."""
+        growing.write_bytes(growing.read_bytes() + b"x")
+
+    monkeypatch.setattr(inbox_mod.time, "sleep", _grow)
+    win._set_inbox_folder(inbox)
+    assert win.file_list.count() == 1  # only the stable file queued
+    assert "1 skipped" in win.inbox_status_label.text()
+
+
+def test_pick_inbox_folder_sets_folder_via_dialog(gui, tmp_path, monkeypatch):
+    """The Choose… button drives the directory dialog into the same scan path."""
+    import pdfs_to_epub.inbox as inbox_mod
+    monkeypatch.setattr(inbox_mod.time, "sleep", lambda _s: None)
+    module, win = gui
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    touch_pdf(inbox / "a.pdf")
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory",
+                        staticmethod(lambda *a, **k: str(inbox)))
+    QTest.mouseClick(win.btn_inbox_folder, Qt.LeftButton)
+    assert win.inbox_folder == inbox
+    assert win.inbox_folder_label.text() == str(inbox)
+    assert win.file_list.count() == 1
+
+
+def test_quarantine_failed_moves_files_and_records(gui, tmp_path, monkeypatch):
+    """Quarantine Failed moves each failed inbox file to <inbox>/quarantine
+    with the fingerprint record, and prunes queue + Failed listing."""
+    import pdfs_to_epub.inbox as inbox_mod
+    from pdfs_to_epub.inbox import load_record
+    monkeypatch.setattr(inbox_mod.time, "sleep", lambda _s: None)
+    module, win = gui
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    pdf = touch_pdf(inbox / "broken.pdf")
+    win._set_inbox_folder(inbox)
+    win._on_failed(str(pdf), "OCR exploded")
+    assert win.btn_inbox_quarantine.isEnabled() is True
+    QTest.mouseClick(win.btn_inbox_quarantine, Qt.LeftButton)
+    assert not pdf.exists()  # moved out of the watched folder
+    assert (inbox / "quarantine" / "broken.pdf").is_file()
+    rec = load_record(inbox / "quarantine")
+    assert rec["broken.pdf"]["reason"] == "OCR exploded"
+    assert win.failed_list.count() == 0
+    assert win.file_list.count() == 0  # pruned from the queue
+    assert win.btn_inbox_quarantine.isEnabled() is False  # no failures remain
+
+
+def test_retry_failed_requeues_and_starts_drain(gui, tmp_path, monkeypatch):
+    """Retry Failed re-queues the failed files and starts the drain immediately
+    (one-shot retry — pinned via the conversion entry point)."""
+    import pdfs_to_epub.inbox as inbox_mod
+    monkeypatch.setattr(inbox_mod.time, "sleep", lambda _s: None)
+    module, win = gui
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    pdf = touch_pdf(inbox / "broken.pdf")
+    win._set_inbox_folder(inbox)
+    win._on_failed(str(pdf), "OCR exploded")
+    started = []
+    monkeypatch.setattr(win, "_start_conversion", lambda: started.append(True))
+    assert win.btn_inbox_retry.isEnabled() is True
+    QTest.mouseClick(win.btn_inbox_retry, Qt.LeftButton)
+    assert started == [True]  # the drain starts immediately
+    assert win.failed_list.count() == 0  # re-queued
+    assert win.file_list.count() == 1  # back in the queue
+
+
+def test_inbox_actions_disabled_without_folder_or_failures(gui, tmp_path, monkeypatch):
+    """Quarantine/retry stay disabled until an inbox folder is set AND a
+    failure exists (both conditions required)."""
+    import pdfs_to_epub.inbox as inbox_mod
+    monkeypatch.setattr(inbox_mod.time, "sleep", lambda _s: None)
+    module, win = gui
+    assert win.btn_inbox_quarantine.isEnabled() is False
+    assert win.btn_inbox_retry.isEnabled() is False
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    win._set_inbox_folder(inbox)
+    assert win.btn_inbox_quarantine.isEnabled() is False  # folder set, no failures
+    pdf = touch_pdf(inbox / "a.pdf")
+    win._on_failed(str(pdf), "boom")
+    assert win.btn_inbox_quarantine.isEnabled() is True
+    assert win.btn_inbox_retry.isEnabled() is True

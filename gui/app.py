@@ -62,6 +62,11 @@ class MainWindow(QMainWindow):
         self._active_path: str | None = None  # path of the file currently converting
         self._total = 0  # total files in the current run (ETA denominator)
         self._queue_out: Path | None = None  # output dir of the current run (for re-queue status)
+        # Inbox watcher mode (roadmap 40): the watched folder and the last
+        # scan's skip notes (partial files / unchanged re-drops). Drain-aligned —
+        # one-shot scans, no resident watcher (item 38's daemon toggle is deferred).
+        self.inbox_folder: Path | None = None
+        self._inbox_notes: list[dict] = []
 
         self._build_ui()
         self._refresh_convert_button()
@@ -109,6 +114,13 @@ class MainWindow(QMainWindow):
         self.btn_yaml.setFixedWidth(88)
         self.btn_yaml.clicked.connect(self._toggle_yaml_pane)
         header.addWidget(self.btn_yaml)
+
+        # Inbox watcher pane toggle (roadmap 40) — mirrors the YAML pane pattern
+        self.btn_inbox = QPushButton("📥 Inbox")
+        self.btn_inbox.setObjectName("inboxButton")
+        self.btn_inbox.setFixedWidth(88)
+        self.btn_inbox.clicked.connect(self._toggle_inbox)
+        header.addWidget(self.btn_inbox)
         root.addLayout(header)
 
         # settings.yml editor pane (compact, collapsible)
@@ -134,6 +146,54 @@ class MainWindow(QMainWindow):
         yaml_layout.addLayout(yaml_btns)
         self.yaml_group.setVisible(False)
         root.addWidget(self.yaml_group)
+
+        # Inbox watcher pane (roadmap 40) — drain-aligned GUI surface for the
+        # item-38 watcher: folder picker, queue status, and quarantine/retry
+        # actions on failures. Hidden by default; toggled by the header button
+        # (same pattern as the YAML pane). No resident watcher — each scan is a
+        # one-shot snapshot; Convert drains whatever the scan queued.
+        self.inbox_group = QGroupBox("Inbox watcher")
+        self.inbox_group.setObjectName("inboxGroup")
+        inbox_layout = QVBoxLayout(self.inbox_group)
+        inbox_layout.setContentsMargins(8, 8, 8, 8)
+        inbox_row1 = QHBoxLayout()
+        self.inbox_folder_label = QLabel("No inbox folder selected")
+        self.inbox_folder_label.setObjectName("inboxFolderLabel")
+        self._register_theme_widget(self.inbox_folder_label,
+                                     lambda: f"color: {theme_colors(self.theme)['text']};")
+        inbox_row1.addWidget(self.inbox_folder_label, stretch=1)
+        self.btn_inbox_folder = QPushButton("Choose…")
+        self.btn_inbox_folder.setObjectName("inboxFolderButton")
+        self.btn_inbox_folder.clicked.connect(self._pick_inbox_folder)
+        inbox_row1.addWidget(self.btn_inbox_folder)
+        self.btn_inbox_refresh = QPushButton("Refresh")
+        self.btn_inbox_refresh.setObjectName("inboxRefreshButton")
+        self.btn_inbox_refresh.clicked.connect(self._scan_inbox)
+        inbox_row1.addWidget(self.btn_inbox_refresh)
+        inbox_layout.addLayout(inbox_row1)
+        # Queue status line — arrivals/ready/skipped counts from the last scan
+        self.inbox_status_label = QLabel("—")
+        self.inbox_status_label.setObjectName("inboxStatus")
+        self._register_theme_widget(self.inbox_status_label,
+                                    lambda: f"color: {theme_colors(self.theme)['muted']}; font-size: 11px;")
+        inbox_layout.addWidget(self.inbox_status_label)
+        inbox_row2 = QHBoxLayout()
+        # Failure actions — quarantine moves failed files out of the watched
+        # folder; retry re-queues them and starts the drain immediately.
+        self.btn_inbox_quarantine = QPushButton("Quarantine Failed")
+        self.btn_inbox_quarantine.setObjectName("inboxQuarantineButton")
+        self.btn_inbox_quarantine.setEnabled(False)
+        self.btn_inbox_quarantine.clicked.connect(self._quarantine_inbox_failures)
+        inbox_row2.addWidget(self.btn_inbox_quarantine)
+        self.btn_inbox_retry = QPushButton("Retry Failed")
+        self.btn_inbox_retry.setObjectName("inboxRetryButton")
+        self.btn_inbox_retry.setEnabled(False)
+        self.btn_inbox_retry.clicked.connect(self._retry_inbox_failures)
+        inbox_row2.addWidget(self.btn_inbox_retry)
+        inbox_row2.addStretch()
+        inbox_layout.addLayout(inbox_row2)
+        self.inbox_group.setVisible(False)
+        root.addWidget(self.inbox_group)
 
         # Hardware info bar
         # Show CPU/RAM/GPU summary (best-effort; empty GPU shown as "no GPU")
@@ -353,6 +413,9 @@ class MainWindow(QMainWindow):
         self.failed_list.clear()
         self._refresh_failed_ui()
         self.eta_label.setText("ETA: —")
+        # Inbox mode (roadmap 40): the emptied queue is reflected in the status line
+        if self.inbox_folder is not None:
+            self._update_inbox_status()
         self._refresh_convert_button()
 
     def _register_theme_widget(self, widget, style_fn) -> None:
@@ -485,6 +548,9 @@ class MainWindow(QMainWindow):
             "• The ETA label shows a pre-run estimate while idle (this machine's benchmark\n"
             "  history, or hardware defaults) and the rolling average during a run\n"
             "• EPUBs are saved next to the source PDF (or into an explicit output folder)\n"
+            "• Inbox watcher: 📥 Inbox opens the watched-folder pane — choose an inbox folder,\n"
+            "  Refresh re-checks arrivals, Convert drains it in one shot; failed files can be\n"
+            "  quarantined out of the inbox or retried\n"
             "• Markdown files are intermediate and hidden from the user\n"
             "• Settings: running hours, parallel workers, DPI, output folder, language,\n"
             "  OCR backend, keep-markdown, preserve-folders, benchmark-history, calibre push,\n"
@@ -527,6 +593,165 @@ class MainWindow(QMainWindow):
         except Exception as e:
             self._log(f"settings.yml NOT saved: {e}")
             QMessageBox.warning(self, "settings.yml", f"Invalid YAML — not saved:\n{e}")
+
+    # ── Inbox watcher (roadmap 40) ──
+
+    def _toggle_inbox(self) -> None:
+        """Show/hide the inbox watcher pane (header button toggle)."""
+        visible = not self.inbox_group.isVisible()
+        self.inbox_group.setVisible(visible)
+        self.btn_inbox.setText("📥 Inbox ✕" if visible else "📥 Inbox")
+
+    def _pick_inbox_folder(self) -> None:
+        """Pick the watched inbox folder via the directory dialog and scan it."""
+        folder = QFileDialog.getExistingDirectory(self, "Select inbox folder")
+        if folder:
+            self._set_inbox_folder(Path(folder))
+
+    def _set_inbox_folder(self, folder: Path) -> None:
+        """Set the watched inbox folder (validated) and scan its contents."""
+        folder = Path(folder)
+        if not folder.is_dir():
+            QMessageBox.warning(self, "Inbox", f"'{folder}' is not a directory.")
+            return
+        self.inbox_folder = folder
+        self.inbox_folder_label.setText(str(folder))
+        self._scan_inbox()
+
+    def _scan_inbox(self) -> None:
+        """One-shot inbox scan: apply the item-38 policies and repopulate the queue.
+
+        Drain-aligned (roadmap 40): no resident watcher — every scan (choose or
+        Refresh) is a fresh one-shot snapshot of what the inbox holds now;
+        Convert then drains whatever the scan queued. The queue mirrors the
+        inbox contents (replace — the watched folder is the source of truth):
+        the quarantine folder is excluded, partial files are skipped, and
+        unchanged re-drops are skipped (all via the shared apply_inbox_policy,
+        the same machinery the CLI --inbox mode runs).
+        """
+        if self.inbox_folder is None:
+            self.inbox_status_label.setText("No inbox folder selected")
+            return
+        if not self.inbox_folder.is_dir():
+            self.inbox_status_label.setText(f"Inbox folder gone: {self.inbox_folder}")
+            self._log(f"WARNING: inbox folder no longer exists: {self.inbox_folder}")
+            return
+        from pdfs_to_epub.inbox import apply_inbox_policy
+        from pdfs_to_epub.pipeline import find_pdfs
+        pdfs = find_pdfs(self.inbox_folder)
+        convert, notes = apply_inbox_policy(pdfs, self.inbox_folder)
+        # Replace the queue with the inbox snapshot (inbox is the source of truth)
+        self.pdfs = [p.resolve() for p in convert]
+        self.file_list.clear()
+        for p in self.pdfs:
+            item = QListWidgetItem(str(p))
+            item.setForeground(QColor(theme_colors(self.theme)["muted"]))
+            self.file_list.addItem(item)
+        self._inbox_notes = notes
+        for n in notes:
+            self._log(f"  [SKIP] {n['rel']} — {n['note']}")
+        self._update_inbox_status()
+        self._refresh_convert_button()
+        self._log(f"Inbox scan: {len(self.pdfs)} ready, {len(notes)} skipped.")
+
+    def _update_inbox_status(self, force: bool = False) -> None:
+        """Refresh the queue-status line and the inbox action buttons.
+
+        force propagates to the action-button refresh (run-end semantics, see
+        _refresh_inbox_actions) — callers at run-end pass force=True so the
+        buttons enable regardless of the worker thread's reported state.
+        """
+        if self.inbox_folder is None:
+            self.inbox_status_label.setText("No inbox folder selected")
+            self._refresh_inbox_actions(force=force)
+            return
+        ready = len(self.pdfs)
+        skipped = len(self._inbox_notes)
+        text = f"Queue: {ready} ready"
+        if skipped:
+            text += f" — {skipped} skipped (partial/unchanged re-drops; Refresh re-checks)"
+        self.inbox_status_label.setText(text)
+        self._refresh_inbox_actions(force=force)
+
+    def _refresh_inbox_actions(self, force: bool = False) -> None:
+        """Enable quarantine/retry only when an inbox folder is set, failures
+        exist, and no conversion is in flight.
+
+        force=True only at run-end (the finished signal is already delivered),
+        mirroring _refresh_failed_ui — the worker thread can still report
+        isRunning() while the UI handles its last signals.
+        """
+        running = False if force else (self.worker is not None and self.worker.isRunning())
+        enabled = (self.inbox_folder is not None and self.failed_list.count() > 0
+                   and not running)
+        self.btn_inbox_quarantine.setEnabled(enabled)
+        self.btn_inbox_retry.setEnabled(enabled)
+
+    def _remove_from_queue(self, path: Path) -> None:
+        """Drop a PDF from the queue list (used after quarantine moves it out)."""
+        target = Path(path).resolve()
+        self.pdfs = [p for p in self.pdfs if p.resolve() != target]
+        for i in range(self.file_list.count()):
+            item = self.file_list.item(i)
+            if Path(item.text()).resolve() == target:
+                self.file_list.takeItem(i)
+                break
+
+    def _quarantine_inbox_failures(self) -> None:
+        """Quarantine the failed inbox PDFs (selected, or all when none selected).
+
+        Moves each failed file that still lives under the watched inbox to
+        <inbox>/quarantine via the shared item-38 machinery (fingerprint
+        record + containment guard), then prunes it from the queue and the
+        Failed listing. GUI-side quarantine is a user action (the CLI --inbox
+        mode quarantines automatically after the run — docs/design.md).
+        """
+        if self.inbox_folder is None:
+            return
+        selected = self.failed_list.selectedItems()
+        if not selected:
+            # With nothing selected, quarantine everything in the Failed list
+            selected = [self.failed_list.item(i) for i in range(self.failed_list.count())]
+        if not selected:
+            return
+        from pdfs_to_epub.inbox import QUARANTINE_DIRNAME, quarantine_pdf
+        quarantined = 0
+        for item in selected:
+            key = item.data(Qt.UserRole)
+            path = Path(key)
+            reason = item.data(Qt.UserRole + 1) or "OCR failed"
+            # Only files still under the watched inbox are quarantineable
+            inside = False
+            try:
+                inside = path.resolve().is_relative_to(self.inbox_folder.resolve())
+            except OSError:
+                inside = False
+            if inside and path.is_file():
+                try:
+                    quarantine_pdf(path, self.inbox_folder, reason)
+                    quarantined += 1
+                except (ValueError, OSError) as e:
+                    self._log(f"  [WARN] quarantine failed for {path.name}: {e}")
+                    continue
+            self._remove_from_queue(path)
+            self.failed_list.takeItem(self.failed_list.row(item))
+        self._update_inbox_status()
+        self._refresh_failed_ui(force=True)
+        self._refresh_convert_button()
+        self._log(f"Quarantined {quarantined} file(s) into {self.inbox_folder / QUARANTINE_DIRNAME}.")
+
+    def _retry_inbox_failures(self) -> None:
+        """Retry the failed inbox files: re-queue them and start the drain.
+
+        Reuses the shared re-queue path (selection semantics identical:
+        selected, or all when none selected) and then converts immediately —
+        a true one-shot retry, drain-aligned (no resident watcher).
+        """
+        if self.failed_list.count() == 0:
+            return
+        self._requeue_failed()
+        if self.pdfs:
+            self._on_convert_clicked()
 
     # ── Conversion ──
 
@@ -613,6 +838,9 @@ class MainWindow(QMainWindow):
         self.btn_add_files.setEnabled(False)
         self.btn_add_folder.setEnabled(False)
         self.btn_clear.setEnabled(False)
+        # Inbox folder/refresh are disabled too — a mid-run scan would race the worker
+        self.btn_inbox_folder.setEnabled(False)
+        self.btn_inbox_refresh.setEnabled(False)
 
         # Reset timing/failed tracking and re-populate Failed from prior progress
         self._durations = []
@@ -752,9 +980,13 @@ class MainWindow(QMainWindow):
             item = self.failed_list.item(i)
             if item.data(Qt.UserRole) == key:
                 item.setText(f"{Path(key).name} — {reason}")
+                item.setData(Qt.UserRole + 1, reason)  # keep the stored reason current
                 return
         item = QListWidgetItem(f"{Path(key).name} — {reason}")
         item.setData(Qt.UserRole, key)  # hidden identity for re-queue
+        # Reason stored alongside the key so the inbox quarantine action can
+        # record it in the fingerprint record (roadmap 40).
+        item.setData(Qt.UserRole + 1, reason)
         item.setForeground(QColor("#ef5350"))
         self.failed_list.addItem(item)
         self._refresh_failed_ui()
@@ -771,6 +1003,8 @@ class MainWindow(QMainWindow):
         # Re-queue is only enabled when no conversion is in flight (force=True at run-end)
         running = False if force else (self.worker is not None and self.worker.isRunning())
         self.btn_requeue.setEnabled(n > 0 and not running)
+        # Inbox action buttons track the same failure state (roadmap 40)
+        self._refresh_inbox_actions(force=force)
 
     def _requeue_failed(self) -> None:
         """Move selected failed files back to the queue (status -> pending)."""
@@ -819,7 +1053,14 @@ class MainWindow(QMainWindow):
         self.btn_add_files.setEnabled(True)
         self.btn_add_folder.setEnabled(True)
         self.btn_clear.setEnabled(True)
+        self.btn_inbox_folder.setEnabled(True)
+        self.btn_inbox_refresh.setEnabled(True)
         self._refresh_failed_ui(force=True)
+        # Inbox mode (roadmap 40): refresh the queue-status line and the action
+        # buttons — failures from the drain become quarantine/retryable here
+        # (force=True: the worker is done; its thread may still report running).
+        if self.inbox_folder is not None:
+            self._update_inbox_status(force=True)
         self.btn_convert.setEnabled(bool(self.pdfs))
         self.btn_cancel.setEnabled(False)
         cancelled = self.worker is not None and self.worker._cancel.is_set()
