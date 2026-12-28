@@ -220,6 +220,7 @@ filesystem, real progress file. `tmp_path` everywhere.
 | `test_gui_worker.py` | GUI `ConversionWorker` — skip/done/failed loop, signals, resume |
 | `test_inbox.py` | Inbox watcher mode (roadmap 38) — size-stability guard, quarantine record + containment, re-drop policy, report shape, observation window (watchdog + polling fallback); CLI `--inbox` end-to-end (quarantine on failure, unchanged re-drop skip, validation exits, `--json` quarantined field) |
 | `test_pipeline_run.py` | `pipeline.run_pipeline` — counting, early-skip |
+| `test_run_state.py` | Extracted CLI conversion-loop orchestrator (roadmap 27) — converted/failed/dry-run/early-EPUB-rebuild/done-skip branches, window interrupt + drain, counters + progress bookkeeping; hermetic via injected callables (no monkeypatching) |
 
 **3. GUI widget tests (pytest-qt, marker `gui`)** — `test_gui_widgets.py` (20 tests).
 Drives the real `MainWindow`/`SettingsDialog` offscreen via the `qtbot` fixture and

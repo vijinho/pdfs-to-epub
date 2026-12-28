@@ -1,0 +1,343 @@
+"""RunState — the CLI conversion-loop orchestrator (roadmap 27).
+
+Purpose: the conversion loop that cli.main() carried as closures (_dispatch /
+_handle over large captured state) extracted into a testable object. The
+behaviour is unchanged — this module is the former loop body, verbatim in
+intent: the jobs-semaphore dispatch, the per-result handling (dry-run /
+skipped / epub-rebuild / failed / converted), the window wait with the live
+window count, the resume checks, and the drain that always joins and
+processes dispatched work even on Ctrl-C.
+
+The extraction is the test seam (roadmap 27's motivation): run_conversion
+takes the loop's external dependencies as injected callables — process_pdf,
+make_epub_bg, wait_for_window, is_stopped — so tests drive the loop hermetically
+with fakes (no monkeypatching). cli.main() passes the real ones.
+
+Pipeline position: below cli.py (the loop body) and above pipeline.process_pdf
+(the per-PDF OCR orchestration); the GUI has its own worker (gui/worker.py).
+
+Usage:
+    >>> from pdfs_to_epub.run_state import RunConfig, RunState  # noqa: F401
+    >>> RunConfig(source=Path("."), output=Path("."), parallel=1, dpi=96, cores=1,
+    ...          explicit_output=False, backend=None, backend_name="surya", lang="en",
+    ...          preserve_folders=True, strict_epub=False, dry_run=True, verbose=False,
+    ...          page_range=None, force_ocr=False, jobs=1, window_end_hour=24,
+    ...          settings_start=None, emit=lambda *a, **k: None).output
+    PosixPath('.')
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .epub_jobs import EpubJobTracker
+from .paths import md_exists_nonempty, md_path_for
+from .pipeline import cover_for
+from .progress import load_progress, resolve_resume, save_progress, set_status
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class RunConfig:
+    """Immutable run configuration the loop reads — built by cli.main() from
+    the resolved context (resolve_context / _window_bounds) and the parsed args.
+    """
+
+    source: Path               # source root (PDFs are relative to it)
+    output: Path               # output root (markdown + progress live here)
+    parallel: int              # OCR inference workers (SURYA_INFERENCE_PARALLEL)
+    dpi: int                   # render resolution for OCR input images
+    cores: int                 # CPU cores (thread pinning)
+    explicit_output: bool      # True when the output dir was given explicitly
+    backend: Any               # OCR backend instance (pipeline contract)
+    backend_name: str          # backend name for the human output
+    lang: str                  # EPUB front-matter language tag
+    preserve_folders: bool     # mirror source subfolders under the output root
+    strict_epub: bool          # epubcheck-strict EPUB builds
+    dry_run: bool              # print the plan, touch nothing
+    verbose: bool              # extra debug output
+    page_range: list[int] | None  # 1-indexed inclusive page range (None = all)
+    force_ocr: bool            # skip the born-digital text-layer fast path
+    jobs: int | None           # cross-PDF thread-pool bound (None/0 = serial)
+    window_end_hour: int       # processing window end (exclusive)
+    settings_start: int | None # settings-defined window start (None = midnight)
+    emit: Callable[..., None]  # output sink (cli._emit; tests collect lines)
+
+
+class RunState:
+    """Mutable per-run state + the dispatch/handle steps of the loop.
+
+    Counters and collectors are plain attributes — cli.main() reads them after
+    run_conversion returns (the downstream EPUB wait / summary stages are
+    unchanged). The worker bookkeeping (_results/_threads/_handle_jobs/_sem)
+    mirrors the former closure state exactly.
+    """
+
+    def __init__(self, config: RunConfig) -> None:
+        """Initialise counters, collectors, and worker bookkeeping (zeroed)."""
+        self.cfg = config
+        # Counters (the former nonlocal count/skipped/window_count/total_converted)
+        self.count = 0
+        self.skipped = 0
+        self.window_count = 0
+        self.total_converted = 0
+        # Collectors consumed by the downstream summary/EPUB/Calibre stages
+        self.per_pdf: list[dict] = []
+        self.failures: list[dict] = []
+        self.generated_markdowns: list[Path] = []
+        self.tracked_epubs: dict[str, Path] = {}
+        self.rel_to_pdf: dict[str, Path] = {}
+        self.epub_tracker = EpubJobTracker()
+        # Worker bookkeeping (the former closure state)
+        self._results: dict[str, dict] = {}
+        self._threads: list[threading.Thread] = []
+        self._handle_jobs: list[tuple] = []  # (pdf, key) in dispatch order
+        self._sem = threading.Semaphore(max(1, config.jobs) if config.jobs else 1)
+
+    def dispatch(self, pdf: Path, key: str, process_pdf: Callable[..., dict]) -> None:
+        """Spawn one OCR worker bounded by the jobs semaphore.
+
+        Exact behaviour of the former _dispatch closure: the per-file wall time
+        (item 20) is measured around the whole per-PDF orchestration so failed
+        runs are timed too; a worker exception is recorded as a failed result
+        so the drain always has something to process; the semaphore release
+        runs even if an except handler raised.
+        """
+        cfg = self.cfg
+
+        def _work():
+            """Worker body: run process_pdf, record the result + wall time."""
+            t0 = time.time()
+            try:
+                self._results[key] = process_pdf(
+                    pdf, cfg.source, cfg.output,
+                    cfg.parallel, cfg.dpi, cfg.cores,
+                    cfg.explicit_output, cfg.dry_run, cfg.verbose,
+                    backend=cfg.backend, lang=cfg.lang, page_range=cfg.page_range,
+                    preserve_folders=cfg.preserve_folders,
+                    force_ocr=cfg.force_ocr,
+                )
+            except Exception as e:
+                self._results[key] = {"status": "failed",
+                                     "rel_path": str(pdf.relative_to(cfg.source)),
+                                     "stem": pdf.stem, "md_file": "", "epub_file": "",
+                                     "already_converted": False, "error": str(e)}
+            finally:
+                # Record the per-file duration when a result exists (the try
+                # and except branches both assign one; the guard keeps the
+                # semaphore release running even if an except handler raised).
+                res = self._results.get(key)
+                if res is not None:
+                    res["seconds"] = round(time.time() - t0, 2)
+                self._sem.release()
+
+        self._sem.acquire()  # block here until a worker slot is free
+        t = threading.Thread(target=_work, daemon=True, name=f"ocr-{pdf.stem}")
+        t.start()
+        self._threads.append(t)
+
+    def handle(self, pdf: Path, key: str, make_epub_bg: Callable[..., Any]) -> None:
+        """Process one dispatched result — exact behaviour of the former
+        _handle closure: the dry-run / skipped / epub-rebuild / failed /
+        converted branches, with the same counters, progress writes, output
+        lines, and EPUB tracking.
+        """
+        cfg = self.cfg
+        result = self._results.get(key)
+        if result is None:
+            # The worker thread died before storing a result (crash-resume edge).
+            result = {"status": "failed", "rel_path": str(pdf.relative_to(cfg.source)),
+                      "stem": pdf.stem, "md_file": "", "epub_file": "",
+                      "already_converted": False, "error": "OCR worker died"}
+        status = result["status"]
+        rel_path = result["rel_path"]
+        md_file = result["md_file"]
+        epub_file = result["epub_file"]
+
+        cfg.emit()
+        cfg.emit("━" * 64)
+
+        if status == "dry-run":
+            if result["already_converted"]:
+                # Dry run over an already-converted PDF — count as skipped.
+                self.skipped += 1
+                self.per_pdf.append({"pdf": rel_path, "status": "skipped"})
+                cfg.emit(f"  [DRY-RUN] would skip (already converted) and generate EPUB: {Path(epub_file).name}")
+            else:
+                self.count += 1
+                self.per_pdf.append({"pdf": rel_path, "status": "pending"})
+                cfg.emit(f"  [DRY-RUN] would run {cfg.backend_name} OCR on: {rel_path}")
+                cfg.emit(f"  [DRY-RUN] would inject PDF metadata into {Path(md_file).name}")
+                cfg.emit(f"  [DRY-RUN] would generate EPUB: {Path(epub_file).name}")
+            return
+
+        if status == "skipped":
+            epub_file_path = Path(epub_file)
+            md_ok_skip = md_exists_nonempty(md_path_for(cfg.output, cfg.source, pdf, cfg.preserve_folders))
+            epub_ok_skip = epub_file_path.exists() and epub_file_path.stat().st_size > 0 and md_ok_skip
+            if epub_ok_skip:
+                # Fully done — count as skipped and record EPUB for the Calibre pass.
+                self.skipped += 1
+                set_status(cfg.output, key, "done")
+                self.per_pdf.append({"pdf": rel_path, "status": "skipped"})
+                cfg.emit(f"  [SKIPPED] {rel_path}")
+                self.tracked_epubs[rel_path] = epub_file_path
+                return
+            # Markdown exists but EPUB is missing — rebuild EPUB only.
+            self.count += 1
+            self.window_count += 1
+            self.total_converted += 1
+            if not cfg.dry_run:
+                set_status(cfg.output, key, "done")
+            self.per_pdf.append({"pdf": rel_path, "status": "epub-rebuilt"})
+            cfg.emit(f"  [EPUB-REBUILD] {rel_path} (OCR skipped — md exists)")
+            if not cfg.dry_run:
+                _proc = make_epub_bg(Path(md_file), epub_file_path, cfg.strict_epub,
+                                     cover=cover_for(pdf, Path(md_file).parent))
+                if _proc is not None:
+                    self.epub_tracker.add(_proc, rel_path)
+                self.tracked_epubs[rel_path] = epub_file_path
+            return
+
+        if status == "failed":
+            # OCR failed — record failure and move on; no EPUB is produced.
+            set_status(cfg.output, key, "failed")
+            entry = {"pdf": rel_path, "status": "failed"}
+            # Attach the measured wall time when the worker recorded one
+            # (item 20) — missing when the worker thread died before timing.
+            secs = self._results.get(key, {}).get("seconds")
+            if secs is not None:
+                entry["seconds"] = secs
+            self.per_pdf.append(entry)
+            self.failures.append({"pdf": rel_path, "error": result.get("error", "OCR failed")})
+            line = f"  [WARN]    {rel_path} — OCR failed"
+            if secs is not None:
+                line += f" ({secs:.1f}s)"
+            cfg.emit(line)
+            return
+
+        # status == "converted"
+        self.count += 1
+        self.window_count += 1
+        self.total_converted += 1
+        set_status(cfg.output, key, "done")
+        entry = {"pdf": rel_path, "status": "converted"}
+        # Per-file duration (item 20) — feeds --json, the human summary,
+        # and the --benchmark history row.
+        secs = self._results.get(key, {}).get("seconds")
+        if secs is not None:
+            entry["seconds"] = secs
+        self.per_pdf.append(entry)
+        line = f"  [CONVERT] {rel_path}"
+        if secs is not None:
+            line += f" ({secs:.1f}s)"
+        cfg.emit(line)
+        _proc = make_epub_bg(Path(md_file), Path(epub_file), cfg.strict_epub,
+                             cover=cover_for(pdf, Path(md_file).parent))
+        if _proc is not None:
+            self.epub_tracker.add(_proc, rel_path)
+        self.tracked_epubs[rel_path] = Path(epub_file)
+        self.generated_markdowns.append(Path(md_file))
+
+
+def run_conversion(state: RunState, pdfs: list[Path], progress: dict, epub_done: dict,
+                   *, is_stopped: Callable[[], bool],
+                   process_pdf: Callable[..., dict],
+                   make_epub_bg: Callable[..., Any],
+                   wait_for_window: Callable[..., None]) -> None:
+    """Run the main loop + drain — exact behaviour of the cli.main() loop body.
+
+    The loop waits on the processing window before each PDF (live window count
+    = window_count + undispatched jobs), honours the stop request (Ctrl-C),
+    applies the resume checks (done-skip / early EPUB rebuild), dispatches the
+    rest, then drains: always joins the in-flight workers and processes every
+    dispatched result (crash-resume must be exact), flushing progress in a
+    finally so an exception still leaves a consistent .progress.json behind.
+
+    The injectables are the extraction's test seam: is_stopped probes the CLI's
+    Ctrl-C flag; process_pdf / make_epub_bg / wait_for_window are the real
+    callables in production (cli.main() passes them), fakes in tests.
+    """
+    cfg = state.cfg
+    total = len(pdfs)
+
+    for pdf in pdfs:
+        state.rel_to_pdf[str(pdf.relative_to(cfg.source))] = pdf
+        # Live window count: window_count only advances in the rebuild branch
+        # (synchronously) and in the drain phase, so add the already-dispatched
+        # jobs that haven't reached the drain yet.
+        live_window = state.window_count + len(state._handle_jobs)
+        wait_for_window(cfg.window_end_hour, cfg.dry_run, live_window, total,
+                        state.skipped, cfg.settings_start)
+        if is_stopped():
+            # User hit Ctrl-C during the window wait — exit the loop.
+            cfg.emit("\nInterrupted — exiting.")
+            break
+
+        # Resume: skip PDFs marked done; retry pending/failed;
+        # fall back to the Markdown-existence check for untracked PDFs
+        key = str(pdf)
+        status = progress.get(key)
+        resume = resolve_resume(cfg.output, cfg.source, pdf, cfg.explicit_output,
+                                status, epub_done.get(key), cfg.preserve_folders)
+        epub_file_early = resume["epub_file"]
+        if resume["done_skip"]:
+            # Fully done already — skip this PDF.
+            state.skipped += 1
+            state.per_pdf.append({"pdf": str(pdf.relative_to(cfg.source)), "status": "skipped"})
+            cfg.emit()
+            cfg.emit("━" * 64)
+            cfg.emit(f"  [SKIPPED] {pdf.relative_to(cfg.source)} (already done)")
+            continue
+        epub_rebuild_needed = resume["rebuild"]
+        # Skip the rebuild branch entirely in dry-run mode — process_pdf handles
+        # the dry-run accounting itself; counting here would double-count.
+        if epub_rebuild_needed and not cfg.dry_run:
+            # Markdown exists but the EPUB is missing/stale — keep OCR skipped,
+            # re-run the EPUB stage only.
+            rel_early = str(pdf.relative_to(cfg.source))
+            state.count += 1
+            state.window_count += 1
+            state.total_converted += 1
+            if not cfg.dry_run:
+                set_status(cfg.output, key, "done")
+            state.per_pdf.append({"pdf": rel_early, "status": "epub-rebuilt"})
+            cfg.emit()
+            cfg.emit("━" * 64)
+            cfg.emit(f"  [EPUB-REBUILD] {rel_early} (OCR skipped — md exists)")
+            if not cfg.dry_run:
+                _md = md_path_for(cfg.output, cfg.source, pdf, cfg.preserve_folders)
+                _proc = make_epub_bg(_md, epub_file_early, cfg.strict_epub,
+                                     cover=cover_for(pdf, _md.parent))
+                if _proc is not None:
+                    state.epub_tracker.add(_proc, rel_early)
+                state.tracked_epubs[rel_early] = epub_file_early
+            continue
+        # Done-marked but the deliverable is gone (stale progress file) — fall
+        # through and re-run; process_pdf re-checks Markdown existence too.
+
+        if not cfg.dry_run:
+            set_status(cfg.output, key, "pending")
+        state.dispatch(pdf, key, process_pdf)
+        state._handle_jobs.append((pdf, key))
+
+    # ── Drain: always join in-flight workers and process results, even on Ctrl-C
+    #    (crash-resume must be exact). Flush progress in finally so an exception
+    #    still leaves a consistent .progress.json behind.
+    try:
+        for t in state._threads:
+            t.join()
+        for pdf, key in state._handle_jobs:
+            state.handle(pdf, key, make_epub_bg)
+    finally:
+        try:
+            save_progress(cfg.output, load_progress(cfg.output))
+        except Exception:
+            logger.debug("progress flush failed", exc_info=True)

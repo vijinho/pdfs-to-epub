@@ -387,6 +387,19 @@ modules (CLI and GUI both delegate — orchestration-only extraction, D3):
 (QThread signals, pause/resume, progress file, failed listing) and calls the
 same shared helpers.
 
+The CLI conversion loop itself lives in `pdfs_to_epub/run_state.py` (roadmap
+27): `RunConfig` (immutable run configuration) + `RunState` (mutable counters,
+collectors, and the `dispatch`/`handle` steps) + `run_conversion()` (the main
+loop and drain). The extraction is behaviour-preserving — the same jobs
+semaphore, window wait with the live window count, resume checks, and
+always-drain-on-interrupt — and it is the loop's test seam: `run_conversion`
+takes its external dependencies (`process_pdf`, `make_epub_bg`,
+`wait_for_window`, `is_stopped`) as injected callables, so tests drive the
+loop hermetically with fakes (no monkeypatching); `cli.main()` passes the real
+ones and reads the results back off the state object. Pinned by
+`tests/test_run_state.py` (orchestrator) plus the unchanged
+`tests/test_cli_integration.py` (end-to-end through `main()`).
+
 Everything else — PDF discovery, skip logic, OCR, metadata injection, EPUB path
 computation, hardware auto-detection, summary — lives in `pdfs_to_epub/pipeline.py`
 (shared with the GUI). `pdfs-to-epub.sh` is a thin Bash shim: conda activation + console script call (or `python3 -m pdfs_to_epub.cli` as fallback); `--gui` delegates to `launch-gui.sh` (unified entry point — see the CLI/GUI layout above).
