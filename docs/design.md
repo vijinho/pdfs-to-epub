@@ -540,7 +540,7 @@ App starts → MainWindow (gui/app.py):
   hardware info bar (QApplication.setFont; explicit-font widgets swap family only — title 20pt bold, drop label 13pt bold, Convert 12pt bold)
   drop zone (drag & drop, folders scanned recursively)
   file list (extended selection; color-coded: muted=queued, amber=active, green=done, red=failed)
-  controls (Add PDFs, Add Folder, Remove, Clear, Convert/Pause/Resume, Cancel, Re-queue Failed, Show Log)
+  controls (Add PDFs, Add Folder, Remove, Clear, Dry run, Convert/Pause/Resume, Cancel, Re-queue Failed, Show Log)
   inbox watcher pane (hidden by default; 📥 Inbox header toggle — roadmap 40:
     folder picker + Refresh + queue status + Quarantine/Retry Failed actions)
   overall progress bar + ETA (rolling avg of last 5 durations × remaining; "ETA: —" with no timing yet)
@@ -571,6 +571,18 @@ the CLI `--inbox` mode quarantines automatically after the run (deliberate diver
 the GUI surfaces the decision, the CLI automates it). No resident watcher: each scan
 is a one-shot snapshot; the daemon on/off toggle stays deferred with item 38(a).
 
+**Dry-run mode (roadmap 42):** a transient "Dry run" checkbox next to Convert
+(NOT a settings.yml key — a per-run action like rsync `-n`; a persisted toggle
+invites the "why did nothing convert?" footgun) passes `dry_run=True` to
+ConversionWorker, which mirrors its own three resume branches as plan lines
+(already-done → `would skip`; md-present-EPUB-missing → `would rebuild EPUB
+only`; otherwise the OCR → metadata → EPUB plan) and converts nothing: no
+progress-status writes from the run (the stale-failure prune at resume start
+matches CLI parity), no EPUB jobs, no benchmark row (CLI `--dry-run` parity),
+no completion hook (no build completes). The summary labels "would convert /
+would skip". The plan mirrors the GUI's resume semantics, not the CLI's
+run_state wording — the two front ends differ on already-converted files.
+
 **Entry sequence:**
 
 ```
@@ -580,7 +592,7 @@ build MainWindow with the configured theme (dark default) and configured fonts
 the app idles in the main event loop; conversion starts when "Convert" is pressed
   validate that PDFs were added
   resolve the output folder (or use the default from the first PDF's folder)
-  start the conversion worker (PDF list, settings)
+  start the conversion worker (PDF list, settings, dry-run flag)
   wait for the worker to finish (user can pause/resume between files via the Convert button)
   summary → intermediate Markdown deleted (unless `keep_markdown` is true in settings, default true)
 ```

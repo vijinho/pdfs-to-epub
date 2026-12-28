@@ -19,6 +19,23 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
+## Unreleased
+
+### Added
+- GUI dry-run surface (roadmap 42): a transient "Dry run" checkbox next to
+  Convert runs the queued files as a plan-only pass — the log shows what
+  would happen per file, mirroring the GUI's own three resume branches
+  (already-done → `would skip`; md-present-EPUB-missing → `would rebuild
+  EPUB only`; otherwise the OCR → metadata → EPUB plan). Nothing is
+  converted: no progress-status writes from the run (the resume-start
+  prune matches CLI parity), no EPUB jobs, no benchmark row (CLI `--dry-run`
+  parity), no completion hook. Transient state — not a settings.yml key (a
+  per-run action like rsync `-n`). `_on_finished` labels "would convert /
+  would skip". 5 new tests (4 worker dry-run tests + a widget test; the
+  docs-sync help-terms pin extended). Docs synced: user-guide §Desktop GUI,
+  design.md §GUI-specific design (architecture line + dry-run paragraph +
+  entry sequence), README GUI walkthrough, GUI help text.
+
 ## v3.7.0 — tagged v3.7.0 (main) (2026-12-28)
 
 ### Added

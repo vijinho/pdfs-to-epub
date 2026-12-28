@@ -19,12 +19,13 @@ def app():
     return qapp()
 
 
-def _worker_env(monkeypatch, tmp_path, settings_extra=None, fake_epubs=True):
+def _worker_env(monkeypatch, tmp_path, settings_extra=None, fake_epubs=True, dry_run=False):
     """Shared worker scaffolding: one placeholder PDF, fake OCR, worker + log sink.
 
     fake_epubs=True neutralizes pandoc spawning (no_gui_epubs); False leaves
     _make_epub/_wait_for_epub_jobs real so tests can patch launch_epub_job
-    instead (the retry tests script the EPUB exit codes that way). Returns
+    instead (the retry tests script the EPUB exit codes that way).
+    dry_run=True builds a plan-only worker (item 42). Returns
     (worker, logs, calls, out_dir, pdf).
     """
     app()
@@ -50,7 +51,7 @@ def _worker_env(monkeypatch, tmp_path, settings_extra=None, fake_epubs=True):
     if fake_epubs:
         no_gui_epubs(gui, monkeypatch)
 
-    worker = gui.ConversionWorker([pdf], out_dir, settings)
+    worker = gui.ConversionWorker([pdf], out_dir, settings, dry_run=dry_run)
     logs = []
     worker.log.connect(logs.append)
     return worker, logs, calls, out_dir, pdf
@@ -400,3 +401,83 @@ def test_worker_cancelled_run_appends_no_benchmark_row(monkeypatch, tmp_path):
 
     assert finished == [(0, 0, 0)]
     assert not hist.exists()
+
+
+def test_worker_dry_run_plans_without_converting(monkeypatch, tmp_path):
+    """Item 42: a dry run emits the plan lines and converts nothing.
+
+    No run_single_pdf call, no .progress.json write, no EPUB jobs; the
+    summary labels the plan counts. A lone untracked PDF plans the full
+    OCR/metadata/EPUB sequence (the GUI's resume semantics).
+    """
+    app()
+    worker, logs, calls, out_dir, pdf = _worker_env(monkeypatch, tmp_path, dry_run=True)
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+
+    worker.run()
+
+    joined = "\n".join(logs)
+    assert "  [DRY-RUN] would run surya OCR on: book.pdf" in joined
+    assert "  [DRY-RUN] would inject PDF metadata into book.md" in joined
+    assert "  [DRY-RUN] would generate EPUB: book.epub" in joined
+    assert "Dry run — nothing was converted. Would convert: 1, would skip: 0." in joined
+    assert finished == [(1, 0, 0)]
+    assert calls == []                                # OCR never ran
+    assert not (out_dir / ".progress.json").exists()  # nothing written
+
+
+def test_worker_dry_run_already_done_skips(monkeypatch, tmp_path):
+    """Item 42: a fully-done file plans a skip, not a rebuild.
+
+    The plan mirrors the GUI's own resume branch (both deliverables present
+    + a done mark → skip entirely), not the CLI's already-converted wording.
+    """
+    app()
+    worker, logs, calls, out_dir, pdf = _worker_env(monkeypatch, tmp_path, dry_run=True)
+    md_file = worker._md_path_for(pdf)
+    epub_file = worker._epub_path_for(pdf)
+    md_file.parent.mkdir(parents=True, exist_ok=True)
+    md_file.write_text("# done\n")
+    epub_file.parent.mkdir(parents=True, exist_ok=True)
+    epub_file.write_bytes(b"PK\x03\x04stub")
+    from pdfs_to_epub.progress import set_epub_done, set_status
+    key = str(Path(pdf).resolve())  # the worker keys on the resolved path
+    set_status(out_dir, key, "done")
+    set_epub_done(out_dir, key, True)
+
+    worker.run()
+
+    joined = "\n".join(logs)
+    assert "  [DRY-RUN] would skip (already done): book.pdf" in joined
+    assert "Would convert: 0, would skip: 1" in joined
+    assert calls == []
+
+
+def test_worker_dry_run_epub_rebuild_plan(monkeypatch, tmp_path):
+    """Item 42: md-present + EPUB-missing plans an EPUB-only rebuild (no OCR)."""
+    app()
+    worker, logs, calls, out_dir, pdf = _worker_env(monkeypatch, tmp_path, dry_run=True)
+    md_file = worker._md_path_for(pdf)
+    md_file.parent.mkdir(parents=True, exist_ok=True)
+    md_file.write_text("# done\n")
+
+    worker.run()
+
+    joined = "\n".join(logs)
+    assert "  [DRY-RUN] would rebuild EPUB only: book.pdf (OCR skipped — md exists)" in joined
+    assert "Would convert: 1, would skip: 0" in joined
+    assert calls == []
+
+
+def test_worker_dry_run_skips_benchmark_row(monkeypatch, tmp_path):
+    """Item 42: a dry run appends no benchmark history row (CLI parity: --dry-run skips it)."""
+    app()
+    worker, logs, calls, out_dir, pdf = _worker_env(
+        monkeypatch, tmp_path, settings_extra={"benchmark": True}, dry_run=True)
+    rows = []
+    monkeypatch.setattr(worker, "_append_benchmark_row", lambda *a, **k: rows.append(a))
+
+    worker.run()
+
+    assert rows == []

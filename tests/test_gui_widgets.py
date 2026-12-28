@@ -134,6 +134,17 @@ def test_settings_dialog_on_complete_roundtrip(gui, qtbot):
     assert dlg.values()["on_complete"] == "/tmp/hook.sh"
 
 
+def test_dry_run_checkbox_defaults_unchecked(gui, qtbot):
+    """Item 42: the Dry run checkbox sits next to Convert and starts unchecked.
+
+    Transient per-run state — it is not a settings.yml key (the decision
+    record in docs/roadmap.md item 42 explains why).
+    """
+    module, win = gui
+    assert win.chk_dry_run.text() == "Dry run"
+    assert win.chk_dry_run.isChecked() is False
+
+
 def test_settings_dialog_values_roundtrip(gui, qtbot):
     module, win = gui
     dlg = module.SettingsDialog(win.settings, win)

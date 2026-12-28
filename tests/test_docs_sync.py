@@ -74,7 +74,7 @@ def test_gui_help_lists_settings_surface():
     terms = ("running hours", "parallel workers", "DPI", "output folder",
              "language", "OCR backend", "keep-markdown", "preserve-folders",
              "benchmark-history", "calibre", "on-complete", "strict-epub",
-             "fonts", "theme", "logs")
+             "Dry run", "fonts", "theme", "logs")
     missing = [t for t in terms if t not in seg]
     assert not missing, f"GUI help is missing settings terms: {missing}"
 

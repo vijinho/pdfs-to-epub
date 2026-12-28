@@ -32,11 +32,13 @@ class ConversionWorker(QThread):
     finished = Signal(int, int, int)     # converted, skipped, failed
     epub_outcome = Signal(str, bool)     # absolute path, success
 
-    def __init__(self, pdfs: list[Path], output_dir: Path, settings: dict, parent: QWidget | None = None) -> None:
+    def __init__(self, pdfs: list[Path], output_dir: Path, settings: dict, parent: QWidget | None = None,
+                 dry_run: bool = False) -> None:
         super().__init__(parent)
         self.pdfs = pdfs               # resolved PDF list to process
         self.output_dir = output_dir   # resolved output root for md/epub placement
         self.settings = settings       # snapshot of user settings used for the run
+        self.dry_run = dry_run         # item 42: plan-only pass — emit the plan lines, convert nothing
         self._cancel = threading.Event()  # set by cancel(); checked between files and in _wait_for_epub_jobs
         self._pause = threading.Event()   # set by pause(); polled between files (wait 0.1s)
         self._epub_jobs = EpubJobTracker()  # tracks background pandoc subprocesses so they can be waited/killed
@@ -195,6 +197,29 @@ class ConversionWorker(QThread):
                 epub_ok = epub_exists_nonempty(epub_file_early)
 
                 epub_done_val = epub_done.get(key)
+
+                if self.dry_run:
+                    # Dry-run plan (item 42): mirror this loop's own three resume
+                    # branches — print what WOULD happen, convert nothing. No
+                    # progress-status writes, no EPUB jobs, no hook (the shared
+                    # tail below is inert: pending_done stays empty). The GUI's
+                    # resume semantics differ subtly from the CLI's (a fully-done
+                    # file skips entirely here), so the plan mirrors the GUI's
+                    # branches, not the CLI's run_state wording.
+                    if md_exists and epub_ok and epub_done_val is not False:
+                        skipped += 1
+                        self.log.emit(f"  [DRY-RUN] would skip (already done): {pdf.name}")
+                    elif md_exists and (not epub_ok or epub_done_val is False) and status in ("done", None):
+                        converted += 1
+                        self.log.emit(f"  [DRY-RUN] would rebuild EPUB only: {pdf.name} (OCR skipped — md exists)")
+                    else:
+                        converted += 1
+                        self.log.emit(f"  [DRY-RUN] would run {backend_name} OCR on: {pdf.name}")
+                        self.log.emit(f"  [DRY-RUN] would inject PDF metadata into {md_file.name}")
+                        self.log.emit(f"  [DRY-RUN] would generate EPUB: {epub_file_early.name}")
+                    self.overall_progress.emit(idx, total)
+                    continue
+
                 if md_exists and epub_ok and epub_done_val is not False:
                     # Both deliverables present — skip entirely
                     skipped += 1
@@ -286,6 +311,13 @@ class ConversionWorker(QThread):
 
                 self.overall_progress.emit(idx, total)
 
+            if self.dry_run:
+                # Dry-run summary (item 42): nothing was converted — label the
+                # plan counts for the user; the shared tail below stays inert
+                # (no EPUB jobs were launched, no hook fires without a build).
+                self.log.emit(f"Dry run — nothing was converted. "
+                              f"Would convert: {converted}, would skip: {skipped}.")
+
             # All PDFs processed — wait for background EPUB builds
             outcomes = self._wait_for_epub_jobs()
             rc_map = dict(outcomes)
@@ -355,8 +387,9 @@ class ConversionWorker(QThread):
                 failed += len(bad_keys)
             # Item 26: opt-in benchmark history row (settings `benchmark`) —
             # mirrors the CLI's --benchmark collection. Skipped on cancel
-            # (an interrupt — the CLI never reaches its row write either).
-            if self.settings.get("benchmark") and not self._cancel.is_set():
+            # (an interrupt — the CLI never reaches its row write either) and
+            # on dry runs (item 42 — CLI parity: --dry-run skips the row).
+            if self.settings.get("benchmark") and not self._cancel.is_set() and not self.dry_run:
                 self._append_benchmark_row(pdfs, backend_name, durations, failures,
                                            total, converted, skipped, failed, t_start)
             self.finished.emit(converted, skipped, failed)

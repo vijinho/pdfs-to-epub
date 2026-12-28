@@ -230,7 +230,7 @@ the GUI launches — the GUI ignores argv, so settings.yml is the only channel;
 CLI-only flags warn once and are ignored ([docs/user-guide.md](docs/user-guide.md)
 §Desktop GUI).
 
-Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…), press Convert, and watch progress bars and a log console (hidden by default — click "Show Log"). EPUBs are saved next to the source PDFs (explicit output folder: inside it).
+Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…), press Convert, and watch progress bars and a log console (hidden by default — click "Show Log"). The **Dry run** checkbox next to Convert previews a run without converting anything (plan-only pass). EPUBs are saved next to the source PDFs (explicit output folder: inside it).
 
 Settings (persisted to `settings.yml`): run-during-hours toggle + Start/Stop hours (unchecked by default), parallel workers, DPI, OCR backend, output folder, save logs (+Log file row), keep intermediary markdown (default on), on-complete script (item 41 hook), sans/mono font with preview, dark/light theme toggle.
 

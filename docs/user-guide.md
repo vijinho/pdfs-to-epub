@@ -464,6 +464,14 @@ CLI-only flags (`--jobs`, `--pages`, `--force-ocr`, `--consensus`, `--layout`,
    Failed listing shows each failure with its reason;
    **Re-queue Failed** returns the selected (or all) failed files to the queue.
 
+**Dry run checkbox** (next to Convert) — tick it before pressing Convert to
+run a plan-only pass: the log shows what would happen per file (`[DRY-RUN]
+would run … OCR` / `would inject PDF metadata` / `would generate EPUB`, or
+`would skip` / `would rebuild EPUB only` for already-converted files) and
+nothing is converted — no Markdown, no EPUBs, no progress writes, no
+benchmark row. Transient state: the box starts unticked on every launch (it
+is not a settings.yml key). The CLI equivalent is `--dry-run`.
+
 **Inbox watcher pane** — press the **📥 Inbox** header button to open the
 watched-folder pane (the GUI surface of the CLI's `--inbox` mode; drain-aligned,
 no resident process):

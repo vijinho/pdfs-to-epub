@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QDialog,
     QFileDialog,
     QGroupBox,
@@ -244,6 +245,13 @@ class MainWindow(QMainWindow):
         self.btn_clear.clicked.connect(self._clear_list)
         btn_row.addWidget(self.btn_clear)
         btn_row.addStretch()
+        # Dry-run checkbox (item 42) — transient per-run state, NOT persisted in
+        # settings.yml (a per-run action like rsync -n; a persisted toggle invites
+        # the "why did nothing convert?" footgun). Checked → Convert runs a
+        # plan-only pass. Read once at worker construction.
+        self.chk_dry_run = QCheckBox("Dry run")
+        self.chk_dry_run.setToolTip("Plan-only pass — show what would happen per file without converting anything")
+        btn_row.addWidget(self.chk_dry_run)
         # Convert button — styled green; toggles pause/resume while running
         self.btn_convert = QPushButton("▶ Convert")
         self.btn_convert.setObjectName("convertButton")
@@ -545,6 +553,8 @@ class MainWindow(QMainWindow):
             "PDFs → EPUB Converter\n\n"
             "• Add PDFs or folders (drag & drop, or buttons)\n"
             "• Press Convert to OCR each PDF and build an EPUB\n"
+            "• Dry run checkbox: plan-only pass — the log shows what would happen\n"
+            "  per file without converting anything (nothing is written)\n"
             "• The ETA label shows a pre-run estimate while idle (this machine's benchmark\n"
             "  history, or hardware defaults) and the rolling average during a run\n"
             "• EPUBs are saved next to the source PDF (or into an explicit output folder)\n"
@@ -857,7 +867,8 @@ class MainWindow(QMainWindow):
         # Create the worker and wire up its signals before start()
         self._generated_markdowns: list[Path] = []
         self._log_file_path = self._compute_log_file_path()
-        self.worker = ConversionWorker(self.pdfs, out, self.settings, self)
+        self.worker = ConversionWorker(self.pdfs, out, self.settings, self,
+                                       dry_run=self.chk_dry_run.isChecked())
         self.worker.log.connect(self._log)
         self.worker.file_started.connect(self._on_file_started)
         self.worker.file_done.connect(self._on_file_done)
@@ -1064,10 +1075,17 @@ class MainWindow(QMainWindow):
         self.btn_convert.setEnabled(bool(self.pdfs))
         self.btn_cancel.setEnabled(False)
         cancelled = self.worker is not None and self.worker._cancel.is_set()
+        dry = self.worker is not None and getattr(self.worker, "dry_run", False)
         if cancelled:
             self.current_label.setText("Cancelled")
             self.status.showMessage(f"Cancelled — {converted} converted, {skipped} skipped, {failed} failed")
             self._log(f"Cancelled: {converted} converted, {skipped} skipped, {failed} failed")
+        elif dry:
+            # Dry run (item 42): nothing was converted — label the plan counts.
+            self.current_label.setText("Dry run")
+            self.eta_label.setText("ETA: —")
+            self.status.showMessage(f"Dry run — would convert {converted}, would skip {skipped}")
+            self._log(f"Dry run finished — would convert {converted}, would skip {skipped}")
         else:
             self.current_label.setText("Done")
             self.eta_label.setText("ETA: —")
