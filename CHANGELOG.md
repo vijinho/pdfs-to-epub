@@ -19,6 +19,17 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
+## Unreleased
+
+### Docs
+- End-user help hub: new docs/troubleshooting.md — symptom-driven troubleshooting
+  (installation, conversion & OCR, runs/resume, EPUB & output, performance) plus a
+  short FAQ, gathered from docs/user-guide.md §Troubleshooting (FAQ). The
+  user-guide section shrinks to a pointer + the four most common fixes; setup/
+  dev deep dives stay in conda-env-setup.md / setup-macos.md and are linked, not
+  duplicated (canonical-home rule). README §Guides indexes the new doc; the
+  design.md accelerator-state pointer is updated to the new home.
+
 ## v3.6.0 — tagged v3.6.0 (main) (2026-12-28)
 
 ### Changed

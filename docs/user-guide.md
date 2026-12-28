@@ -145,75 +145,18 @@ language tag only — the **surya** backend does not use it for OCR (no language
 flag; OCR language is auto-detected by the backend, 90+ languages). Detail:
 [docs/design.md](design.md) §OCR backend abstraction.
 
-## Troubleshooting (FAQ)
+## Help & troubleshooting
 
-**"surya_ocr not found / OCR will likely fail"**
-Activate the conda env (`conda activate pdfs-to-epub`) or install
-`surya-ocr`. The CLI activates the env automatically if it can find it; if
-activation fails it warns and continues.
+Symptom-driven troubleshooting — installation, conversion & OCR, runs and
+resume, EPUB & output, performance — plus a short FAQ:
+[troubleshooting.md](troubleshooting.md). The most common fixes:
 
-**"WARNING: GPU … detected but not enabled for this project"**
-The CLI found a GPU but the matching llama.cpp ggml backend library
-(ROCm/CUDA/Metal) is missing, so inference falls back to CPU — the run
-continues (warn, never blocks). Check the ggml backend lib and GPU drivers.
-`--info` prints the full detection table: the GPU-enabled state, the backend
-lib, and the accelerator state (NPU / MLX lines). On Apple Silicon an
-installed MLX stack is an opt-in GPU path even when the ggml lib is missing
-(`SURYA_INFERENCE_BACKEND=mlx`; docs/surya.md §7).
-
-**OCR is slow on a shared-GPU desktop — the GPU already runs a resident LLM**
-An always-on local LLM server shares the card's VRAM with surya, so OCR runs
-under contention (slower). On a 24 GB card leave **6–8 GB free** for surya (peak
-4.3–4.8 GB) by keeping the LLM's model + context + reserves **≤ 16–18 GB**
-(quantise down, cut `--ctx`, trim `--prefix-cache-mb`/`--vision-reserve`), and
-check `rocm-smi --showmeminfo vram` shows ≥ 6 GB free before converting. Per-machine
-budget: docs/surya.md §4.1 (VRAM floor §2).
-
-**"NOTE: MLX is installed but not active"**
-On Apple Silicon, surya's MLX backend is an opt-in GPU accelerator. The note means
-MLX is installed but the run is using the default llama.cpp/Metal stack. It measured
-~2.4× faster on the M6 16 GB Mac (parity on the M1 Pro 32 GB) — opt in with
-`SURYA_INFERENCE_BACKEND=mlx` + `SURYA_MLX_MODEL` (docs/surya.md §7). Warn-only,
-never blocks.
-
-**No EPUB produced / `[EPUB ✗]`**
-Check pandoc is installed (`pandoc --version`). The build is tolerated: the
-pipeline continues and reports the failure. A failed build is retried up to
-3 times with backoff (`[EPUB-RETRY]` lines; 10s/20s/40s) on both the CLI and
-the GUI — only after all attempts fail is it reported. With `--strict-epub`
-the job fails loudly when epubcheck reports ERROR/FATAL.
-
-**"Outside processing window"**
-The CLI sleeps until the window next opens (named windows → midnight;
-settings windows → next window open). The GUI only warns — adjust
-running-hours in the GUI settings or pass `--window`.
-
-**Crashed mid-run — resume?**
-Just re-run the same command. `.progress.json` in the output folder records
-`done`/`failed`/`pending` per PDF; `done` PDFs are skipped, `failed`/`pending`
-are retried.
-
-**epubcheck warnings**
-Epubcheck is optional and non-fatal: findings are logged as warnings, never
-raised as failures, unless `--strict-epub` is set.
-
-**Markdown deleted after a run**
-Intermediary Markdown created this run is deleted when
-`keep_markdown` is false (settings checkbox / CLI `settings.yml`). Files
-already converted are never touched, and only the `.md` files are removed —
-never the emptied-folder sweep — so EPUBs/covers in the same `<stem>` folder
-survive. Uncheck the box (or set `keep_markdown: true`) to keep them.
-The EPUB build runs on a temp copy of the Markdown, so a failed or killed
-build never rewrites the source `.md`.
-
-**Resume after a failure — the failed file is marked "failed" forever**
-Re-queue it: in the GUI press "Re-queue Failed"; in the CLI, delete the failure
-entry from `.progress.json` or re-run (failed files are retried automatically).
-
-**GUI flattening vs CLI subfolders**
-Identical: both namespace the output by source-relative subfolders, and the EPUB
-policy matches (explicit output → output folder; default → next to the source
-PDF). Details: [design.md](design.md) §Output layout.
+- **"surya_ocr not found"** → activate the conda env or install `surya-ocr`;
+  the CLI activates it automatically when it can find it.
+- **"GPU … detected but not enabled"** → the ggml backend lib is missing;
+  inference falls back to CPU (warn, never blocks). `--info` shows the table.
+- **No EPUB produced** → check pandoc; failed builds are retried up to 3 times.
+- **Crashed mid-run** → re-run the same command; `.progress.json` resumes.
 
 ## Logs
 

@@ -1,0 +1,134 @@
+# Troubleshooting & FAQ
+
+Symptom-driven help: find your symptom, apply the fix. Deep dives live in the
+topic docs (linked) — this page is the quick reference. Setup problems:
+[conda-env-setup.md](conda-env-setup.md) · [setup-macos.md](setup-macos.md).
+
+If nothing here helps, open an issue with `pdfs-to-epub --info` output and the
+run log (GUI: `<output>/pdfs-to-epub-<timestamp>.log`).
+
+## Installation & environment
+
+**"surya_ocr not found / OCR will likely fail"** — activate the conda env
+(`conda activate pdfs-to-epub`) or install `surya-ocr`. The CLI activates the
+env automatically when it can find it; if activation fails it warns and
+continues. Details: [conda-env-setup.md](conda-env-setup.md).
+
+**GUI not launching / "Environment check failed"** — run
+`./launch-gui.sh --check`; the launcher resolves or creates the
+`pdfs-to-epub` conda env itself. macOS checks:
+[setup-macos.md](setup-macos.md) §Troubleshooting.
+
+**`conda activate` fails: "Run 'conda init' before 'conda activate'"** — the
+hook is in `~/.bash_profile` but your shell reads `~/.bashrc`; move the hook
+block ([setup-macos.md](setup-macos.md) §Shell activation trap).
+
+**EPUB builds fail / pandoc missing** — `command -v pandoc`, then install it
+(`brew install pandoc` / `apt install pandoc`). Failed builds are tolerated:
+the pipeline continues and reports the failure, retried up to 3 times.
+
+**Fresh checkout has no `samples/`** — `samples/` is gitignored and local-only.
+Copy a PDF in before a real conversion (tests don't need it).
+
+## Conversion & OCR
+
+**"GPU … detected but not enabled for this project"** — the CLI found a GPU but
+the matching llama.cpp ggml backend library (ROCm/CUDA/Metal) is missing, so
+inference falls back to CPU (warn, never blocks). Check the ggml backend lib
+and GPU drivers; `--info` prints the full detection table. On Apple Silicon an
+installed MLX stack is an opt-in GPU path even when the ggml lib is missing
+([surya.md](surya.md) §7).
+
+**"NOTE: MLX is installed but not active"** — on Apple Silicon the MLX backend
+is opt-in; the note means the run is using the default llama.cpp/Metal stack.
+It measured ~2.4× faster on the M6 16 GB Mac (parity on the M1 Pro 32 GB) —
+opt in with `SURYA_INFERENCE_BACKEND=mlx` + `SURYA_MLX_MODEL`
+([surya.md](surya.md) §7). Warn-only, never blocks.
+
+**First conversion fails: "OCR failed (surya returned no result)"** — cold
+surya model load; retry once (the first run includes model download/load).
+
+**Conversion feels like it's hanging** — a shared `llama-server` (from
+`--keep_server` or a previous run) holds the GPU and every new call queues onto
+it. Kill it and re-run; run one conversion at a time through the same server.
+Details: [conda-env-setup.md](conda-env-setup.md) §Troubleshooting.
+
+**GPU memory full / model won't load** — another process holds most of the card
+(check `nvidia-smi` / `rocm-smi`). The surya 2.5 model needs ~11–12 GB VRAM at
+`-ngl 99`. Availability checks (`--check`) pass regardless — they don't verify
+VRAM. Details: [conda-env-setup.md](conda-env-setup.md) §Troubleshooting.
+
+## Runs, progress & resume
+
+**Crashed mid-run — resume?** Just re-run the same command. `.progress.json`
+in the output folder records `done`/`failed`/`pending` per PDF; `done` PDFs are
+skipped, `failed`/`pending` are retried.
+
+**A failed file stays "failed" forever** — re-queue it: GUI "Re-queue Failed";
+CLI — delete the entry from `.progress.json` or re-run (failed files retry
+automatically).
+
+**"Outside processing window"** — the CLI sleeps until the window next opens
+(named windows → midnight; settings windows → next window open). The GUI only
+warns — adjust running-hours in the GUI settings or pass `--window`.
+
+**A killed run leaves `.run.lock` / `.progress.lock`** — every rerun says
+"already running"; remove them from the output dir.
+
+## EPUB & output
+
+**No EPUB produced / `[EPUB ✗]`** — check pandoc (`pandoc --version`). The
+build is tolerated: the pipeline continues and reports the failure; retries up
+to 3 times with backoff (`[EPUB-RETRY]`, 10s/20s/40s). With `--strict-epub`
+the job fails loudly when epubcheck reports ERROR/FATAL.
+
+**epubcheck warnings** — optional and non-fatal: findings are logged as
+warnings, never raised as failures, unless `--strict-epub` is set.
+
+**Markdown deleted after a run** — intermediary Markdown is deleted when
+`keep_markdown` is false. Already-converted files are never touched and only
+`.md` files are removed — EPUBs/covers in the same `<stem>` folder survive.
+Set `keep_markdown: true` to keep them.
+
+**GUI output vs CLI subfolders** — identical: both namespace output by
+source-relative subfolders, and the EPUB policy matches. Details:
+[design.md](design.md) §Output layout.
+
+## Performance
+
+**OCR is slow on a shared-GPU desktop** — an always-on local LLM shares the
+card's VRAM, so OCR runs under contention. On a 24 GB card leave **6–8 GB free**
+for surya (peak 4.3–4.8 GB): keep the LLM's model + context + reserves
+≤ 16–18 GB, and check `rocm-smi --showmeminfo vram` shows ≥ 6 GB free before
+converting. Per-machine budget: [surya.md](surya.md) §4.1.
+
+Throughput tuning and measured curves: [surya.md](surya.md) ·
+[benchmarking.md](benchmarking.md).
+
+## Common questions
+
+**Where are the settings?** `~/.config/pdfs-to-epub/settings.yml`, shared by
+the GUI and CLI. Precedence: CLI option > env var > `settings.yml` >
+auto-detection ([settings.md](settings.md)).
+
+**Where do my EPUBs go?** By default next to the source PDF; with an explicit
+output folder, inside it (subfolders preserved). Details:
+[design.md](design.md) §Output layout.
+
+**Can I run the GUI and CLI at once?** One active run per output folder (a
+second instance fails fast; dry-run unaffected); different folders may run
+concurrently. Details: [design.md](design.md) §Running multiple instances.
+
+**Which pages get OCR'd?** Pages with a good embedded text layer skip OCR
+(born-digital fast path); `--force-ocr` OCRs every page. Details:
+[design.md](design.md) §Born-digital fast path.
+
+**How do I watch a run?** `pdfs-to-epub --watch <output_dir>` (live TUI) or the
+GUI progress pane + log file. Details: [user-guide.md](user-guide.md).
+
+**How do I get machine-readable results?** `--json` prints a JSON summary to
+stdout (stdout stays clean for `jq`). Details: [benchmarking.md](benchmarking.md).
+
+**Is Windows supported?** Not yet — the pipeline is POSIX-only; the GUI
+launcher prints an experimental banner ([README.md](../README.md) §Platform
+support).

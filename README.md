@@ -386,7 +386,8 @@ Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between releases are tracked
 
 ## Guides
 
-- [docs/user-guide.md](docs/user-guide.md) — batch conversion, GUI usage, troubleshooting FAQ.
+- [docs/user-guide.md](docs/user-guide.md) — batch conversion, CLI usage, GUI walkthrough.
+- [docs/troubleshooting.md](docs/troubleshooting.md) — symptom-driven troubleshooting and FAQ.
 - [docs/design.md](docs/design.md) — pipeline internals, re-implementation guide, CLI/GUI layout.
 - [docs/testing.md](docs/testing.md) — test suite layout, coverage gate.
 - [docs/benchmarking.md](docs/benchmarking.md) — benchmarking on the CLI: per-file timing, `--benchmark` history, `--bench-report` trends, `bench.py` harness.
