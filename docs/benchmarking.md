@@ -82,12 +82,13 @@ time ./pdfs-to-epub.sh "samples/SN10HR1B Datasheet_EN.pdf" /tmp/bench-sn10 --pag
 
 | Machine | Sample | Pages | Converted | Failed | EPUB failures | Wall time | Backend | GPU | Backend lib |
 |---|---|---|---|---|---|---|---|---|---|
-| ryzen | EcoFlow STREAM Microinverter_User Manual_en_20250410-gecomprimeerd-20250801.pdf | all | 1 | 0 | 0 | 34.0 s | surya | AMD Radeon RX 7900 XTX | /usr/lib/ggml/libggml-hip.so |
-| k12 | EcoFlow STREAM Microinverter_User Manual_en_20250410-gecomprimeerd-20250801.pdf | all | 1 | 0 | 0 | 37.7 s | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
-| m1pro | EcoFlow STREAM Microinverter_User Manual_en_20250410-gecomprimeerd-20250801.pdf | all | 1 | 0 | 0 | 62.2 s | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
-| macmini | EcoFlow STREAM Microinverter_User Manual_en_20250410-gecomprimeerd-20250801.pdf | all | 1 | 0 | 0 | 125.1 s | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
+| ryzen | 4 PDF(s) in samples | all | 4 | 0 | 0 | 105.6 s | surya | AMD Radeon RX 7900 XTX | /usr/lib/ggml/libggml-hip.so |
+| k12 | 4 PDF(s) in samples | all | 4 | 0 | 0 | 120.9 s | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
+| m1pro | 4 PDF(s) in samples | all | 4 | 0 | 0 | 256.8 s | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
+| macmini | 4 PDF(s) in samples | all | 4 | 0 | 0 | 412.5 s | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
+(m1 air 16gb was aborted - seemed to have hanged!)
 
 Notes:
 - Linux machines are faster than the Macs on this sample — the M1 is the slowest;
 - These runs are steady-state-adjacent: fresh output folders but models already warm on every machine; `settings.yml` was deleted and hardware auto-detection (GPU tiers) applied on every machine.
-- Hardware details (GPU/backend/env) are the same as the testing.md table.
+- Hardware details (GPU/backend/env) are the same as the [testing.md](testing.md) table.
