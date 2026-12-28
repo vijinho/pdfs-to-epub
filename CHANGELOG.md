@@ -32,6 +32,12 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   troubleshooting.md performance entry.
 
 ### Docs
+- Roadmap item 41 added (post-conversion completion hook, 7/10) with its
+  Decision line: per-file `--on-complete` user script fires on EPUB-build
+  completion, receiving EPUB/Markdown/source paths as pass-through arguments
+  (argv-list, no shell, explicit timeout, warn-only); full settings surface
+  (settings.yml `on_complete` + CLI flag + GUI field). Sole open item;
+  implementation-order note updated.
 - End-user help hub: new docs/troubleshooting.md — symptom-driven troubleshooting
   (installation, conversion & OCR, runs/resume, EPUB & output, performance) plus a
   short FAQ, gathered from docs/user-guide.md §Troubleshooting (FAQ). The
