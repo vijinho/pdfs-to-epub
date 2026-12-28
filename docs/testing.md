@@ -301,6 +301,17 @@ Current snapshot: see `pytest tests/` for the current counts (CI floor 75%; see 
   applied after the y-flip subtraction; a content-matched spot-check on the
   A-9050 sample proved the correct form, and a picture-region coverage check
   (0.86–0.92 across the corpus) became the acceptance evidence.
+- **Double-check the tests themselves for bugs before trusting a green suite.**
+  A passing test is not proof the code is right — verify each new/modified test
+  would actually fail against the defect it claims to pin, traced against the
+  implementation's real behaviour rather than the test's own assumptions. Prefer
+  discriminating fixtures over minimal ones, and when a fix reorders guards or
+  branches, re-review every pin touching the reordered logic against the
+  original behaviour. Precedent (B40): the B37 fix's pin used a Text block, so
+  it could not see that the hoisted guard also dropped skipped **image** blocks
+  (surya marks image blocks "skipped" by design — skipped as OCR targets, not
+  dropped; 127 in the corpus) — a regression a green suite carried until the
+  tests themselves were reviewed against the base path.
 
 Real OCR is never automated. Verify conversions manually with
 `--dry-run --json` plus a small sample run; real OCR needs the pdfs-to-epub env + a GPU.
