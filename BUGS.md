@@ -15,10 +15,11 @@ Tracked in git — working state here; the durable record of fixes is `CHANGELOG
 ## Workflow
 
 ### Scope & Ground Rules
-- **One bug at a time.** Finish and commit before starting the next.
-- **Exception:** Directly related bugs (same root cause, same file/pass) may share a pass, stated explicitly.
+- **One bug at a time.** Finish and merge before starting the next.
+- **Each bug gets its own working branch** — `fix/B<N>-<slug>` off `main`; squash-merged into `main` when ready, then deleted (docs/git-workflow.md).
+- **Exception:** Directly related bugs (same root cause, same file/pass) may share a pass and one branch, stated explicitly.
 ### Per-Bug Cycle
-Understand → Decide → Fix → Check for new bugs → Test → Commit.
+Understand → Decide → Branch → Fix → Check for new bugs → Test → Squash-merge into main → Delete branch.
 
 ### User Interaction
 Prompt early on ambiguous specs, missing repro steps, or permission needed.

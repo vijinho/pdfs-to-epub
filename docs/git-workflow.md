@@ -6,8 +6,9 @@ live in `AGENTS.md`; release/versioning rules live in `docs/releases.md`.
 ## Branch strategy
 
 - `main` — working + released. Tags are created here. Always in a working state.
-- A `feat/` branch (or an isolated `fix/`/`chore/`/`docs/`/`refactor/`-prefixed branch) — optional, only for work that is expected to outlive one sitting or needs review before landing.
-- Trivial fixes (typos, single-line constants, docs) may be committed directly to `main`.
+- **Roadmap items and bug fixes each get their own working branch**: `roadmap/<N>-<slug>` (roadmap item N) or `fix/B<N>-<slug>` (bug B<N>). Created when actual work begins (after the decision is recorded in the tracking file), worked and tested on, **squash-merged into `main` when ready, then deleted**. One branch per item/bug; one item/bug at a time.
+- Other isolated work (features, refactors, chores) — optional `feat/`/`refactor/`/`chore/`/`docs/`-prefixed branch, for work expected to outlive one sitting or needing review before landing.
+- Trivial fixes (typos, single-line constants, docs) and ad-hoc chores may be committed directly to `main`.
 
 Branches are short-lived: merge within the same sitting if possible, delete after merging.
 
@@ -16,7 +17,8 @@ Branches are short-lived: merge within the same sitting if possible, delete afte
 | Prefix | Purpose | Example |
 |--------|---------|---------|
 | `feat/` | New functionality | `feat/deepseek-ocr-backend` |
-| `fix/` | Bug fixes | `fix/progress-json-corruption` |
+| `fix/` | Bug fixes (bug B<N>: `fix/B<N>-<slug>`) | `fix/B16-design-key-list` |
+| `roadmap/` | Roadmap item N | `roadmap/18-text-layer-fast-path` |
 | `refactor/` | Restructuring, no behavior change | `refactor/extract-shared-hardware-detect` |
 | `chore/` | Dependency updates, config, CI | `chore/bump-marker-0.12` |
 | `docs/` | Documentation only | `docs/dependency-update-workflow` |
@@ -26,38 +28,48 @@ Prefixes apply to the isolated branch name; they are not used as commit prefixes
 
 ## Workflow
 
+### Roadmap items and bug fixes (mandatory branch)
+
 ```bash
-# 1. Clean, up-to-date main, then checkpoint commit
-#    Always checkpoint on `main` first, then branch.
+# 1. Branch off clean, up-to-date main
 git checkout main && git pull origin main
-git add <files you changed>   # never git add -A
+git checkout -b roadmap/18-text-layer-fast-path   # or: fix/B16-design-key-list
+
+# 2. Work on the branch; checkpoint before each change, never git add -A
+git add <files you changed>
 git commit -m "checkpoint: before <change>"
+git add <files you changed>
+git commit -m "feat: <what and why>"    # fix: for bugs
 
-# 2. Branch off main (only if the work is isolated; trivial fixes stay on main)
-git checkout -b fix/progress-json-corruption
-
-# 3. Work; commit as often as you like (small, atomic commits)
-git add <files you changed>   # never git add -A
-git commit -m "fix: <what and why>"
-
-# 4. Verify before merging
+# 3. Verify on the branch — the CHANGELOG entry, docs check, and the bug
+#    tick/roadmap-item removal all happen here, on the branch
 .venv/bin/python -m pytest tests/   # hermetic, no GPU
 ruff check .
 mypy pdfs_to_epub/
 bash -n pdfs-to-epub.sh
 # plus a real conversion run — [EPUB ✓] in the log (CONTRIBUTING §5)
-# plus: CHANGELOG.md entry (## Unreleased) and docs check (AGENTS.md rules 3–4)
 
-# 5. Merge
-#    - Direct to main for small/trivial work (no push until the user asks).
-#    - Otherwise push the branch and open a PR — agents do NOT open PRs;
-#      the human owner runs gh pr create (PR body = diff summary + agent
-#      report). Squash-merge or regular merge as the maintainer prefers.
+# 4. Squash-merge into main: ONE complete commit per item/bug
+git checkout main
+git merge --squash roadmap/18-text-layer-fast-path
+git commit -m "feat: born-digital text-layer fast path (roadmap 18)"
 
-# 6. Delete the branch after merging (git branch -d <name>; -D only for
-#    discarded agent work — never force-delete a merged branch)
-git branch -d fix/progress-json-corruption
+# 5. Delete the working branch. Squash records no ancestry, so `git branch -d`
+#    refuses — `-D` is the correct deletion here (not a force-delete of
+#    unmerged work).
+git branch -D roadmap/18-text-layer-fast-path
 ```
+
+Push only when the user asks (push `main` after the merge). Agents never open
+PRs; for review-before-landing work the human owner may push the branch and
+`gh pr create` instead.
+
+### Everything else (direct or optional branch)
+
+Trivial fixes and ad-hoc chores may be committed directly to `main`. Isolated
+work that outlives one sitting may use a `feat/`/`refactor/`/`chore/`/`docs/`
+branch: checkpoint on `main` first, branch off, verify, merge (direct for small
+work; PR as the maintainer prefers otherwise), `git branch -d` afterwards.
 
 ## Code agent sessions
 
@@ -72,12 +84,14 @@ When using a code agent (see `docs/refactoring-guide.md`):
 ## Reminder of the hard gates
 
 - `checkpoint:` before every change; never `git add -A`; new files staged by name.
+- Roadmap items and bug fixes land via their own working branch (`roadmap/<N>-…` / `fix/B<N>-…`), squash-merged into `main` — never committed directly on `main`.
 - `CHANGELOG.md` `## Unreleased` entry + docs check in the same commit as the change.
-- Verify step (step 4) is not optional — see CONTRIBUTING §5.
+- Verify step is not optional — see CONTRIBUTING §5.
 - Pushing/PR: only when the user asks; agents never push or open PRs.
 
 ## What NOT to do
 
+- Don't commit roadmap-item or bug-fix work directly on `main` — it gets `roadmap/<N>-…` / `fix/B<N>-…` and a squash-merge.
 - Don't mix a bug fix and a feature in the same branch.
 - Don't let a branch live for more than a day or two.
 - Don't force-push to `main`.

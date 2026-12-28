@@ -20,7 +20,7 @@ Work items with no confirmed defect — improvements and optimizations, ordered 
 ## Workflow
 
 ### Scope & Ground Rules
-- **One item at a time.** Do not start work on a second roadmap item until the current one is fully implemented, tested, and committed.
+- **One item at a time.** Do not start work on a second roadmap item until the current one is fully implemented, tested, and merged.
 - **No scope creep.** A roadmap item covers exactly what its title and detail describe. If the work expands, split it into a new item.
 - **No bug-fixing in disguise.** If the "improvement" is actually a confirmed defect, file it in `BUGS.md` instead.
 
@@ -29,10 +29,10 @@ Work through each item in this exact order:
 
 1. **Understand** — Read the item. Confirm the motivation is still valid and the approach is feasible. If blocked, stop and ask the user.
 2. **Decide** — Propose ranked options to the user, ask for a choice, record the decision in the entry (append `Decision (YYYY-MM-DD): <chosen approach>.`).
-3. **Implement** — Make the change. Keep it focused; do not refactor unrelated code in the same edit.
+3. **Implement** — Create the working branch `roadmap/<N>-<slug>` off `main` and make the change there. Keep it focused; do not refactor unrelated code in the same edit.
 4. **Check for new issues** — Review the changed code for side effects, regressions, or newly introduced bugs. If you find one, file it in `BUGS.md` (do not fix it here unless it's a direct regression of this item's change).
-5. **Test** — Run the relevant test suite. Confirm the improvement works and no existing tests fail.
-6. **Commit** — Only after steps 1–5 are complete, commit with a conventional message (e.g., `feat(docker): add docker-compose.yml for one-command setup`).
+5. **Test** — Run the relevant test suite on the branch. Confirm the improvement works and no existing tests fail.
+6. **Land** — Only after steps 1–5 are complete: squash-merge the branch into `main` with a conventional commit message (e.g., `feat(docker): add docker-compose.yml for one-command setup`), then delete the branch. The CHANGELOG entry, docs updates, and ticking/removing the roadmap item happen on the branch and land inside the squash commit.
 
 ### User Interaction
 - **Prompt early.** The moment you hit a decision point that requires user input (ambiguous scope, multiple valid approaches, missing context, permission to proceed), **stop and ask immediately** with a numbered list of concrete options.
