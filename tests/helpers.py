@@ -19,6 +19,7 @@ Import as `from helpers import ...` (pytest prepends the tests/ dir to sys.path)
 """
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -100,6 +101,24 @@ def fake_backend(record=None, out_lines="# OCR\n"):
             return md  # Return the markdown path, matching the real backend's contract.
 
     return FakeBackend()  # Fresh instance per call so tests cannot leak .calls across each other.
+
+
+def fake_ocr_writing_results(out_dir, stem, results, seen=None):
+    """Build a _run_ocr_subprocess stand-in that writes `results` to results.json.
+
+    Returns the fake; `seen` (a list, when given) receives each cmd so tests
+    can assert on --page_range presence/values and on which flags the worker
+    passes to surya_ocr (e.g. that `lang` never leaks into the argv).
+    """
+    def fake(cmd, env, pdf_name, timeout=3600):
+        """Test helper: fake."""
+        if seen is not None:
+            seen.append(cmd)
+        mdc = Path(out_dir) / stem
+        mdc.mkdir(parents=True, exist_ok=True)
+        (mdc / "results.json").write_text(json.dumps(results), encoding="utf-8")
+        return ("ok\n", 0)
+    return fake
 
 
 def no_conda(monkeypatch):

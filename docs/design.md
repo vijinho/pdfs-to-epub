@@ -175,6 +175,20 @@ conda-env lookup. Adding a new engine = one new backend class +
 one `register_backend` call — settings validation is automatic (`_parse_backend`
 checks `available_backends()`), so pipeline/CLI/GUI code stays unchanged.
 
+**Language handling (roadmap 19, verified 2026-12-28):** `lang` rides the
+`OCRBackend.run` interface, but the surya backend never forwards it to
+`surya_ocr` — the CLI has no language flag, and Surya 2.5 auto-detects the
+document language (90+ languages). The pipeline does not even pass `lang` to
+`backend.run`: it flows from CLI/GUI settings into `StageContext.lang` and
+thence to `metadata.inject_metadata` — the EPUB front matter only. Verified on
+the English EcoFlow STREAM sample (`samples/EcoFlow STREAM Microinverter_*.pdf`,
+23 pages): forced OCR (`--force-ocr`) produced correct English throughout
+(0 low-confidence blocks of 222; spec tables intact), and on the default path
+all 23 pages take the text layer (§Born-digital fast path) — OCR, and hence
+language detection, is skipped entirely for born-digital PDFs. No per-PDF
+language override was warranted; add one only for a backend that accepts a
+language flag (the surya backend accepts none).
+
 ### Born-digital fast path
 
 Digital-native PDFs carry an embedded text layer; OCRing them pays full

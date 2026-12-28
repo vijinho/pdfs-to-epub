@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from helpers import fake_backend, fake_hw, no_conda, no_epubs
+from helpers import fake_backend, fake_hw, fake_ocr_writing_results, no_conda, no_epubs
 
 import pdfs_to_epub.pipeline as pipeline
 import pdfs_to_epub.surya_worker as surya_worker
@@ -112,23 +112,6 @@ def block_pypdfium2(monkeypatch):
     """Make `import pypdfium2` raise ImportError inside the test."""
     monkeypatch.setitem(sys.modules, "pypdfium2", None)
     monkeypatch.setitem(sys.modules, "pypdfium2.raw", None)
-
-
-def fake_ocr_writing_results(out_dir, stem, results, seen=None):
-    """Build a _run_ocr_subprocess stand-in that writes `results` to results.json.
-
-    Returns the fake; `seen` (a list, when given) receives each cmd so tests
-    can assert on --page_range presence/values.
-    """
-    def fake(cmd, env, pdf_name, timeout=3600):
-        """Test helper: fake."""
-        if seen is not None:
-            seen.append(cmd)
-        mdc = Path(out_dir) / stem
-        mdc.mkdir(parents=True, exist_ok=True)
-        (mdc / "results.json").write_text(json.dumps(results), encoding="utf-8")
-        return ("ok\n", 0)
-    return fake
 
 
 # ── Threshold decision ───────────────────────────────────────────────────

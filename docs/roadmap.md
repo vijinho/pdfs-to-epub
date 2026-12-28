@@ -1,6 +1,6 @@
 # ROADMAP — possible future improvements
 
-Last reviewed: 2026-12-28 — item 18 shipped (born-digital fast path, removed); items 19–20 open
+Last reviewed: 2026-12-28 — item 19 shipped (OCR language handling, verified — removed; item 18 removed earlier); item 20 open
 
 Work items with no confirmed defect — improvements and optimizations, ordered roughly by impact. None are committed or promised; suggestions to evaluate.
 
@@ -67,9 +67,9 @@ Permanent design decisions — kept for context, not work items.
 - Windows — pipeline is POSIX-only; `platform.py` raises `UnsupportedPlatformError` deliberately. Decision (2026-12-26): no action (by design), revisit only with a real need.
 - DRM / protected PDFs — not supported, no plan. Decision (2026-12-26): no action (by design).
 - Memoized hardware probes — `detect_vram_mb()`/`detect_cpu_cores()`/`detect_ram_mb()` are already `@cache`'d; nothing left to memoize. Decision (2026-12-28): no action (by design) — former roadmap item 16, closed as moot.
+- OCR language handling — the surya backend has no language flag (Surya 2.5 auto-detects 90+ languages); `lang` feeds the EPUB front matter only. Verified end-to-end on the English EcoFlow STREAM sample (2026-12-28): correct English throughout, no gap. Decision (2026-12-28): no action (by design) — former roadmap item 19; add a per-PDF language override only if a future backend accepts a language flag.
 
 ## B. Improvements
 
-- [ ] 19. (4/10) OCR language handling — `surya_ocr` CLI has no language flag (verified 2026-12-28 via `--help`; Surya 2.5 auto-detects 90+ languages), and `lang` today feeds only the EPUB metadata. Verify auto-detection quality on the Dutch sample (`samples/EcoFlow STREAM Microinverter_*.pdf`), document the actual behaviour in user-guide/design, and add a per-PDF language override only for backends that accept one. Decision (2026-12-28): confirmed by maintainer — verify-then-decide: run the Dutch sample through OCR and evaluate auto-detection quality; document the actual behaviour in user-guide/design regardless of the outcome; add a per-PDF language override only if the sample shows a real gap.
 - [ ] 20. (5/10) Benchmarking: per-file timing + `--benchmark` + `--bench-report` — add per-PDF durations to `--json` and the human summary (`docs/benchmarking.md` notes `--json` emits counts but no durations today); add a CLI `--benchmark [PATH]` that appends one JSON line per run (timestamp, version, hardware fingerprint via hardware.py, backend, source tree, PDF/page counts, per-file durations, wall time, failures) — path resolution: explicit PATH > repo-root `benchmarks/history.jsonl` (pyproject-adjacency detection) > `<output_dir>/history.jsonl`, chosen location logged; add `--bench-report [PATH]` — pure formatting over the JSONL (per-machine latest, mean/min/max, s/page throughput); keep `bench.py` as the deliberate N-iteration harness reusing the same row schema (one line per iteration + `iteration` field); document all three in `docs/benchmarking.md` (which currently claims no bench mode exists); hermetic tests for append + report; seed `history.jsonl` (currently empty) from a sample run. Decision (2026-12-28): confirmed by maintainer — option 1: `--benchmark` opportunistic collection + `bench.py` repeated runs + `--bench-report` trends; tag bumped (3/10) → (5/10) on material scope change.
 
