@@ -95,7 +95,7 @@ also works: the launcher merges the mappable CLI flags — `--dpi`, `--parallel`
 and an output-directory positional — into `settings.yml` before the GUI launches
 (the GUI ignores argv, so settings.yml is the only channel that reaches it).
 The write is persistent: the values also apply to later plain GUI launches.
-CLI-only flags (`--pages`, `--force-ocr`, `--consensus`, `--benchmark`,
+CLI-only flags (`--pages`, `--force-ocr`, `--consensus`, `--layout`, `--benchmark`,
 `--json`, `--watch`, `--cleanup`, …) warn once and are ignored. Schema detail:
 [docs/settings.md](settings.md) §CLI-args → GUI bridge.
 

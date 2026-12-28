@@ -47,7 +47,7 @@ running-hours keys, and an output-dir positional) are merge-written into this
 file by `pdfs_to_epub/gui_bridge.py` before the GUI launches — only the passed
 keys are written, fonts/theme and every other key survive. The write is
 persistent: the values also apply to later plain GUI launches. Unmappable
-CLI-only flags (`--pages`, `--force-ocr`, `--consensus`, `--benchmark`,
+CLI-only flags (`--pages`, `--force-ocr`, `--consensus`, `--layout`, `--benchmark`,
 `--json`, `--watch`, `--cleanup`, …), unknown flags, and invalid values warn
 once and are ignored.
 User-facing walkthrough: docs/user-guide.md §Desktop GUI.

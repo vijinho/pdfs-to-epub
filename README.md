@@ -149,6 +149,11 @@ The launchers (`launch-gui.sh`, `pdfs-to-epub.sh`, `setup.sh`) create and popula
 >   pymupdf4llm (AGPL) — the optional structure-aware enhancement of the
 >   born-digital text-layer extraction (docs/design.md §Born-digital fast
 >   path). The license-clean baseline (pypdfium2 spans) needs no extra.
+> - The optional `layout` extra (`pip install -e '.[layout]'`) adds Docling
+>   (MIT, ~6.5 GB with its default CUDA torch; ~2 GB with CPU-only torch) —
+>   the optional refinement layer of the `--layout` structure pass over
+>   OCR'd pages (docs/design.md §Layout-aware mode for scans). The
+>   surya-structure core of `--layout` needs no extra.
 > - `surya-ocr` is intentionally not in `requirements.in`: it is installed by
 >   `./setup.sh` into the `pdfs-to-epub` conda env (see above), which also brings
 >   the `surya_ocr` binary and the llama-server Metal/ROCm build.
@@ -288,6 +293,7 @@ Schema: [docs/settings.md](docs/settings.md).
 | `--pages 1-50,83` | 1-indexed inclusive range to OCR (default: all pages) | — |
 | `--force-ocr` | OCR every page — skip the born-digital text-layer fast path (pages with a good embedded text layer skip OCR; see [docs/design.md](docs/design.md) §Born-digital fast path) | off |
 | `--consensus` | Opt-in cross-engine consensus (roadmap 37): pages below the confidence floor or degenerate by repetition/length tests are re-transcribed with Tesseract; disagreements flag the page's blocks in `quality.json` for review (requires the `tesseract` binary; best-effort — never blocks a conversion; the default single-engine path is untouched) | off |
+| `--layout` | Opt-in layout-aware structure pass (roadmap 35) over OCR'd pages: surya's own block labels and heading levels restructure the Markdown — page-header/footer and page-number boilerplate stripped, heading levels kept, lists rendered, tables passed through; the optional Docling refinement (`pip install -e '.[layout]'`) adds footnote/code regions, predictions cached in the output directory; born-digital pages untouched; best-effort | off |
 | `--lang <BCP47>` | EPUB language tag (also via `lang` in settings.yml) | `en` |
 | `--calibre` | Push finished EPUBs into the Calibre library (also via `calibre` in settings.yml) | off |
 | `--strict-epub` | Fail the EPUB job if epubcheck reports ERROR/FATAL (also via `strict_epub` in settings.yml) | off |

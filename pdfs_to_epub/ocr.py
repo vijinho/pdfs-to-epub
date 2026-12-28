@@ -65,6 +65,7 @@ class OCRBackend(Protocol):
         page_range: list[int] | None = None,
         force_ocr: bool = False,
         consensus: bool = False,
+        layout: bool = False,
     ) -> Path | None:
         """Convert one PDF to Markdown. Returns the Markdown path, or None on failure.
 
@@ -74,6 +75,10 @@ class OCRBackend(Protocol):
         consensus opts into the cross-engine consensus gate (roadmap 37): the
         backend re-transcribes its least-trusted pages with a second engine
         and flags disagreements for review (backends without the gate ignore it).
+
+        layout opts into the layout-aware structure pass (roadmap 35): OCR'd
+        pages are rendered from the backend's own block structure instead of
+        flat text (backends without the pass ignore it).
         """
         ...
 

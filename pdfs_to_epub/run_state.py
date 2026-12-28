@@ -70,6 +70,7 @@ class RunConfig:
     settings_start: int | None # settings-defined window start (None = midnight)
     emit: Callable[..., None]  # output sink (cli._emit; tests collect lines)
     consensus: bool = False    # opt-in cross-engine consensus gate (roadmap 37)
+    layout: bool = False       # opt-in layout-aware structure pass (roadmap 35)
 
 
 class RunState:
@@ -123,7 +124,7 @@ class RunState:
                     cfg.explicit_output, cfg.dry_run, cfg.verbose,
                     backend=cfg.backend, lang=cfg.lang, page_range=cfg.page_range,
                     preserve_folders=cfg.preserve_folders,
-                    force_ocr=cfg.force_ocr, consensus=cfg.consensus,
+                    force_ocr=cfg.force_ocr, consensus=cfg.consensus, layout=cfg.layout,
                 )
             except Exception as e:
                 self._results[key] = {"status": "failed",

@@ -221,10 +221,10 @@ def test_run_single_pdf_threads_force_ocr_to_backend(tmp_path):
     pdf.write_bytes(make_pdf([{"text": _GOOD_TEXT}]))
     fb = fake_backend()
     pipeline.run_single_pdf(pdf, tmp_path / "out", 1, 96, 4, backend=fb, force_ocr=True)
-    assert fb.calls[0][-2] is True   # force_ocr (second-to-last; consensus follows)
+    assert fb.calls[0][-3] is True   # force_ocr (third-to-last; consensus and layout follow)
     fb2 = fake_backend()
     pipeline.run_single_pdf(pdf, tmp_path / "out", 1, 96, 4, backend=fb2)
-    assert fb2.calls[0][-2] is False  # default: fast path active
+    assert fb2.calls[0][-3] is False  # default: fast path active
 
 
 def test_cli_force_ocr_flag_reaches_process_pdf(monkeypatch, tmp_path, capsys):

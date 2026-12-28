@@ -41,6 +41,12 @@ from .hardware import (
     default_dpi,
     detect_cpu_cores,  # CLI auto-detect
 )
+from .layout import (  # layout pass (roadmap 35)
+    annotate_pages,
+    page_heights_pt,
+    refine_roles,
+    render_page,
+)
 from .paths import flat_md_path  # low-level PNG writer for block images
 from .structure import extract_structured  # structure-aware text layer (roadmap 34)
 from .textlayer import classify_page, probe_pages  # born-digital fast path (item 18)
@@ -480,6 +486,7 @@ def run_surya_single(
     page_range: list[int] | None = None,
     force_ocr: bool = False,
     consensus: bool = False,
+    layout: bool = False,
 ) -> Path | None:
     """Run surya_ocr on a single PDF file (born-digital fast path aware).
 
@@ -509,6 +516,12 @@ def run_surya_single(
             below the confidence floor or degenerate by repetition/length are
             re-transcribed with Tesseract; disagreements flag the page's blocks
             in quality.json ("consensus"). Best-effort — never blocks the run.
+        layout: Opt-in layout-aware structure pass (roadmap 35): OCR'd pages
+            are rendered from surya's own block labels and heading levels
+            (boilerplate stripped, heading levels kept, lists rendered); the
+            optional Docling refinement layer (layout extra) adds
+            footnote/code/formula roles, predictions cached in the output
+            directory. Recorded in quality.json ("layout"). Best-effort.
 
     Returns:
         Path to the generated Markdown file, or None if OCR failed.
@@ -601,12 +614,44 @@ def run_surya_single(
 
     images = extract_block_images(results or {}, stem, pdf_path, mdc_dir, dpi) if results else {}
 
+    # ── Opt-in layout pass (roadmap 35) ──────────────────────────────────
+    # surya's own block labels and heading levels restructure the OCR'd
+    # pages (boilerplate stripped, heading levels kept, lists rendered).
+    # The optional Docling refinement layer adds footnote/code/formula
+    # roles; predictions cache in the output directory. Best-effort: a
+    # failed annotation layer degrades to the surya-structure core, which
+    # never fails. Born-digital pages are untouched (item 34 covers them).
+    layout_annotations: dict[int, list[dict]] | None = None
+    heights: dict[int, float] = {}
+    if layout and results:
+        try:
+            ocr_page_list = sorted(p.get("page", 0)
+                                   for p in (results or {}).get(stem) or [])
+            heights = page_heights_pt(pdf_path)
+            layout_annotations = annotate_pages(pdf_path, ocr_page_list, cache_dir=mdc_dir)
+        except Exception as e:
+            logger.warning("Layout annotation pass failed for %s: %s", pdf_path.name, e)
+            layout_annotations = None
+
     # ── Merge text-layer pages and OCR pages in document order ───────────
-    # OCR pages render via the same per-page path _markdown_from_results uses;
+    # OCR pages render via the per-page path selected by the layout flag;
     # text-layer pages contribute their extracted text verbatim.
     page_texts: dict[int, str] = dict(text_by_page)
+    layout_stats: dict | None = None
     for page in (results or {}).get(stem) or []:
-        rendered = _page_markdown(page, images)
+        if layout:
+            pno = page.get("page", 0)
+            items = (layout_annotations or {}).get(pno)
+            roles = refine_roles(page, items, heights.get(pno), dpi)
+            rendered, stats = render_page(page, images, roles)
+            if layout_stats is None:
+                layout_stats = {"annotations": layout_annotations is not None, "pages": 0}
+                layout_stats.update({k: 0 for k in stats})
+            layout_stats["pages"] += 1
+            for k, v in stats.items():
+                layout_stats[k] = layout_stats.get(k, 0) + v
+        else:
+            rendered = _page_markdown(page, images)
         if rendered:
             page_texts[page.get("page", 0)] = rendered
 
@@ -656,6 +701,9 @@ def run_surya_single(
         if consensus_report is not None:
             # Roadmap 37: the consensus gate's findings ride in the same file.
             quality["consensus"] = consensus_report
+        if layout_stats is not None:
+            # Roadmap 35: what the layout pass did per conversion.
+            quality["layout"] = layout_stats
         (mdc_dir / "quality.json").write_text(json.dumps(quality, indent=2), encoding="utf-8")
     except Exception as e:
         logger.warning("Failed to write quality report for %s: %s", pdf_path.name, e)
@@ -693,12 +741,16 @@ class SuryaBackend:
         page_range: list[int] | None = None,
         force_ocr: bool = False,
         consensus: bool = False,
+        layout: bool = False,
     ) -> Path | None:
         """Run surya_ocr via the backend wrapper.
 
         consensus opts into the cross-engine consensus gate (roadmap 37):
         low-confidence/degenerate pages get a Tesseract re-transcription and
-        disagreements are flagged in quality.json.
+        disagreements are flagged in quality.json. layout opts into the
+        layout-aware structure pass (roadmap 35): OCR'd pages are rendered
+        from surya's own block labels/levels with the optional Docling
+        refinement layer.
         """
         return run_surya_single(
             pdf_path,
@@ -712,6 +764,7 @@ class SuryaBackend:
             page_range,
             force_ocr=force_ocr,
             consensus=consensus,
+            layout=layout,
         )
 
 
