@@ -212,13 +212,31 @@ def load_settings(settings_file=None) -> dict:
     return default_settings()
 
 
+
+def _strip_auto_derived(settings: dict) -> dict:
+    """Drop auto-derived keys (parallel, dpi) carrying the hardware-detected value."""
+    out = dict(settings)
+    if out.get("parallel") == parallel_default():
+        out.pop("parallel", None)
+    if out.get("dpi") == default_dpi():
+        out.pop("dpi", None)
+    return out
+
+
 def save_settings(settings: dict, settings_file=None) -> None:
-    """Save settings to the YAML file. Errors are ignored."""
+    """Save settings to the YAML file. Errors are ignored.
+
+    Auto-derived keys (parallel, dpi) that carry exactly the hardware-detected
+    value are omitted from the file: they are meant to track the hardware, not
+    go stale. Explicit user overrides (value != auto) are persisted and still
+    win on load.
+    """
+    out = _strip_auto_derived(settings)
     try:
         path = Path(settings_file) if settings_file else SETTINGS_FILE
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
-            yaml.safe_dump(settings, f, default_flow_style=False)
+            yaml.safe_dump(out, f, default_flow_style=False)
     except Exception:
         # Persistence is best-effort; failures are logged but never raised.
         logger.debug('ignored exception', exc_info=True)
@@ -411,6 +429,7 @@ def migrate_settings(settings_file=None) -> dict:
     raw = _read_raw(path)
     known = {k: v for k, v in raw.items() if k in DEFAULTS}
     merged = {**default_settings(), **known}
+    merged = _strip_auto_derived(merged)
     merged["_version"] = SCHEMA_VERSION
     _write_raw(path, merged)
     return validate_settings(merged)

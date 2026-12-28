@@ -21,6 +21,9 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+### Changed
+- `save_settings()` omits auto-derived `parallel`/`dpi` keys when they equal the hardware-detected value — settings.yml never goes stale (roadmap 17).
+
 ### Fixed
 - B12 — `IMAGE_DPI_HIGHRES` env var now honored in the CLI (previously documented but ignored).
 - B14 — removed stale `DEFAULT_DPI` constant and `DEFAULTS["dpi"]` static value; `default_settings()` is the single auto-detection entry point.

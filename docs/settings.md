@@ -25,6 +25,13 @@ any manual edit.
 | `font_sans` | string | `""` (default) | GUI only: sans-serif family |
 | `font_mono` | string | `""` (default) | GUI only: monospace family |
 
+**Auto-derived keys** (`parallel`, `dpi`) are meant to track the hardware.
+`save_settings()` omits them from the file when they carry exactly the
+hardware-detected value, so a settings.yml never goes stale — missing key
+means "auto" and `default_settings()` wins. An explicit user value (≠ the
+auto-detected value) *is* persisted and still wins on load. If you hand-edit
+the file and want auto-detection, delete the key.
+
 `_version` is a stamp-only key (schema version), not user-editable.
 Unknown keys are dropped by `validate_settings()`/`migrate_settings()`;
 missing keys fall back to the defaults above.

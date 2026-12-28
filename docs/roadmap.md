@@ -95,8 +95,8 @@ All Section B items implemented and verified 2026-12-27 (tests green). Note: ite
   - Decision (2026-12-27): Add bench.py appending JSON rows to benchmarks/history.jsonl.
 - [x] 15. (6/10) Docker reproducibility — `Dockerfile` copies only `pdfs_to_epub/`; add the package's own static-asset test and a `docker run --rm <img> --check` path so CI can smoke-test the image without pulling Surya/torch.
   - Decision (2026-12-27): Static-asset test + docker run --rm <img> --check path.
-
 - [x] 16. (2/10) Memoized hardware probes — cross-refs B13.
-  - Decision (2026-12-28): No work — `detect_vram_mb()`, `detect_cpu_cores()` and `detect_ram_mb()` are already `@cache`d; item closed as moot.
-- [ ] 17. (3/10) settings.yml staleness — `~/.config/pdfs-to-epub/settings.yml` can hold a stale `dpi:`/`parallel:` from before the auto-detection tiers landed (e.g. dpi: 96 on a 192-capable machine). Add a `settings.yml` schema-version note + a `--refresh-defaults`/migration that rewrites stale-auto-derived keys to auto-detected values, or make settings omit them and let `default_settings()` win.
-  - Decision (2026-12-28): Option 2 — settings.yml omits auto-derived `dpi:`/`parallel:` keys; `default_settings()` wins when unset, explicit user values still apply. Do NOT implement yet — awaiting start signal.
+  - Decision (2026-12-28): No work — detect_vram_mb()/detect_cpu_cores()/detect_ram_mb() are already @cache'd; item closed as moot.
+- [x] 17. (3/10) settings.yml staleness — ~/.config/pdfs-to-epub/settings.yml can hold a stale dpi:/parallel: from before the auto-detection tiers.
+  - Decision (2026-12-28): Option 2 — settings.yml omits auto-derived keys; default_settings() wins when unset, explicit user values still apply. Implemented 2026-12-28: save_settings()/migrate_settings() drop keys carrying the hardware-detected value.
+
