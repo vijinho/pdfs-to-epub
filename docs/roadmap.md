@@ -1,6 +1,6 @@
 # ROADMAP — possible future improvements
 
-Last reviewed: 2026-12-27 — post bug-hunt pass
+Last reviewed: 2026-12-28 — shipped items removed (post v3.2.0 cleanup)
 
 Work items with no confirmed defect — improvements and optimizations, ordered roughly by impact. None are committed or promised; suggestions to evaluate.
 
@@ -66,37 +66,5 @@ Permanent design decisions — kept for context, not work items.
 - Real-time / streaming OCR — surya emits a single pass; batch-first is the design. Decision (2026-12-26): no action (by design).
 - Windows — pipeline is POSIX-only; `platform.py` raises `UnsupportedPlatformError` deliberately. Decision (2026-12-26): no action (by design), revisit only with a real need.
 - DRM / protected PDFs — not supported, no plan. Decision (2026-12-26): no action (by design).
-
-## B. Improvements
-
-All Section B items implemented and verified 2026-12-27 (tests green). Note: item 7's fallback chain is tested as surya/unknown→exit-2/unavailable-warning (the `marker_single` backend does not exist in this codebase).
-
-- [x] 4. (3/10) `verify.py` probe-only hardening — after the `_tool_version` rename, add a `--check` dry-run mode that reports missing tools without writing `--snapshot` files; wire it into `launch-gui.sh --check` (currently only verifies the conda env).
-  - Decision (2026-12-27): Implement --check + wire launch-gui.sh --check.
-- [x] 5. (6/10) `.progress.json` hardening — stale `done` marks whose deliverable is gone are caught in the loop but only downgraded to "untracked" via a second re-scan. Replace with a single `reconcile_progress(progress, source, output)` pass in `progress.py` and reuse it from both the CLI loop and the GUI resume path.
-  - Decision (2026-12-27): Build reconcile_progress() and reuse in CLI + GUI.
-- [x] 6. (4/10) Structured JSON output for failures — `cli.py` currently emits `failures` only in the human report; add a `--json` failures array + per-PDF status codes so automation can retry failed files without re-reading Markdown.
-  - Decision (2026-12-27): Add --json failures array + per-PDF status codes.
-- [x] 7. (5/10) OCR-stage GPU pass-through — `surya_worker.py` + `ocr.py` already resolve `backend_unavailable_warning`; make the CLI honor a `--backend` flag that persists into settings.yml (currently only `auto_parallel_for`) and test the fallback chain (surya → marker_single → surya) once in one place.
-  - Decision (2026-12-27): Add --backend flag persisted to settings.yml + single fallback-chain test.
-- [x] 8. (4/10) EPUB cover-image path caching — `cover_image()` in `cli.py` is re-resolved per PDF; cache per source tree in `pipeline.py` and reuse in the GUI worker.
-  - Decision (2026-12-27): Cache per source tree in pipeline.py, reuse in GUI worker.
-- [x] 9. (3/10) `.progress.json` compaction — append-only JSONL-ish growth is fine today but nothing prunes `failed` entries on successful re-run; add a `prune_stale` step at the start of each run.
-  - Decision (2026-12-27): Add prune_stale step at start of each run.
-- [x] 10. (7/10) Resume after Ctrl-C — `_stop_requested` breaks the loop but in-flight dispatched workers are not joined before exit; make the drain always join workers and flush `.progress.json` so a crash-resume is exact.
-  - Decision (2026-12-27): Drain always joins workers + flushes .progress.json.
-- [x] 11. (6/10) GUI settings migration — `settings.py` reads `settings.yml` directly; add a `migrate_settings()` and a `docs/settings.md` schema table so the next schema bump is mechanical.
-  - Decision (2026-12-27): migrate_settings() + docs/settings.md schema table.
-- [x] 12. (5/10) `pdfs-to-epub-gui.py` decomposition — 1,659-line monolith; split into `gui/` package (app, worker, widgets, settings panel, log console) with the same public entry.
-  - Decision (2026-12-27): Split into gui/ package, same public entry.
-- [x] 13. (4/10) Orphan temp-file cleanup — `cleanup.py` removes intermediate Markdown files; extend it to sweep `.tmp` files, lock files and stray `.progress.json` copies older than 24h (with a `--dry-run`).
-  - Decision (2026-12-27): Extend cleanup.py: sweep .tmp, lock files, stray .progress.json >24h with --dry-run.
-- [x] 14. (8/10) Benchmark suite — `docs/benchmarking.md` exists; add a `bench.py` that runs a fixture tree through the pipeline N times and appends JSON rows to a `benchmarks/history.jsonl` for trend tracking (CPU/GPU/VRAM columns already collected by `hardware.py`).
-  - Decision (2026-12-27): Add bench.py appending JSON rows to benchmarks/history.jsonl.
-- [x] 15. (6/10) Docker reproducibility — `Dockerfile` copies only `pdfs_to_epub/`; add the package's own static-asset test and a `docker run --rm <img> --check` path so CI can smoke-test the image without pulling Surya/torch.
-  - Decision (2026-12-27): Static-asset test + docker run --rm <img> --check path.
-- [x] 16. (2/10) Memoized hardware probes — cross-refs B13.
-  - Decision (2026-12-28): No work — detect_vram_mb()/detect_cpu_cores()/detect_ram_mb() are already @cache'd; item closed as moot.
-- [x] 17. (3/10) settings.yml staleness — ~/.config/pdfs-to-epub/settings.yml can hold a stale dpi:/parallel: from before the auto-detection tiers.
-  - Decision (2026-12-28): Option 2 — settings.yml omits auto-derived keys; default_settings() wins when unset, explicit user values still apply. Implemented 2026-12-28: save_settings()/migrate_settings() drop keys carrying the hardware-detected value.
+- Memoized hardware probes — `detect_vram_mb()`/`detect_cpu_cores()`/`detect_ram_mb()` are already `@cache`'d; nothing left to memoize. Decision (2026-12-28): no action (by design) — former roadmap item 16, closed as moot.
 
