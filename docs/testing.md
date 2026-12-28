@@ -78,26 +78,27 @@ Notes:
 - `samples/` is gitignored and local-only — fresh checkouts need the ONKYO
   sample copied in (see `docs/conda-env-setup.md` troubleshooting).
 
-## Verified test results (2026-12-28)
+## Verified test results (2026-12-28, post-audit)
 
-Full suite (`pytest tests/ -q` in the `pdfs-to-epub` conda env) + one
+Full suite (`.venv/bin/python -m pytest tests/ -q`) + one
 `ONKYO_A-9030_datasheet_EN.pdf` conversion per machine (2 pages, `--pages 1-2`,
-settings.yml deleted so hardware auto-detection applies; wall time from CLI `--json`).
+`--window off`; no `settings.yml` on any machine, so hardware auto-detection
+applies; wall time from CLI `--json`). Suite state: 469 tests after the
+2026-12-28 audit.
 
 | Machine | pytest | Tests | Conversion | Conversion time |
 |---------|--------|-------|------------|-----------------|
-| ryzen | 12.3 s | 370 passed | ✅ 1 EPUB | 16.5 s |
-| k12 | 13.7 s | 370 passed | ✅ 1 EPUB | 16.0 s |
-| m1 | 5.4 s | 369 passed, 1 skipped | ✅ 1 EPUB | 134.7 s |
-| m1pro | 5.3 s | 369 passed, 1 skipped | ✅ 1 EPUB | 30.9 s |
-| macmini | 5.3 s | 369 passed, 1 skipped | ✅ 1 EPUB | 41.6 s |
+| ryzen | 13.7 s | 469 passed | ✅ 1 EPUB | 2.4 s |
+| k12 | 15.2 s | 469 passed | ✅ 1 EPUB | 2.7 s |
+| m1pro | 17.0 s | 469 passed | ✅ 1 EPUB | 2.7 s |
+| macmini | 13.3 s | 469 passed | ✅ 1 EPUB | 2.0 s |
 
-The one skip on the Macs was a pre-existing optional test; the skip posture has
-since changed — the samples-dependent skips (cover, surya-parsing) were promoted
-to generated-PDF tests (`helpers.make_pdf`), so the suite now skips nothing on
-profiled machines (integration tests run wherever pandoc is installed). GUI tests
-are included (`pytest-qt` installed in every env; offscreen). The Linux-vs-macOS
-deltas were fixed in `096e9b7` / `e3f2e26` / `9ac66bd` — see troubleshooting below.
+(m1 air: offline at verification time — no route to host.) The suite skips
+nothing on any of these machines: the samples-dependent skips (cover,
+surya-parsing) were promoted to generated-PDF tests (`helpers.make_pdf`), and
+the integration test runs wherever pandoc is installed. GUI tests are included
+(`pytest-qt` installed in every env; offscreen). The Linux-vs-macOS deltas were
+fixed in `096e9b7` / `e3f2e26` / `9ac66bd` — see troubleshooting below.
 
 ## Remote machine verification
 

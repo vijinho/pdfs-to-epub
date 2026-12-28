@@ -145,22 +145,36 @@ Notes:
 - These runs are steady-state-adjacent: fresh output folders but models already warm on every machine; `settings.yml` was deleted and hardware auto-detection (GPU tiers) applied on every machine.
 - Hardware details (GPU/backend/env) are the same as the [testing.md](testing.md) table.
 
-## 11. Three-machine timing — ONKYO pages 1-2, default vs forced OCR (2026-12-28)
+## 11. All-machine timing — ONKYO pages 1-2, default vs forced OCR (2026-12-28)
 
-Recorded while verifying the item-20 benchmarking feature. The runs used `--benchmark`; their rows live in `benchmarks/history.jsonl` (the location `--benchmark` auto-resolves to in a checkout), and each machine also ran `--bench-report` over its own rows.
+Recorded while verifying the item-20 benchmarking feature and refreshed the same
+day after the test-suite audit (k12 added to the fleet). The runs used
+`--benchmark`; their rows live in `benchmarks/history.jsonl` (the location
+`--benchmark` auto-resolves to in a checkout) — 14 rows across the four machines
+(the table below is the 2026-12-28 post-audit refresh; the earlier rows stay in
+the history as the original item-20 verification).
 
-Sample: `samples/ONKYO_A-9030_datasheet_EN.pdf` (2 pages), `--pages 1-2`, `--window off`, fresh output folder per run, no other load during a run. **Default** is the born-digital fast path (item 18) — the embedded text layer serves both pages, so no OCR runs; **`--force-ocr`** is the run that measures real OCR. Per-file = the measured per-PDF orchestration (item 20); wall includes startup + EPUB construction.
+Sample: `samples/ONKYO_A-9030_datasheet_EN.pdf` (2 pages), `--pages 1-2`, `--window off`, fresh output folder per run, no other load during a run. **Default** is the born-digital fast path (item 18) — the embedded text layer serves both pages, so no OCR runs; **`--force-ocr`** is the run that measures real OCR. Per-file = the measured per-PDF orchestration (item 20); wall includes startup + EPUB construction. Backend lib from the run's `--json` payload (the ggml library path the OCR stack loaded).
 
 | Machine | Run | Per-file | Wall | Converted | Backend | GPU | Backend lib |
 |---|---|---|---|---|---|---|---|
-| ryzen | default (fast path) | 0.02 s | 2.5 s | 1/1 | surya | AMD Radeon RX 7900 XTX | /usr/lib/ggml/libggml-hip.so |
-| ryzen | `--force-ocr` | 19.3 s | 21.8 s | 1/1 | surya | AMD Radeon RX 7900 XTX | /usr/lib/ggml/libggml-hip.so |
-| m1pro | default (fast path) | 0.03 s | 3.0 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
-| m1pro | `--force-ocr` | 30.7 s | 33.5 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
-| macmini | default (fast path) | 0.01 s | 2.2 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
-| macmini | `--force-ocr` | 41.6 s | 44.1 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
+| ryzen | default (fast path) | 0.02 s | 2.4 s | 1/1 | surya | AMD Radeon RX 7900 XTX | /usr/lib/ggml/libggml-hip.so |
+| ryzen | `--force-ocr` | 17.07 s | 19.4 s | 1/1 | surya | AMD Radeon RX 7900 XTX | /usr/lib/ggml/libggml-hip.so |
+| k12 | default (fast path) | 0.02 s | 2.7 s | 1/1 | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
+| k12 | `--force-ocr` | 15.75 s | 18.4 s | 1/1 | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
+| m1pro | default (fast path) | 0.02 s | 2.7 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
+| m1pro | `--force-ocr` | 37.81 s | 40.6 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
+| macmini | default (fast path) | 0.01 s | 2.0 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
+| macmini | `--force-ocr` | 41.52 s | 43.5 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
 
 Notes:
-- OCR ordering (ryzen < m1pro < macmini) matches the §10 all-pages table.
-- The Mac rows' `hw` fingerprints show `cpu: unknown` / `ram_mb: 0` — the macOS probe gap (B27, fixed: sysctl probes); rows recorded before the fix keep their pre-fix values.
-- The first ryzen row's `version` is `3.0.0` — stale `.venv` dist metadata at run time (refreshed to 3.3.1 mid-session); later rows report `3.3.1` (m1pro) or the git-describe fallback (macmini).
+- The Linux machines OCR a 2-page sample in ~16-17 s per file (ryzen AMD 17.1 s,
+  k12 NVIDIA 15.8 s); the Macs (Metal) take ~38-42 s — the Linux-over-Mac
+  ordering matches the §10 all-pages table. Fast-path runs are ~2-2.7 s wall on
+  every machine (startup + EPUB only, no OCR).
+- The Mac rows' `hw` fingerprints show `gpu: unknown` / `vram_mb: 0` — the macOS
+  GPU probe gap (B27 fixed the cpu/ram probes via sysctl; GPU name/vram remain
+  unknown on macOS). Rows recorded before the B27 fix keep their pre-fix values.
+- Version stamps: earlier history rows carry `3.0.0` (stale `.venv` dist
+  metadata, refreshed mid-session) or a git-describe fallback; all eight rows in
+  this table report `3.3.1` (installed package metadata).
