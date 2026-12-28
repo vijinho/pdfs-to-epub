@@ -24,6 +24,10 @@ Work items with no confirmed defect — improvements and optimizations, ordered 
 - **No scope creep.** A roadmap item covers exactly what its title and detail describe. If the work expands, split it into a new item.
 - **No bug-fixing in disguise.** If the "improvement" is actually a confirmed defect, file it in `BUGS.md` instead.
 
+### Implementation order
+
+Section B carries an implementation-order note: difficulty order (easiest → hardest by tag), with recorded sequencing constraints respected wherever a Decision line requires it (constraints override pure tag order). Update the note whenever a triage changes a decision, a constraint is added, or an item completes (remove the finished item from the sequence). The note is a planning aid, not a commitment — the one-item-at-a-time rule above still governs actual work.
+
 ### Per-Item Cycle
 Work through each item in this exact order:
 
