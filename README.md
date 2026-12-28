@@ -21,19 +21,40 @@ Under the hood, the Bash launcher (`pdfs-to-epub.sh`) and the PySide6 GUI share 
 
 ## Comparison with similar tools
 
-**Where this project stands:** the only tool combining **Surya 2.5 + AMD GPU + a batch-first workflow + dual output**. `epubOCR` is the closest in spirit (fidelity-first, confidence-aware) but is single-book and on the older Surya 2. `pdf-craft` is the most feature-rich (translation, 6.8k stars) but requires NVIDIA or a paid API. `pdf2epub3` is the best fit for born-digital PDFs, though it falls back to Tesseract for scans.
+**Where this project stands** (facts verified 2026-12-28 against each project's
+README/docs and the GitHub API): the only tool combining **Surya 2.5 + AMD ROCm /
+NVIDIA CUDA / Apple Metal GPU acceleration + a batch-first workflow with
+crash-resume + dual Markdown/EPUB3 output**. `epubOCR` is the closest in spirit —
+fidelity-first, confidence-aware, pluggable engines, GPU-fleet fan-out — but it
+is a per-book CLI and ships no license file. `pdf-craft` (v2.0.0, ~7.0k★, MIT)
+is the most feature-rich: a full PDF/EPUB translation toolkit that writes
+translations back onto pages; local OCR needs CUDA NVIDIA or a vendor API.
+`pdf2epub3` (AGPL) is the best layout-aware converter for born-digital PDFs —
+columns, tables, footnotes, equations, EPUB3 footnote asides — with folder batch
+but no resume; scans fall back to Tesseract/RapidOCR.
 
 | | **pdfs-to-epub** | [epubOCR](https://github.com/rivaborn/epubOCR) | [pdf-craft](https://github.com/oomol-lab/pdf-craft) | [pdf2epub3](https://github.com/girisandeep/pdf2epub) |
 |---|---|---|---|---|
-| **OCR** | Surya 2.5 VLM | Surya 2 | DeepSeek OCR | PyMuPDF + Tesseract/RapidOCR |
-| **GPU** | AMD ROCm + NVIDIA | NVIDIA/Apple | NVIDIA only | Apple MPS/CPU |
-| **Batch + resume** | ✅ | ❌ | ⚠️ opt-in | ❌ |
-| **Dual output (EPUB + MD)** | ✅ | ✅ | ✅ | ✅ (EPUB only) |
-| **GUI** | ✅ | ❌ | ❌ | ❌ |
+| **OCR engine** | Surya 2.5 VLM (`surya_ocr` via llama-server) | Pluggable: Surya 2 (default, served VLM), Surya 0.17 (local), Qwen2.5-VL, Tesseract, PaddleOCR | DeepSeek OCR / OCR 2, Unlimited OCR, MiniCPM-OCR — local or vendor API | PDF text layer first; scans → Tesseract or RapidOCR |
+| **GPU** | AMD ROCm + NVIDIA CUDA + Apple Metal | NVIDIA (vLLM) or llama.cpp (CUDA/Metal/CPU) | CUDA NVIDIA (local) or remote API | Apple MPS/CPU (Docling layout ~1 s/page; formula model CPU/CUDA) |
+| **Born-digital path** | ✅ per-page text-layer vs OCR decision | ✅ preserves born-digital text (PDF input) | ⚠️ page-render OCR (scanned-book focus) | ✅ text layer primary |
+| **Batch + resume** | ✅ folders + `.progress.json` crash-resume (CLI + GUI) | ❌ per-book (GPU-fleet fan-out within a book) | ❌ no resume (concurrent OCR executor) | ⚠️ folder batch (`--report`), no resume |
+| **Outputs** | Markdown + EPUB3 (Pandoc) | EPUB3 (adaptive reflow/facsimile, page-list nav) | Markdown, EPUB, translated/bilingual EPUB, translated PDF | EPUB3 + self-contained HTML (no Markdown) |
+| **Quality signal** | ✅ per-block confidence report | ✅ per-page confidence, CER/WER eval harness, cross-engine consensus | ❌ | ❌ (dev-only corpus accuracy scripts) |
+| **Metadata / cover / library** | ✅ PDF metadata → front matter, rendered cover, optional Calibre push | ❌ | ❌ | ✅ cover + title/author/language detection |
+| **GUI** | ✅ PySide6 desktop app | ❌ | ❌ (CLI + Python library) | ❌ |
+| **License / maturity** | MIT · v3.4.0 | none · 0★ · 25 commits | MIT · ~7.0k★ · active | AGPL-3.0 · PyPI 1.1.0 · 2★ |
 
-Also in the table: [pdf2epub](https://github.com/jfensign/pdf2epub) (inbox watcher, EPUBCheck gate).
+Also notable: [pdf2epub](https://github.com/jfensign/pdf2epub) (MIT — inbox
+watcher, docling + OCRmyPDF, EPUBCheck gate with quarantine reports);
+[codicology](https://github.com/bennettftomlin/codicology) (Surya 2 + Tesseract;
+EPUB from PDFs, page photos, or page-turn video);
+[sahaf](https://github.com/arikusi/sahaf) (local Marker + Surya → Markdown).
+Marker, Docling, and pymupdf4llm are Markdown-first engines — no EPUB packaging.
 
-**Why no translation?** Translation is a separate workload (model choice, API keys/quota, output policy) and belongs in a dedicated tool — translate the finished EPUB/Markdown (e.g. pdf-craft). The ❌ is intentional.
+**Why no translation?** Translation is a separate workload (model choice, API
+keys/quota, output policy) and belongs in a dedicated tool — translate the
+finished EPUB/Markdown (e.g. pdf-craft). The ❌ is intentional.
 
 ## What you get
 

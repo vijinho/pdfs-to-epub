@@ -19,6 +19,11 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
+## Unreleased
+
+### Changed
+- README "Comparison with similar tools" refreshed from online research (2026-12-28): facts verified against each project's README/docs + the GitHub API; fixed the self-contradictory "Dual output ✅ (EPUB only)" row; added born-digital path, quality-signal, metadata/cover/library, and license/maturity rows; corrected pdfs-to-epub's GPU row (Apple Metal was missing — verified on the fleet); pdf-craft updated to v2.0.0 / ~7.0k★ / DeepSeek-OCR-2+Unlimited+MiniCPM backends; pdf2epub3 corrected (folder batch exists, no resume; AGPL; HTML output); epubOCR documented accurately (no license file, pluggable engines, fleet fan-out); "Also notable" expanded (jfensign/pdf2epub, codicology, sahaf) plus the Markdown-first engines note.
+
 ## v3.4.0 — tagged v3.4.0 (main) (2026-12-28)
 
 ### Fixed
