@@ -157,7 +157,10 @@ def test_real_repo_files_parse(mod):
     this test (the versions live in the pin files themselves).
     """
     pins = mod.current_pins(REPO / "requirements.in", REPO / "environment.lock")
-    assert set(pins) == {"PyYAML", "pypdfium2", "PySide6", "surya_ocr", "pandoc", "epubcheck"}
+    # tomli joined the set in B34 — PySide6's py<3.11 marker dep, pinned
+    # unconditionally so the lock installs on every supported Python.
+    assert set(pins) == {"PyYAML", "pypdfium2", "PySide6", "tomli",
+                         "surya_ocr", "pandoc", "epubcheck"}
     assert all(v and re.match(r"^\d", v) for v in pins.values())
 
 
