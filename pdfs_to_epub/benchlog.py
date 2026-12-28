@@ -1,0 +1,261 @@
+"""Benchmark history rows (roadmap item 20).
+
+Purpose: one shared row schema plus append/load/report helpers for the
+benchmark history (JSONL), so the CLI's `--benchmark` / `--bench-report`
+flags and the repo-root `bench.py` harness all write the same shape.
+
+Inputs: run statistics from the CLI or pipeline (counts, per-file durations,
+wall time, failures) plus hardware probes via hardware.py.
+
+Outputs: JSONL rows consumed by `--bench-report` (pure formatting here —
+no file access) and by humans reading `benchmarks/history.jsonl`.
+
+Pipeline position: benchmarking sits beside the conversion path — the CLI
+collects a row opportunistically after a run, `bench.py` repeats runs as a
+deliberate harness, and `--bench-report` only formats the history.
+
+Usage:
+    >>> from pdfs_to_epub.benchlog import build_row, append_row, load_rows
+    >>> row = build_row(version="0", backend="surya", source="/s", output="/o",
+    ...                 pages="all", page_count=None, pdfs=1, durations={},
+    ...                 wall_seconds=1.0, total=1, converted=1, skipped=0,
+    ...                 failed=0, failures=[], hw={})
+    >>> append_row(Path("/tmp/h.jsonl"), row)
+    >>> len(load_rows(Path("/tmp/h.jsonl")))
+    1
+"""
+
+import json
+import logging
+import os
+import socket
+from datetime import datetime, timezone
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+# Filename the auto-resolved history path uses (explicit PATHs win over it).
+HISTORY_NAME = "history.jsonl"
+
+
+def fingerprint() -> dict:
+    """Hardware fingerprint for benchmark rows (hardware.py + platform.py).
+
+    Returns:
+        Dict with os, cores, cpu, ram_mb, vram_mb, gpu, gpu_vendor — the
+        machine identity a trend report groups on (best-effort probes; any
+        failed probe falls back to the hardware.py defaults, never raises).
+    """
+    from .hardware import detect_hardware
+    from .platform import detect_platform
+
+    hw = detect_hardware()
+    return {
+        "os": detect_platform(),
+        "cores": hw["cores"],
+        "cpu": hw["model"],
+        "ram_mb": hw["ram_mb"],
+        "vram_mb": hw["vram_mb"],
+        "gpu": hw["gpu_name"],
+        "gpu_vendor": hw["gpu_vendor"],
+    }
+
+
+def build_row(*, version: str, backend: str, source: str, output: str, pages: str,
+              page_count: int | None, pdfs: int, durations: dict[str, float],
+              wall_seconds: float, total: int, converted: int, skipped: int,
+              failed: int, failures: list[dict], hw: dict,
+              iteration: int | None = None, machine: str | None = None) -> dict:
+    """Assemble one benchmark history row (pure — easy to test).
+
+    Args:
+        version: package version string.
+        backend: OCR backend name used for the run.
+        source/output: source tree and output dir (as strings).
+        pages: requested page spec ("all" or the raw range string).
+        page_count: best-effort total targeted pages (None when unknown).
+        pdfs: number of PDFs in the source tree.
+        durations: per-file wall-clock seconds keyed by relative PDF path.
+        wall_seconds: whole-run wall time.
+        total/converted/skipped/failed: run counts.
+        failures: [{"pdf": rel, "error": str}] list from the run.
+        hw: fingerprint() output.
+        iteration: 1-based iteration number — set by bench.py only; None for
+            single CLI runs (the key is present either way for a stable schema).
+        machine: hostname override — defaults to socket.gethostname(); tests
+            pin several "machines" without touching the environment.
+
+    Returns:
+        JSON-serializable dict — one line of the history JSONL.
+    """
+    return {
+        "ts": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "machine": machine if machine is not None else socket.gethostname(),
+        "version": version,
+        "backend": backend,
+        "source": source,
+        "output": output,
+        "pages": pages,
+        "page_count": page_count,
+        "pdfs": pdfs,
+        "durations": {str(k): round(float(v), 2) for k, v in durations.items()},
+        "wall_seconds": round(float(wall_seconds), 1),
+        "total": total,
+        "converted": converted,
+        "skipped": skipped,
+        "failed": failed,
+        "failures": list(failures),
+        "hw": hw,
+        "iteration": iteration,
+    }
+
+
+def find_repo_root(start: Path) -> Path | None:
+    """Walk up from `start` looking for pyproject.toml (the repo-root marker).
+
+    Returns:
+        The first ancestor (or `start` itself) containing pyproject.toml,
+        or None when no ancestor has one.
+    """
+    p = Path(start).resolve()
+    for candidate in (p, *p.parents):
+        if (candidate / "pyproject.toml").is_file():
+            return candidate
+    return None
+
+
+def resolve_history_path(explicit: str | Path | None = None, output_dir: Path | None = None,
+                         repo_root: Path | None = None) -> Path:
+    """Resolve the benchmark-history JSONL path (roadmap 20 priority order).
+
+    Priority: explicit PATH > `<repo_root>/benchmarks/history.jsonl` (repo
+    root auto-detected via pyproject adjacency when not given) >
+    `<output_dir>/history.jsonl` > `<cwd>/benchmarks/history.jsonl`.
+
+    An explicit PATH that is an existing directory (or ends with a path
+    separator) gets HISTORY_NAME appended — directories mean "keep the
+    default filename, change the location".
+    """
+    if explicit:
+        p = Path(explicit).expanduser()
+        if p.is_dir() or str(explicit).endswith(("/", os.sep)):
+            return p / HISTORY_NAME
+        return p
+    root = repo_root if repo_root is not None else find_repo_root(Path(__file__).resolve().parent)
+    if root is not None:
+        # Repo checkout: the tracked repo-root history wins over the output dir.
+        return root / "benchmarks" / HISTORY_NAME
+    if output_dir is not None:
+        # Not a checkout: keep the history beside the run's output folder.
+        return Path(output_dir) / HISTORY_NAME
+    # No repo and no output dir — fall back to the working directory.
+    return Path.cwd() / "benchmarks" / HISTORY_NAME
+
+
+def append_row(path: Path, row: dict) -> None:
+    """Append one row as a JSON line, creating parent folders as needed."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+
+
+def load_rows(path: Path) -> list[dict]:
+    """Load JSONL rows best-effort: blank and malformed lines are skipped."""
+    rows: list[dict] = []
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        # Unreadable/missing history — report empty, never raise.
+        logger.debug("history unreadable: %s", path, exc_info=True)
+        return rows
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            # A torn/corrupt line must not break the report — skip it.
+            logger.debug("skipping malformed history line: %.80s", line)
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+def page_count_for(pdfs: list[Path], page_range: list[int] | None = None) -> int | None:
+    """Best-effort total page count across PDFs (pypdfium2 metadata reads).
+
+    With a page_range, counts the requested pages (the CLI validates the
+    range against each document length before conversion); without one,
+    counts every page. Returns None when pypdfium2 is unavailable or any
+    document fails to open — partial sums would misrepresent the workload.
+    """
+    try:
+        import pypdfium2 as pdfium
+    except ImportError:
+        # Optional rasterizer metadata lib — the row simply omits page_count.
+        return None
+    total = 0
+    for p in pdfs:
+        try:
+            with pdfium.PdfDocument(str(p)) as doc:
+                n = len(doc)
+            if page_range:
+                # Count the requested pages that exist in this document (the
+                # CLI validates ranges before conversion; clamp defensively).
+                total += len({p for p in page_range if 1 <= p <= n})
+            else:
+                total += n
+        except Exception:
+            # Any unreadable document invalidates the whole count — report None.
+            logger.debug("page-count probe failed for %s", p, exc_info=True)
+            return None
+    return total
+
+
+def format_report(rows: list[dict]) -> str:
+    """Render the trend report (pure formatting — no file access).
+
+    Groups rows by machine; per machine prints the latest run's identity and
+    outcome, the wall-time mean/min/max across that machine's rows, and the
+    mean seconds/page throughput over rows with a known page count.
+    """
+    if not rows:
+        return "(no rows)"
+    machines: dict[str, list[dict]] = {}
+    for r in rows:
+        machines.setdefault(str(r.get("machine") or "(unknown)"), []).append(r)
+    lines = [
+        f"Benchmark report — {len(rows)} row(s) across {len(machines)} machine(s)",
+        "",
+    ]
+    for machine in sorted(machines):
+        machine_rows = sorted(machines[machine], key=lambda r: str(r.get("ts") or ""))
+        latest = machine_rows[-1]
+        walls = [float(r["wall_seconds"]) for r in machine_rows
+                 if isinstance(r.get("wall_seconds"), (int, float))]
+        # Throughput is only meaningful when the row knows its page count.
+        throughput = [float(r["wall_seconds"]) / float(r["page_count"])
+                      for r in machine_rows
+                      if isinstance(r.get("wall_seconds"), (int, float))
+                      and isinstance(r.get("page_count"), (int, float))
+                      and float(r["page_count"]) > 0]
+        lines.append(f"{machine}: {len(machine_rows)} run(s)")
+        lines.append(
+            f"  latest: {latest.get('ts')} | backend {latest.get('backend')} | "
+            f"source {latest.get('source')} | pages {latest.get('pages')} "
+            f"({latest.get('page_count')}) | wall {latest.get('wall_seconds')} s | "
+            f"converted {latest.get('converted')}/{latest.get('total')} "
+            f"failed {latest.get('failed')}"
+        )
+        if walls:
+            lines.append(
+                f"  wall: mean {sum(walls) / len(walls):.1f} s | "
+                f"min {min(walls):.1f} s | max {max(walls):.1f} s"
+            )
+        if throughput:
+            lines.append(f"  throughput: mean {sum(throughput) / len(throughput):.1f} s/page")
+        lines.append("")
+    return "\n".join(lines).rstrip()

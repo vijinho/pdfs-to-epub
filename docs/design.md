@@ -453,6 +453,8 @@ The full option reference (every flag, default, and example) is README.md §Usag
 
 **--watch** (`pdfs_to_epub/viewer.py`): live-tails `.progress.json` in the given output directory (positional arg) as a minimal ANSI TUI — counts, per-file status, recent failures, files in flight. Plain refresh loop, no curses dependency; Ctrl-C exits. Read-only; never modifies the progress file.
 
+**Benchmarking** (`pdfs_to_epub/benchlog.py` + CLI `--benchmark` / `--bench-report` + `bench.py`): per-file durations ride along with every CLI run — the worker pool times each per-PDF orchestration, so `per_pdf[].seconds` appears in `--json` (converted/failed) and the human summary prints a per-file list. `--benchmark [PATH]` opportunistically appends one JSONL history row per run (ts, machine, version, hardware fingerprint via `hardware.py`, backend, source/output, page spec + best-effort page count, per-file durations, wall time, counts, failures; `iteration` field for bench.py); path resolution: explicit PATH > repo-root `benchmarks/history.jsonl` (pyproject-adjacency detection) > `<output_dir>/history.jsonl`, chosen location logged to stderr; dry-runs and interrupted runs are never recorded. `--bench-report [PATH]` is pure formatting over the history (per-machine latest run, wall mean/min/max, s/page throughput). `bench.py` remains the deliberate N-iteration harness (one row per iteration, shared schema via `benchlog.build_row`); `run_pipeline` returns per-PDF `durations` + `failures` alongside the counts. Canonical how-to: [docs/benchmarking.md](benchmarking.md).
+
 ### GUI-specific design (`gui/` package)
 
 **Entry points:**
@@ -551,9 +553,9 @@ emit finished(converted, skipped, failed)
 - Failed files are shown in a separate Failed listing with their reason; "Re-queue Failed" resets their status to `pending` in `.progress.json` and returns them to the queue (the worker retries pending/failed files).
 
 **JSON output (`--json`, CLI only):**
-- The CLI's `--json` flag emits a single machine-readable summary to stdout: `{"total", "converted", "skipped", "failed", "window_count", "per_pdf": [{"pdf", "status"}], "failures": [{"pdf", "error"}]}`.
+- The CLI's `--json` flag emits a single machine-readable summary to stdout: `{"summary": {machine, date, sample, pages, wall_seconds, backend, gpu, …}, "total", "converted", "skipped", "failed", "epub_failures", "window_count", "per_pdf": [{"pdf", "status", "epub", "code", "seconds" (converted/failed — per-file wall time)}], "failures": [{"pdf", "error", "code"}]}`.
 - Human-readable output is suppressed when `--json` is set; warnings and conda activation messages go to stderr, keeping stdout clean for `jq`.
-- Shared JSON helpers live in `pdfs_to_epub/json_utils.py` (`load_json` / `save_json` / `emit_json`), used by `progress.py`, `pipeline.py`, and the CLI.
+- Shared JSON helpers live in `pdfs_to_epub/json_utils.py` (`load_json` / `save_json` / `emit_json`), used by `progress.py`, `pipeline.py`, and the CLI. Benchmark history rows live in `pdfs_to_epub/benchlog.py` (see the Benchmarking entry above).
 
 **Crash-resume (`.progress.json`) — canonical resume logic:**
 - A `.progress.json` file in the output folder records each PDF's status: `pending` / `done` / `failed`.

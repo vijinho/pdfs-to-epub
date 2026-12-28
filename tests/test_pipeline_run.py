@@ -32,8 +32,15 @@ def test_counts_converted_failed_and_skipped(monkeypatch, layout):
 
     monkeypatch.setattr(pipeline, "run_full_pipeline", fake_full)
     result = pipeline.run_pipeline(src, out, 1, 96, 1)
-    assert result == {"total": 3, "converted": 1, "skipped": 1, "failed": 1}
+    assert result["total"] == 3
+    assert result["converted"] == 1
+    assert result["skipped"] == 1
+    assert result["failed"] == 1
     assert sorted(calls) == ["b", "c"]  # a never re-processed
+    # Item 20: per-PDF durations + failure details ride along with the counts.
+    assert set(result["durations"]) == {"b.pdf", "c.PDF"}
+    assert all(isinstance(v, float) for v in result["durations"].values())
+    assert result["failures"] == [{"pdf": "c.PDF", "error": "OCR failed"}]
 
 
 def test_all_skipped_returns_early(monkeypatch, layout):
@@ -52,6 +59,9 @@ def test_all_skipped_returns_early(monkeypatch, layout):
     assert result["skipped"] == 3
     assert result["converted"] == 0
     assert result["failed"] == 0
+    # Item 20: the all-skipped short-circuit still carries the new keys.
+    assert result["durations"] == {}
+    assert result["failures"] == []
 
 
 def test_no_pdfs_returns_empty(monkeypatch, tmp_path):
@@ -67,7 +77,8 @@ def test_no_pdfs_returns_empty(monkeypatch, tmp_path):
 
     monkeypatch.setattr(pipeline, "run_full_pipeline", boom)
     result = pipeline.run_pipeline(src, out, 1, 96, 1)
-    assert result == {"total": 0, "converted": 0, "skipped": 0, "failed": 0}
+    assert result == {"total": 0, "converted": 0, "skipped": 0, "failed": 0,
+                      "durations": {}, "failures": []}
 
 
 def test_ocr_only_pipeline_uses_single_path(monkeypatch, layout):

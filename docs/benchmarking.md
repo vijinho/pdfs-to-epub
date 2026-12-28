@@ -2,7 +2,7 @@
 
 [toc]
 
-How to time the default backend (`surya`) on the command line: same input, same bounded work, same output discipline. The CLI has no built-in bench mode and no per-file timing — so the benchmark is a shell loop around the CLI `--json` output, timed with `time`. A fair run = same sample + same page range + fresh output folder + `--window off`.
+How to time the default backend (`surya`) on the command line: same input, same bounded work, same output discipline. The CLI records timing itself — every run carries per-file durations (`--json` → `per_pdf[].seconds`, plus a human-readable per-file list), `--benchmark` appends one history row per run, and `--bench-report` trends the history. `bench.py` is the deliberate N-iteration harness reusing the same row schema. A fair run = same sample + same page range + fresh output folder + `--window off`.
 
 What the comparison is for: which settings/workloads are worth using for a given sample (quality vs speed vs hardware). It is not a regression harness — treat numbers as a sanity check, not a benchmark suite.
 
@@ -26,26 +26,76 @@ Full-PDF runs are slow and vary with model warmup. Bound the work to a fixed pag
 - Use a small sample (`samples/` PDFs are ~1–2.5 MB) and a fresh output folder (`/tmp/bench/surya`) — the CLI treats a PDF as tracked once it is done, so reusing an output folder would measure cache skips, not OCR.
 - Keep the sample identical across runs — same PDF, same pages, same settings.
 
-## 3. Time the run
+## 3. Record the run — per-file timing + `--benchmark`
 
-The CLI emits counts and per-file outcomes in `--json` but **no durations**. Time it in the shell:
+Per-file timing ships with every run — no `time` wrapper needed:
 
 ```bash
-time ./pdfs-to-epub.sh samples/ONKYO_A-9030_datasheet_EN.pdf /tmp/bench/surya --pages 1-3 --json
+./pdfs-to-epub.sh samples/ONKYO_A-9030_datasheet_EN.pdf /tmp/bench/surya \
+  --pages 1-2 --window off --benchmark
 ```
 
-- `time` (bash builtin) gives wall/user/sys for the whole invocation.
-- Run it 2–3 times and take the best (first run includes model download / load; later runs are steady state).
+- The human summary prints a duration on each `[CONVERT]`/`[WARN]` line and a **Per-file durations:** block at the end (only files this run processed — resume-skips and dry-runs carry no timing). `--json` carries the same as `per_pdf[].seconds`, alongside the existing `summary.wall_seconds`.
+- `--benchmark` appends one JSON row to the benchmark history and logs the chosen location to stderr (so a `--json` stdout stays clean). Pass an explicit PATH to choose the file: `--benchmark /tmp/bench/history.jsonl`; an explicit directory gets `history.jsonl` appended.
+- Path resolution without an explicit PATH: the repo-root `benchmarks/history.jsonl` when running from a checkout (pyproject-adjacency detection), otherwise `<output_dir>/history.jsonl`.
+- Dry runs are never recorded (nothing measured); interrupted runs are not recorded either.
+- Run it 2–3 times and take the best (first run includes model download/load; later runs are steady state).
 
-## 4. Compare
+The shell `time` wrapper still works for one-off wall-clock checks:
+
+```bash
+time ./pdfs-to-epub.sh samples/ONKYO_A-9030_datasheet_EN.pdf /tmp/bench/surya --pages 1-2 --json
+```
+
+## 4. Trend the history — `--bench-report`
+
+```bash
+./pdfs-to-epub.sh --bench-report                          # auto-resolved location
+./pdfs-to-epub.sh --bench-report /tmp/bench/history.jsonl # explicit file
+```
+
+Pure formatting over the JSONL (no re-running, no file writes): per machine — the latest run's identity and outcome (backend, source, pages, wall time, converted/failed), the wall-time mean/min/max across that machine's rows, and the mean s/page throughput over rows with a known page count. Exit 2 when no history file exists at the resolved location; an empty history prints a message and exits 0.
+
+**Row schema** (written by both `--benchmark` and `bench.py` — one shape, `pdfs_to_epub/benchlog.py`):
+
+| Field | Meaning |
+|-------|---------|
+| `ts` | UTC timestamp (second precision) |
+| `machine` | hostname — the report groups on this |
+| `version` | package version at run time |
+| `backend` | OCR backend name used |
+| `source` / `output` | source tree and output dir |
+| `pages` | requested page spec (`all` or the raw range string) |
+| `page_count` | best-effort total targeted pages (None when pypdfium2 is unavailable) |
+| `pdfs` | number of PDFs in the source tree |
+| `durations` | per-file wall-clock seconds keyed by relative PDF path |
+| `wall_seconds` | whole-run wall time |
+| `total`/`converted`/`skipped`/`failed` | run counts |
+| `failures` | `[{pdf, error}]` from the run |
+| `hw` | hardware fingerprint via `hardware.py` (os, cores, cpu, ram_mb, vram_mb, gpu, gpu_vendor) |
+| `iteration` | 1-based iteration number — `bench.py` only; None for single CLI runs |
+
+## 5. Repeat runs — `bench.py`
+
+`bench.py` is the deliberate N-iteration harness: it runs the pipeline N times over a fixture tree (wiping the output between iterations unless `--no-repeat-clean`) and appends one row per iteration with the same schema plus the `iteration` field:
+
+```bash
+python3 bench.py --source samples --runs 3 --output /tmp/bench-out
+```
+
+Rows land in the repo-root `benchmarks/history.jsonl` (same file `--benchmark` auto-resolves to in a checkout). Use it when you want repeated runs of the identical workload; use `--benchmark` for opportunistic collection alongside real conversions.
+
+## 6. Compare
 
 | Metric | Where | Watch out |
 |--------|-------|-----------|
-| Wall time | `time` around the CLI invocation | First run includes model download/load — discard it. |
+| Wall time | `summary.wall_seconds` (`--json`), the run's own timing, or `time` around the invocation | First run includes model download/load — discard it. |
+| Per-file time | `per_pdf[].seconds` (`--json`), the human summary's Per-file durations block | Converted/failed only — resume-skips carry no timing. |
 | Converted / skipped / failed | `--json` → `converted`, `skipped`, `failed` | A PDF that OCR's but fails EPUB still reports `converted`; check `epub_failures` + `failures[]` for the real outcome. |
 | Per-file state | `--json` → `per_pdf[].status` | `failed` entries carry `{pdf, error}` in `failures[]` — read the error before judging a slow result. |
+| Trends | `--bench-report` | Groups by hostname — runs from different machines never mix. |
 
-## 5. Fair-comparison checklist
+## 7. Fair-comparison checklist
 
 - [ ] `surya` available (`--list-backends`).
 - [ ] Same sample PDF and same `--pages`.
@@ -55,24 +105,25 @@ time ./pdfs-to-epub.sh samples/ONKYO_A-9030_datasheet_EN.pdf /tmp/bench/surya --
 - [ ] GPU free (`/opt/rocm/bin/amd-smi`); in-session GPU contention fails with `HIP out of memory`.
 - [ ] Settings identical — same settings.yml, same `--lang`, same dpi.
 
-## 6. Known quirks to not misread
+## 8. Known quirks to not misread
 
 - `surya` runs as a `surya_ocr` subprocess — on some boxes it has been seen to exit `-9` (SIGKILL); a failed run measured as "fast" is not a win.
 - EPUB construction time is included in every run — it is constant per file type, but absolute numbers are not comparable across different sample PDFs.
 - The GUI does not benchmark — all of this is CLI/shell.
+- `--benchmark` timing covers the whole per-PDF orchestration (OCR + metadata); EPUB jobs run in the background and are only reflected in wall time and `epub_failures`.
 
-## 7. Example full run
+## 9. Example full run
 
 ```bash
 out=/tmp/bench/surya
 rm -rf "$out"
-time ./pdfs-to-epub.sh samples/ONKYO_A-9030_datasheet_EN.pdf \
-  "$out" --pages 1-3 --window off --json
+./pdfs-to-epub.sh samples/ONKYO_A-9030_datasheet_EN.pdf \
+  "$out" --pages 1-2 --window off --benchmark --json
 ```
 
-Then read the `--json` line: `converted`, `failed`, `failures[]`. Wall time from the `time` line.
+Then read the `--json` line: `per_pdf[].seconds`, `converted`, `failed`, `failures[]`. The history row appended to `benchmarks/history.jsonl` carries the same data plus the hardware fingerprint; summarise with `--bench-report`.
 
-## 8. Test run — 4-PDF samples set, all pages (all machines, 2026-12-28)
+## 10. Test run — 4-PDF samples set, all pages (all machines, 2026-12-28)
 
 ```bash
 rm -rf /tmp/bench-sn10
@@ -80,7 +131,6 @@ time ./pdfs-to-epub.sh "samples/SN10HR1B Datasheet_EN.pdf" /tmp/bench-sn10 --pag
 ```
 
 > The pages 1-3 single-sample figures for this command (ryzen 11.7 s, k12 12.8 s, m1 93.1 s, m1pro 19.7 s, macmini 27.8 s) live in CHANGELOG v3.1.0 §8; the table below is the 4-PDF all-pages run.
-
 
 | Machine | Sample | Pages | Converted | Failed | EPUB failures | Wall time | Backend | GPU | Backend lib |
 |---|---|---|---|---|---|---|---|---|---|

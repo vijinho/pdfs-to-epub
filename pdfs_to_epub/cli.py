@@ -385,6 +385,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--verbose", "-v", action="store_true", help="Print extra debug output")
     parser.add_argument("--version", "-V", action="store_true", help="Print the version and exit")
     parser.add_argument("--json", action="store_true", help="Emit a machine-readable JSON summary to stdout")
+    parser.add_argument("--benchmark", nargs="?", const="", default=None, metavar="PATH",
+                        help="Append one benchmark history row per run (per-file durations, wall time, "
+                             "hardware fingerprint, failures); optional explicit JSONL path — see docs/benchmarking.md")
+    parser.add_argument("--bench-report", nargs="?", const="", default=None, metavar="PATH",
+                        help="Print a trend report over the benchmark history (JSONL) and exit")
     parser.add_argument("--strict-epub", action="store_true", help="Fail the EPUB job if epubcheck reports ERROR/FATAL")
     parser.add_argument("--lang", default=None, metavar="BCP47", help="EPUB language tag (default: en; settings lang key)")
     parser.add_argument("--calibre", action="store_true", help="Push finished EPUBs into the Calibre library")
@@ -517,6 +522,25 @@ def main(argv: list[str] | None = None) -> int:
             _print_info(report)
         return 0
 
+    if args.bench_report is not None:
+        # Trend report over the benchmark history — read-only formatting;
+        # exits before any conversion work. Explicit PATH wins, else the
+        # auto-resolved location (repo-root history when in a checkout).
+        from .benchlog import format_report, load_rows, resolve_history_path
+
+        hist = resolve_history_path(explicit=args.bench_report or None)
+        if not hist.is_file():
+            print(f"Error: no benchmark history at {hist} — run with --benchmark first or pass a PATH.",
+                  file=sys.stderr)
+            return 2
+        rows = load_rows(hist)
+        if not rows:
+            # Empty history is not an error — say so and exit cleanly.
+            print(f"No benchmark rows in {hist}.")
+            return 0
+        print(format_report(rows))
+        return 0
+
     if args.check:
         from .verify import probe_missing
         missing = probe_missing()
@@ -601,6 +625,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Error: watch failed: {e}", file=sys.stderr)
             return 2
         return 0
+
+    if args.benchmark is not None and args.source_dir is None:
+        # --benchmark needs a run to measure — without a source there is nothing to do.
+        print("Error: --benchmark needs a source directory (and an optional output directory).",
+              file=sys.stderr)
+        return 2
 
     if args.source_dir is None:
         # No source given — print help and exit cleanly.
@@ -824,6 +854,10 @@ def main(argv: list[str] | None = None) -> int:
 
     def _dispatch(pdf: Path, key: str):
         def _work():
+            # Per-file wall time (item 20): measured around the whole per-PDF
+            # orchestration so failed runs are timed too. The value feeds the
+            # human summary, the --json per_pdf entries, and --benchmark rows.
+            t0 = time.time()
             try:
                 _results[key] = process_pdf(
                     pdf, source, output,
@@ -838,6 +872,12 @@ def main(argv: list[str] | None = None) -> int:
                                  "stem": pdf.stem, "md_file": "", "epub_file": "",
                                  "already_converted": False, "error": str(e)}
             finally:
+                # Record the per-file duration when a result exists (the try
+                # and except branches both assign one; the guard keeps the
+                # semaphore release running even if an except handler raised).
+                res = _results.get(key)
+                if res is not None:
+                    res["seconds"] = round(time.time() - t0, 2)
                 _sem.release()
         _sem.acquire()  # block here until a worker slot is free
         t = threading.Thread(target=_work, daemon=True, name=f"ocr-{pdf.stem}")
@@ -907,9 +947,18 @@ def main(argv: list[str] | None = None) -> int:
         if status == "failed":
             # OCR failed — record failure and move on; no EPUB is produced.
             set_status(output, key, "failed")
-            per_pdf.append({"pdf": rel_path, "status": "failed"})
+            entry = {"pdf": rel_path, "status": "failed"}
+            # Attach the measured wall time when the worker recorded one
+            # (item 20) — missing when the worker thread died before timing.
+            secs = _results.get(key, {}).get("seconds")
+            if secs is not None:
+                entry["seconds"] = secs
+            per_pdf.append(entry)
             failures.append({"pdf": rel_path, "error": result.get("error", "OCR failed")})
-            _print(f"  [WARN]    {rel_path} — OCR failed")
+            line = f"  [WARN]    {rel_path} — OCR failed"
+            if secs is not None:
+                line += f" ({secs:.1f}s)"
+            _print(line)
             return
 
         # status == "converted"
@@ -917,8 +966,17 @@ def main(argv: list[str] | None = None) -> int:
         window_count += 1
         total_converted += 1
         set_status(output, key, "done")
-        per_pdf.append({"pdf": rel_path, "status": "converted"})
-        _print(f"  [CONVERT] {rel_path}")
+        entry = {"pdf": rel_path, "status": "converted"}
+        # Per-file duration (item 20) — feeds --json, the human summary,
+        # and the --benchmark history row.
+        secs = _results.get(key, {}).get("seconds")
+        if secs is not None:
+            entry["seconds"] = secs
+        per_pdf.append(entry)
+        line = f"  [CONVERT] {rel_path}"
+        if secs is not None:
+            line += f" ({secs:.1f}s)"
+        _print(line)
         _proc = _make_epub_bg(Path(md_file), Path(epub_file), strict_epub, cover=cover_for(pdf, Path(md_file).parent))
         if _proc is not None:
             epub_tracker.add(_proc, rel_path)
@@ -1099,6 +1157,14 @@ def main(argv: list[str] | None = None) -> int:
         _print(f"   Total converted:   {total_converted}")
         _print(f"   Skipped (done):    {skipped}")
     _print(f"   This window:       {window_count}")
+    # Per-file durations (item 20): only the files this run actually processed
+    # (converted/failed) — resume-skips and dry-runs carry no timing.
+    timed = [(e["pdf"], e["seconds"]) for e in per_pdf if "seconds" in e]
+    if timed:
+        _print()
+        _print("   Per-file durations:")
+        for rel, secs in timed:
+            _print(f"     {rel}: {secs:.1f} s")
     _print()
     if explicit_output:
         _print(f"   EPUBs saved to:    {output}")
@@ -1137,6 +1203,34 @@ def main(argv: list[str] | None = None) -> int:
             "per_pdf": _per_pdf_with_epub(per_pdf, epub_status, epub_failure_msgs),
             "failures": [{**f, "code": 1 if f.get("error") else 2} for f in failures],
         })
+
+    # Opportunistic benchmark collection (item 20): append one history row
+    # for this run. Skipped for dry-runs (nothing measured) and interrupts
+    # (the early return above never reaches here). The chosen location is
+    # logged to stderr so a --json stdout stays clean.
+    if args.benchmark is not None and not args.dry_run:
+        from .benchlog import (
+            append_row,
+            build_row,
+            fingerprint,
+            page_count_for,
+            resolve_history_path,
+        )
+
+        hist = resolve_history_path(explicit=args.benchmark or None, output_dir=output)
+        row = build_row(
+            version=_version(), backend=backend_name, source=str(source), output=str(output),
+            pages=args.pages_raw if args.pages else "all",
+            page_count=page_count_for(pdfs, args.pages),
+            pdfs=len(pdfs),
+            durations={e["pdf"]: e["seconds"] for e in per_pdf if "seconds" in e},
+            wall_seconds=time.time() - _run_start,
+            total=total, converted=total_converted, skipped=skipped, failed=len(failures),
+            failures=failures,
+            hw=fingerprint(),
+        )
+        append_row(hist, row)
+        print(f"Benchmark: appended history row to {hist}", file=sys.stderr)
 
     # Exit 1 when any OCR/EPUB step failed — callers (CI, piped consumers)
     # must not read a failure-laden run as success.

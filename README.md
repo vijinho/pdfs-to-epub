@@ -238,7 +238,7 @@ Schema: [docs/settings.md](docs/settings.md).
 | `--dry-run` | Print what would be done without doing it | — |
 | `--verbose` | Print extra debug output (env vars, per-PDF actions) | — |
 | `--version` | Print the version and exit | — |
-| `--json` | Emit a machine-readable JSON summary (`total`/`converted`/`skipped`/`failed`/`window_count` + per-PDF status + failures) to stdout; human output suppressed, warnings to stderr | — |
+| `--json` | Emit a machine-readable JSON summary (`total`/`converted`/`skipped`/`failed`/`window_count` + per-PDF status + per-file `seconds` for converted/failed + failures) to stdout; human output suppressed, warnings to stderr | — |
 | `--pages 1-50,83` | 1-indexed inclusive range to OCR (default: all pages) | — |
 | `--force-ocr` | OCR every page — skip the born-digital text-layer fast path (pages with a good embedded text layer skip OCR; see [docs/design.md](docs/design.md) §Born-digital fast path) | off |
 | `--lang <BCP47>` | EPUB language tag (also via `lang` in settings.yml) | `en` |
@@ -272,6 +272,13 @@ Schema: [docs/settings.md](docs/settings.md).
 |--------|-------------|---------|
 | `--cleanup` | Sweep orphan `.tmp`/`.lock`/`.progress.json` files older than 24h under the given dir (never touches `.run.lock`) and exit | — |
 | `--cleanup-dry-run` | Report what `--cleanup` would remove without deleting (implies `--cleanup`) | — |
+
+**Benchmarking**
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--benchmark [PATH]` | Append one benchmark history row per run — per-file durations, wall time, hardware fingerprint, backend, page counts, failures. Optional explicit JSONL path; auto-resolves to the repo-root `benchmarks/history.jsonl` (in a checkout) or `<output_dir>/history.jsonl`, and logs the chosen location. Skipped on `--dry-run`. See [docs/benchmarking.md](docs/benchmarking.md) | off |
+| `--bench-report [PATH]` | Print a trend report over the benchmark history (per-machine latest run, wall-time mean/min/max, s/page throughput) and exit; optional explicit JSONL path, same auto-resolution | — |
 
 ```bash
 pdfs-to-epub /path/to/pdfs                               # all PDFs in a folder
@@ -322,7 +329,7 @@ Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between releases are tracked
 - [docs/user-guide.md](docs/user-guide.md) — batch conversion, GUI usage, troubleshooting FAQ.
 - [docs/design.md](docs/design.md) — pipeline internals, re-implementation guide, CLI/GUI layout.
 - [docs/testing.md](docs/testing.md) — test suite layout, coverage gate.
-- [docs/benchmarking.md](docs/benchmarking.md) — comparing OCR backends on the CLI (bounded pages, `--json`, timed runs).
+- [docs/benchmarking.md](docs/benchmarking.md) — benchmarking on the CLI: per-file timing, `--benchmark` history, `--bench-report` trends, `bench.py` harness.
 - [docs/environment-locking.md](docs/environment-locking.md) — environment snapshot/verify/restore workflow.
 - [docs/roadmap.md](docs/roadmap.md) — planned improvements + out-of-scope decisions.
 - [docs/refactoring-guide.md](docs/refactoring-guide.md) — a guide/prompt that can be used for refactoring the project.

@@ -25,6 +25,7 @@ Usage:
 import logging
 import os
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -101,6 +102,8 @@ def run_pipeline(
                 "converted": <int>,
                 "skipped": <int>,
                 "failed": <int>,
+                "durations": {<rel_path>: <seconds>},  # per-PDF wall time (item 20)
+                "failures": [{"pdf": <rel_path>, "error": <str>}],
             }
     """
     # Auto-detect parallelism from VRAM if not provided (parallel == 0/unset).
@@ -116,7 +119,8 @@ def run_pipeline(
 
     if not pdf_files:
         logger.warning("No PDFs found in %s", source_dir)
-        return {"total": 0, "converted": 0, "skipped": 0, "failed": 0}
+        return {"total": 0, "converted": 0, "skipped": 0, "failed": 0,
+                "durations": {}, "failures": []}
 
     logger.info("Found %d PDFs in %s", len(pdf_files), source_dir)
 
@@ -129,7 +133,8 @@ def run_pipeline(
     # Short-circuit: everything is already converted, nothing to do.
     if skipped == len(pdf_files):
         logger.info("All PDFs already converted. Skipping.")
-        return {"total": len(pdf_files), "converted": 0, "skipped": len(pdf_files), "failed": 0}
+        return {"total": len(pdf_files), "converted": 0, "skipped": len(pdf_files),
+                "failed": 0, "durations": {}, "failures": []}
 
     unconverted = [p for p in pdf_files if not md_path_for(output_dir, source_dir, p, preserve_folders).exists()]
     logger.info("Processing %d/%d PDFs", len(unconverted), len(pdf_files))
@@ -137,29 +142,40 @@ def run_pipeline(
     # Process remaining PDFs
     converted = 0
     failed = 0
+    # Per-PDF wall time and failure details (item 20) — keyed by relative path
+    # so benchmark rows can report which file was slow without re-probing.
+    durations: dict[str, float] = {}
+    failures: list[dict] = []
 
     # Process PDFs sequentially (OCR is GPU-bound; parallelism is handled inside surya_ocr)
     for pdf in unconverted:
+        rel_path = str(pdf.relative_to(source_dir))
+        t0 = time.time()
         if pipeline == "ocr-only":
             result = run_single_pdf(pdf, output_dir, parallel, dpi, cpu_cores, explicit_output=explicit_output,
                                     preserve_folders=preserve_folders, force_ocr=force_ocr)
         else:
             result = run_full_pipeline(pdf, output_dir, parallel, dpi, cpu_cores, pipeline, explicit_output=explicit_output,
                                        preserve_folders=preserve_folders, force_ocr=force_ocr)
+        durations[rel_path] = round(time.time() - t0, 2)
 
         # A None result means OCR failed outright; a dict with success=False is a handled failure.
         if result is None:
             failed += 1
+            failures.append({"pdf": rel_path, "error": "OCR failed"})
         elif result["success"]:
             converted += 1
         else:
             failed += 1
+            failures.append({"pdf": rel_path, "error": str(result.get("error") or "failed")})
 
     return {
         "total": len(pdf_files),
         "converted": converted,
         "skipped": skipped,
         "failed": failed,
+        "durations": durations,
+        "failures": failures,
     }
 
 

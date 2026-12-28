@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
-"""bench.py — Benchmark the pipeline (item 14).
+"""bench.py — Benchmark the pipeline (roadmap items 14 + 20).
 
 Runs a fixture tree through pdfs_to_epub.pipeline N times and appends one
-JSON row to benchmarks/history.jsonl per run (timestamp, seconds, counts,
-CPU/RAM/VRAM columns collected by hardware.py).
+JSON row per iteration to benchmarks/history.jsonl (timestamp, machine,
+version, hardware fingerprint, backend, source/output, page spec + count,
+per-file durations, wall time, counts, failures, and an `iteration` field).
+
+The row schema is shared with the CLI's --benchmark flag via
+pdfs_to_epub/benchlog.py — one history shape across both harnesses. This
+script stays the deliberate N-iteration harness; the CLI flag is the
+opportunistic single-run collector.
 
 Usage:
     python3 bench.py --source samples --runs 3 --output /tmp/bench-out
@@ -11,37 +17,17 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
+import shutil
 import sys
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
 HISTORY = REPO / "benchmarks" / "history.jsonl"
 
 
-def build_row(runs: int, seconds: float, total: int, converted: int, failed: int,
-              hardware: dict, source: str, output: str) -> dict:
-    """Assemble one history row (pure — easy to test)."""
-    return {
-        "ts": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
-        "source": str(source),
-        "output": str(output),
-        "runs": runs,
-        "seconds": round(seconds, 3),
-        "total": total,
-        "converted": converted,
-        "failed": failed,
-        "cores": hardware.get("cores"),
-        "ram_mb": hardware.get("ram_mb"),
-        "vram_mb": hardware.get("vram_mb"),
-        "gpu": hardware.get("gpu_name") or hardware.get("model"),
-    }
-
-
 def main() -> int:
-    """Entry point: parse args, run the pipeline, append one history row."""
+    """Entry point: parse args, run the pipeline once per iteration, append one row each."""
     parser = argparse.ArgumentParser(description="Benchmark the pdfs-to-epub pipeline.")
     parser.add_argument("--source", type=Path, required=True, help="Fixture tree to run")
     parser.add_argument("--output", type=Path, default=None, help="Output dir (default: <source>/bench-out)")
@@ -59,33 +45,47 @@ def main() -> int:
         print(f"Error: source not found: {args.source}", file=sys.stderr)
         return 2
 
-    from pdfs_to_epub.pipeline import hardware_json, run_pipeline
+    from pdfs_to_epub.benchlog import append_row, build_row, fingerprint, page_count_for
+    from pdfs_to_epub.cli import _version
+    from pdfs_to_epub.ocr import resolve_backend_name
+    from pdfs_to_epub.pipeline import find_pdfs, run_pipeline
+    from pdfs_to_epub.settings import load_settings
 
     output = args.output or (args.source / "bench-out")
-    hw = hardware_json()
+    # One fingerprint per invocation — the hardware does not change mid-run.
+    hw = fingerprint()
+    # Record the backend the pipeline will actually resolve (settings/default).
+    backend = resolve_backend_name(load_settings())
+    pdfs = find_pdfs(args.source)
 
-    t0 = time.time()
-    total = converted = failed = 0
     for i in range(args.runs):
+        # Wipe between iterations by default so each run measures fresh work,
+        # not cache skips (--no-repeat-clean keeps the output for inspection).
         if not args.no_repeat_clean and output.exists():
-            import shutil
             shutil.rmtree(output)
+        t0 = time.time()
         try:
             result = run_pipeline(args.source, output, args.parallel or 1, args.dpi or 96,
                                   explicit_output=True)
         except Exception as e:
             print(f"Error: run {i + 1}/{args.runs} failed: {e}", file=sys.stderr)
             return 1
-        total += result.get("total", 0)
-        converted += result.get("converted", 0)
-        failed += result.get("failed", 0)
-    seconds = time.time() - t0
+        wall = time.time() - t0
 
-    row = build_row(args.runs, seconds, total, converted, failed, hw, args.source, output)
-    HISTORY.parent.mkdir(parents=True, exist_ok=True)
-    with open(HISTORY, "a", encoding="utf-8") as f:
-        f.write(json.dumps(row) + "\n")
-    print(f"Appended row to {HISTORY}: {row}")
+        # One row per iteration (item 20): the `iteration` field distinguishes
+        # them inside the shared history schema.
+        row = build_row(
+            version=_version(), backend=backend, source=str(args.source), output=str(output),
+            pages="all", page_count=page_count_for(pdfs), pdfs=len(pdfs),
+            durations=result.get("durations", {}), wall_seconds=wall,
+            total=result.get("total", 0), converted=result.get("converted", 0),
+            skipped=result.get("skipped", 0), failed=result.get("failed", 0),
+            failures=result.get("failures", []),
+            hw=hw, iteration=i + 1,
+        )
+        append_row(HISTORY, row)
+        print(f"Appended iteration {i + 1}/{args.runs} to {HISTORY}: "
+              f"{row['wall_seconds']} s, {row['converted']}/{row['total']} converted")
     return 0
 
 
