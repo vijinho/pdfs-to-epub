@@ -19,6 +19,11 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
+## Unreleased
+
+### Changed
+- Session-learning pass (2026-12-28): added `tests/test_docs_sync.py` — five mechanical drift guards pinning the drift classes found in the B16–B26 audit (README flags vs `cli.py`; design.md key list vs `settings.DEFAULTS`; launcher env names vs `constants.CONDA_ENV`; GUI help settings terms; CI toolchain vs `environment.lock`). AGENTS.md: verify-CI-after-push rule; docs-sync grep and verify-fixes-against-behaviour conventions. `docs/testing.md`: CI-only-surface note + "CI red but local green" troubleshooting (B26 diagnosis path). `docs/conda-env-setup.md`: `env_resolve_python` ordering troubleshooting.
+
 ## v3.3.0 — tagged v3.3.0 (main) (2026-12-28)
 
 ### Changed

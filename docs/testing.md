@@ -40,6 +40,16 @@ default: nothing in a plain `pytest tests/` run touches the GPU, conda env,
 - **`integration` is intentionally opt-in** — `pytest -m integration` runs only the
   real-subprocess golden test; it needs pandoc + a real fixture. Real OCR is never
   automated.
+- **CI-only surface:** the `epub-conformance` job runs `pytest -m integration`
+  against the toolchain pinned in `environment.lock` — toolchain drift fails only
+  in CI, never locally. `tests/test_docs_sync.py` pins the workflow's toolchain to
+  the lockfile (B26 guard).
+- **CI red but local green?** Compare toolchains first: CI jobs must install the
+  `environment.lock` versions (pandoc/epubcheck) — `apt-get install pandoc` drifts
+  (B26: Ubuntu shipped 3.7.0.2 vs locked 3.11 → cover-assertion failure and
+  `xml:lang="C"` OPF-092 errors). Diagnose with `gh run view <id> --log-failed`,
+  then diff the install step's versions against `environment.lock`. Fix forward —
+  derive the version from the lockfile inside the job (the B26 pattern).
 
 ## Hardware profiles (all machines, 2026-12-28)
 

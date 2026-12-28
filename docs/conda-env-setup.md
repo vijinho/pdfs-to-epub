@@ -157,6 +157,10 @@ The OCR backend is chosen at runtime by surya. Failures fall into a few buckets:
 - **Fresh checkout has no `samples/`.** `samples/` is gitignored and local-only.
   Copy a PDF in (e.g. `ONKYO_A-9030_datasheet_EN.pdf`) before trying a real
   conversion — tests do not need it, real conversions do.
+- **`env_resolve_python` returns an empty `ENV_PY`.** It reads `CONDA_BASE`, which
+  only `env_find_conda` sets — call `env_find_conda` first, or use the launcher
+  entry point `env_ensure check` (exit 0 = healthy; `scripts/ensure-env.sh --check`
+  is the same thing).
 - **`pytest` runs red on macOS for 8 platform-assertion tests.** Pre-existing
   Linux-host assumptions (e.g. `test_detect_platform_linux_is_host_fact`,
   bare-`python3` subprocess calls in `test_version`). Fixed in 2026-12-27
