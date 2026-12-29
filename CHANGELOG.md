@@ -23,6 +23,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ### Changed
 - README: new "Why you will enjoy using it" bullet — the measured M6 Mac mini MLX performance as a USP (0.87 s/page on real books, ~week/~2–3 kWh for a 5,465-book library; summary + link, canonical home stays benchmarking.md §15).
+- benchmarking.md §15: results table now anchored on the measured macmini MLX row (≈6.7 days / ≈2.1 kWh from the live job); all other machine rows marked `*` as scaled estimates (measured anchor × §13 same-content ratios for time, §13 pages/kWh × ~119k OCR pages for energy), plus a fast-path caveat — the born-digital fast path does not scale with GPU speed, so the GPU machines' times may sit toward the upper end.
 - benchmarking.md §15: real-world validation note from the live overnight job — the first 38 files (7,244 pages, v3.10.1 accuracy-first flags) measured 0.87 s/page overall → ≈6.7 days / ≈2.1 kWh time-based check, confirming the macmini MLX estimate (4–9 days / 2.7 kWh). New lesson: extrapolate by pages, not files (a heavy-biased early sample over-projects by ~2×).
 
 ## v3.10.1 — tagged v3.10.1 (main) (2026-12-29)

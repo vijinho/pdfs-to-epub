@@ -373,17 +373,28 @@ files carry a text layer, ≈86% of pages.
    faster than the macmini, k12 2.4×, m1pro 1.3×, m1 7.0× slower); energy from
    §13 pages/kWh applied to the estimated OCR-page count (~119k pages).
 
-**Result — the full library (≈660k pages), default path. Ranges reflect the
-demotion-tail uncertainty (one pathological file in the eight sampled):**
+**Result — the full library (≈660k pages). The macmini MLX row is the measured
+anchor from the live job below (0.87 s/page overall, accuracy-first flags);
+the pre-validation content-based estimate (4–9 days / ≈2.7 kWh) brackets it.
+Every other row is an estimate (marked `*`): the measured anchor scaled by
+§13's same-content OCR ratios for time, and §13 pages/kWh applied to the
+~119k OCR-page estimate for energy:**
 
-| Machine | Est. time | Est. energy |
+| Machine (backend) | Time | Energy |
 |---|---|---|
-| macmini (MLX opt-in) | 4–9 days | ≈2.7 kWh |
-| macmini (default llama.cpp) | 5–13 days | ≈3.5 kWh |
-| k12 | 3–6 days | ≈24 kWh |
-| ryzen | 3.5–8 days | ≈95–100 kWh |
-| m1pro | 4–10 days | ≈4.6 kWh |
-| m1 | 3–5 months | ≈21 kWh |
+| macmini M6 + MLX — measured | ≈6.7 days | ≈2.1 kWh |
+| macmini M6, llama.cpp | ≈10 days\* | ≈3.2–3.5 kWh\* |
+| k12 (RTX 5060 Ti, CUDA) | ≈3 days\* | ≈23–24 kWh\* |
+| ryzen (ROCm) | ≈4.2 days\* | ≈94–100 kWh\* |
+| m1pro (Metal) | ≈5.1 days\* | ≈4.3–4.6 kWh\* |
+| m1 (Metal) | ≈47 days (~1.5 months)\* | ≈19.5–21 kWh\* |
+
+**The soft spot in the estimated rows.** The §13 ratios come from archive-scan
+OCR; a real library also runs the born-digital fast path (CPU/pandoc-bound,
+roughly 40% of the early live sample's pages), which does not scale with GPU
+speed — so the GPU machines' times may sit toward the upper end of these
+estimates. The measured macmini anchor already includes its own fast-path
+share. Order-of-magnitude planning, not promises.
 
 Cost follows §13's formula (`energy_wh / 1000 × tariff`): the macmini MLX run
 is pocket change even at day rates; the ryzen run costs tens of pounds at day
@@ -411,7 +422,7 @@ collection; glyph-heavy Egyptian Grammar ≈60 min; 639 pp ≈ 19 min).
   sets the wall time.
 - **Energy decides the machine; time rarely should.** The macmini finishes in
   roughly the same wall time as the NVIDIA/AMD boxes for ~3% of the energy
-  (≈2.7 kWh vs ≈95–100 kWh). Speed costs power; the Macs don't.
+  (≈2.1 kWh vs ≈95–100 kWh). Speed costs power; the Macs don't.
 - **Measure, don't extrapolate.** Every number above came from `--benchmark`
   runs on real files; the §13 ratios only scaled between machines. Re-run the
   calibration after any stack change — rates are version- and hardware-specific.
