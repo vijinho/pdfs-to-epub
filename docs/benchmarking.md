@@ -264,7 +264,7 @@ default fast path would skip OCR), `--window off`, fresh output folder,
 |---|---|---|---|---|---|---|---|
 | ryzen | 219.9 | 222.9 | 75.67 | 244.38 | 320.1 | 19.82 | 1261.6 |
 | k12 | 149.4 | 152.8 | 18.1 | 95.53 | 113.6 | 4.82 | 5183.5 |
-| m1 | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
+| m1 | 2494.1 | 2500.6 | 0.24 | 5.66 | 5.9 | 4.1 | 6100.7 |
 | m1pro | 269.8 | 275.3 | 1.51 | 10.29 | 11.8 | 0.9 | 27691.4 |
 | macmini | 355.2 | 359.8 | 2.08 | 4.67 | 6.8 | 0.67 | 37067.9 |
 
@@ -284,7 +284,10 @@ conversion cost regardless of how long the pause was.
   ~0 W on the GPU-backed OCR path.
 - Fast-path (born-digital) runs are CPU/pandoc-bound and draw little — the
   energy figures here are the OCR path, where power actually matters.
-- The m1 cold-start rule (§7 checklist) applies: the recorded run is warm.
+- The m1 cold-start rule (§7 checklist) applies: the recorded run is warm
+  (m1 recorded 2026-12-29). Its first attempt on the same subset took
+  3237.4 s wall with power unrecorded; the warm run took 2500.6 s —
+  consistent with the §7 cold-start effect on the fanless air.
 
 
 ## 14. Then vs now — the original marker_single script vs v3.8.0 (2026-12-29)
