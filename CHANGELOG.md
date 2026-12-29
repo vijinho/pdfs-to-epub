@@ -34,6 +34,18 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   warning family. troubleshooting.md gains the symptom entry; tests pin both
   branches (complete opt-in silent, incomplete opt-in warns).
 
+### Docs
+- benchmarking.md §15 — real-world example: estimating a large library
+  (2026-12-29). Calibrated on 8 real Calibre files through the default hybrid
+  path (483 pages measured: 18.2% OCR-demoted; one garbage-text-layer file
+  took 86% of the run's time) plus a `--force-ocr` backend calibration (MLX
+  1.53× faster, 23% less energy than llama.cpp on real books), scaled to a
+  5,465-file / ≈660k-page library with §13 same-content fleet ratios.
+  Per-machine time + energy table (macmini MLX ≈2.7 kWh vs ryzen ≈95–100 kWh
+  for the same job) and the lessons: content beats hardware (5.4× on books
+  vs archive scans), demotion tails dominate, energy decides the machine.
+  user-guide.md §Benchmark gains the pointer.
+
 ## v3.9.0 — tagged v3.9.0 (main) (2026-12-29)
 
 ### Added

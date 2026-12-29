@@ -343,3 +343,68 @@ title ("Science and Invention for August, 1920") but garbled the headline
 ("A Direct Route toBICER PAY"). The 21.5× arrives without a quality collapse,
 but on dense antique scans neither output is clean — the fast path and
 `--layout`/`--consensus` remain the quality tools for real archives.
+
+## 15. Real-world example — estimating a large library (2026-12-29)
+
+§13's pages/kWh answers "how efficient is this machine"; this worked example
+answers the question a large-library user actually asks — "my library is N
+files / M pages: how long, and how much energy?" — by calibrating on real
+files and scaling. Method first, then the numbers, then the lessons.
+
+**Scenario.** A personal Calibre library: 5,465 PDFs, ≈660k pages, ≈61.5 GB.
+A 50-file sample: median 38 pages, mean 120.7, max 564 (heavy tail); 46/50
+files carry a text layer, ≈86% of pages.
+
+**Method (reproducible — reuse it for other libraries).**
+1. *Calibrate on real files, default path.* Run 8 library files through the
+   default hybrid path with `--benchmark` (483 pages, 769.3 s, 1.98 Wh on the
+   macmini M6). The run's `quality.json` page-mode histogram shows what the
+   hybrid path actually does on real books: 395 pages text, 88 OCR-demoted
+   (18.2%). One file with a garbage text layer (76 pages, every page demoted)
+   consumed 86% of the run's wall time — demotion tails, not the fast path,
+   dominate real libraries. Healthy files ran ≈0.23 s/page; the pathological
+   file ≈8.7 s/page.
+2. *Calibrate the OCR backends.* `--force-ocr --pages 1-8` on 4 library files:
+   llama.cpp 84.1 s vs MLX 54.8 s for the same 32 pages — MLX 1.53× faster and
+   23% less energy (0.20 vs 0.26 Wh) despite higher average power (13.4 vs
+   11.3 W). It finishes sooner, so it costs less.
+3. *Scale, then cross-scale machines.* Library time = pages × measured rate;
+   other machines' OCR time scaled by §13's same-content ratios (ryzen 1.6×
+   faster than the macmini, k12 2.4×, m1pro 1.3×, m1 7.0× slower); energy from
+   §13 pages/kWh applied to the estimated OCR-page count (~119k pages).
+
+**Result — the full library (≈660k pages), default path. Ranges reflect the
+demotion-tail uncertainty (one pathological file in the eight sampled):**
+
+| Machine | Est. time | Est. energy |
+|---|---|---|
+| macmini (MLX opt-in) | 4–9 days | ≈2.7 kWh |
+| macmini (default llama.cpp) | 5–13 days | ≈3.5 kWh |
+| k12 | 3–6 days | ≈24 kWh |
+| ryzen | 3.5–8 days | ≈95–100 kWh |
+| m1pro | 4–10 days | ≈4.6 kWh |
+| m1 | 3–5 months | ≈21 kWh |
+
+Cost follows §13's formula (`energy_wh / 1000 × tariff`): the macmini MLX run
+is pocket change even at day rates; the ryzen run costs tens of pounds at day
+rates, or roughly a third of that on an Economy 7 overnight window (`--window`).
+
+**Lessons (the part worth keeping).**
+- **Content beats hardware.** The same macmini OCR'd real books at 2.63 s/page
+  vs 14.2 s/page on the §13 1920 archive scan — 5.4× faster on cleaner
+  content. Estimate a library from the library's own files, never from
+  datasheets or archive scans.
+- **The tail dominates.** One file in eight with a garbage text layer took 86%
+  of the calibration run's time. A library's OCR share — not its page count —
+  sets the wall time.
+- **Energy decides the machine; time rarely should.** The macmini finishes in
+  roughly the same wall time as the NVIDIA/AMD boxes for ~3% of the energy
+  (≈2.7 kWh vs ≈95–100 kWh). Speed costs power; the Macs don't.
+- **Measure, don't extrapolate.** Every number above came from `--benchmark`
+  runs on real files; the §13 ratios only scaled between machines. Re-run the
+  calibration after any stack change — rates are version- and hardware-specific.
+
+**Caveats.** n=8 calibration files (one pathological); the 660k-page figure
+extrapolates a 50-file sample with a heavy tail (±30% on the mean moves the
+total proportionally); estimates are for the v3.9.0-era stack on the recorded
+hardware. Treat the table as an order-of-magnitude plan, not a promise.

@@ -373,7 +373,9 @@ k12: 2 run(s)
 
 Missing history exits 2 (`no benchmark history at ... — run with --benchmark
 first`). `--benchmark PATH` / `--bench-report PATH` target an explicit JSONL
-file. Full guide: [benchmarking.md](benchmarking.md).
+file. Full guide: [benchmarking.md](benchmarking.md) — §15 works through a
+real-world estimate for a large library (5,465 files): time and energy per
+machine.
 
 ### Environment & maintenance
 
