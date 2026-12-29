@@ -13,6 +13,7 @@ and the GUI-bridge ignore.
 """
 
 import json
+import logging
 from pathlib import Path
 
 import yaml
@@ -134,9 +135,14 @@ def test_record_decision_appends_jsonl(tmp_path):
     assert json.loads(lines[0])["verdict"] == "accepted"
 
 
-def test_record_decision_swallows_errors(tmp_path):
+def test_record_decision_swallows_errors(tmp_path, caplog):
     """An unwritable path logs and never raises."""
+    # B57: pin the logging half — the old test asserted nothing, so a silent
+    # swallow passed. Same pattern as test_book_quality.py's queue test.
+    caplog.set_level(logging.WARNING, logger="pdfs_to_epub.pattern_review")
     pr.record_decision(tmp_path / "no-such-dir" / "d.jsonl", {"verdict": "x"})
+    assert any("Pattern decision append failed" in r.getMessage()
+               for r in caplog.records)
 
 
 # ── run_pattern_review (the queue consumer) ────────────────────────────────
