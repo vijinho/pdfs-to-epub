@@ -33,12 +33,13 @@ class ConversionWorker(QThread):
     epub_outcome = Signal(str, bool)     # absolute path, success
 
     def __init__(self, pdfs: list[Path], output_dir: Path, settings: dict, parent: QWidget | None = None,
-                 dry_run: bool = False) -> None:
+                 dry_run: bool = False, lm_correct: bool = False) -> None:
         super().__init__(parent)
         self.pdfs = pdfs               # resolved PDF list to process
         self.output_dir = output_dir   # resolved output root for md/epub placement
         self.settings = settings       # snapshot of user settings used for the run
         self.dry_run = dry_run         # item 42: plan-only pass — emit the plan lines, convert nothing
+        self.lm_correct = lm_correct   # roadmap 62: run the LM post-correction stage after the EPUB stage
         self._cancel = threading.Event()  # set by cancel(); checked between files and in _wait_for_epub_jobs
         self._pause = threading.Event()   # set by pause(); polled between files (wait 0.1s)
         self._epub_jobs = EpubJobTracker()  # tracks background pandoc subprocesses so they can be waited/killed
@@ -404,6 +405,12 @@ class ConversionWorker(QThread):
                 self._append_benchmark_row(pdfs, backend_name, durations, failures,
                                            total, converted, skipped, failed, t_start,
                                            power=power_measurements)
+            # Roadmap 62: opt-in LM post-correction stage — the GUI surface for
+            # the CLI's --lm-correct. Runs after the EPUB jobs settle and the
+            # benchmark row, mirroring the CLI's ordering; dry runs and cancels
+            # skip it (an interrupt — the CLI never reaches its stage either).
+            if self.lm_correct and not self.dry_run and not self._cancel.is_set():
+                self._run_lm_correction()
             self.finished.emit(converted, skipped, failed)
 
         except Exception as e:
@@ -414,6 +421,34 @@ class ConversionWorker(QThread):
             except Exception:
                 pass
             self.finished.emit(converted, skipped, failed)
+
+    def _run_lm_correction(self) -> None:
+        """Run the opt-in LM post-correction stage (roadmap 62).
+
+        Mirrors the CLI's --lm-correct wiring: the MLX backend is optional —
+        ``make_mlx_generate`` returns None without mlx-lm, the warning
+        surfaces in the log exactly as it does on the CLI, and the queue stays
+        untouched (never a failure). Otherwise the reprocessing queue is
+        consumed by the item-48 pass (the emit seam feeds the GUI log), with
+        the Calibre push gated on the settings' ``calibre`` flag (roadmap 61 —
+        same convention as the CLI's C3 stage).
+        """
+        from pdfs_to_epub import lm_correction
+
+        self.log.emit("  LM post-correction pass (roadmap 48)")
+        generate = lm_correction.make_mlx_generate()
+        if generate is None:
+            self.log.emit("  [WARN] LM post-correction: mlx-lm backend not "
+                          "installed — skipping (pip install mlx-lm in the env)")
+            return
+        from pdfs_to_epub.calibre import push_to_library
+        lm_correction.run_lm_correction(
+            self.output_dir, generate, source_dir=self._source_dir(),
+            preserve_folders=self._preserve_folders(),
+            explicit_output=bool(self.settings.get("output_dir")),
+            strict_epub=bool(self.settings.get("strict_epub")),
+            emit=self.log.emit,
+            push_calibre=(push_to_library if self.settings.get("calibre") else None))
 
     def _epub_path_for(self, pdf: Path) -> Path:
         """EPUB path via the shared rule: explicit output folder → output folder;
