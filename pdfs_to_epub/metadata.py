@@ -143,9 +143,13 @@ def front_matter_for(pdf_path: Path, metadata: dict | None = None, lang: str = "
     title = _clean_text(title)
     # Sanitize title via text_utils (strips HTML spans/markdown links); normalize lang tag
     front = {"title": title, "lang": _clean_lang(lang, "en")}
-    # Date: curated OPF publication date wins; then parseable PDF date;
-    # otherwise today (ISO) so Pandoc always sees a date.
-    front["date"] = calibre.get("date") or parse_pdf_date(metadata) or date.today().isoformat()
+    # Date: curated OPF publication date wins; then any date already merged
+    # into the dict (inject_metadata_for merges the OPF before calling in —
+    # the Markdown may sit in a different folder than the source PDF, so the
+    # re-check above can miss it); then parseable PDF date; otherwise today
+    # (ISO) so Pandoc always sees a date.
+    front["date"] = (calibre.get("date") or metadata.get("date")
+                     or parse_pdf_date(metadata) or date.today().isoformat())
     for key in ("author", "subject", "creator"):
         value = merged.get(key)
         if value and str(value).strip():

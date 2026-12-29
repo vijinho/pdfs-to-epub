@@ -2,6 +2,8 @@
 
 
 
+from helpers import write_opf
+
 from pdfs_to_epub.metadata import (
     _first_heading,
     front_matter_for,
@@ -155,27 +157,9 @@ def test_front_matter_for_cleans_markup_in_title():
     assert front["title"] == "About This Manual"
 
 
-def _write_opf(book_dir, title=None, creators=(), date=None):
-    """Write a minimal Calibre metadata.opf (DC elements) beside the PDF."""
-    lines = [
-        "<?xml version='1.0' encoding='utf-8'?>",
-        '<package xmlns="http://www.idpf.org/2007/opf" version="2.0">',
-        '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/" '
-        'xmlns:opf="http://www.idpf.org/2007/opf">',
-    ]
-    if title:
-        lines.append(f"<dc:title>{title}</dc:title>")
-    for c in creators:
-        lines.append(f'<dc:creator opf:file-as="{c}" opf:role="aut">{c}</dc:creator>')
-    if date:
-        lines.append(f"<dc:date>{date}</dc:date>")
-    lines += ["</metadata>", "</package>"]
-    (book_dir / "metadata.opf").write_text("\n".join(lines), encoding="utf-8")
-
-
 def test_read_calibre_opf_extracts_curated_fields(tmp_path):
     """Tests read calibre opf extracts title, joined creators, truncated date."""
-    _write_opf(tmp_path, title="Real Title", creators=["Jane Doe", "John Doe"],
+    write_opf(tmp_path, title="Real Title", creators=["Jane Doe", "John Doe"],
                date="1934-11-09T00:00:00+00:00")
     out = read_calibre_opf(tmp_path / "book.pdf")
     assert out == {"title": "Real Title", "author": "Jane Doe, John Doe",
@@ -209,7 +193,7 @@ def test_read_calibre_opf_ignores_contributor(tmp_path):
 
 def test_front_matter_for_uses_calibre_opf(tmp_path):
     """Tests front matter for reads the OPF beside the PDF (standalone path)."""
-    _write_opf(tmp_path, title="Calibre Title", creators=["Real Author"])
+    write_opf(tmp_path, title="Calibre Title", creators=["Real Author"])
     front = front_matter_for(tmp_path / "book.pdf", {})
     assert front["title"] == "Calibre Title"
     assert front["author"] == "Real Author"
@@ -222,7 +206,7 @@ def test_inject_metadata_for_prefers_calibre_opf(tmp_path, monkeypatch):
     monkeypatch.setattr(meta_mod, "extract_pdf_meta", lambda p: {
         "title": "PDF Title", "author": "PDF Author",
         "creationdate": "D:20171204120000"})
-    _write_opf(tmp_path, title="Calibre Title", creators=["Real Author"],
+    write_opf(tmp_path, title="Calibre Title", creators=["Real Author"],
                date="1934-11-09T00:00:00+00:00")
     pdf = tmp_path / "book.pdf"
     pdf.write_text("x", encoding="utf-8")

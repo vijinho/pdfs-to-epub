@@ -1,6 +1,6 @@
 """Stage-chain tests (D8): composition, order, and legacy result shapes."""
 
-from helpers import fake_backend
+from helpers import fake_backend, write_md, write_opf
 from helpers import touch_pdf as _touch
 
 import pdfs_to_epub.pipeline as pipeline
@@ -29,9 +29,10 @@ def _fake_backend(monkeypatch, record):
 
 
 def _fake_metadata(monkeypatch, record):
-    """Test helper: _fake_metadata."""
-    monkeypatch.setattr(pipeline, "extract_pdf_meta", lambda p: (record.append("meta"), {"title": "T"})[1])
-    monkeypatch.setattr(pipeline, "inject_metadata", lambda md, meta, lang="en": record.append("inject"))
+    """Test helper: route the shared metadata path (B42: MetadataStage now calls
+    inject_metadata_for — one call, not extract+inject separately)."""
+    monkeypatch.setattr(pipeline, "inject_metadata_for",
+                        lambda pdf, md, lang="en": (record.append("meta-inject"), {"title": "T"})[1])
 
 
 def _fake_epub(monkeypatch, record, fail=False):
@@ -87,7 +88,7 @@ def test_run_full_pipeline_full_shape_and_order(tmp_path, monkeypatch):
     assert result["success"] is True
     assert result["md_file"] == "book/book.md"
     assert result["epub_file"] == "book.epub"
-    assert record == ["ocr", "meta", "inject", "epub"]
+    assert record == ["ocr", "meta-inject", "epub"]
     assert (out / "book" / "book.epub").exists()
 
 
@@ -105,8 +106,7 @@ def test_run_full_pipeline_ocr_failure_skips_metadata_and_epub(tmp_path, monkeyp
     def boom(*a, **k):
         """Test helper: boom."""
         raise AssertionError("metadata/epub must not run when OCR fails")
-    monkeypatch.setattr(pipeline, "extract_pdf_meta", boom)
-    monkeypatch.setattr(pipeline, "inject_metadata", boom)
+    monkeypatch.setattr(pipeline, "inject_metadata_for", boom)
     monkeypatch.setattr(pipeline, "make_epub", boom)
 
     pdf = _touch(tmp_path / "book.pdf", b"%PDF")
@@ -132,7 +132,7 @@ def test_run_full_pipeline_epub_failure_continues(tmp_path, monkeypatch):
     result = run_full_pipeline(pdf, out, 1, 96, 1, explicit_output=True)
     assert result["success"] is False
     assert "epub_error" in result
-    assert record == ["ocr", "meta", "inject", "epub"]
+    assert record == ["ocr", "meta-inject", "epub"]
 
 
 def test_run_full_pipeline_ocr_only_mode_skips_epub(tmp_path, monkeypatch):
@@ -147,7 +147,7 @@ def test_run_full_pipeline_ocr_only_mode_skips_epub(tmp_path, monkeypatch):
 
     result = run_full_pipeline(pdf, out, 1, 96, 1, pipeline="ocr-only")
     assert result["success"] is True
-    assert record == ["ocr", "meta", "inject"]  # no epub
+    assert record == ["ocr", "meta-inject"]  # no epub
 
 
 def test_run_stages_executes_chain_in_declared_order(tmp_path):
@@ -166,3 +166,30 @@ def test_run_stages_executes_chain_in_declared_order(tmp_path):
                        md_file=tmp_path / "b" / "b.md", epub_file=tmp_path / "b" / "b.epub")
     _run_stages(ctx, (S1, S2))
     assert calls == ["a", "b"]
+
+
+def test_metadata_stage_merges_calibre_opf(tmp_path, monkeypatch):
+    """Tests metadata stage merges calibre opf — B42 regression pin: the CLI
+    pipeline path routes through inject_metadata_for, so a Calibre library's
+    curated metadata.opf beside the source PDF wins over the PDF's embedded
+    dict (the former direct extract+inject wiring bypassed the merge)."""
+    import pdfs_to_epub.metadata as meta_mod
+    monkeypatch.setattr(meta_mod, "extract_pdf_meta", lambda p: {
+        "title": "PDF Title", "author": "['PDF Author']",
+        "creationdate": "D:20171204120000"})
+    src = tmp_path / "src"
+    src.mkdir()  # The book directory — the OPF sits beside the source PDF.
+    pdf = _touch(src / "book.pdf")
+    write_opf(src, title="Calibre Title", creators=["Real Author"],
+              date="1934-11-09T00:00:00+00:00")
+    out = tmp_path / "out"
+    md = write_md(out, "book")  # The OCR-shaped Markdown the stage injects into.
+    ctx = StageContext(pdf_path=pdf, output_dir=out, parallel=1, dpi=96,
+                       cpu_cores=1, md_file=md, epub_file=out / "book" / "book.epub")
+    MetadataStage()(ctx)
+    text = md.read_text(encoding="utf-8")
+    assert "title: Calibre Title" in text   # OPF title wins over the PDF's
+    assert "author: Real Author" in text    # OPF creators win over the PDF's list
+    assert "date: '1934-11-09'" in text     # curated date beats CreationDate
+    assert "PDF Title" not in text          # embedded dict fully loses to the OPF
+    assert ctx.metadata_error is None       # clean run — no recorded failure

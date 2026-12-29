@@ -330,7 +330,7 @@ else:
 - Constructs a YAML front matter (serialized with `yaml.safe_dump` — injection-safe): `title`, `author`, `subject`, `creator`, `date`, `lang`.
 - Prepends the YAML to the Markdown file if it is not already present.
 - Title falls back: OPF/PDF metadata title → first Markdown heading → filename stem → "Untitled".
-- Date: OPF curated date → CreationDate/ModDate when parseable → today. `extract_pdf_meta` keeps every key lowercased (incl. creationdate/moddate) so the date path is live; `front_matter_for`/`inject_metadata` filter author/subject/creator and skip empty fields. `inject_metadata` writes the `meta.json` sidecar only when it actually prepends front matter.
+- Date: curated OPF date → any date already merged into the metadata dict → CreationDate/ModDate when parseable → today. `extract_pdf_meta` keeps every key lowercased (incl. creationdate/moddate) so the date path is live; `front_matter_for`/`inject_metadata` filter author/subject/creator and skip empty fields. `inject_metadata` writes the `meta.json` sidecar only when it actually prepends front matter.
 
 **Cover extraction** (`pdfs_to_epub/cover.py`, B3): renders the first page of the source PDF to `cover-<stem>.png` next to the Markdown, via pypdfium2 with a hand-written PNG writer (no PIL/numpy dependency; scanline filter 0 + zlib, BGR→RGB swap). Default DPI: `constants.COVER_DPI`. Never raises — any failure returns `None` and the EPUB proceeds without a cover. The cover is embedded through pandoc `cover-image` metadata (EPUB3).
 

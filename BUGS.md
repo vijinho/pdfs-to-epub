@@ -46,7 +46,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## B. High
 
-- [ ] B42 (2/10). CLI pipeline bypasses the Calibre OPF merge — `MetadataStage` (pipeline.py) calls `extract_pdf_meta` + `inject_metadata` directly, so v3.10.0's `metadata.opf` merge (in `inject_metadata_for`) never fires on the CLI path; `front_matter_for`'s re-check looks beside the Markdown (output folder), not the source PDF, so explicit-output runs get PDF-only metadata (GUI already routes through `inject_metadata_for`). Repro: convert a Calibre book with an explicit output folder. Expected vs actual: OPF title/author/date win vs the PDF's stringified-list author and scan date. Decision (2026-12-29): route `MetadataStage` through `inject_metadata_for` (the shared pipeline path).
+(empty)
 
 ## C. Medium
 

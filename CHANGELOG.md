@@ -21,6 +21,9 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+### Fixed
+- **B42** — the CLI pipeline now routes `MetadataStage` through `inject_metadata_for`, the shared metadata path the GUI already used: v3.10.0's Calibre `metadata.opf` merge never fired on the CLI path (the stage called `extract_pdf_meta` + `inject_metadata` directly, and `front_matter_for`'s re-check looks beside the Markdown — the output folder on explicit-output runs — not the source PDF). Explicit-output Calibre conversions now get the curated title/author/date; a failed extract/inject is recorded (`ctx.metadata_error`) and the conversion continues with empty metadata. Pinned by `tests/test_stage_chain.py::test_metadata_stage_merges_calibre_opf`; `write_opf` promoted to `tests/helpers.py` (shared by both test files). The new test also caught a second gap: `front_matter_for`'s date chain ignored an already-merged `date` (the OPF date was dropped whenever the Markdown sits in a different folder than the source PDF) — the chain now honours OPF date → merged date → CreationDate/ModDate → today.
+
 ## v3.10.0 — tagged v3.10.0 (main) (2026-12-29)
 
 ### Added

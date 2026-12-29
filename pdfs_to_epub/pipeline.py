@@ -43,7 +43,7 @@ from .hardware import (
     parallel_default,
 )
 from .json_utils import emit_json
-from .metadata import extract_pdf_meta, inject_metadata
+from .metadata import inject_metadata_for
 from .ocr import get_backend, resolve_backend_name
 from .paths import (
     _check_inside,  # noqa: F401  # re-exported: tests bind pipeline._check_inside
@@ -260,15 +260,26 @@ class MetadataStage:
     """Step 2 — YAML front-matter injection from PDF metadata."""
 
     def __call__(self, ctx: StageContext) -> None:
-        """MetadataStage: extract PDF metadata and inject it into the markdown front matter."""
+        """MetadataStage: extract PDF metadata and inject it into the markdown front matter.
+
+        Routes through inject_metadata_for — the shared pipeline path (the GUI
+        already uses it) that merges a Calibre library's curated metadata.opf
+        over the PDF's embedded dict. Calling inject_metadata directly (the
+        former B42 wiring) only sees the Markdown — whose parent is the output
+        folder on explicit-output runs — so the OPF beside the source PDF was
+        never read and front matter fell back to the PDF's own dict.
+
+        Best-effort: a failed extract/inject is recorded (ctx.metadata_error)
+        and the conversion continues with empty metadata.
+        """
         logger.info("Step 2: Extracting metadata...")
-        metadata = extract_pdf_meta(ctx.pdf_path)
         try:
-            inject_metadata(ctx.md_file, metadata, lang=ctx.lang)
+            metadata = inject_metadata_for(ctx.pdf_path, ctx.md_file, lang=ctx.lang)
         except Exception as e:
             # Best-effort: record the failure but keep going (conversion continues).
             logger.warning("metadata injection failed for %s: %s", ctx.pdf_path.stem, e)
             ctx.metadata_error = str(e)
+            metadata = {}
         logger.info("Metadata injected: title=%s", metadata.get("title", "N/A"))
         ctx.metadata = metadata
 

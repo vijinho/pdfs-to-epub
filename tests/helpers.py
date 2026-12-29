@@ -217,6 +217,31 @@ def write_md(out, stem, text="# done\n"):
     return md
 
 
+def write_opf(book_dir, title=None, creators=(), date=None):
+    """Write a minimal Calibre metadata.opf (DC elements) beside the PDF; return its path.
+
+    Shared by the metadata tests (front-matter merge) and the stage-chain tests
+    (MetadataStage routing) — same curated-library shape real Calibre writes:
+    dc:title, one dc:creator per author (opf:role="aut"), optional dc:date.
+    """
+    lines = [
+        "<?xml version='1.0' encoding='utf-8'?>",
+        '<package xmlns="http://www.idpf.org/2007/opf" version="2.0">',
+        '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/" '
+        'xmlns:opf="http://www.idpf.org/2007/opf">',
+    ]
+    if title:
+        lines.append(f"<dc:title>{title}</dc:title>")
+    for c in creators:
+        lines.append(f'<dc:creator opf:file-as="{c}" opf:role="aut">{c}</dc:creator>')
+    if date:
+        lines.append(f"<dc:date>{date}</dc:date>")
+    lines += ["</metadata>", "</package>"]
+    opf = Path(book_dir) / "metadata.opf"
+    opf.write_text("\n".join(lines), encoding="utf-8")
+    return opf
+
+
 def settings_file(tmp_path, content="parallel: 1\ndpi: 96\nkeep_markdown: true\n"):
     """Write a settings.yml under tmp_path; return the path."""
     f = tmp_path / "settings.yml"
