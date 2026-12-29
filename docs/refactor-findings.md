@@ -55,7 +55,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 ## D. CLI↔GUI duplication (cohesion inventory)
 
 - **D1** GUI worker re-implements `resolve_resume` — done (step 2, condition-level sharing; see A6 for why full adoption is rejected).
-- **D2** EPUB-launch logic triplicated: `cli._make_epub_bg` + `worker._make_epub` + `worker._relaunch` → one launch owner.
+- **D2** EPUB-launch logic triplicated: `cli._make_epub_bg` + `worker._make_epub` + `worker._relaunch` — done (step 14, worker-side): one `_launch_epub` worker adapter owns mkdir + strict-epub read + the `launch_epub_job` hand-off for both worker sites; the CLI adapter stays thin (different seam contract — no mkdir, status discarded). Deviation: a cross-module single wrapper would over-parameterise (return shapes, tracking, error policies differ legitimately); `launch_epub_job` remains the one launch owner and the test-patchable module attribute.
 - **D3** Benchmark-row collector duplicated between CLI and GUI worker — done (step 13): `benchlog.record_history_row` owns the shared flow (resolve path + build row + append); the CLI tail and the worker's `_append_benchmark_row` route through it. Callers keep their gates, page-range semantics (CLI explicit-path/pages_raw; GUI "all"), and error policies (CLI propagates, GUI logs-and-continues).
 - **D4** Interrupt primitives unfied: CLI signal-flag vs GUI `threading.Event` pause/cancel; a shared interrupt primitive would also settle A16.
 - **D5** `gui/app.py:826-834` discards `resolve_context`, keeps only `output_dir`, then re-derives the rest — done (step 12): the worker takes a `context` keyword; the production path (app.py) passes the resolve_context output wholesale (backend_name / backend / cores come from the context); hermetic/test callers keep the derive-as-before fallback. `backend_name` normalises a falsy ocr_backend to "surya" (the owner's rule).
@@ -165,6 +165,14 @@ its own branch — its findings live in `BUGS.md`, not here.
   pages_raw; GUI "all"), and error policies (CLI propagates, GUI logs and
   continues). Module-attribute test patches intercept unchanged. Gates green.
   Findings D3 synced.
+- **Step 14 — EPUB-launch consolidation (2026-12-30, worker-side):** one
+  `_launch_epub` worker adapter owns mkdir + strict-epub read + the
+  `launch_epub_job` hand-off for `_make_epub` and the retry `_relaunch`
+  closure; the CLI adapter stays thin (different seam contract). `launch_epub_job`
+  remains the one launch owner and the test-patchable module attribute (the
+  retry test's fake signature is unchanged — no test edits). A cross-module
+  single wrapper was rejected as over-parameterised: return shapes, tracking,
+  and error policies differ legitimately. Gates green. Findings D2 synced.
 
 ## F. Execution order (remaining)
 
@@ -178,8 +186,8 @@ its own branch — its findings live in `BUGS.md`, not here.
 8. ~~**A8** — front-matter single owner~~ done (step 9: `text_utils.FRONT_MATTER_RE` + `split_front_matter`/`has_front_matter`; metadata keeps its loose check). Next: **A10** — setup.sh → env.sh.
 9. ~~**A10** — setup.sh → env.sh~~ done (step 10: `env_setup` owner; setup.sh steps 2+3 collapse, hardcoded names die). Next: **D2/D3/D4/D5/D7** — the GUI cohesion set.
 10. ~~**D7** — GUI window-bounds reading~~ done (step 11: `gui/app.py` calls `settings_bounds`; defaults single-sourced into `settings.DEFAULTS`). Remaining: **D2/D3/D4/D5** — EPUB-launch owner, benchmark-row collector, interrupt primitive, `resolve_context` use.
-11. ~~**D5** — GUI uses `resolve_context` wholesale~~ done (step 12). ~~**D3** — benchmark-row collector~~ done (step 13). Remaining: **D2/D4** — EPUB-launch owner, interrupt primitive.
-12. **D2/D4** — EPUB-launch owner, interrupt primitive.
+11. ~~**D5** — GUI uses `resolve_context` wholesale~~ done (step 12). ~~**D3** — benchmark-row collector~~ done (step 13). ~~**D2** — EPUB-launch~~ done (step 14, worker-side). Remaining: **D4** — interrupt primitive.
+12. **D4** — interrupt primitive (CLI signal-flag vs GUI `threading.Event`).
 13. **A9/A11/A12/A13/A15/A18/A19** — remaining minor consolidations (A14 done, step 11).
 14. **C** — dead-code removals after re-verification (ProgressStore, pipeline.main).
 

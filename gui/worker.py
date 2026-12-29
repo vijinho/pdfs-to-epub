@@ -368,10 +368,8 @@ class ConversionWorker(QThread):
             if failed_items:
                 def _relaunch(label, md_file, epub_file):
                     """Relaunch a failed EPUB build; None when it already exists."""
-                    epub_file.parent.mkdir(parents=True, exist_ok=True)
-                    proc, status = launch_epub_job(
-                        md_file, epub_file, bool(self.settings.get("strict_epub")),
-                        cover=cover_for(Path(label), md_file.parent))
+                    proc, status = self._launch_epub(
+                        md_file, epub_file, cover_for(Path(label), md_file.parent))
                     if status == "skipped":
                         return None  # already built — treated as a win
                     self.log.emit(f"  Building EPUB (retry): {epub_file.name}")
@@ -562,6 +560,21 @@ class ConversionWorker(QThread):
             set_epub_done(self.output_dir, key, False)
         return epub_result not in ("launched", "skipped")
 
+    def _launch_epub(self, md_file: Path, epub_file: Path,
+                     cover: Path | None) -> tuple:
+        """mkdir + launch via the shared owner (cohesion pass step 14 / D2).
+
+        The worker's single launch adapter: both _make_epub and the retry
+        _relaunch closure need the same mechanics — create the EPUB's parent
+        folder, read the strict-epub setting, and hand off to
+        epub_jobs.launch_epub_job (the one launch owner; the test patchable
+        module attribute). Return shapes, logging, tracking, and error
+        policies stay with the callers — they legitimately differ.
+        """
+        epub_file.parent.mkdir(parents=True, exist_ok=True)
+        return launch_epub_job(md_file, epub_file,
+                               bool(self.settings.get("strict_epub")), cover=cover)
+
     def _make_epub(self, pdf: Path, md_file: Path, epub_file: Path) -> str:
         """Launch the EPUB build as a background subprocess (like the CLI).
 
@@ -569,8 +582,8 @@ class ConversionWorker(QThread):
         """
         self.log.emit(f"  Building EPUB: {epub_file.name}")
         try:
-            epub_file.parent.mkdir(parents=True, exist_ok=True)
-            proc, status = launch_epub_job(md_file, epub_file, bool(self.settings.get("strict_epub")), cover=cover_for(pdf, md_file.parent))
+            proc, status = self._launch_epub(md_file, epub_file,
+                                             cover_for(pdf, md_file.parent))
             if status == "skipped":
                 # Already built — do not relaunch; treat as done, not a failure
                 self.log.emit(f"  [EPUB SKIP] {epub_file.name}")
