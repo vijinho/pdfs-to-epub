@@ -50,7 +50,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## C. Medium
 
-(empty)
+- [ ] B44 (3/10). Born-digital image-coverage probe under-reports on OCRmyPDF scans — `textlayer.py:97-105` sums image-object bounds via `get_objects(filter=[FPDF_PAGEOBJ_IMAGE])`; on a real OCRmyPDF scan (Death Object, 228 pp) the probe reports `image_coverage: 0.0` on 227/228 pages (only page 1 finds the image, 1.0021), so `classify_page` trusts the machine-generated text layer instead of demoting to OCR. The scan's layer is letter-spaced throughout (74.8% of tokens are 1–2 char fragments) — the gate meant to catch scans misses them. Repro: `probe_pages()` on an OCRmyPDF-creator scan returns ~0 coverage on body pages. Expected vs actual: full-page scan images should yield coverage ≈1.0; the probe finds nothing (likely images nested in form XObjects / not enumerated by the page-level filter). Decision: pending — fix the probe and/or add a render-mode-3 (invisible-text) provenance check (roadmap item 44 covers the robust gate).
 
 
 ## D. Low
