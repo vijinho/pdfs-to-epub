@@ -17,6 +17,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from pdfs_to_epub.settings import DEFAULTS
+
 from .fonts import available_families, default_mono, default_sans, resolve_font
 
 
@@ -36,11 +38,14 @@ class SettingsDialog(QDialog):
         self.running_hours_check.toggled.connect(self._toggle_running_hours)
         form.addRow("", self.running_hours_check)
 
-        # Start hour of the allowed window (00–23, shown as zero-padded text)
+        # Start hour of the allowed window (00–23, shown as zero-padded text).
+        # Missing-key defaults come from the schema (settings.DEFAULTS —
+        # single source, cohesion pass step 11).
         self.start_hour_combo = QComboBox()
         self.start_hour_combo.setObjectName("startHourCombo")
         self.start_hour_combo.addItems([f"{h:02d}" for h in range(24)])
-        self.start_hour_combo.setCurrentText(f"{settings.get('start_hour', 0):02d}")
+        self.start_hour_combo.setCurrentText(
+            f"{settings.get('start_hour', DEFAULTS['start_hour']):02d}")
         self.start_hour_combo.setVisible(settings.get("running_hours_enabled", False))
         form.addRow("Start Hour:", self.start_hour_combo)
 
@@ -48,7 +53,8 @@ class SettingsDialog(QDialog):
         self.stop_hour_combo = QComboBox()
         self.stop_hour_combo.setObjectName("stopHourCombo")
         self.stop_hour_combo.addItems([f"{h:02d}" for h in range(24)])
-        self.stop_hour_combo.setCurrentText(f"{settings.get('stop_hour', 8):02d}")
+        self.stop_hour_combo.setCurrentText(
+            f"{settings.get('stop_hour', DEFAULTS['stop_hour']):02d}")
         self.stop_hour_combo.setVisible(settings.get("running_hours_enabled", False))
         form.addRow("Stop Hour:", self.stop_hour_combo)
 

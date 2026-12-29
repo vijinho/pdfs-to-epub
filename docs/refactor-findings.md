@@ -28,7 +28,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 | A11 | `surya_worker.py:411`, `benchlog.py:228` | Two pypdfium2 page-count open idioms | shared `pdf_page_count(pdf) -> int \| None` (low priority — semantics differ) | planned |
 | A12 | `paths.py:150`, `epub.py:759` | Default "EPUB beside source" stem-joining rule twice | route `epub.py`'s fallback through `paths` (minor) | planned |
 | A13 | `pattern_review.py:185/188` vs `paths.py:151-153` (`flat_md_path`) | Inline `<output>/<stem>/<stem>.md` construction instead of the shared helper | `find_markdown` calls `flat_md_path` | planned |
-| A14 | owner `window_hours.py:45-52`; copies `gui/app.py:811-816`, `settings.py:140-141`, `settings_panel.py:43/51` | Running-hours defaults (0/8) restated on four surfaces; GUI re-derives `settings_bounds` | GUI calls `settings_bounds` | planned |
+| A14 | owner `window_hours.py:45-52`; copies `gui/app.py:811-816`, `settings.py:140-141`, `settings_panel.py:43/51` | Running-hours defaults (0/8) restated on four surfaces; GUI re-derives `settings_bounds` | done (step 11): `settings_bounds` is the bounds owner and reads its missing-key fallbacks from `settings.DEFAULTS` (the schema home — annotated `dict[str, Any]`); `gui/app.py` calls `settings_bounds` instead of re-deriving; `settings_panel.py` display defaults read `DEFAULTS`. Robustness normalisation: bounds values are int-coerced (a None-valued key no longer reaches `in_window`) | done (step 11) |
 | A15 | `cli.py:75-76` (`.git` marker), `benchlog.py:154-165` (walk for `pyproject.toml`) | Two repo-root/checkout-detection algorithms that can disagree | one owner (extend `find_repo_root`; `_version` already moved to `version.py` — align its probe) | planned |
 | A16 | `cli.py:459-477`, `epub_jobs.py:187-197` | Cancellable sleep — SIGINT-flag vs `threading.Event` | weak candidate; unify only if a shared primitive emerges (D4) | optional |
 | A17 | `epub.py:641-669`, `epub_jobs.py:183-280`, `lm_correction.py:74-325` | Retry/backoff loop shape ×3, genuinely different policies | optional generic `retry_with_backoff`; do not force | optional |
@@ -42,7 +42,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 | Conda env name `pdfs-to-epub` | `constants.py:3` (canonical) + `constants.py:4` (same literal, second definition); unpinned duplicate: `setup.sh:67/69` (see A10) | done (steps 8+10): `ALL_BACKENDS_ENV` dropped (step 8); setup.sh routes through `env_setup`/`env_auto_fix` and the hardcoded names die with the inline block (step 10). The `env.sh` shell default (`CONDA_ENV:-pdfs-to-epub`) stays — shell cannot import constants.py | done (steps 8+10) |
 | epubcheck timeout 60 | `corpus_verify.py:59` (named) vs `epub.py:706` (literal) | done (step 3): → `constants.py` |
 | Pandoc retry 3×/5 s | `epub.py:641-642` inline locals vs named-constant style elsewhere | → `constants.py` (aligns with `PANDOC_TIMEOUT_S` home) |
-| Running-hours defaults 0/8 | four surfaces (see A14) | via `settings_bounds` |
+| Running-hours defaults 0/8 | four surfaces (see A14) | done (step 11): via `settings_bounds` + `settings.DEFAULTS` single source | done (step 11) |
 | `WINDOWS` map | `cli.py` vs `gui_bridge.py` (see A7) | done (step 8): single owner `window_hours.WINDOWS`; GUI derives | done (step 8) |
 
 ## C. Dead-code candidates
@@ -60,7 +60,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 - **D4** Interrupt primitives unfied: CLI signal-flag vs GUI `threading.Event` pause/cancel; a shared interrupt primitive would also settle A16.
 - **D5** `gui/app.py:826-834` discards `resolve_context`, keeps only `output_dir`, then re-derives the rest → use the context wholesale.
 - **D6** CLI ignores `paths.epub_exists_nonempty` — done (step 4; both inline sites now call the owner).
-- **D7** GUI re-implements window-bounds reading (= A14).
+- **D7** GUI re-implements window-bounds reading (= A14) — done (step 11): `gui/app.py` calls `settings_bounds`.
 
 ## E. Completed steps
 
@@ -143,6 +143,14 @@ its own branch — its findings live in `BUGS.md`, not here.
   shared owner, verify/GPU steps renumber to 3/3b, and the file header
   comment matches. `bash -n` + 38 setup tests + full gates green. Findings
   A10 + B (conda env name — now fully done) synced.
+- **Step 11 — GUI window-bounds + defaults single source (2026-12-30):**
+  `settings_bounds` is the bounds owner and reads its missing-key fallbacks
+  from `settings.DEFAULTS` (the schema home, annotated `dict[str, Any]` for
+  honest mypy typing); `gui/app.py` calls `settings_bounds` instead of
+  re-deriving the window check; `settings_panel.py` display defaults read
+  `DEFAULTS`. Robustness normalisation: bounds values are int-coerced (a
+  None-valued key no longer reaches `in_window`). Gates green. Findings
+  D7/A14 + B (running-hours defaults) synced.
 
 ## F. Execution order (remaining)
 
@@ -155,10 +163,11 @@ its own branch — its findings live in `BUGS.md`, not here.
 7. ~~**A7/B** — `WINDOWS` single owner; `constants.py` duplicate env name~~ done (step 8: `window_hours.WINDOWS` owner, GUI derives; `ALL_BACKENDS_ENV` merged into `CONDA_ENV`). Next: **A8** — front-matter single owner.
 8. ~~**A8** — front-matter single owner~~ done (step 9: `text_utils.FRONT_MATTER_RE` + `split_front_matter`/`has_front_matter`; metadata keeps its loose check). Next: **A10** — setup.sh → env.sh.
 9. ~~**A10** — setup.sh → env.sh~~ done (step 10: `env_setup` owner; setup.sh steps 2+3 collapse, hardcoded names die). Next: **D2/D3/D4/D5/D7** — the GUI cohesion set.
-10. **D2/D3/D4/D5/D7** — EPUB-launch owner, benchmark-row collector, interrupt
-    primitive, `resolve_context` use, `settings_bounds` in GUI.
-11. **A9/A11/A12/A13/A14/A15/A18/A19** — remaining minor consolidations.
-12. **C** — dead-code removals after re-verification (ProgressStore, pipeline.main).
+10. ~~**D7** — GUI window-bounds reading~~ done (step 11: `gui/app.py` calls `settings_bounds`; defaults single-sourced into `settings.DEFAULTS`). Remaining: **D2/D3/D4/D5** — EPUB-launch owner, benchmark-row collector, interrupt primitive, `resolve_context` use.
+11. **D2/D3/D4/D5** — EPUB-launch owner, benchmark-row collector, interrupt
+    primitive, `resolve_context` use.
+12. **A9/A11/A12/A13/A15/A18/A19** — remaining minor consolidations (A14 done, step 11).
+13. **C** — dead-code removals after re-verification (ProgressStore, pipeline.main).
 
 Ordering rule: owner-exists-and-is-ignored first (A6/A5), then constant
 consolidation, then family extractions, then the GUI cohesion set; dead-code

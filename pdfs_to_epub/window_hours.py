@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from .settings import DEFAULTS
+
 #: CLI/GUI window name → end hour (exclusive); every window starts at
 #: midnight. "default" is 00:00–07:00; "off"/"none" end at 24 = no pause.
 #: Single owner (cohesion pass step 8): cli re-exports this map (its
@@ -54,10 +56,15 @@ def seconds_until_open(start_hour: int, stop_hour: int, now: datetime | None = N
 
 
 def settings_bounds(settings: dict) -> tuple[int, int] | None:
-    """(start, stop) from running_hours settings, or None when disabled."""
+    """(start, stop) from running_hours settings, or None when disabled.
+
+    Missing keys fall back to the schema defaults — settings.DEFAULTS is
+    the single source of the 0/8 numbers (cohesion pass step 11); the GUI
+    and every other surface read bounds through this function.
+    """
     if not settings.get("running_hours_enabled"):
         return None
     start = settings.get("start_hour")
     stop = settings.get("stop_hour")
-    return (int(start) if start is not None else 0,
-            int(stop) if stop is not None else 8)
+    return (int(start) if start is not None else int(DEFAULTS["start_hour"]),
+            int(stop) if stop is not None else int(DEFAULTS["stop_hour"]))

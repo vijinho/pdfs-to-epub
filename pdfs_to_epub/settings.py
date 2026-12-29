@@ -23,6 +23,7 @@ source of truth for:
 
 import logging
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -136,7 +137,10 @@ def _parse_backend(v, default: str):
     return default
 
 
-DEFAULTS = {
+# Heterogeneous schema: values are bool/int/str/None per key — Any keeps the
+# dict honest for mypy (cohesion pass step 11); consumers coerce at the point
+# of use (settings_bounds does so for the running-hours defaults).
+DEFAULTS: dict[str, Any] = {
     "running_hours_enabled": False,
     "start_hour": 0,
     "stop_hour": 8,
