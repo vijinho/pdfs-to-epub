@@ -193,7 +193,9 @@ and audits the automation** — hundreds, not thousands:
    their EPUB with no human touch; rejected books keep their untouched
    Markdown and stay flagged for human full review or re-OCR. The CER on
    hand-read readings (`cer()`) is the pre-trust calibration gate, not a
-   per-book gate. Only the uncertain tail escalates.
+   per-book gate. Only the uncertain tail escalates. The correction backend
+   is optional per host — install recipe: docs/surya.md §7 (MLX text-LM
+   backend); absent `mlx-lm` the pass warns and skips, the queue untouched.
 3. **Review patterns, not instances.** Identical fidelity fixes recur across
    books (*"ca 't" → "can't"*, *"thewayofwar" → "the way of war"*). Group
    instances by edit pattern; the human decides the pattern once (accept /

@@ -344,6 +344,30 @@ The repo passes the whole environment through to `surya_ocr` (no code change
 needed); `env_nvidia_backend_fallback` respects an explicit
 `SURYA_INFERENCE_BACKEND`, so the opt-in survives the launcher shims.
 
+**MLX text-LM backend — quality-gated LM post-correction (roadmap 48,
+`--lm-correct`):** a sibling MLX stack on the same machines — the optional
+correction backend (`lm_correction.py`; the mechanism is canonical in
+design.md §LM post-correction, the flag in README). Install is additive in
+the pdfs-to-epub env (measured on macmini 2026-12-29 — `mlx-lm 0.32.2`,
+pulls `protobuf`):
+
+```bash
+python -m pip install mlx-lm
+# default model: mlx-community/Qwen3-4B-Instruct-2507-8bit (Apache-2.0),
+# downloaded on first use into the HF cache; override per host:
+export PDFS_EPUB_LM_MODEL="mlx-community/Qwen3-4B-Instruct-2507-8bit"
+```
+
+**Memory coexistence (16 GB machines, measured on macmini 2026-12-29):** the
+surya MLX OCR server and ONE Qwen3 4B 8-bit LM coexist without trouble (the
+correction pass ran concurrently with the live OCR run); a second 4B copy
+OOMs (Metal command-buffer out-of-memory) — never load two correction models
+at once, and run the correction pass as its own process beside the CLI
+(GPU-sharing is intended). The Qwen3 checkpoint lands in the same HF cache;
+the surya server keeps serving its explicit `--model`, so the extra cache
+entry is inert for it. With no `mlx-lm` installed the pass warns and skips —
+the queue stays untouched, never a failure.
+
 ---
 
 *Compiled December 2026. Based on Surya OCR 2.5 with vLLM (NVIDIA) and llama.cpp/MLX (Apple Silicon) backends.*   
