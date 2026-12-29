@@ -57,11 +57,21 @@ def test_backend_unavailable_warning_healthy_or_explicit_flag_silent():
 def test_auto_parallel_for_surya_delegates_to_hardware(monkeypatch):
     import pdfs_to_epub.hardware as hw
     from pdfs_to_epub.ocr import auto_parallel_for
-    monkeypatch.setattr(hw, "auto_parallel", lambda vram, cores, ram: 7)
+    calls: list[tuple[int, int, int]] = []
+
+    def fake_auto_parallel(vram, cores, ram):
+        """Record the call, then report a fixed worker count."""
+        calls.append((vram, cores, ram))
+        return 7
+
+    monkeypatch.setattr(hw, "auto_parallel", fake_auto_parallel)
     monkeypatch.setattr(hw, "detect_vram_mb", lambda: 100)
     monkeypatch.setattr(hw, "detect_cpu_cores", lambda: 8)
     monkeypatch.setattr(hw, "detect_ram_mb", lambda: 1000)
     assert auto_parallel_for("surya") == 7
+    # B55: the exact call is asserted — the arg-blind fake passed on wrong
+    # hardware values; this pins what parallel_default hands to auto_parallel.
+    assert calls == [(100, 8, 1000)]
 
 
 # ── hardware_summary ──────────────────────────────────────────────────────────
