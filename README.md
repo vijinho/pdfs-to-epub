@@ -374,6 +374,7 @@ Schema: [docs/settings.md](docs/settings.md).
 | `--cleanup` | Sweep orphan `.tmp`/`.lock`/`.progress.json` files older than 24h under the given dir (never touches `.run.lock`) and exit | — |
 | `--cleanup-dry-run` | Report what `--cleanup` would remove without deleting (implies `--cleanup`) | — |
 | `--corpus-verify [DIR]` | Read-only QA audit over converted EPUBs under DIR (default: the output dir, else the source dir, else the working directory) — epubcheck strict, title-page date vs curated date, literal-asterisk residue, U+FFFD/page-span/malformed-tag artifacts, image references vs files in the EPUB; per-book findings + aggregate `.corpus-verify.jsonl`; exit 0 clean / 1 findings / 2 error | — |
+| `--pattern-review [DIR]` | Build the batched pattern review queue under DIR (default: the output dir, else the source dir, else the working directory) — diff each corrected book's `.lm-original.md` against its corrected Markdown, group identical edits into patterns (frequency-based confidence + reasoning), and write `.pattern-review.jsonl` for the light-editing review prompts (editor.md §Light-editing); exits before conversion work | — |
 
 **Inbox watcher**
 
