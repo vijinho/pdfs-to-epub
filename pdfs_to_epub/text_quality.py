@@ -93,6 +93,11 @@ _DICT_TOKEN_RE = re.compile(r"[A-Za-z]{4,}")
 # Whitespace-delimited tokens — the short/long artifact-rate unit.
 _WORD_RE = re.compile(r"\S+")
 
+# Word forms: letters only (case/punctuation/digits normalised away) — the
+# shared unit for the book-level distinct-form score (item 47) and the
+# agreement Jaccard (item 46). Single-sourced here; book_quality imports it.
+WORD_FORM_RE = re.compile(r"[a-z]+")
+
 # Cache for the bundled vocabulary load (None = not loaded or load failed).
 _VOCAB_CACHE: frozenset[str] | None = None
 

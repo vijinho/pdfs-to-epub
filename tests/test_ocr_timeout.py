@@ -48,7 +48,7 @@ def test_run_surya_single_passes_scaled_timeout(tmp_path, monkeypatch):
     seen_kw: list = []
     monkeypatch.setattr(
         surya_worker, "_plan_pages",
-        lambda pdf_path, page_range, force_ocr: {p: "ocr" for p in range(1, 401)})
+        lambda pdf_path, page_range, force_ocr: ({p: "ocr" for p in range(1, 401)}, set()))
     monkeypatch.setattr(
         surya_worker, "_run_ocr_subprocess",
         fake_ocr_writing_results(out, "big", _ONE_PAGE_RESULTS,

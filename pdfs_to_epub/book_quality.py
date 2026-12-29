@@ -45,11 +45,10 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .text_quality import load_vocabulary, page_metrics
+from .text_quality import WORD_FORM_RE, load_vocabulary, page_metrics
 
 if TYPE_CHECKING:  # pragma: no cover — typing only; runtime import is lazy (cycle)
     from .quality_rules import Finding
@@ -66,10 +65,6 @@ BOOK_FORM_RATIO_MIN = 0.5
 # form set is too small to judge (no finding).
 MIN_BOOK_FORMS = 100
 
-# Word forms: letters only (case/punctuation/digits normalised away —
-# roadmap 47 decision: normalise first, then count distinct forms).
-_WORD_FORM_RE = re.compile(r"[a-z]+")
-
 
 def book_metrics(text: str, vocab: frozenset[str]) -> dict[str, Any]:
     """Book-level quality metrics for one converted document's text.
@@ -80,7 +75,7 @@ def book_metrics(text: str, vocab: frozenset[str]) -> dict[str, Any]:
     shares/density are item 45's page metrics over the whole text
     (single-sourced via text_quality.page_metrics).
     """
-    forms = set(_WORD_FORM_RE.findall(text.lower()))
+    forms = set(WORD_FORM_RE.findall(text.lower()))
     n = len(forms)
     ratio: float | None = None
     if n >= MIN_BOOK_FORMS:
@@ -137,19 +132,21 @@ class BookQualityRule:
             name=self.name, score=ratio, verdict=verdict, detail=detail)
 
 
-def append_reprocess_queue(output_dir: Path, pdf_path: Path, metrics: dict) -> None:
+def append_reprocess_queue(output_dir: Path, pdf_path: Path, metrics: dict,
+                           reason: str = "book-quality") -> None:
     """Append one flagged book to the run's reprocessing queue (.reprocess.jsonl).
 
     JSON-lines append (one record per line, atomic enough for small writes);
     best-effort — an unwritable queue is logged, never fatal. The queue is
     consumed by item 48 (LM correction) and full-OCR reprocessing runs.
+    ``reason`` records why the book was queued ("book-quality" from item 47,
+    "agreement-fail" from item 46); only the metric keys present in
+    ``metrics`` (word_form_ratio, distinct_forms, agreement) are recorded.
     """
-    record = {
-        "source": str(pdf_path),
-        "stem": pdf_path.stem,
-        "word_form_ratio": metrics["word_form_ratio"],
-        "distinct_forms": metrics["distinct_forms"],
-    }
+    record: dict = {"source": str(pdf_path), "stem": pdf_path.stem, "reason": reason}
+    for key in ("word_form_ratio", "distinct_forms", "agreement"):
+        if key in metrics:
+            record[key] = metrics[key]
     try:
         with open(output_dir / ".reprocess.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")

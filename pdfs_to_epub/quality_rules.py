@@ -29,7 +29,7 @@ import logging
 from dataclasses import asdict, dataclass
 from typing import Any, Protocol, runtime_checkable
 
-from . import book_quality, ocr_preprocess, structure, text_quality, textlayer
+from . import agreement, book_quality, ocr_preprocess, structure, text_quality, textlayer
 
 logger = logging.getLogger(__name__)
 
@@ -222,6 +222,27 @@ def _threshold_registry() -> dict[str, dict[str, Any]]:
             "value": book_quality.MIN_BOOK_FORMS,
             "owner": "book_quality",
             "purpose": "distinct word forms needed before the book score decides",
+        },
+        # agreement — sampled agreement cross-check (roadmap 46).
+        "agreement_trust_min": {
+            "value": agreement.AGREEMENT_TRUST_MIN,
+            "owner": "agreement",
+            "purpose": "per-page word-set Jaccard at/above which the layer is trusted (rescue)",
+        },
+        "agreement_rerocr_max": {
+            "value": agreement.AGREEMENT_REROCR_MAX,
+            "owner": "agreement",
+            "purpose": "Jaccard below which the page/book is re-OCR'd",
+        },
+        "agreement_sample_k": {
+            "value": agreement.AGREEMENT_SAMPLE_K,
+            "owner": "agreement",
+            "purpose": "pages sampled per book for the agreement cross-check",
+        },
+        "agreement_dpi": {
+            "value": agreement.AGREEMENT_DPI,
+            "owner": "agreement",
+            "purpose": "low-DPI render for the agreement transcribe",
         },
         # ocr_preprocess — OCR-path preprocessing (roadmap 53).
         "retry_conf_floor": {

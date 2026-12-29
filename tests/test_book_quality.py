@@ -201,6 +201,18 @@ def test_book_gate_passes_clean_output(tmp_path, monkeypatch, pypdfium2_availabl
     pdf.write_bytes(make_pdf([{"text": words + " " + words}]))
     # OCR would fail if invoked — the text layer carries the book.
     monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: None)
+    # Isolate the book gate from the agreement cross-check (item 46): the
+    # synthetic single-line PDF overflows the page, so Tesseract reads only a
+    # fraction of the layer and the agreement check would demote it. This test
+    # is about the book gate, not the agreement gate (covered in test_agreement).
+    class _NoAgreement:
+        name = "agreement"
+
+        def check(self, payload):
+            payload["scores"] = []
+            return None
+
+    monkeypatch.setattr(surya_worker, "AgreementRule", _NoAgreement)
 
     md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
     assert md is not None

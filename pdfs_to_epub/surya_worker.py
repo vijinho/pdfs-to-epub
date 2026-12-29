@@ -34,6 +34,7 @@ import sys  # sys.stderr/sys.exit in the CLI entry point
 import threading  # reader thread draining subprocess stdout to avoid pipe-buffer deadlock
 from pathlib import Path  # path handling for pdf/output_dir
 
+from .agreement import AgreementRule  # sampled agreement cross-check (roadmap 46)
 from .book_quality import BookQualityRule, append_reprocess_queue  # book-level gate (roadmap 47)
 from .conda import ensure_surya_env, find_env_bin  # conda env bootstrap + executable lookup
 from .consensus import consensus_check  # opt-in cross-engine consensus gate (roadmap 37)
@@ -50,6 +51,7 @@ from .layout import (  # layout pass (roadmap 35)
 )
 from .paths import flat_md_path  # low-level PNG writer for block images
 from .quality_rules import (  # quality-rules harness (roadmap 55)
+    VERDICT_FAIL,
     VERDICT_FLAG,
     evaluate,
     merge_findings,
@@ -489,11 +491,15 @@ def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600):
 
 
 def _plan_pages(pdf_path: Path, page_range: list[int] | None,
-                force_ocr: bool) -> dict[int, str] | None:
+                force_ocr: bool) -> tuple[dict[int, str], set[int]] | None:
     """Decide per page whether to use the text layer or OCR (item 18).
 
-    Returns {1-indexed page: "text"|"ocr"} for the requested pages
-    (page_range restricts the decision to those pages). Returns None when
+    Returns ({1-indexed page: "text"|"ocr"}, {1-indexed invisible pages}) for
+    the requested pages (page_range restricts the decision to those pages).
+    The invisible set marks pages whose text layer renders invisibly (an OCR
+    overlay — item 44); the caller passes it to the agreement cross-check
+    (item 46), which may rescue a good invisible layer back to text mode.
+    Returns None when
     the decision could not be made — force_ocr was given, pypdfium2 is
     unavailable, or the document could not be probed — meaning "OCR every
     page, page set as given by page_range (or unknown)".
@@ -509,12 +515,15 @@ def _plan_pages(pdf_path: Path, page_range: list[int] | None,
                            "born-digital fast path disabled, OCRing all pages")
         return None
     modes: dict[int, str] = {}
+    invisible: set[int] = set()
     for s in stats:
         if page_range and s["page"] not in page_range:
             continue  # caller restricted the page set — do not decide outside it
         modes[s["page"]] = classify_page(s["chars"], s["image_coverage"],
                                          s.get("text_invisible", False))
-    return modes
+        if s.get("text_invisible", False):
+            invisible.add(s["page"])
+    return modes, invisible
 
 
 def run_surya_single(
@@ -585,15 +594,20 @@ def run_surya_single(
     # Per-page decision: text layer vs OCR. modes None = no decision
     # possible (forced / unprobeable) → OCR everything as before. The fast
     # path only ever *removes* work; every fallback lands on full OCR.
-    modes = _plan_pages(pdf_path, page_range, force_ocr)
-    # Roadmap 45 state — filled when the fast path extracts text-layer pages;
-    # merged into quality.json at the end of the run.
+    plan = _plan_pages(pdf_path, page_range, force_ocr)
+    # Roadmap 45/46 state — filled when the fast path extracts text-layer
+    # pages; merged into quality.json at the end of the run.
     text_rule_payload: dict | None = None
     text_findings: list = []
-    if modes is None:
+    agree_payload: dict | None = None
+    agree_findings: list = []
+    invisible_pages: set[int] = set()
+    if plan is None:
+        modes = None
         ocr_pages: list[int] | None = list(page_range) if page_range else None
         text_by_page: dict[int, str] = {}
     else:
+        modes, invisible_pages = plan
         ocr_pages = sorted(p for p, m in modes.items() if m == "ocr")
         text_mode_pages = {q for q, m in modes.items() if m == "text"}
         # Structure-aware extraction (roadmap 34): headings/lists/tables from
@@ -620,6 +634,43 @@ def run_surya_single(
             if demoted:
                 logger.info("Text-layer quality gate demoted %d page(s) to OCR for %s",
                             len(demoted), pdf_path.name)
+        # Roadmap 46: sampled agreement cross-check — fresh Tesseract OCR vs
+        # the existing layer. Provenance is not destiny (item-44 refinement):
+        # an invisible layer that agrees is rescued to text mode, skipping its
+        # OCR cost; a layer that disagrees is re-OCR'd. Best-effort — a failed
+        # or undecidable check leaves the item-44/45 decisions standing.
+        agree_pages = dict(text_by_page)
+        agree_modes = {p: "text" for p in text_by_page}
+        if invisible_pages:
+            # Extract the invisible pages' layer text so the agreement gate —
+            # not the render-mode label — decides whether to rescue them.
+            inv_text = extract_structured(pdf_path, sorted(invisible_pages))
+            agree_pages.update(inv_text)
+            agree_modes.update({p: "invisible" for p in inv_text})
+        if agree_pages:
+            agree_payload = {"pages": agree_pages, "modes": agree_modes,
+                             "pdf_path": pdf_path, "scores": []}
+            agree_findings = evaluate([AgreementRule()], agree_payload)
+            rescued: list[int] = []
+            demoted_agree: list[int] = []
+            for e in agree_payload["scores"]:
+                p = e["page"]
+                if e["rescue"]:
+                    modes[p] = "text"
+                    text_by_page[p] = agree_pages[p]
+                    if p in ocr_pages:
+                        ocr_pages.remove(p)
+                    rescued.append(p)
+                elif e["demote"]:
+                    modes[p] = "ocr"
+                    text_by_page.pop(p, None)
+                    ocr_pages.append(p)
+                    demoted_agree.append(p)
+            ocr_pages.sort()
+            if rescued or demoted_agree:
+                logger.info("Agreement cross-check for %s: rescued %d invisible "
+                            "page(s), demoted %d page(s) to OCR",
+                            pdf_path.name, len(rescued), len(demoted_agree))
         if ocr_pages or text_by_page:
             logger.info("Born-digital fast path for %s: %d text-layer page(s), %d OCR page(s)",
                         pdf_path.name, len(text_by_page), len(ocr_pages))
@@ -778,6 +829,20 @@ def run_surya_single(
             # the per-page score records.
             merge_findings(quality, text_findings)
             quality["text_scores"] = text_rule_payload["scores"]
+        if agree_payload is not None:
+            # Roadmap 46: the agreement cross-check's book-level finding and
+            # per-page score records; a FAIL aggregate queues the book for
+            # full-OCR reprocessing (reason "agreement-fail").
+            merge_findings(quality, agree_findings)
+            quality["agreement_scores"] = agree_payload["scores"]
+            for af in agree_findings:
+                if af.verdict == VERDICT_FAIL:
+                    append_reprocess_queue(output_dir, pdf_path,
+                                           {"agreement": af.score},
+                                           reason="agreement-fail")
+                    logger.warning("Agreement re-OCR flag for %s: %s",
+                                   pdf_path.name, af.detail)
+                    break
         # Roadmap 47: book-level quality score (OCRQA-style) — is this run's
         # output acceptable? The finished Markdown is scored against the
         # reference vocabulary; books below the threshold flag in quality.json
