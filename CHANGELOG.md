@@ -28,8 +28,9 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   the measured ~21.5× then-vs-now figure, the failed backend experiments
   (easyocr/unlimited_ocr, removed pre-v3.0.0), the fleet era (v3.x), the
   changelog retrospective, and the present (energy tracking). Written
-  against git history and the recovered pre-release CHANGES.md; README
-  §Guides indexes it.
+  against git history and the recovered pre-release CHANGES.md, in a
+  deliberately loose voice — metaphors, exaggeration, and a light dusting of
+  Cockney rhyming slang (glossed on first use); README §Guides indexes it.
 - CHANGELOG retrospective (2026-12-29): every release entry cross-checked against
   the tagged commits and corrected/expanded. v1.x and v2.x entries rewritten in
   grouped Added/Changed/Fixed/Docs form, with corrections: the v1.4.0–v1.6.0
