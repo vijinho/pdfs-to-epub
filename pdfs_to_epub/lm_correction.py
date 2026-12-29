@@ -39,6 +39,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .json_utils import append_jsonl
+
 logger = logging.getLogger(__name__)
 
 # ── Model + prompt constants (single-sourced into quality_rules.THRESHOLDS) ──
@@ -406,6 +408,8 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
                                "skipped_missing": 0, "already_corrected": 0,
                                "epub_rebuilt": 0, "calibre_pushed": 0,
                                "errors": 0}
+    # Inline read on purpose (not load_jsonl): summary["queued"] below counts
+    # the RAW lines, blank and malformed included — a site semantic.
     try:
         lines = queue_path.read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -580,10 +584,13 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
 
 
 def _append_result(report_path: Path, result: dict[str, Any]) -> None:
-    """Append one per-book result record to the correction report (best-effort)."""
+    """Append one per-book result record to the correction report (best-effort).
+
+    The append mechanics live in json_utils.append_jsonl (shared JSONL family
+    — cohesion pass step 6); this site keeps its log-and-continue policy.
+    """
     try:
-        with open(report_path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(result) + "\n")
+        append_jsonl(report_path, result)
     except OSError:
         logger.warning("LM correction report append failed for %s",
                        result.get("stem"))

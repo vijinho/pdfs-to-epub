@@ -43,11 +43,11 @@ Pipeline position:
 
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .json_utils import append_jsonl
 from .text_quality import WORD_FORM_RE, load_vocabulary, page_metrics
 
 if TYPE_CHECKING:  # pragma: no cover — typing only; runtime import is lazy (cycle)
@@ -156,7 +156,6 @@ def append_reprocess_queue(output_dir: Path, pdf_path: Path, metrics: dict,
         if key in metrics:
             record[key] = metrics[key]
     try:
-        with open(output_dir / ".reprocess.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps(record) + "\n")
+        append_jsonl(output_dir / ".reprocess.jsonl", record)
     except OSError:
         logger.warning("Reprocessing queue append failed for %s", pdf_path.name)

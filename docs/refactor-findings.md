@@ -16,7 +16,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 | ID | Files | Duplicated logic | Shared home / fix | Status |
 |----|-------|------------------|-------------------|--------|
 | A1 | `json_utils.py:32`, `layout.py:334`, `inbox.py:118`, `settings.py:430`, `verify.py:158` | Atomic tmp+rename writes, 5 implementations (JSON + YAML flavours) | done (step 5): `json_utils.atomic_replace` owns the tmp+rename+cleanup mechanics; all five sites route through it, each keeping its own tmp-naming convention, payload format, mkdir, and error policy (the family's differences are legitimate — the mechanics are the shared part). No `save_yaml`: payload formatting stays at the sites | done (step 5) |
-| A2 | `benchlog.py:196/204`, `book_quality.py:158`, `pattern_review.py:288/195`, `lm_correction.py:582`, `corpus_verify.py:305` + 4 read loops | JSONL append/read loops; `record_decision` ≈ `_append_line` in the same file | `jsonl_utils.py` (or `json_utils.py`): `append_jsonl`/`load_jsonl`; collapse the pattern_review pair | planned |
+| A2 | `benchlog.py:196/204`, `book_quality.py:158`, `pattern_review.py:288/195`, `lm_correction.py:582`, `corpus_verify.py:305` + 4 read loops | JSONL append/read loops; `record_decision` ≈ `_append_line` in the same file | done (step 6): `json_utils.append_jsonl` + `load_jsonl` own the mechanics; the five append sites route through them; `record_decision` delegates to `_append_line` (message parameter keeps each report's log text); `benchlog.load_rows` + the pattern_review readers delegate to `load_jsonl`. Deviations: lm_correction's queue read stays inline — `summary["queued"]` counts RAW lines (site semantics the dict filter would change); corpus_verify's bulk write is a whole-report `write_text`, not an append (left as-is) | done (step 6) |
 | A3 | `calibre.py:105`, `consensus.py:218`, `corpus_verify.py:238`, `epub.py:650/700`, `epub_jobs.py:322` | B43 `subprocess.run` decode/timeout pattern, 5 files | new `subprocess_utils.py`: `run_text(cmd, timeout)` baking the B43 flags | planned |
 | A4 | `epub.py:696-714`, `corpus_verify.py:226-252` | epubcheck invocation + `\b(ERROR\|FATAL)\b` scan; timeout 60 named in one file, literal in the other | done (step 3): `run_epubcheck` owner in `epub.py` with an injectable `run` seam — the corpus audit passes its own `subprocess.run`, keeping its test-patchable module reference (no test edits); `EPUBCHECK_TIMEOUT` → `constants.py`; corpus_verify's now-unused `shutil` import dropped | done (step 3) |
 | A5 | `paths.py:97/106` (byte-identical bodies), `epub_jobs.py:46`, `run_state.py:185-186` | exists-and-non-empty check inlined instead of calling `paths.epub_exists_nonempty` | done (step 4): private `_exists_nonempty` owner in `paths.py`, both public names are thin wrappers; `epub_jobs.launch_epub_job` + `run_state` skipped-branch call `epub_exists_nonempty` | done (step 4) |
@@ -99,6 +99,15 @@ its own branch — its findings live in `BUGS.md`, not here.
   mechanics are the shared part). `verify.write_lock`'s locale-default
   encoding normalises to UTF-8 (lock content is ASCII either way). Gates
   green. Findings A1 synced.
+- **Step 6 — JSONL family (2026-12-30):** `json_utils.append_jsonl` +
+  `load_jsonl` own the append/read mechanics; the five append sites
+  (benchlog, reprocessing queue, correction report, pattern-review report,
+  pattern-decision report) route through them; `record_decision` delegates to
+  `_append_line` (message parameter keeps each report's log text);
+  `benchlog.load_rows` + the pattern_review readers delegate to `load_jsonl`.
+  Deviations recorded: lm_correction's queue read stays inline (`queued`
+  counts raw lines); corpus_verify's bulk write is not an append. Gates green.
+  Findings A2 synced.
 
 ## F. Execution order (remaining)
 
@@ -106,7 +115,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 2. ~~**A4** — epubcheck owner + timeout constant~~ done (step 3). Next: **A5/D6** — exists-non-empty consolidation.
 3. ~~**A5/D6** — exists-non-empty consolidation~~ done (step 4). Next: **A1** — atomic-write family.
 4. ~~**A1** — atomic-write family~~ done (step 5: `atomic_replace` mechanics owner; payload/error policies stay caller-side). Next: **A2** — JSONL family; collapse `record_decision`/`_append_line`.
-5. **A2** — JSONL family; collapse `record_decision`/`_append_line`.
+5. ~~**A2** — JSONL family~~ done (step 6: `append_jsonl`/`load_jsonl` in `json_utils`; two documented deviations). Next: **A3** — B43 subprocess wrapper.
 6. **A3** — B43 subprocess wrapper.
 7. **A7/B** — `WINDOWS` single owner; `constants.py` duplicate env name.
 8. **A8** — front-matter single owner.

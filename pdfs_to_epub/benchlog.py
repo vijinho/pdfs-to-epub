@@ -25,12 +25,13 @@ Usage:
     1
 """
 
-import json
 import logging
 import os
 import socket
 from datetime import datetime, timezone
 from pathlib import Path
+
+from .json_utils import append_jsonl, load_jsonl
 
 logger = logging.getLogger(__name__)
 
@@ -195,34 +196,17 @@ def resolve_history_path(explicit: str | Path | None = None, output_dir: Path | 
 
 def append_row(path: Path, row: dict) -> None:
     """Append one row as a JSON line, creating parent folders as needed."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(row) + "\n")
+    append_jsonl(path, row, mkdir=True)
 
 
 def load_rows(path: Path) -> list[dict]:
     """Load JSONL rows best-effort: blank and malformed lines are skipped."""
-    rows: list[dict] = []
     try:
-        text = Path(path).read_text(encoding="utf-8")
+        return load_jsonl(path)
     except OSError:
         # Unreadable/missing history — report empty, never raise.
         logger.debug("history unreadable: %s", path, exc_info=True)
-        return rows
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            # A torn/corrupt line must not break the report — skip it.
-            logger.debug("skipping malformed history line: %.80s", line)
-            continue
-        if isinstance(row, dict):
-            rows.append(row)
-    return rows
+        return []
 
 
 def page_count_for(pdfs: list[Path], page_range: list[int] | None = None) -> int | None:

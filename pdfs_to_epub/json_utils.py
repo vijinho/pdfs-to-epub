@@ -72,6 +72,48 @@ def save_json(path: Path, data) -> None:
         pass
 
 
+def append_jsonl(path: Path, record: dict, *, mkdir: bool = False) -> None:
+    """Append one JSON record as a line; raises on failure — the caller keeps
+    the error policy (some sites log and continue, benchlog propagates).
+
+    The shared append mechanics of the JSONL family (cohesion pass step 6):
+    benchlog rows, the reprocessing queue, the correction report, the
+    pattern-review report, the pattern-decision report. ``mkdir`` creates the
+    parent folder first (benchlog's convention; the report sites write beside
+    files that already exist).
+    """
+    path = Path(path)
+    if mkdir:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(record) + "\n")
+
+
+def load_jsonl(path: Path) -> list[dict]:
+    """Parse a JSONL file into dict records: blank and malformed lines are
+    skipped; raises OSError when the file is unreadable.
+
+    Best-effort callers catch the OSError and apply their own missing-file
+    policy (benchlog.load_rows reports empty; the correction/audit readers
+    fall back to empty or emit their own message). Shared read mechanics of
+    the JSONL family (cohesion pass step 6).
+    """
+    rows: list[dict] = []
+    text = Path(path).read_text(encoding="utf-8")
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            logger.debug("skipping malformed JSONL line: %.80s", line)
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
 def emit_json(data, file=None) -> None:
     """Print data as JSON to stdout (or the given file)."""
     print(json.dumps(data), file=file or sys.stdout)
