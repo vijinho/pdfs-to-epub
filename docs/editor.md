@@ -159,6 +159,12 @@ on hand-read samples so they track the readability standard.
   low-quality pages only — it corrects ~6× more errors than it introduces, but
   over-corrects already-good output, so gate it on the quality scores
   (roadmap 48; "Cleaning Dirty Books", EMNLP 2021).
+- **Source links: reference, not ground truth.** 1,238 of 5,799 library OPF
+  files (21%) carry Internet Archive-style source URLs. Use them to locate the
+  original for completeness/structure checks (the `ia` CLI fetches the source
+  item), but IA EPUB quality is not generally trusted — treat a downloaded IA
+  EPUB as a loose reference for cross-checking, never as the accuracy benchmark;
+  the source PDF and the readability standard remain the bar.
 
 ## Rules of thumb
 
