@@ -205,13 +205,29 @@ Same steps as Linux, except:
 A headless container wraps the CLI (OCR → Markdown → EPUB). The PySide6 GUI
 stays on the host — it needs a display.
 
+New to Docker? A **container** is a sealed box that holds this program plus
+everything it needs to run (Python, pandoc, the OCR engine), so it behaves the
+same on any machine — no installation, no version clashes. You point it at two
+folders (input PDFs, output directory) and it converts; your files stay in
+your own folders. The GUI deliberately stays out of the box — containers have
+no screen.
+
+**Verification status: not human-tested yet.** The container definition
+(`Dockerfile` + `docker-compose.yml`) and the `--check` smoke path exist, but
+no end-to-end conversion has been run through the container on a real machine
+yet (the image has never been built on the fleet). The conda environment
+(`./setup.sh`) remains the reference path and what every fleet machine runs —
+treat the Docker route as best-effort until someone builds it and converts a
+book through it.
+
 ```bash
 docker compose run --rm pdfs-to-epub            # converts ./samples → ./output
 # or directly:
 docker build -t pdfs-to-epub . && docker run --rm -v "$PWD/samples:/data/input:ro" -v "$PWD/output:/data/output" pdfs-to-epub /data/input /data/output
 ```
 
-Smoke-test the image without invoking Surya/torch (CI, or a quick local check):
+Smoke-test the image without invoking Surya/torch (a quick local check; the
+image is not built by any CI job yet):
 
 ```bash
 docker run --rm pdfs-to-epub --check   # probes tools, writes nothing

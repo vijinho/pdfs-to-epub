@@ -631,6 +631,10 @@ needed):
   (e.g. to ~3-bit) so it runs on smaller hardware, at a small accuracy cost.
 - **CI** — continuous integration: the server that automatically tests every
   change before it is accepted ([GitHub](https://github.com) Actions here).
+- **Docker / container** — a sealed box that holds a program plus everything
+  it needs to run, so it behaves the same on any machine with no installation.
+  This project ships an optional container for the CLI (README §Docker) —
+  not human-tested yet; the conda environment is the reference path.
 - **Symlink** — a shortcut file pointing at another folder; used to split the
   library without copying it (§6).
 - **mDNS** — a way for machines to find each other by name on a local network,
