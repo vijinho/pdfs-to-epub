@@ -280,8 +280,8 @@ alone). Split when you want it faster:
 - **Disjoint author folders** — the simplest split: stage symlink trees of
   non-overlapping folders per machine, so no book is converted twice. Calibre
   libraries sort naturally by author folder.
-- **`--files-from`** — an explicit file-list subset for arbitrary partitions
-  (page-count-balanced, mixed scan/digital groups) without re-staging.
+- **`--files-from`** *(planned — roadmap item 54)* — an explicit file-list subset for arbitrary partitions
+  (page-count-balanced, mixed scan/digital groups) without re-staging; the disjoint author-folder split above works today with no code change.
 - **Coordinate duplicate work**: exclude the other machine's author folders
   from each job, or the fleet will quietly convert the same book twice.
 - **Copy-back**: worker machines write to their local disk (faster, safer);
@@ -552,7 +552,7 @@ expanded in §1; the measured evidence is in
 | **Accuracy outranks speed** | The acceptance bar is per-book readability — output that reads like the original. Every other trade-off follows: quality gates, gated re-OCR, light editing, and choosing machines for stability over peak speed |
 | **The source library is never modified** | The originals are irreplaceable; outputs go to a separate directory and resume state lives beside them, so any mistake is recoverable by re-running |
 | **Tasks farmed out by measured task class (§1)** | Rate × stability × noise × energy per machine, measured on real books in a bake-off — not peak speed, not assumption. Production run → the quiet, low-energy box; OCR-heavy bursts → the GPU box; review → the slow laptop; coordination → its own machine |
-| **Multi-machine splits use disjoint author folders** | The simplest overlap-free partition — Calibre libraries already sort by author folder, so symlinked author subsets guarantee no book is converted twice; `--files-from` covers arbitrary page-balanced partitions |
+| **Multi-machine splits use disjoint author folders** | The simplest overlap-free partition — Calibre libraries already sort by author folder, so symlinked author subsets guarantee no book is converted twice; `--files-from` (planned, item 54) covers arbitrary page-balanced partitions |
 | **Job health from processes + progress files, not screens** | Screens lag and scroll; process CPU, progress counts, log tails, and free disk are objective, automatable, and survive a dropped session |
 | **Resume state beside outputs, written atomically** | Power-cuts are expected, not exceptional: atomic writes (tmp + rename under a lock) make the worst loss one in-flight book, and resume skips finished files |
 | **Timeouts scale with page count** | A fixed 1-hour OCR cap failed a 682-page dense scan; budgets must scale with the workload, not the average |

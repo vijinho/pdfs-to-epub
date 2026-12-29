@@ -13,7 +13,7 @@ It is built for real libraries — hundreds of books, where OCR quality matters 
 **Why you will enjoy using it:**
 
 - **AMD GPUs are first-class** — native ROCm support for the RX 7000/7900 series; no CUDA required. NVIDIA works too; Apple Silicon is verified (experimental path).
-- **Quiet, low-power Mac conversion** — with the opt-in MLX backend, a Mac mini M6 ran a live 5,465-book library (~660k pages) at a measured 0.87 s/page on real books: about a week at ~2–3 kWh — wall time comparable to the NVIDIA/AMD boxes at ~3% of the energy ([docs/benchmarking.md](docs/benchmarking.md) §15).
+- **Quiet, low-power Mac conversion** — with the opt-in MLX backend, a Mac mini M6 ran a live 5,465-book library (~660k pages) at a measured 0.87 s/page on real books: about a week at ~2–3 kWh — wall time comparable to the NVIDIA/AMD boxes at ~3% of the energy ([docs/benchmarking.md](docs/benchmarking.md) §15; full case study: [docs/large-library-guide.md](docs/large-library-guide.md)).
 - **State-of-the-art OCR** — the Surya 2.5 VLM produces 62% fewer output tokens than its predecessor, with native table recognition (HTML with colspan/rowspan), inline LaTeX math, and a 0.1% failure rate in our runs.
 - **Batch-first by design** — crash-resume, parallel processing, and overnight processing windows: queue a library in the evening and let the GPU work while you sleep.
 - **Two deliverables, one pass** — every conversion yields both an EPUB3 and Markdown, so a single run serves your reading and your models alike.
@@ -77,6 +77,7 @@ born-digital fast path and the pipeline work since.
 - **Hardware auto-detection** — CPU cores, RAM, GPU VRAM (NVIDIA/AMD) determine parallel workers and thread counts automatically.
 - **Processing windows** — run only during chosen hours (e.g. 00:00–06:59): the CLI sleeps outside the window; the GUI warns.
 - **Quality report** — per-block confidence scores flag poor scans, so you know exactly what deserves a re-scan.
+- **Accuracy-first quality gates** — "converted" never quietly means "good". Weak text layers are scored and re-OCR'd before being trusted, existing OCR overlays are verified rather than assumed good, and a book-level score flags anything weak into a reprocessing queue — the bar is output that *reads like the original*. How it works: [docs/large-library-guide.md](docs/large-library-guide.md) §8.
 - **Covers, metadata, Calibre** — a rendered cover per book, PDF metadata (plus a Calibre library's curated `metadata.opf` when present) injected as front matter, and finished EPUBs optionally pushed into a Calibre library.
 
 ## Requirements
@@ -383,6 +384,8 @@ Full guide — what the suite covers, the layers (pure-logic real tests / end-to
 ## Running multiple instances
 
 Per output folder, not per machine — one active run per `<output_dir>` (second instance fails fast, dry-run unaffected); different folders may run concurrently. Not guarded: cross-folder resource contention (each instance loads the OCR models). Full details: [docs/design.md](docs/design.md) §Running multiple instances.
+
+Splitting one large library across *several* machines instead? See [docs/large-library-guide.md](docs/large-library-guide.md) §6 — disjoint author-folder subsets, so no book is converted twice.
 
 ## Limitations
 
