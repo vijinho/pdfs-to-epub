@@ -25,6 +25,7 @@ repo/CI/monitoring.
 | epubcheck | `brew install epubcheck` → 5.4.0 ✓ lock | `brew install epubcheck` → 5.4.0 ✓ lock | `sudo pacman -S epubcheck` → 5.4.0 ✓ lock | `sudo pacman -S epubcheck` → 5.4.0 ✓ lock |
 | conda | `brew install --cask miniconda`; env python 3.12 | `~/miniconda3`; `pdfs-to-epub` env present | `~/miniconda3` (not on the non-interactive PATH) + repo `.venv` | none on PATH — repo `.venv` (python 3.14) |
 | llama.cpp | brew Metal build (inside the conda env) | brew Metal build | ROCm build (conda env) | not needed (no conversions) |
+| ia | pipx → 5.13.0 ✓ | pipx → 5.13.0 ✓ (old 5.0.5 removed) | `python3 -m venv` + symlink → 5.13.0 ✓ | pipx → 5.13.0 ✓ |
 
 Notes:
 
@@ -36,6 +37,20 @@ Notes:
 - **k12 drift:** the pacman pandoc (3.11) predates the lock (3.15) — update
   it (`brew install pandoc`, or a newer package) before k12 joins a
   conversion run; the k12 checkout also needs a pull to current main.
+- **`ia` upload auth — keep the `[s3] secret` in sync across the fleet.**
+  IA-S3 authenticates uploads with `Authorization: LOW access:secret`
+  (simple mode — the server validates the secret against the current key).
+  A stale secret breaks `ia upload` with `SignatureDoesNotMatch`, while
+  `ia list` on public items keeps working — reads do not validate the key —
+  so the failure looks credential-independent. On 2026-12-29 the macmini,
+  m1pro, and m1 carried a stale secret; all three were updated and
+  verified per host with a test upload + delete. If this recurs,
+  regenerate the keys at archive.org/account/s3.php and sync
+  `~/.config/ia.ini` on every host.
+  Install methods: pipx where available (macmini, m1pro, m1, dev box); k12 has
+  no system pip and an externally-managed python (PEP 668) — use
+  `python3 -m venv ~/.venvs/ia` + `~/.venvs/ia/bin/pip install
+  internetarchive`, then symlink `ia` into `~/.local/bin`.
 - ✓ lock = the version matches `environment.lock`; the lock's canonical home
   and update procedure live in [maintenance.md](maintenance.md).
 
