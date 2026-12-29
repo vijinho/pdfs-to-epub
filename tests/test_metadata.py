@@ -2,7 +2,13 @@
 
 
 
-from pdfs_to_epub.metadata import _first_heading, inject_metadata
+from pdfs_to_epub.metadata import (
+    _first_heading,
+    front_matter_for,
+    inject_metadata,
+    inject_metadata_for,
+    read_calibre_opf,
+)
 
 
 def test_first_heading_returns_heading_text(tmp_path):
@@ -147,3 +153,102 @@ def test_front_matter_for_cleans_markup_in_title():
     from pdfs_to_epub.metadata import front_matter_for
     front = front_matter_for("/tmp/x.pdf", {"title": "<span></span>[About This Manual](#page-0-0)"})
     assert front["title"] == "About This Manual"
+
+
+def _write_opf(book_dir, title=None, creators=(), date=None):
+    """Write a minimal Calibre metadata.opf (DC elements) beside the PDF."""
+    lines = [
+        "<?xml version='1.0' encoding='utf-8'?>",
+        '<package xmlns="http://www.idpf.org/2007/opf" version="2.0">',
+        '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/" '
+        'xmlns:opf="http://www.idpf.org/2007/opf">',
+    ]
+    if title:
+        lines.append(f"<dc:title>{title}</dc:title>")
+    for c in creators:
+        lines.append(f'<dc:creator opf:file-as="{c}" opf:role="aut">{c}</dc:creator>')
+    if date:
+        lines.append(f"<dc:date>{date}</dc:date>")
+    lines += ["</metadata>", "</package>"]
+    (book_dir / "metadata.opf").write_text("\n".join(lines), encoding="utf-8")
+
+
+def test_read_calibre_opf_extracts_curated_fields(tmp_path):
+    """Tests read calibre opf extracts title, joined creators, truncated date."""
+    _write_opf(tmp_path, title="Real Title", creators=["Jane Doe", "John Doe"],
+               date="1934-11-09T00:00:00+00:00")
+    out = read_calibre_opf(tmp_path / "book.pdf")
+    assert out == {"title": "Real Title", "author": "Jane Doe, John Doe",
+                   "date": "1934-11-09"}
+
+
+def test_read_calibre_opf_missing_file_returns_empty(tmp_path):
+    """Tests read calibre opf returns empty when no opf beside the PDF."""
+    assert read_calibre_opf(tmp_path / "book.pdf") == {}
+
+
+def test_read_calibre_opf_unparseable_returns_empty(tmp_path):
+    """Tests read calibre opf returns empty on malformed XML."""
+    (tmp_path / "metadata.opf").write_text("<<<not xml>>>", encoding="utf-8")
+    assert read_calibre_opf(tmp_path / "book.pdf") == {}
+
+
+def test_read_calibre_opf_ignores_contributor(tmp_path):
+    """Tests read calibre opf takes dc:creator only — the calibre backer in
+    dc:contributor is not an author."""
+    (tmp_path / "metadata.opf").write_text(
+        '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf">'
+        '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/" '
+        'xmlns:opf="http://www.idpf.org/2007/opf">'
+        "<dc:title>T</dc:title>"
+        '<dc:creator opf:role="aut">Real Author</dc:creator>'
+        '<dc:contributor opf:role="bkp">calibre (9.13.0)</dc:contributor>'
+        "</metadata></package>", encoding="utf-8")
+    assert read_calibre_opf(tmp_path / "book.pdf")["author"] == "Real Author"
+
+
+def test_front_matter_for_uses_calibre_opf(tmp_path):
+    """Tests front matter for reads the OPF beside the PDF (standalone path)."""
+    _write_opf(tmp_path, title="Calibre Title", creators=["Real Author"])
+    front = front_matter_for(tmp_path / "book.pdf", {})
+    assert front["title"] == "Calibre Title"
+    assert front["author"] == "Real Author"
+
+
+def test_inject_metadata_for_prefers_calibre_opf(tmp_path, monkeypatch):
+    """Tests inject metadata for merges the OPF over the PDF's embedded dict —
+    curated title/author/date win and the heading fallback stays skipped."""
+    import pdfs_to_epub.metadata as meta_mod
+    monkeypatch.setattr(meta_mod, "extract_pdf_meta", lambda p: {
+        "title": "PDF Title", "author": "PDF Author",
+        "creationdate": "D:20171204120000"})
+    _write_opf(tmp_path, title="Calibre Title", creators=["Real Author"],
+               date="1934-11-09T00:00:00+00:00")
+    pdf = tmp_path / "book.pdf"
+    pdf.write_text("x", encoding="utf-8")
+    md = tmp_path / "book.md"
+    md.write_text("# H\nbody\n", encoding="utf-8")
+    inject_metadata_for(pdf, md)
+    text = md.read_text(encoding="utf-8")
+    assert "title: Calibre Title" in text
+    assert "author: Real Author" in text
+    assert "date: '1934-11-09'" in text  # yaml quotes the date-like string
+    assert "PDF Title" not in text       # embedded dict loses to the OPF
+    assert "title: H" not in text        # heading fallback skipped — OPF has a title
+
+
+def test_inject_metadata_for_without_opf_unchanged(tmp_path, monkeypatch):
+    """Tests inject metadata for off-library keeps the PDF-only chain."""
+    import pdfs_to_epub.metadata as meta_mod
+    monkeypatch.setattr(meta_mod, "extract_pdf_meta", lambda p: {
+        "title": "PDF Title", "author": "PDF Author",
+        "creationdate": "D:20171204120000"})
+    pdf = tmp_path / "book.pdf"
+    pdf.write_text("x", encoding="utf-8")
+    md = tmp_path / "book.md"
+    md.write_text("# H\nbody\n", encoding="utf-8")
+    inject_metadata_for(pdf, md)
+    text = md.read_text(encoding="utf-8")
+    assert "title: PDF Title" in text
+    assert "author: PDF Author" in text
+    assert "date: '2017-12-04'" in text

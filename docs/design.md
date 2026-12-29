@@ -326,11 +326,11 @@ else:
 ```
 
 **Metadata injection** (`pdfs_to_epub/metadata.py`):
-- Reads the PDF's metadata via the PDF library.
+- Reads the PDF's metadata via the PDF library. In Calibre libraries, the `metadata.opf` beside the PDF (standard OPF XML — stdlib parsing, no new dependency) outranks the PDF's embedded dict for `title`, `author`, and `date`: `read_calibre_opf` takes `dc:title`, `dc:creator` (multiple creators join with ", "; `dc:contributor` carries the calibre backer role, not people), and the curated `dc:date` truncated to ISO. Best-effort — absent/unparseable OPF or non-Calibre folders fall back to the PDF-only chain unchanged. The merge happens in `inject_metadata_for` (the pipeline path — it has the PDF path; `inject_metadata` only sees the Markdown, whose parent is the output folder) and again in `front_matter_for` (the standalone path).
 - Constructs a YAML front matter (serialized with `yaml.safe_dump` — injection-safe): `title`, `author`, `subject`, `creator`, `date`, `lang`.
 - Prepends the YAML to the Markdown file if it is not already present.
-- Title falls back: PDF metadata title → first Markdown heading → filename stem → "Untitled".
-- Date: `front_matter_for` (and therefore `inject_metadata`, which builds its front matter through the same shared path) uses CreationDate/ModDate when parseable, else today. `extract_pdf_meta` keeps every key lowercased (incl. creationdate/moddate) so the date path is live; `front_matter_for`/`inject_metadata` filter author/subject/creator and skip empty fields. `inject_metadata` writes the `meta.json` sidecar only when it actually prepends front matter.
+- Title falls back: OPF/PDF metadata title → first Markdown heading → filename stem → "Untitled".
+- Date: OPF curated date → CreationDate/ModDate when parseable → today. `extract_pdf_meta` keeps every key lowercased (incl. creationdate/moddate) so the date path is live; `front_matter_for`/`inject_metadata` filter author/subject/creator and skip empty fields. `inject_metadata` writes the `meta.json` sidecar only when it actually prepends front matter.
 
 **Cover extraction** (`pdfs_to_epub/cover.py`, B3): renders the first page of the source PDF to `cover-<stem>.png` next to the Markdown, via pypdfium2 with a hand-written PNG writer (no PIL/numpy dependency; scanline filter 0 + zlib, BGR→RGB swap). Default DPI: `constants.COVER_DPI`. Never raises — any failure returns `None` and the EPUB proceeds without a cover. The cover is embedded through pandoc `cover-image` metadata (EPUB3).
 

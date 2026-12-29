@@ -21,6 +21,20 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+### Added
+- Calibre `metadata.opf` metadata source: in a Calibre library, the curated
+  `metadata.opf` beside a source PDF now outranks the PDF's embedded Info
+  dict for the EPUB front matter — `dc:title` → title, `dc:creator` (joined;
+  `dc:contributor`'s calibre backer excluded) → author, curated `dc:date` →
+  date (ahead of CreationDate/today). Fixes stem-mangled titles and missing
+  authors on scanned books, and replaces "today" with the real publication
+  date where Calibre knows it. Stdlib XML parsing — no new dependency;
+  best-effort: absent/unparseable OPF or non-Calibre folders behave exactly
+  as before. Merged in `inject_metadata_for` (pipeline path) and
+  `front_matter_for` (standalone path); design.md §Metadata injection
+  updated; pinned by tests/test_metadata.py. MINOR bump — new user-visible
+  behaviour.
+
 ## v3.9.1 — tagged v3.9.1 (main) (2026-12-29)
 
 ### Fixed

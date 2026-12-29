@@ -4,7 +4,9 @@ Purpose:
     Best-effort extraction of a PDF's intrinsic metadata (title, author,
     subject, creator, dates) and its serialization as YAML front matter
     prepended to the Markdown file produced by OCR, so Pandoc/epubcheck
-    see a valid title/date/lang instead of a bare document.
+    see a valid title/date/lang instead of a bare document. In Calibre
+    libraries the curated metadata.opf beside the PDF outranks the PDF's
+    embedded dict for title/author/date (read_calibre_opf).
 
 Inputs:
     PDF path (extract_pdf_meta / front_matter_for), a metadata dict, and a
@@ -25,6 +27,7 @@ Pipeline position:
 import json
 import logging
 import re
+import xml.etree.ElementTree as ET
 from datetime import date
 from pathlib import Path
 
@@ -65,6 +68,47 @@ def extract_pdf_meta(pdf_path: Path) -> dict:
     return metadata
 
 
+# Calibre writes metadata.opf (OPF package XML) beside each book file. When
+# present it carries the library's curated title/author/date — the PDF's own
+# Info dict is often missing on scans, and its creation date reflects
+# scanning, not publication. Best-effort: absent or unparseable files yield
+# {} and the PDF-only chain is untouched.
+_CALIBRE_OPF = "metadata.opf"
+_DC_NS = "{http://purl.org/dc/elements/1.1/}"
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
+
+
+def read_calibre_opf(pdf_path: Path) -> dict:
+    """Read Calibre's metadata.opf beside a PDF; {} when absent/unparseable.
+
+    Returns any of {"title", "author", "date"} from the DC elements — the
+    curated library copy outranks the PDF's embedded metadata. Only
+    dc:creator feeds author (dc:contributor carries the calibre backer
+    role, not people); multiple creators join with ", ". The date is
+    truncated to ISO YYYY-MM-DD.
+    """
+    opf = Path(pdf_path).parent / _CALIBRE_OPF
+    if not opf.is_file():
+        return {}
+    try:
+        root = ET.parse(opf).getroot()
+        out: dict = {}
+        title = (root.findtext(f".//{_DC_NS}title") or "").strip()
+        if title:
+            out["title"] = title
+        creators = [(c.text or "").strip() for c in root.findall(f".//{_DC_NS}creator")]
+        author = ", ".join(c for c in creators if c)
+        if author:
+            out["author"] = author
+        m = _ISO_DATE_RE.match((root.findtext(f".//{_DC_NS}date") or "").strip())
+        if m:
+            out["date"] = m.group(0)
+        return out
+    except Exception:
+        logger.debug("calibre metadata.opf unreadable for %s", pdf_path, exc_info=True)
+        return {}
+
+
 def parse_pdf_date(meta: dict) -> str:
     """Return an ISO date from PDF metadata (CreationDate/ModDate), else ''."""
     for key in ("creationdate", "moddate"):
@@ -81,23 +125,29 @@ def front_matter_for(pdf_path: Path, metadata: dict | None = None, lang: str = "
     """Build the YAML front-matter dict for a PDF (shared by inject_metadata
     and the standalone extract_pdf_meta helper).
 
-    Title fallback: PDF metadata title → filename stem → "Untitled".
-    Date: CreationDate/ModDate when parseable, else today.
+    Calibre's metadata.opf beside the PDF outranks the PDF's embedded dict
+    for title/author/date (read_calibre_opf — best-effort; {} off-library).
+    Title fallback: OPF/PDF title → filename stem → "Untitled".
+    Date: OPF curated date → CreationDate/ModDate → today.
     """
     pdf_path = Path(pdf_path)
     if metadata is None:
         # Lazy extraction: only open the PDF when no dict was supplied
         metadata = extract_pdf_meta(pdf_path)
+    # Calibre library metadata outranks the PDF's embedded Info dict.
+    calibre = read_calibre_opf(pdf_path)
+    merged = {**metadata, **calibre}
     stem = pdf_path.stem
-    # Title fallback chain: PDF title → stem with separators → "Untitled"
-    title = metadata.get("title") or stem.replace("_", " ").replace("-", " ") or "Untitled"
+    # Title fallback chain: OPF/PDF title → stem with separators → "Untitled"
+    title = merged.get("title") or stem.replace("_", " ").replace("-", " ") or "Untitled"
     title = _clean_text(title)
     # Sanitize title via text_utils (strips HTML spans/markdown links); normalize lang tag
     front = {"title": title, "lang": _clean_lang(lang, "en")}
-    # Date: parseable PDF date wins; otherwise today (ISO) so Pandoc always sees a date
-    front["date"] = parse_pdf_date(metadata) or date.today().isoformat()
+    # Date: curated OPF publication date wins; then parseable PDF date;
+    # otherwise today (ISO) so Pandoc always sees a date.
+    front["date"] = calibre.get("date") or parse_pdf_date(metadata) or date.today().isoformat()
     for key in ("author", "subject", "creator"):
-        value = metadata.get(key)
+        value = merged.get(key)
         if value and str(value).strip():
             v = _clean_text(value)
             if v:
@@ -130,7 +180,8 @@ def _first_heading(md_file: Path) -> str:
 def inject_metadata(md_file: Path, metadata: dict, lang: str = "en") -> None:
     """Write YAML front matter to the Markdown file.
 
-    Title fallback chain: PDF metadata title → first heading in the Markdown
+    Title fallback chain: metadata title (the caller may pre-merge Calibre's
+    metadata.opf — see inject_metadata_for) → first heading in the Markdown
     → filename stem → "Untitled".
 
     Args:
@@ -186,10 +237,18 @@ if __name__ == "__main__":
 def inject_metadata_for(pdf_path: Path, md_file: Path, lang: str = "en") -> dict:
     """Shared front-matter path: extract PDF metadata, inject into the Markdown file.
 
+    Calibre's metadata.opf beside the PDF (when present) is merged into the
+    extracted dict here — this is the pipeline path, and it has the PDF path
+    while inject_metadata only sees the Markdown (whose parent is the output
+    folder). Downstream consumers (front matter, sidecar, heading fallback)
+    all see the curated copy; front_matter_for re-checks for the standalone
+    path.
+
     Returns the metadata dict that was injected (for logging/context). Raises only
     on extract_pdf_meta-level failures (injection itself is best-effort inside
     inject_metadata).
     """
     metadata = extract_pdf_meta(pdf_path)
+    metadata.update(read_calibre_opf(pdf_path))
     inject_metadata(md_file, metadata, lang=lang)
     return metadata
