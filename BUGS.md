@@ -48,13 +48,11 @@ Fix committed; relevant tests pass; new bugs logged.
 
 > B48–B81 (added 2026-12-30) come from the read-only test-bug audit of the
 > 908-test suite. Fixes land per the per-bug cycle on test-only branches;
-> B48–B50 share one pass (same file, same root cause: success-only fakes).
+> B48–B50 shared one pass (same file, same root cause: success-only fakes) —
+> landed 2026-12-30, items removed.
 > The refactor protocol forbids editing tests *for the refactor* — this
 > backlog is the separate test-quality workstream.
 
-- [ ] B48 (2/10). Shared backend fake is success-only — `tests/helpers.py:267` `fake_backend.is_available()` always True, `run()` always writes the md; unavailable/failure branches unreachable in every e2e test. Repro: make the backend unavailable — e2e tests still pass. Expected vs actual: expected the unavailable branch exercised; actual the fake never fails. Decision (2026-12-30): add opt-in failure modes (`available=False`, raising `run`) + one test per branch.
-- [ ] B49 (2/10). OCR-results fake is success-only — `tests/helpers.py:307` `fake_ocr_writing_results` always returns `("ok\n", 0)`; non-zero rc / missing results.json invisible. Repro: return rc 1 — callers still see success. Expected vs actual: expected a failing rc visible; actual the fake pins success. Decision (2026-12-30): parameterise rc + payload; assert on a failing rc.
-- [ ] B50 (2/10). EPUB-job fakes all succeed — `tests/helpers.py:350/369` `no_epubs`/`no_gui_epubs` fake jobs at rc 0; the "EPUB failed" branch unreachable. Repro: fail a job — the suite reports the same. Expected vs actual: expected the failed-job branch reachable; actual every fake rc 0. Decision (2026-12-30): allow `rc=1`; add a failed-job test.
 - [ ] B51 (1/10). QMessageBox.warning assignment leaks across the session — `tests/test_gui_widgets.py:169` assigns a plain lambda to the shared PySide6 class, never restored. Repro: run the widget test, then any test using `QMessageBox.warning` — sees the leaked lambda. Expected vs actual: expected the real method restored; actual the mutation persists session-wide. Decision (2026-12-30): `monkeypatch.setattr(module.QMessageBox, "warning", ...)`.
 - [ ] B52 (1/10). Silent return hides an unrun test — `tests/test_new_features.py:14` `if result is None: return` skips the whole body; always passes without conda. Repro: run without conda.sh — reports pass. Expected vs actual: expected a visible skip; actual a silent green pass. Decision (2026-12-30): `pytest.skip("no conda.sh")`.
 - [ ] B53 (2/10). Presence-only asserts on the info report — `tests/test_info.py:9` asserts label strings only; an all-`None` report passes; pollutes 12 `@cache` probes. Repro: return all None — still passes. Expected vs actual: expected concrete values under patched probes; actual label presence only. Decision (2026-12-30): monkeypatch the hardware probes, assert values, clear the `@cache` probes in a fixture.

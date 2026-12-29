@@ -264,13 +264,20 @@ def fake_hw(**overrides):
     return hw
 
 
-def fake_backend(record=None, out_lines="# OCR\n"):
+def fake_backend(record=None, out_lines="# OCR\n",
+                 available: bool = True, run_error: BaseException | str | None = None):
     """Return an OCR backend fake that writes the Markdown, records the call
     (stem into `record`), and exposes the full call as a dict on `.calls`.
 
     The record is keyed by argument name — appending a new backend kwarg never
     shifts positional assertions (the tuple record did; index assertions had to
     move twice when consensus/layout followed force_ocr).
+
+    Opt-in failure modes (B48): `available=False` makes is_available() report
+    False (the unavailable-backend branch); `run_error` (an exception or a
+    message) makes run() raise after recording the call — so tests can assert
+    the call arguments and still exercise the failure branch. Defaults keep
+    the success-only behaviour every existing test relies on.
     """
     class FakeBackend:
         name = "fake"  # Mirror the real backend's `name` attribute so dispatch checks pass.
@@ -279,7 +286,7 @@ def fake_backend(record=None, out_lines="# OCR\n"):
             self.calls = []  # Full call dicts, for assertions on any argument.
 
         def is_available(self):
-            return True  # Report availability so the pipeline does not fall back or error.
+            return available  # opt-in False exercises the unavailable branch (B48).
 
         def run(self, pdf_path, output_dir, *, parallel, dpi,
                 cpu_cores=None, keep_alive=True, progress_cb=None, page_range=None,
@@ -295,6 +302,10 @@ def fake_backend(record=None, out_lines="# OCR\n"):
                                "keep_alive": keep_alive, "page_range": page_range,
                                "force_ocr": force_ocr, "consensus": consensus,
                                "layout": layout})
+            if run_error is not None:
+                # Raise after recording so the call is assertable (B48).
+                err = run_error if isinstance(run_error, BaseException) else RuntimeError(str(run_error))
+                raise err
             # Write the Markdown in the pipeline's expected shape, keyed off the PDF stem.
             md = Path(output_dir) / Path(pdf_path).stem / f"{Path(pdf_path).stem}.md"
             md.parent.mkdir(parents=True, exist_ok=True)
@@ -304,7 +315,8 @@ def fake_backend(record=None, out_lines="# OCR\n"):
     return FakeBackend()  # Fresh instance per call so tests cannot leak .calls across each other.
 
 
-def fake_ocr_writing_results(out_dir, stem, results, seen=None, seen_kw=None):
+def fake_ocr_writing_results(out_dir, stem, results, seen=None, seen_kw=None,
+                             rc=0, out="ok\n"):
     """Build a _run_ocr_subprocess stand-in that writes `results` to results.json.
 
     Returns the fake; `seen` (a list, when given) receives each cmd and
@@ -312,6 +324,11 @@ def fake_ocr_writing_results(out_dir, stem, results, seen=None, seen_kw=None):
     B45 page-scaled timeout) so tests can assert on --page_range
     presence/values, on which flags the worker passes to surya_ocr (e.g.
     that `lang` never leaks into the argv), and on the timeout budget.
+
+    Opt-in failure modes (B49): `rc` (exit code) and `out` (stdout text) are
+    parameterised — a non-zero rc reaches the caller as a failing OCR run.
+    results.json is still written, so a failing rc is visible even when
+    results exist (the success-only default pinned ("ok\\n", 0) everywhere).
     """
     def fake(cmd, env, pdf_name, timeout=3600):
         """Test helper: fake."""
@@ -322,7 +339,7 @@ def fake_ocr_writing_results(out_dir, stem, results, seen=None, seen_kw=None):
         mdc = Path(out_dir) / stem
         mdc.mkdir(parents=True, exist_ok=True)
         (mdc / "results.json").write_text(json.dumps(results), encoding="utf-8")
-        return ("ok\n", 0)
+        return (out, rc)  # parameterised stdout + exit code (B49)
     return fake
 
 
@@ -347,8 +364,14 @@ def no_conda(monkeypatch):
     monkeypatch.setattr(cli, "_activate_conda", lambda: None)  # Skip conda activation; tests must not touch the environment.
 
 
-def no_epubs(monkeypatch):
-    """Neutralize background EPUB spawning in the CLI."""
+def no_epubs(monkeypatch, rc=0):
+    """Neutralize background EPUB spawning in the CLI.
+
+    `rc` is the exit code every fake job reports (B50): 0 keeps the success
+    path; 1 exercises the CLI's failed-job branch — failure recording plus
+    the bounded retry path (patch epub_jobs._backoff_wait to skip the
+    backoff waits).
+    """
     from unittest.mock import MagicMock
 
     import pdfs_to_epub.cli as cli
@@ -356,9 +379,9 @@ def no_epubs(monkeypatch):
     def fake_job():
         """Test helper: fake_job."""
         job = MagicMock()  # Stand-in for the subprocess handle the CLI uses.
-        job.poll.return_value = 0  # poll() reports a clean exit for the done-checking path.
-        job.wait.return_value = 0
-        job.returncode = 0
+        job.poll.return_value = rc  # poll() reports the requested exit code.
+        job.wait.return_value = rc
+        job.returncode = rc
         return job
 
     # Replace the CLI's EPUB spawner: every caller gets a terminated fake job,
@@ -366,12 +389,16 @@ def no_epubs(monkeypatch):
     monkeypatch.setattr(cli, "_make_epub_bg", lambda md, epub, strict_epub=False, cover=None: fake_job())
 
 
-def no_gui_epubs(gui, monkeypatch):
+def no_gui_epubs(gui, monkeypatch, rc=0):
     """Neutralize pandoc spawning in the GUI worker.
 
     _make_epub launches a fake job (returns "launched") and _wait_for_epub_jobs is
-    patched to report every tracked job as rc=0 — the worker's done-marking
-    path is then exercised end to end.
+    patched to report every tracked job as `rc` — the worker's done-marking path
+    is then exercised end to end.
+
+    `rc` (B50): 0 keeps the success path; 1 exercises the worker's failed-job
+    branch (the retry path additionally needs launch_epub_job +
+    _backoff_wait patched by the test — the real spawner would run pandoc).
     """
     launched = []  # Track epub paths passed to fake_make_epub so fake_wait can report them done.
 
@@ -380,7 +407,7 @@ def no_gui_epubs(gui, monkeypatch):
         return "launched"  # Report success so the worker proceeds to its done-marking path.
 
     def fake_wait(self):
-        return [(f, 0) for f in launched]  # Report every tracked job as exit code 0.
+        return [(f, rc) for f in launched]  # Report every tracked job with the requested exit code.
 
     monkeypatch.setattr(gui.ConversionWorker, "_make_epub", fake_make_epub)
     monkeypatch.setattr(gui.ConversionWorker, "_wait_for_epub_jobs", fake_wait)
