@@ -33,7 +33,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 | A16 | `cli.py:459-477`, `epub_jobs.py:187-197` | Cancellable sleep — SIGINT-flag vs `threading.Event` | evaluated (step 15, with D4): no shared primitive emerged — the two sleep mechanisms serve different contexts and `_backoff_wait` already owns the shared backoff wait; no action | evaluated (step 15) |
 | A17 | `epub.py:641-669`, `epub_jobs.py:183-280`, `lm_correction.py:74-325` | Retry/backoff loop shape ×3, genuinely different policies | optional generic `retry_with_backoff`; do not force | optional |
 | A18 | `hardware.py:43-411` (8 blocks) | Eight near-identical probe `check_output` blocks in one file | private `_probe(argv) -> str \| None` reusing `_PROBE_TIMEOUT_S` | done (step 21) |
-| A19 | `gui_bridge.py:119-133` | Three identical try/except override blocks | loop over `((dest, checker), …)` (minor) | planned |
+| A19 | `gui_bridge.py:119-133` | Three identical try/except override blocks | loop over `((dest, checker), …)` (minor) | done (step 22) |
 
 ## B. Constants defined in more than one place
 
@@ -237,6 +237,12 @@ its own branch — its findings live in `BUGS.md`, not here.
   and the outer-except degradation path are unchanged; the test seam
   (hardware.subprocess.check_output patches) intercepts unchanged. New focused
   test pins the primitive. Gates green: 914 tests, ruff, mypy. Findings A18 synced.
+- **Step 22 — bridge validators (2026-12-30):** the three identical
+  dpi/parallel/lang try/except override blocks in `gui_bridge.map_cli_args`
+  collapse into one loop over `((key, checker), ...)` — same order, same
+  ignored-message shape, same skip-own-key semantics. Existing bridge tests
+  pin the behaviour unchanged. Gates green: 914 tests, ruff, mypy.
+  Findings A19 synced; the A-item set is complete.
 
 ## F. Execution order (remaining)
 
@@ -251,7 +257,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 9. ~~**A10** — setup.sh → env.sh~~ done (step 10: `env_setup` owner; setup.sh steps 2+3 collapse, hardcoded names die). Next: **D2/D3/D4/D5/D7** — the GUI cohesion set.
 10. ~~**D7** — GUI window-bounds reading~~ done (step 11: `gui/app.py` calls `settings_bounds`; defaults single-sourced into `settings.DEFAULTS`). Remaining: **D2/D3/D4/D5** — EPUB-launch owner, benchmark-row collector, interrupt primitive, `resolve_context` use.
 11. ~~**D5** — GUI uses `resolve_context` wholesale~~ done (step 12). ~~**D3** — benchmark-row collector~~ done (step 13). ~~**D2** — EPUB-launch~~ done (step 14, worker-side). ~~**D4** — interrupt primitive~~ evaluated (step 15, no action — false friend; A16 with it). The GUI cohesion set is complete.
-12. ~~**A9** — metadata CLI preamble~~ done (step 16). ~~**A13** — flat-md-path owner~~ done (step 17). ~~**A12** — sibling-EPUB rule~~ done (step 18). ~~**A11** — page-count probe~~ done (step 19). ~~**A15** — repo detection~~ evaluated (step 20, no action — false friend). ~~**A18** — hardware probes~~ done (step 21). Remaining: **A19** — minor consolidation (A14 done, step 11).
+12. ~~**A9** — metadata CLI preamble~~ done (step 16). ~~**A13** — flat-md-path owner~~ done (step 17). ~~**A12** — sibling-EPUB rule~~ done (step 18). ~~**A11** — page-count probe~~ done (step 19). ~~**A15** — repo detection~~ evaluated (step 20, no action — false friend). ~~**A18** — hardware probes~~ done (step 21). ~~**A19** — bridge validators~~ done (step 22). The minor-consolidation set (A-items) is complete.
 13. **C** — dead-code removals after re-verification (ProgressStore, pipeline.main).
 
 Ordering rule: owner-exists-and-is-ignored first (A6/A5), then constant

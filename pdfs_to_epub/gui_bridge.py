@@ -118,22 +118,17 @@ def map_cli_args(argv: list[str]) -> tuple[dict, str | None, list[str]]:
     ignored: list[str] = []
 
     # Value-bearing flags → validated settings keys. An invalid value warns
-    # and skips only its own key; the remaining flags still bridge.
-    if ns.dpi is not None:
-        try:
-            overrides["dpi"] = check_dpi(ns.dpi)
-        except ValueError as e:
-            ignored.append(f"--dpi {ns.dpi} ({e})")
-    if ns.parallel is not None:
-        try:
-            overrides["parallel"] = check_parallel(ns.parallel)
-        except ValueError as e:
-            ignored.append(f"--parallel {ns.parallel} ({e})")
-    if ns.lang is not None:
-        try:
-            overrides["lang"] = check_lang(ns.lang)
-        except ValueError as e:
-            ignored.append(f"--lang {ns.lang} ({e})")
+    # and skips only its own key; the remaining flags still bridge. The three
+    # validators share one loop (cohesion pass step 22 / A19) — same order,
+    # same ignored-message shape, same skip-own-key semantics as before.
+    for key, checker in (("dpi", check_dpi), ("parallel", check_parallel),
+                         ("lang", check_lang)):
+        value = getattr(ns, key)
+        if value is not None:
+            try:
+                overrides[key] = checker(value)
+            except ValueError as e:
+                ignored.append(f"--{key} {value} ({e})")
     if ns.ocr_backend:
         # Written verbatim, matching persist_backend() — settings validation
         # on load falls back to the default for an unknown name.
