@@ -37,6 +37,9 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - docs: roadmap item 54 added — CLI `--files-from` option (explicit file-list subsets for fleet splits; 3/10) — added at the maintainer's request as a follow-up to the k12 symlink split; implementation-order note updated (54 independent, no sequencing constraint).
 - docs: benchmarking.md §16 — the k12 fleet-split plan with the maintainer's 2026-12-29 decisions: conversion split + QA role; source access solved (rclone mount → live library); conda env mirroring the macmini; 3–5 book CUDA-vs-MLX bake-off before trust; disjoint author-folder split via staged symlinks; k12 takes the OCR-heavy subset; output to k12's local data disk with periodic rclone copy-back into a macmini staging folder; rates pending measurement.
 
+### Fixed
+- OCR subprocess timeout now scales with the page count (B45) — `surya_worker.ocr_timeout_seconds`: `max(3600, 10 s/page)` replaces the fixed 1-hour cap. The fixed cap killed large dense scans: Egyptian Grammar (682 pages) exceeded 3600 s on the macmini MLX backend (the same book completes in 2003 s on k12 CUDA — dense scans hit the MLX backend harder than the fleet-average ratio suggests). The budget scales with the OCR workload: the fast-path page plan when decided, else the PDF's own page count (`_pdf_page_count`), degrading to the 1 h floor when unprobeable — the timeout never gates on a failed probe. Calibration: library mean 120 pages → floor unchanged; 682 pages → 6820 s; 1088 pages (library largest) → 10880 s. 3 new tests in tests/test_ocr_timeout.py; the shared OCR test fake records call kwargs; design.md timeout appendix + testing.md synced.
+
 ## v3.10.2 — tagged v3.10.2 (main) (2026-12-29)
 
 ### Changed

@@ -304,17 +304,21 @@ def fake_backend(record=None, out_lines="# OCR\n"):
     return FakeBackend()  # Fresh instance per call so tests cannot leak .calls across each other.
 
 
-def fake_ocr_writing_results(out_dir, stem, results, seen=None):
+def fake_ocr_writing_results(out_dir, stem, results, seen=None, seen_kw=None):
     """Build a _run_ocr_subprocess stand-in that writes `results` to results.json.
 
-    Returns the fake; `seen` (a list, when given) receives each cmd so tests
-    can assert on --page_range presence/values and on which flags the worker
-    passes to surya_ocr (e.g. that `lang` never leaks into the argv).
+    Returns the fake; `seen` (a list, when given) receives each cmd and
+    `seen_kw` (a list, when given) receives each call's kwargs (e.g. the
+    B45 page-scaled timeout) so tests can assert on --page_range
+    presence/values, on which flags the worker passes to surya_ocr (e.g.
+    that `lang` never leaks into the argv), and on the timeout budget.
     """
     def fake(cmd, env, pdf_name, timeout=3600):
         """Test helper: fake."""
         if seen is not None:
             seen.append(cmd)
+        if seen_kw is not None:
+            seen_kw.append({"timeout": timeout})
         mdc = Path(out_dir) / stem
         mdc.mkdir(parents=True, exist_ok=True)
         (mdc / "results.json").write_text(json.dumps(results), encoding="utf-8")

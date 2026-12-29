@@ -385,6 +385,41 @@ def _remap_page_numbers(results: dict, stem: str, page_range: list[int]) -> None
             page["page"] = page_range[i]
 
 
+# OCR subprocess timeout (B45): the fixed 1-hour cap killed large dense
+# scans — Egyptian Grammar (682 pages) exceeded it on the macmini MLX
+# backend (>3600 s; the same book completes in 2003 s on k12 CUDA). The cap
+# scales with the OCR page count: a floor for ordinary books plus a per-page
+# budget that covers dense scans on the slowest fleet backend with margin,
+# bounded by book size (the library's largest book is 1088 pages -> 3 h).
+OCR_TIMEOUT_BASE_S = 3600
+OCR_TIMEOUT_PER_PAGE_S = 10.0
+
+
+def ocr_timeout_seconds(n_pages: int) -> float:
+    """Page-count-scaled OCR subprocess timeout (B45).
+
+    ``max(OCR_TIMEOUT_BASE_S, n_pages * OCR_TIMEOUT_PER_PAGE_S)`` — small and
+    mid-sized books keep the 1-hour floor; large dense scans get a budget
+    that scales with their page count (682 pages -> 6820 s; 1088 -> 10880 s).
+    """
+    return max(OCR_TIMEOUT_BASE_S, n_pages * OCR_TIMEOUT_PER_PAGE_S)
+
+
+def _pdf_page_count(pdf_path: Path) -> int | None:
+    """Total page count of a PDF; None when the file cannot be opened.
+
+    Used for the OCR timeout budget when the fast path made no page decision
+    (forced/unprobeable) — the timeout falls back to the floor on None.
+    """
+    try:
+        import pypdfium2 as pdfium  # optional dependency — degrade to the floor
+
+        with pdfium.PdfDocument(str(pdf_path)) as doc:
+            return len(doc)
+    except Exception:
+        return None
+
+
 def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600):
     """Spawn surya_ocr, drain stdout, kill on timeout.
 
@@ -417,7 +452,7 @@ def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600):
         t = threading.Thread(target=_reader_thread, daemon=True)
         t.start()
         try:
-            proc.wait(timeout=timeout)  # 1-hour cap on the OCR run
+            proc.wait(timeout=timeout)  # page-count-scaled cap (B45)
         except subprocess.TimeoutExpired:
             # Timeout: kill the whole process group (fallback to plain kill)
             try:
@@ -618,7 +653,12 @@ def run_surya_single(
 
         logger.info("Running surya_ocr: %s", " ".join(cmd))
 
-        output = _run_ocr_subprocess(cmd, env, pdf_path.name)
+        # Scale the timeout with the OCR workload (B45): the planned OCR page
+        # count when the fast path decided; else the book's own page count
+        # (None degrades to the floor — the timeout never gates on a probe).
+        n_ocr_pages = len(ocr_pages) if ocr_pages else (_pdf_page_count(pdf_path) or 0)
+        output = _run_ocr_subprocess(cmd, env, pdf_path.name,
+                                     timeout=ocr_timeout_seconds(n_ocr_pages))
         if output is None:
             return None
         if output[1] != 0:
