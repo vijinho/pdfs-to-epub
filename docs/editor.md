@@ -25,28 +25,39 @@ not **what the book says**.
 
 ## Scope — what the editor does and does not do
 
-**In scope (the mechanical/structural layer):**
+**In scope (the mechanical/structural layer + fidelity restoration):**
 - Layout: reading order, columns, margin notes, tables, headings, page breaks.
 - Artifacts left by OCR/extraction: letter-spacing, word-joining, boilerplate
   leaks, folio/page-number lines, fused page numbers, drop caps, duplicate runs.
+- **Fidelity restoration:** recover the author's words from OCR damage — OCR
+  typos, broken/merged words, letter-spacing, duplicate lines. This restores
+  what the author wrote; it does not improve it.
 - Front/back matter: title page, metadata blobs, table-of-contents integrity.
 - Presentation: paragraph joining, hyphen repair, whitespace, EPUB structure.
 - Provenance judgment: is the trusted text layer born-digital or an OCR overlay?
 
-**Out of scope (for now — do NOT do these):**
-- **Editing the author-written content.** Do not rewrite, rephrase, correct the
-  author's grammar/spelling/style, add or remove sentences, or "improve" the
-  prose. The author's voice is preserved verbatim; you only fix the machinery
-  around it. (This boundary may be revisited in a later pass — see roadmap.)
+**Out of scope (do NOT do these):**
+- **Editorial improvement beyond fidelity restoration.** Do not rewrite,
+  rephrase, fix the author's own grammar/style, add or remove sentences, or
+  "improve" the prose. Where the author's text has a genuine error that is NOT
+  OCR damage, leave it (or flag it for the maintainer) — do not silently fix it.
+  The author's voice is preserved; you recover it, you do not polish it.
 - Re-translating or re-ordering chapters that the source deliberately orders.
 - Deciding content correctness (facts, argument) — only form and fidelity.
+
+**Decision (2026-12-29): fidelity restoration only.** The editor recovers the
+author's words from OCR damage (typos, broken/merged words, letter-spacing,
+duplicates) but performs no editorial improvement (grammar, rephrasing, style).
+Editorial improvement stays out of scope pending a separate decision — if the
+maintainer later wants it, that is a scope change with its own roadmap item.
 
 ## Editorial principles
 
 1. **Accuracy outranks speed** (docs/design.md §Overview) — it governs every
    trade-off. A slower, faithful book beats a fast, mangled one.
-2. **Preserve the author's voice.** Fix the container, never the content. When
-   in doubt between "edit it" and "leave it", leave it.
+2. **Preserve the author's voice — restore, don't polish.** Recover what the
+   author wrote from OCR damage; never improve the prose. When in doubt between
+   "restore it" and "leave it", leave it.
 3. **Demote rather than trust a bad layer.** If the text layer is an OCR overlay
    or degraded, re-OCR is better than shipping the degraded text.
 4. **Confidence is a triage signal, not truth.** Low confidence flags pages for
@@ -124,6 +135,13 @@ Run this against a converted book before calling it done:
    (roadmap 47 → 48).
 
 ## Quality signals & confidence
+
+**Accuracy bar (decision 2026-12-29): a readability standard, not a numeric
+target.** "Excellent accuracy" means the output **reads like the original** — no
+letter-spacing, no merged words, clean paragraphs, intact structure — judged per
+book against the source. The word-form ratio and agreement metrics below are
+diagnostic inputs that feed this judgement, not the bar itself; calibrate them
+on hand-read samples so they track the readability standard.
 
 - **Word-form ratio (OCRQA):** proportion of distinct word forms present in a
   language reference vocabulary; normalise case/punctuation/digits first and
