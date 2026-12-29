@@ -29,7 +29,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 | A12 | `paths.py:150`, `epub.py:759` | Default "EPUB beside source" stem-joining rule twice | route `epub.py`'s fallback through `paths` (minor) | done (step 18: `paths.sibling_epub` owner) |
 | A13 | `pattern_review.py:185/188` vs `paths.py:151-153` (`flat_md_path`) | Inline `<output>/<stem>/<stem>.md` construction instead of the shared helper | `find_markdown` calls `flat_md_path` | done (step 17) |
 | A14 | owner `window_hours.py:45-52`; copies `gui/app.py:811-816`, `settings.py:140-141`, `settings_panel.py:43/51` | Running-hours defaults (0/8) restated on four surfaces; GUI re-derives `settings_bounds` | done (step 11): `settings_bounds` is the bounds owner and reads its missing-key fallbacks from `settings.DEFAULTS` (the schema home — annotated `dict[str, Any]`); `gui/app.py` calls `settings_bounds` instead of re-deriving; `settings_panel.py` display defaults read `DEFAULTS`. Robustness normalisation: bounds values are int-coerced (a None-valued key no longer reaches `in_window`) | done (step 11) |
-| A15 | `cli.py:75-76` (`.git` marker), `benchlog.py:154-165` (walk for `pyproject.toml`) | Two repo-root/checkout-detection algorithms that can disagree | one owner (extend `find_repo_root`; `_version` already moved to `version.py` — align its probe) | planned |
+| A15 | `cli.py:75-76` (`.git` marker), `benchlog.py:154-165` (walk for `pyproject.toml`), `settings.py:51` (third site, found during evaluation) | Two repo-root/checkout-detection algorithms that can disagree | one owner (extend `find_repo_root`; `_version` already moved to `version.py` — align its probe) | evaluated (step 20, no action — false friend; see §E) |
 | A16 | `cli.py:459-477`, `epub_jobs.py:187-197` | Cancellable sleep — SIGINT-flag vs `threading.Event` | evaluated (step 15, with D4): no shared primitive emerged — the two sleep mechanisms serve different contexts and `_backoff_wait` already owns the shared backoff wait; no action | evaluated (step 15) |
 | A17 | `epub.py:641-669`, `epub_jobs.py:183-280`, `lm_correction.py:74-325` | Retry/backoff loop shape ×3, genuinely different policies | optional generic `retry_with_backoff`; do not force | optional |
 | A18 | `hardware.py:43-411` (8 blocks) | Eight near-identical probe `check_output` blocks in one file | private `_probe(argv) -> str \| None` reusing `_PROBE_TIMEOUT_S` | planned |
@@ -207,6 +207,27 @@ its own branch — its findings live in `BUGS.md`, not here.
   routes through it too (None ends the check, as the old whole-loop except did).
   design.md shared-helpers list extended (steps 13-19 additions). New focused test
   pins the probe. Gates green: 913 tests, ruff, mypy. Findings A11 synced.
+- **Step 20 — repo-detection evaluation (2026-12-30, docs-only, no code
+  change):** A15 evaluated as a false friend. Three sites answer two different
+  questions with deliberately different markers: `version.version` asks "is this
+  module from a checkout?" (`.git` at a fixed relative position — it drives
+  `git describe`), `settings._default_settings_file` asks the same for the
+  settings.yml dev fallback (`pyproject.toml`, fixed position — third site, not in
+  the original finding), and `benchlog.find_repo_root` asks "where is the nearest
+  repo root above X?" (walk, `pyproject.toml`). No shared code block exists (the
+  markers differ: `.git` vs `pyproject.toml`; fixed position vs walk). The
+  disagreement cases are benign and do not interact: a zip extraction leaves
+  version degrading gracefully (git fails -> dist -> unknown) while settings still
+  falls back to the repo file; an installed dist inside a repo-local venv reports
+  the dist metadata (correct about the code running) while history lands in the
+  repo's benchmarks/ (fine on a dev machine). Unification options all fail the
+  pass's rules: (a) version adopting the pyproject walk breaks the version-test
+  fixtures (they create only `.git` — no test edits allowed); (b) an OR-marker
+  owner removes no shared block (adds a signal) and changes version's edge-case
+  behaviour (a repo-local-venv install would report the surrounding repo's git
+  describe instead of the dist metadata); (c) marker parameterisation over-
+  parameterises a two-line check. No action — same conclusion as D4/A16: each
+  primitive is the right one for its context.
 
 ## F. Execution order (remaining)
 
@@ -221,7 +242,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 9. ~~**A10** — setup.sh → env.sh~~ done (step 10: `env_setup` owner; setup.sh steps 2+3 collapse, hardcoded names die). Next: **D2/D3/D4/D5/D7** — the GUI cohesion set.
 10. ~~**D7** — GUI window-bounds reading~~ done (step 11: `gui/app.py` calls `settings_bounds`; defaults single-sourced into `settings.DEFAULTS`). Remaining: **D2/D3/D4/D5** — EPUB-launch owner, benchmark-row collector, interrupt primitive, `resolve_context` use.
 11. ~~**D5** — GUI uses `resolve_context` wholesale~~ done (step 12). ~~**D3** — benchmark-row collector~~ done (step 13). ~~**D2** — EPUB-launch~~ done (step 14, worker-side). ~~**D4** — interrupt primitive~~ evaluated (step 15, no action — false friend; A16 with it). The GUI cohesion set is complete.
-12. ~~**A9** — metadata CLI preamble~~ done (step 16). ~~**A13** — flat-md-path owner~~ done (step 17). ~~**A12** — sibling-EPUB rule~~ done (step 18). ~~**A11** — page-count probe~~ done (step 19). Remaining: **A15/A18/A19** — minor consolidations (A14 done, step 11).
+12. ~~**A9** — metadata CLI preamble~~ done (step 16). ~~**A13** — flat-md-path owner~~ done (step 17). ~~**A12** — sibling-EPUB rule~~ done (step 18). ~~**A11** — page-count probe~~ done (step 19). ~~**A15** — repo detection~~ evaluated (step 20, no action — false friend). Remaining: **A18/A19** — minor consolidations (A14 done, step 11).
 13. **C** — dead-code removals after re-verification (ProgressStore, pipeline.main).
 
 Ordering rule: owner-exists-and-is-ignored first (A6/A5), then constant
