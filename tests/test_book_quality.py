@@ -17,6 +17,7 @@ monkeypatched. Pins:
 
 import itertools
 import json
+import logging
 import re
 from pathlib import Path
 
@@ -173,10 +174,15 @@ def test_append_reprocess_queue_writes_jsonl(tmp_path):
     assert line["distinct_forms"] == 120
 
 
-def test_append_reprocess_queue_failure_not_fatal(tmp_path):
+def test_append_reprocess_queue_failure_not_fatal(tmp_path, caplog):
     """An unwritable queue directory is logged, never raised."""
+    # The docstring's contract has two halves — pin both: the call does not
+    # raise (any exception fails the test) AND the failure is logged, not
+    # swallowed silently.
+    caplog.set_level(logging.WARNING, logger="pdfs_to_epub.book_quality")
     append_reprocess_queue(tmp_path / "missing", tmp_path / "b.pdf",
                            {"word_form_ratio": 0.4, "distinct_forms": 100})
+    assert any("queue append failed" in r.getMessage() for r in caplog.records)
 
 
 # ── run_surya_single integration ──────────────────────────────────────────

@@ -3,21 +3,12 @@
 
 import pytest
 from helpers import fake_hw as _fake_hw
-from helpers import settings_file as _mk_settings_file
 
 from pdfs_to_epub.settings import (
     default_settings,
     parse_settings,
     resolve_context,
 )
-
-
-@pytest.fixture
-def settings_file(tmp_path):
-    """Test helper: settings_file."""
-    return _mk_settings_file(tmp_path)
-
-
 
 
 @pytest.fixture

@@ -37,6 +37,9 @@ def test_save_json_swallows_errors(tmp_path):
     f = tmp_path / "file"
     f.write_text("x")
     save_json(f / "child.json", {"y": 1})  # should not raise
+    # The failure leaves nothing behind — no partial file, no stale tmp.
+    assert not (f / "child.json").exists()
+    assert not (f / "child.json.tmp").exists()
 
 
 def test_emit_json_prints_one_line_json(capsys):

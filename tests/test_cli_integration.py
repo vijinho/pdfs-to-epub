@@ -30,12 +30,6 @@ def fake_pdf(tmp_path):
     return _mk
 
 
-@pytest.fixture
-def settings_file(tmp_path):
-    """Test helper: settings_file."""
-    return mk_settings_file(tmp_path)
-
-
 def fake_process_factory(md, tmp_path):
     """Test helper: fake_process_factory."""
     def fake_process(pdf, source, output, *a, **k):

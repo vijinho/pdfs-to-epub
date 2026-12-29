@@ -11,9 +11,7 @@ import threading
 import time
 from pathlib import Path
 
-import pytest
 from helpers import fake_hw, no_conda, no_epubs, touch_pdf
-from helpers import settings_file as mk_settings_file
 
 import pdfs_to_epub.inbox as inbox
 import pdfs_to_epub.pipeline as pipeline
@@ -210,11 +208,6 @@ def test_format_quarantine_report_shape():
 
 
 # --- CLI integration ------------------------------------------------------
-
-@pytest.fixture
-def settings_file(tmp_path):
-    """Test helper: settings_file."""
-    return mk_settings_file(tmp_path)
 
 
 def test_cli_inbox_quarantines_failures_and_skips_unchanged_redrop(
