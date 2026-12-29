@@ -56,7 +56,6 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## C. Medium
 
-- [ ] B61 (1/10). Trivial disjunct — `tests/test_gui_widgets.py:32` `isEnabled() is False or text()=="▶ Convert"`: the second disjunct always true. Repro: read — the disjunct never fails. Expected vs actual: expected the disabled state pinned; actual one always-true side. Decision (2026-12-30): assert `isEnabled() is False` alone.
 - [ ] B62 (1/10). Asserts on the mock, not the effect — `tests/test_gui_worker.py:572` checks the `_append_benchmark_row` call, not its result. Repro: mock called, no file written — test passes. Expected vs actual: expected the effect asserted; actual the call recorded. Decision (2026-12-30): assert `not hist.exists()` (cf. `:415`).
 - [ ] B63 (1/10). Docstring claims a drain the test never checks — `tests/test_run_state.py:226` no progress `done`/`make_calls` assertion. Repro: read — drain effect unasserted. Expected vs actual: expected the drain pinned; actual side effects unchecked. Decision (2026-12-30): assert the drain effect.
 - [ ] B64 (1/10). Inverted guard leaves the expected state unchecked — `tests/test_book_quality.py:240` `if queue_path.exists():` skips the assertion when the queue is absent (the expected state). Repro: queue absent — no assertion runs. Expected vs actual: expected absence asserted unconditionally; actual only the present branch checks. Decision (2026-12-30): assert absence unconditionally.
