@@ -328,6 +328,17 @@ screen; screens lag and scroll. Check instead:
 An overnight monitor checks these every ~30 minutes and fixes what it finds
 (see §10 for the prompt).
 
+**Code freshness across the fleet.** The production machine runs from a git
+checkout, so while code is being updated the fleet drifts unless you sync it —
+a host on old code can miss the very fix its run depends on (the production box
+once sat 14 commits behind main, missing a strict-epub repair, so its EPUB
+builds would have failed). `scripts/fleet-sync.sh` checks every host against
+`origin/main` and reports drift — commits behind, and whether the gap touches
+code or is docs-only; `--pull` updates each host. Pulling mid-run is safe: the
+running process keeps its loaded code, and EPUB builds pick up new code when
+they spawn — OCR-path changes need a restart to take effect, which the script
+reports.
+
 **Delegate (launch):**
 
 > "Convert the library at `<library>` to `<output>` with accuracy-first
