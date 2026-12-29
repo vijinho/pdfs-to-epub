@@ -5,14 +5,18 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from pdfs_to_epub.conda import find_conda_sh
 
 
 def test_find_conda_sh_returns_path_or_none():
-    """Found conda.sh is a real file ending in etc/profile.d/conda.sh; else None."""
+    """Found conda.sh is a real file ending in etc/profile.d/conda.sh; else skip."""
     result = find_conda_sh()
     if result is None:
-        return
+        # B52: visible skip — the silent return hid the unrun body; the test
+        # passed without asserting anything when no conda.sh was found.
+        pytest.skip("no conda.sh")
     assert result.exists()
     assert result.name == "conda.sh"
     assert result.parent.name == "profile.d"
