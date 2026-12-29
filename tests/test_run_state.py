@@ -250,6 +250,13 @@ def test_window_interrupt_breaks_loop_and_drains(tmp_path):
     assert calls == [a]  # b never reached OCR
     assert state.count == 1
     assert any("Interrupted — exiting." in line for line in emit_lines)
+    # B63: pin the drain the docstring claims — the dispatched file is still
+    # drained after the interrupt: its EPUB is launched and its progress is
+    # flushed (cf. test_drain_processes_all_dispatched_in_order).
+    assert len(make_calls) == 1  # a.pdf's EPUB was dispatched (drained)
+    assert make_calls[0][1].stem == "a"
+    progress = load_progress(output)
+    assert progress.get(str(a)) == "done"  # drain flushed progress for a.pdf
 
 
 def test_drain_processes_all_dispatched_in_order(tmp_path):
