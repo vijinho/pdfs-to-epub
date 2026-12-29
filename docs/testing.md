@@ -311,7 +311,7 @@ installs). The isolated file also drives `env_nvidia_backend_fallback` and
 | `test_gpu_warning.py` | GPU-detected-but-disabled warning |
 | `test_gui_bridge.py` | CLI-args → settings.yml bridge |
 | `test_imports.py` | CLI imports on a bare install — no optional extras |
-| `test_info.py` | `--info` hardware report |
+| `test_info.py` | `--info` hardware report — table + JSON carry the probed values (every cached hardware probe patched to known values; `@cache` cleared around each test; B53/B54) |
 | `test_on_complete.py` | post-conversion completion hook — item 41: shared runner + settings key + CLI wiring |
 | `test_pages.py` | `--pages` range parsing |
 | `test_power.py` | power sampler platform backends + µW/mW unit rules — item 43 |

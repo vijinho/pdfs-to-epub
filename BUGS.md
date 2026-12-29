@@ -49,12 +49,11 @@ Fix committed; relevant tests pass; new bugs logged.
 > B48–B81 (added 2026-12-30) come from the read-only test-bug audit of the
 > 908-test suite. Fixes land per the per-bug cycle on test-only branches;
 > B48–B50 shared one pass (same file, same root cause: success-only fakes) —
-> landed 2026-12-30, items removed.
+> landed 2026-12-30, items removed; B53–B54 shared one pass (same file,
+> presence-only asserts) — landed 2026-12-30.
 > The refactor protocol forbids editing tests *for the refactor* — this
 > backlog is the separate test-quality workstream.
 
-- [ ] B53 (2/10). Presence-only asserts on the info report — `tests/test_info.py:9` asserts label strings only; an all-`None` report passes; pollutes 12 `@cache` probes. Repro: return all None — still passes. Expected vs actual: expected concrete values under patched probes; actual label presence only. Decision (2026-12-30): monkeypatch the hardware probes, assert values, clear the `@cache` probes in a fixture.
-- [ ] B54 (2/10). Key-presence-only asserts — `tests/test_info.py:23` asserts key presence, never a single value. Repro: same as B53 — passes with no real values. Expected vs actual: expected field values asserted; actual presence only. Decision (2026-12-30): assert concrete field values under patched probes.
 - [ ] B55 (1/10). Arg-blind auto_parallel fake — `tests/test_refactor_helpers.py:55` fake ignores its arguments; wrong vram/cores/ram undetected. Repro: pass wrong hardware values — assertion passes. Expected vs actual: expected the exact call asserted; actual the fake discards args. Decision (2026-12-30): record args in the fake; assert the exact call.
 - [ ] B56 (1/10). Dead conjunct makes the assertion unfalsifiable — `tests/test_structure.py:662` `and n in t` is False for all 12 pairs, so `any(...)` is constant False. Repro: read the comprehension — the conjunct short-circuits every pair. Expected vs actual: expected the fusion pinned; actual the disjunct never fires. Decision (2026-12-30): drop the dead conjunct; assert the fusion directly (line 664 stays the real pin).
 
