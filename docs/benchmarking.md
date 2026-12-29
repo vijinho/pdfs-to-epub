@@ -389,6 +389,18 @@ Cost follows §13's formula (`energy_wh / 1000 × tariff`): the macmini MLX run
 is pocket change even at day rates; the ryzen run costs tens of pounds at day
 rates, or roughly a third of that on an Economy 7 overnight window (`--window`).
 
+**Real-world validation (2026-12-29 overnight, live job).** The macmini MLX
+row was validated against the first 38 files of the live 5,465-file conversion
+(v3.10.1, `--layout --consensus --strict-epub` — the accuracy-first
+combination): 7,244 pages processed at a measured **0.87 s/page** overall rate
+→ full-library projection ≈ **6.7 days**, and a time-based energy check at the
+measured 12.6–14.1 W sustained inference power (20–26 W spikes during
+rasterization/warm-up) gives ≈ **2.1 kWh** — consistent with the content-based
+2.7 kWh and inside the 4–9 day range. The early sample ran scan-heavy (58.7%
+of its pages OCR-demoted vs the 18.2% calibration blend), so the library-wide
+rate may come in faster; the tail was confirmed live (a 2,740-page transcript
+collection; glyph-heavy Egyptian Grammar ≈60 min; 639 pp ≈ 19 min).
+
 **Lessons (the part worth keeping).**
 - **Content beats hardware.** The same macmini OCR'd real books at 2.63 s/page
   vs 14.2 s/page on the §13 1920 archive scan — 5.4× faster on cleaner
@@ -403,6 +415,11 @@ rates, or roughly a third of that on an Economy 7 overnight window (`--window`).
 - **Measure, don't extrapolate.** Every number above came from `--benchmark`
   runs on real files; the §13 ratios only scaled between machines. Re-run the
   calibration after any stack change — rates are version- and hardware-specific.
+- **Extrapolate by pages, not files.** A file-count projection from the first
+  38 live files (mean 190.6 pp — the sort-order head ran 58% heavier than the
+  library's 120.7 pp mean) predicted ~13.5 days; page-based scaling (library
+  pages × measured s/page) gave 6.7 days. Early samples over-weight whatever
+  the sort order hands you first.
 
 **Caveats.** n=8 calibration files (one pathological); the 660k-page figure
 extrapolates a 50-file sample with a heavy tail (±30% on the mean moves the
