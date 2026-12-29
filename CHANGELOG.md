@@ -19,7 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v3.9.1 — tagged v3.9.1 (main) (2026-12-29)
 
 ### Fixed
 - MLX opt-in without `SURYA_MLX_MODEL` now warns up front instead of failing
