@@ -32,7 +32,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 | A15 | `cli.py:75-76` (`.git` marker), `benchlog.py:154-165` (walk for `pyproject.toml`), `settings.py:51` (third site, found during evaluation) | Two repo-root/checkout-detection algorithms that can disagree | one owner (extend `find_repo_root`; `_version` already moved to `version.py` — align its probe) | evaluated (step 20, no action — false friend; see §E) |
 | A16 | `cli.py:459-477`, `epub_jobs.py:187-197` | Cancellable sleep — SIGINT-flag vs `threading.Event` | evaluated (step 15, with D4): no shared primitive emerged — the two sleep mechanisms serve different contexts and `_backoff_wait` already owns the shared backoff wait; no action | evaluated (step 15) |
 | A17 | `epub.py:641-669`, `epub_jobs.py:183-280`, `lm_correction.py:74-325` | Retry/backoff loop shape ×3, genuinely different policies | optional generic `retry_with_backoff`; do not force | optional |
-| A18 | `hardware.py:43-411` (8 blocks) | Eight near-identical probe `check_output` blocks in one file | private `_probe(argv) -> str \| None` reusing `_PROBE_TIMEOUT_S` | planned |
+| A18 | `hardware.py:43-411` (8 blocks) | Eight near-identical probe `check_output` blocks in one file | private `_probe(argv) -> str \| None` reusing `_PROBE_TIMEOUT_S` | done (step 21) |
 | A19 | `gui_bridge.py:119-133` | Three identical try/except override blocks | loop over `((dest, checker), …)` (minor) | planned |
 
 ## B. Constants defined in more than one place
@@ -228,6 +228,15 @@ its own branch — its findings live in `BUGS.md`, not here.
   describe instead of the dist metadata); (c) marker parameterisation over-
   parameterises a two-line check. No action — same conclusion as D4/A16: each
   primitive is the right one for its context.
+- **Step 21 — hardware probes (2026-12-30):** `hardware._probe(argv)` owns the
+  shared bounded-probe mechanics (check_output + DEVNULL + _PROBE_TIMEOUT_S,
+  stripped stdout or None on failure; empty success stays "" so callers keep
+  deciding what empty means). All eight probe blocks route through it: _sysctl,
+  _macos_gpu_chip, the three detect_vram_mb GPU probes, and the three
+  detect_gpu_vendor_and_name name probes. Per-site parsing, fall-through order,
+  and the outer-except degradation path are unchanged; the test seam
+  (hardware.subprocess.check_output patches) intercepts unchanged. New focused
+  test pins the primitive. Gates green: 914 tests, ruff, mypy. Findings A18 synced.
 
 ## F. Execution order (remaining)
 
@@ -242,7 +251,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 9. ~~**A10** — setup.sh → env.sh~~ done (step 10: `env_setup` owner; setup.sh steps 2+3 collapse, hardcoded names die). Next: **D2/D3/D4/D5/D7** — the GUI cohesion set.
 10. ~~**D7** — GUI window-bounds reading~~ done (step 11: `gui/app.py` calls `settings_bounds`; defaults single-sourced into `settings.DEFAULTS`). Remaining: **D2/D3/D4/D5** — EPUB-launch owner, benchmark-row collector, interrupt primitive, `resolve_context` use.
 11. ~~**D5** — GUI uses `resolve_context` wholesale~~ done (step 12). ~~**D3** — benchmark-row collector~~ done (step 13). ~~**D2** — EPUB-launch~~ done (step 14, worker-side). ~~**D4** — interrupt primitive~~ evaluated (step 15, no action — false friend; A16 with it). The GUI cohesion set is complete.
-12. ~~**A9** — metadata CLI preamble~~ done (step 16). ~~**A13** — flat-md-path owner~~ done (step 17). ~~**A12** — sibling-EPUB rule~~ done (step 18). ~~**A11** — page-count probe~~ done (step 19). ~~**A15** — repo detection~~ evaluated (step 20, no action — false friend). Remaining: **A18/A19** — minor consolidations (A14 done, step 11).
+12. ~~**A9** — metadata CLI preamble~~ done (step 16). ~~**A13** — flat-md-path owner~~ done (step 17). ~~**A12** — sibling-EPUB rule~~ done (step 18). ~~**A11** — page-count probe~~ done (step 19). ~~**A15** — repo detection~~ evaluated (step 20, no action — false friend). ~~**A18** — hardware probes~~ done (step 21). Remaining: **A19** — minor consolidation (A14 done, step 11).
 13. **C** — dead-code removals after re-verification (ProgressStore, pipeline.main).
 
 Ordering rule: owner-exists-and-is-ignored first (A6/A5), then constant

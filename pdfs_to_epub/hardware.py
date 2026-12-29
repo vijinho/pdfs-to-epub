@@ -32,23 +32,35 @@ logger = logging.getLogger(__name__)
 _PROBE_TIMEOUT_S = 15
 
 
+def _probe(argv: list[str]) -> str | None:
+    """Run one hardware probe command; return stripped stdout or None on failure.
+
+    The shared probe primitive (cohesion pass step 21 / A18): every detection
+    probe is a bounded subprocess.check_output with DEVNULL stderr and
+    _PROBE_TIMEOUT_S, degrading to None rather than stalling detection
+    (docs/security.md: explicit timeouts on every external call; B27).
+    The result is stripped — an empty successful probe yields "" (callers
+    decide whether empty means failure); any exception yields None.
+    """
+    try:
+        out = subprocess.check_output(
+            argv, text=True, stderr=subprocess.DEVNULL, timeout=_PROBE_TIMEOUT_S,
+        )
+    except Exception:
+        logger.debug("hardware probe failed: %s", " ".join(argv), exc_info=True)
+        return None
+    return out.strip()
+
+
 def _sysctl(key: str) -> str | None:
     """Read one macOS sysctl key; stripped value or None on any failure (B27).
 
     macOS-only: callers gate on detect_platform() == "macos" first — sysctl is
     not present on Linux/Windows. Bounded by _PROBE_TIMEOUT_S so a hung probe
-    degrades to unknown/0 rather than stalling detection.
+    degrades to unknown/0 rather than stalling detection. Thin delegation to
+    the shared _probe owner (cohesion pass step 21 / A18).
     """
-    try:
-        out = subprocess.check_output(
-            ["sysctl", "-n", key], text=True, stderr=subprocess.DEVNULL,
-            timeout=_PROBE_TIMEOUT_S,
-        )
-    except Exception:
-        logger.debug("sysctl %s probe failed", key, exc_info=True)
-        return None
-    val = out.strip()
-    return val or None
+    return _probe(["sysctl", "-n", key]) or None
 
 
 @cache
@@ -62,13 +74,8 @@ def _macos_gpu_chip() -> str | None:
     """
     if not shutil.which("system_profiler"):
         return None
-    try:
-        out = subprocess.check_output(
-            ["system_profiler", "SPDisplaysDataType"], text=True,
-            stderr=subprocess.DEVNULL, timeout=_PROBE_TIMEOUT_S,
-        )
-    except Exception:
-        logger.debug("system_profiler probe failed", exc_info=True)
+    out = _probe(["system_profiler", "SPDisplaysDataType"])
+    if out is None:
         return None
     m = re.search(r"Chipset Model:\s*(.+)", out)
     return m.group(1).strip() if m else None
@@ -83,43 +90,31 @@ def detect_vram_mb() -> int:
     """
     # NVIDIA: query total memory via nvidia-smi (fall through on failure)
     if shutil.which("nvidia-smi"):
-        try:
-            out = subprocess.check_output(
-                ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
-                text=True, stderr=subprocess.DEVNULL, timeout=_PROBE_TIMEOUT_S
-            )
-            # Take the first GPU's line; strip and parse the bare MB integer
-            return int(out.strip().splitlines()[0].strip())
-        except Exception:
-            # Probe failed/malformed: log at debug and fall through to AMD probes
-            logger.debug("nvidia-smi probe failed, trying AMD", exc_info=True)
+        out = _probe(["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"])
+        if out is not None:
+            try:
+                # Take the first GPU's line; strip and parse the bare MB integer
+                return int(out.splitlines()[0].strip())
+            except Exception:
+                # Probe failed/malformed: log at debug and fall through to AMD probes
+                logger.debug("nvidia-smi probe failed, trying AMD", exc_info=True)
 
     # AMD (ROCm): parse VRAM Total Memory from rocm-smi output
     if shutil.which("rocm-smi"):
-        try:
-            out = subprocess.check_output(
-                ["rocm-smi", "--showmeminfo", "VRAM"], text=True, stderr=subprocess.DEVNULL,
-                timeout=_PROBE_TIMEOUT_S
-            )
+        out = _probe(["rocm-smi", "--showmeminfo", "VRAM"])
+        if out is not None:
             m = re.search(r"VRAM Total Memory \(B\):\s*(\d+)", out)
             if m:
                 # Bytes -> MiB
                 return int(int(m.group(1)) / 1048576)
-        except Exception:
-            logger.debug("rocm-smi probe failed", exc_info=True)
 
     # AMD (amdsmi): same parsing via amdsmi
     if shutil.which("amdsmi"):
-        try:
-            out = subprocess.check_output(
-                ["amdsmi", "--showmeminfo"], text=True, stderr=subprocess.DEVNULL,
-                timeout=_PROBE_TIMEOUT_S
-            )
+        out = _probe(["amdsmi", "--showmeminfo"])
+        if out is not None:
             m = re.search(r"VRAM Total Memory \(B\):\s*(\d+)", out)
             if m:
                 return int(int(m.group(1)) / 1048576)
-        except Exception:
-            logger.debug("amdsmi probe failed", exc_info=True)
 
     # Apple Silicon (roadmap 32): no discrete VRAM — unified memory is the
     # GPU-addressable pool, reported as the VRAM approximation so the
@@ -382,36 +377,27 @@ def detect_gpu_vendor_and_name() -> tuple[str, str]:
     try:
         if vendor == "nvidia":
             if shutil.which("nvidia-smi"):
-                try:
-                    out = subprocess.check_output(
-                        ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-                        text=True, stderr=subprocess.DEVNULL, timeout=_PROBE_TIMEOUT_S
-                    )
-                    return ("nvidia", out.strip().strip().strip('"'))
-                except Exception:
-                    logger.debug("nvidia-smi name probe failed", exc_info=True)
+                out = _probe(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"])
+                if out is not None:
+                    return ("nvidia", out.strip().strip('"'))
             # Vendor known (nvcc/driver present) but name unprobeable — report it.
             return ("nvidia", "NVIDIA GPU")
         elif vendor == "amd":
             if shutil.which("rocm-smi"):
-                out = subprocess.check_output(
-                    ["rocm-smi", "--showproductname"],
-                    text=True, stderr=subprocess.DEVNULL, timeout=_PROBE_TIMEOUT_S
-                )
-                m = re.search(r"Card Series:\s*(.+)", out)
-                if m:
-                    return ("amd", m.group(1).strip())
-                lines = out.strip().split("\n")
-                if lines:
-                    return ("amd", lines[0].strip())
+                out = _probe(["rocm-smi", "--showproductname"])
+                if out is not None:
+                    m = re.search(r"Card Series:\s*(.+)", out)
+                    if m:
+                        return ("amd", m.group(1).strip())
+                    lines = out.split("\n")
+                    if lines:
+                        return ("amd", lines[0].strip())
             elif shutil.which("amdsmi"):
-                out = subprocess.check_output(
-                    ["amdsmi", "--showproductname"],
-                    text=True, stderr=subprocess.DEVNULL, timeout=_PROBE_TIMEOUT_S
-                )
-                lines = out.strip().split("\n")
-                if lines:
-                    return ("amd", lines[0].strip())
+                out = _probe(["amdsmi", "--showproductname"])
+                if out is not None:
+                    lines = out.split("\n")
+                    if lines:
+                        return ("amd", lines[0].strip())
             else:
                 return ("amd", "AMD GPU")
         elif vendor == "apple":
