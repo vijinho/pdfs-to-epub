@@ -324,6 +324,16 @@ def _threshold_registry() -> dict[str, dict[str, Any]]:
             "owner": "lm_correction",
             "purpose": "correction chunk size in characters (paragraphs atomic)",
         },
+        "lm_chunk_retries": {
+            "value": lm_correction.LM_CHUNK_RETRIES,
+            "owner": "lm_correction",
+            "purpose": "retries per failed chunk before falling back to the original",
+        },
+        "lm_chunk_retry_backoff_seconds": {
+            "value": lm_correction.LM_CHUNK_RETRY_BACKOFF_SECONDS,
+            "owner": "lm_correction",
+            "purpose": "backoff before a chunk retry (transient backend failure)",
+        },
         "lm_max_new_tokens": {
             "value": lm_correction.LM_MAX_NEW_TOKENS,
             "owner": "lm_correction",

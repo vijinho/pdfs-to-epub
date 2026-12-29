@@ -65,6 +65,15 @@ LM_CHUNK_MAX_CHARS = 4000
 # generation. A truncated chunk is detected and the original text kept.
 LM_MAX_NEW_TOKENS = 2048
 
+# Retry budget for a failed chunk (roadmap 60). Transient backend failures
+# are a real failure mode on the 16 GB production macmini (Metal OOM under
+# OCR contention), and a transient blip silently leaves one chunk uncorrected
+# while the book still verifies whole. One retry after a short backoff turns
+# blips into repairs; persistent failure still falls back to the original
+# text unchanged (best-effort by design).
+LM_CHUNK_RETRIES = 1
+LM_CHUNK_RETRY_BACKOFF_SECONDS = 2.0
+
 # Correction policy prompt — the fidelity-restoration voice (docs/editor.md).
 # Repair, never rewrite; structure and archaic spelling preserved as printed.
 CORRECTION_SYSTEM_PROMPT = (
@@ -300,18 +309,28 @@ def _correct_segments(body: str, generate: Callable[[str], str],
 def _correct_one_chunk(chunk: str, generate: Callable[[str], str]) -> str:
     """Correct one chunk through ``generate`` (best-effort).
 
-    A raising or empty generation keeps the original chunk — one bad chunk
-    never loses the book.
+    A transient backend failure gets one retry after a short backoff
+    (roadmap 60 — Metal OOM under OCR contention is a real failure mode on
+    the production box). A raising or empty generation on the last attempt
+    keeps the original chunk — one bad chunk never loses the book.
     """
     prompt = f"{CORRECTION_SYSTEM_PROMPT}\n\n---\n{chunk}"
-    try:
-        result = generate(prompt)
-    except Exception:
-        logger.warning("LM chunk failed — keeping original text", exc_info=True)
-        result = ""
-    if not result or not result.strip():
-        return chunk
-    return result.strip()
+    for attempt in range(LM_CHUNK_RETRIES + 1):
+        try:
+            result = generate(prompt)
+        except Exception:
+            if attempt < LM_CHUNK_RETRIES:
+                logger.warning("LM chunk failed — retrying after backoff",
+                               exc_info=True)
+                time.sleep(LM_CHUNK_RETRY_BACKOFF_SECONDS)
+                continue
+            logger.warning("LM chunk failed — keeping original text",
+                           exc_info=True)
+            result = ""
+        if not result or not result.strip():
+            return chunk              # empty generation: keep original
+        return result.strip()
+    return chunk                      # defensive — unreachable with RETRIES >= 0
 
 
 def correct_book(text: str, generate: Callable[[str], str],
