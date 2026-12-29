@@ -504,3 +504,161 @@ def test_glyph_level_layer_reconstructs_words(tmp_path, pypdfium2_available):
     text = out[1]
     assert "tiny fraction" in text
     assert "t i n y" not in text  # the letter-spacing artefact is gone
+
+
+# ── Columns / margin notes (roadmap 51) ──────────────────────────────────
+
+def cspan(text, x0, x1, y0, y1, eff=10.0):
+    """Synthetic span with explicit vertical bounds — the column tests place
+    bands precisely (the shared `span` helper pins one y band)."""
+    return {"text": text, "x0": x0, "x1": x1, "eff_size": eff,
+            "y0": y0, "y1": y1, "bold": False}
+
+
+def _body_margin_spans():
+    """Spanish-Constitution-shaped page: a body column (x 34-278) and a right
+    margin-note band (x 289-352) sharing baselines with body lines — the
+    interleaving failure mode item 51 fixes (measured on p23, 2026-12-29)."""
+    body = [cspan(t, 34.0, 278.0, y, y + 9.0, eff=7.5) for y, t in
+            ((480.0, "The houses establish their orders and"),
+             (470.0, "budgets autonomously and regulate the"),
+             (460.0, "personnel statutes of the cortes generally"),
+             (450.0, "any alteration shall be subject to vote"))]
+    margin = [cspan(t, 289.0, 352.0, y + 1.0, y + 10.0, eff=8.5) for y, t in
+              ((480.0, "Standing orders"), (470.0, "of the parliament"),
+               (460.0, "and statutes"))]
+    return body + margin
+
+
+def test_column_bands_detects_two_bands():
+    """A body column + a margin-note band with a validated gutter yields two
+    bands, left to right (the MDPI adjacency test passes)."""
+    bands = structure._column_bands(_body_margin_spans(), 383.0, 8)
+    assert bands is not None and len(bands) == 2
+    (lx0, lx1), (rx0, rx1) = bands
+    assert lx0 < lx1 < rx0 < rx1          # ordered, disjoint, guttered
+    assert lx0 <= 34.0 and lx1 >= 278.0   # the body band covers the body
+    assert rx0 <= 289.0 and rx1 >= 352.0  # the note band covers the notes
+
+
+def test_column_bands_single_column_none():
+    """Dense single-column prose has no gutter — no bands, no reordering."""
+    spans = [cspan(f"Line {i} of dense prose text.", 34.0, 300.0,
+                   500.0 - i * 12.0, 509.0 - i * 12.0, eff=10.0)
+             for i in range(6)]
+    assert structure._column_bands(spans, 383.0, 10) is None
+
+
+def test_column_bands_gutter_below_floor_none():
+    """A 5 pt gutter is below the floor (max 1.0 em of body, 6 pt) — prose
+    spacing noise, not a column split."""
+    spans = [cspan("Left side of a tight gap.", 34.0, 150.0, 480.0, 490.0) for _ in range(4)]
+    spans += [cspan("Right side words.", 155.0, 250.0, 480.0, 490.0) for _ in range(4)]
+    # 5 pt gutter < max(1.0 x 10, 6) = 10 pt floor
+    assert structure._column_bands(spans, 383.0, 10) is None
+
+
+def test_column_bands_thin_side_none():
+    """A side carrying fewer than COLUMN_MIN_SIDE_SPANS spans is not a column
+    (a lone figure caption or stray mark does not split the page)."""
+    spans = [cspan("Body line one of the text.", 34.0, 250.0, 480.0, 490.0)
+             for _ in range(4)]
+    spans += [cspan("Note", 289.0, 320.0, 470.0, 480.0),
+              cspan("one", 289.0, 310.0, 460.0, 470.0)]  # only 2 spans
+    assert structure._column_bands(spans, 383.0, 10) is None
+
+
+def test_column_bands_vertical_disjoint_none():
+    """Sides whose vertical bands overlap by less than COLUMN_SIDE_OVERLAP_MIN
+    are not adjacent columns (the MDPI test fails)."""
+    spans = [cspan("Body line across the page.", 34.0, 250.0, 300.0, 310.0)
+             for _ in range(4)]
+    # The right-side spans sit far above the body — overlap ~0.
+    spans += [cspan("High note", 289.0, 352.0, 480.0, 490.0) for _ in range(3)]
+    assert structure._column_bands(spans, 383.0, 10) is None
+
+
+def test_assemble_lines_margin_not_interleaved():
+    """Roadmap 51: with page dimensions, the margin band reads column-first —
+    body lines stay intact and the note text lands in its own lines after
+    them. The single-column contrast (no dimensions) interleaves as before."""
+    spans = _body_margin_spans()
+    lines = structure._assemble_lines(spans, 383.0, 8)
+    texts = [ln["text"] for ln in lines]
+    lowered = [t.lower() for t in texts]
+    body_idx = [i for i, t in enumerate(lowered) if "houses establish" in t]
+    note_idx = [i for i, t in enumerate(lowered) if "standing orders" in t]
+    assert body_idx and note_idx
+    assert max(body_idx) < min(note_idx)        # body first, notes after (EB-387)
+    for t in lowered:                            # no line mixes the bands
+        mixed = ("houses" in t or "budgets" in t) and ("standing" in t or "parliament" in t)
+        assert not mixed, t
+    # Contrast: the single-column path keeps the old interleaved grouping.
+    plain = structure._assemble_lines(_body_margin_spans())
+    assert any(("houses" in ln["text"].lower() and "standing" in ln["text"].lower())
+               for ln in plain)
+
+
+def test_assemble_lines_table_page_not_reordered():
+    """Roadmap 51 guard: a table page keeps the single-pass grouping —
+    column-first would split aligned rows apart (the existing table groups
+    make that call)."""
+    spans = []
+    for y, row in ((400.0, ("Alpha", "Beta", "Gamma", "Delta")),
+                   (378.0, ("One", "Two", "Three", "Four"))):
+        for x, cell in zip((72.0, 200.0, 330.0, 460.0), row, strict=True):
+            spans.append(cspan(cell, x, x + 60.0, y, y + 12.0, eff=12.0))
+    lines = structure._assemble_lines(spans, 612.0, 12)
+    rows = [ln["text"] for ln in lines if len(ln["spans"]) >= 3]
+    assert rows and all(len(r.split()) >= 4 for r in rows)  # cells stay per row
+
+
+def test_assemble_lines_spanning_header_reads_first():
+    """EB-387 head: a full-width span above the band content is read before
+    the columns; a footer below goes after."""
+    spans = [cspan("Running header across the top", 40.0, 570.0, 730.0, 742.0, eff=10.0)]
+    spans += [cspan(f"Left {i}", 72.0, 200.0, 700.0 - i * 14.0, 710.0 - i * 14.0)
+              for i in range(3)]
+    spans += [cspan(f"Right {i}", 360.0, 480.0, 700.0 - i * 14.0, 710.0 - i * 14.0)
+              for i in range(3)]
+    lines = structure._assemble_lines(spans, 612.0, 10)
+    assert lines[0]["text"] == "Running header across the top"
+    left = [i for i, ln in enumerate(lines) if ln["text"].startswith("Left")]
+    right = [i for i, ln in enumerate(lines) if ln["text"].startswith("Right")]
+    assert max(left) < min(right)                # left column before right
+
+
+def test_two_column_pdf_reads_column_first(tmp_path, pypdfium2_available):
+    """Integration: a real two-column PDF reads left column then right
+    column, each column's lines intact (column-first, roadmap 51)."""
+    left = [f"Left column line {i} with enough text to widen the band." for i in range(4)]
+    right = [f"Right column line {i} with enough text." for i in range(4)]
+    lines = ([{"text": t, "size": 10, "x": 72, "y": 700 - i * 14} for i, t in enumerate(left)] +
+             [{"text": t, "size": 10, "x": 360, "y": 700 - i * 14} for i, t in enumerate(right)])
+    pdf = write_pdf(tmp_path, "cols.pdf", [{"lines": lines}])
+    out = structure.extract_structured(pdf, [1])
+    text = out[1]
+    assert text.index("Left column line 3") < text.index("Right column line 0")
+    for t in left:
+        assert t in text                          # lines intact, not interleaved
+
+
+def test_margin_note_pdf_not_interleaved(tmp_path, pypdfium2_available):
+    """Integration: a body column with a right margin band sharing baselines
+    keeps the body lines intact and reads the notes after them (the Spanish
+    Constitution failure mode, reproduced hermetically)."""
+    body = ["The houses establish their own standing orders and adopt",
+            "their budgets autonomously and by common agreement regulate",
+            "the personnel statutes of the cortes generally and any",
+            "alteration thereof shall be subject to a final vote"]
+    notes = ["Standing orders", "of the parliament", "and statutes"]
+    lines = ([{"text": t, "size": 10, "x": 72, "y": 700 - i * 14} for i, t in enumerate(body)] +
+             [{"text": t, "size": 10, "x": 380, "y": 690 - i * 14} for i, t in enumerate(notes)])
+    pdf = write_pdf(tmp_path, "notes.pdf", [{"lines": lines}])
+    out = structure.extract_structured(pdf, [1])
+    text = out[1]
+    for t in body:
+        assert t in text                          # body lines intact
+        assert not any(n in text.split(t)[0].split("\n")[-1] and n in t
+                       for n in notes)            # no note fused into a body line
+    assert text.index(body[3]) < text.index(notes[0])   # notes after the body

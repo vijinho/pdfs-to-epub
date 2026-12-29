@@ -116,6 +116,29 @@ WORD_SPACE_MIN_EM = 0.08       # word-level: above this, a gap is a word boundar
 # tight kerning: space it (the pre-item-50 behaviour) instead of merging.
 STACKED_OVERLAP_EM = -0.75
 
+# Roadmap 51 — column / margin-note reading order. A page's x-projection
+# (span intervals merged) reveals vertical gutters; a gutter at/above this
+# floor splits the page into column bands, read column-first (EB-387:
+# head -> left band -> ... -> spanning tail/foot). Calibration 2026-12-29
+# (the two audited failures): Spanish Constitution p23 — body column
+# x 34-278 (7.5 pt) + right margin notes x 289-352 (8.5 pt), 11 pt gutter
+# = 1.47 em of body; Hardware Maintenance Manual TOC p3 — two 226 pt
+# columns, 29 pt gutter = 3.2 em of body. Word/justification gaps stay
+# far below the floor (0.08-0.3 em), so the floor separates them cleanly.
+COLUMN_GUTTER_MIN_EM = 1.0     # gutter >= this many em of the body size
+COLUMN_GUTTER_MIN_PT = 6.0     # absolute floor for tiny body sizes
+COLUMN_MIN_SIDE_SPANS = 3      # each side of a gutter must carry >= this
+COLUMN_SIDE_OVERLAP_MIN = 0.5  # MDPI adjacency: sides' vertical bands must
+                               # overlap by >= this share of the smaller
+COLUMN_WIDTH_SHARE_MIN = 0.4   # MDPI: the sides' combined width must reach
+                               # >= this share of the page width
+COLUMN_MAX_DEPTH = 2           # recursion cap on gutter splits (<= 4 bands)
+# Spans wider than this share of the page width do not fill the x-projection:
+# running headers and footers span the gutter, and one of them would hide the
+# column split on every page. Excluded from the projection only — they still
+# join the assignment below (as spanning spans: head/tail by vertical position).
+COLUMN_WIDE_SPAN_SHARE = 0.7
+
 # Line-start list markers: numbered ("1.", "2)"), lettered ("A."), bullets,
 # and bare numbers ("2 AC Terminal" — the label style in parts lists).
 _LIST_NUMBER_RE = re.compile(r"^(\d{1,3}[.)])\s+")
@@ -231,12 +254,17 @@ def _baseline_pages(pdf_path: Path, pages: list[int]) -> dict[int, str] | None:
     try:
         spans_by_page: dict[int, list[dict]] = {}
         heights: dict[int, float] = {}
+        widths: dict[int, float] = {}
         for p in pages:
             page = doc[p - 1]
             spans_by_page[p] = _collect_page_spans(page)
             heights[p] = float(page.get_height())
+            widths[p] = float(page.get_width())
         body = _document_body_size(spans_by_page)
-        page_lines = {p: _assemble_lines(spans) for p, spans in spans_by_page.items()}
+        # Roadmap 51: the page width + body size drive the column-band
+        # detection in _assemble_lines (column-first reading order).
+        page_lines = {p: _assemble_lines(spans, widths[p], body)
+                      for p, spans in spans_by_page.items()}
         _strip_boilerplate(page_lines, heights, body)
         out: dict[int, str] = {}
         for p, lines in page_lines.items():
@@ -444,7 +472,7 @@ def _join_spans(spans: list[dict], glyph_level: bool) -> str:
     return "".join(out)
 
 
-def _assemble_lines(spans: list[dict]) -> list[dict]:
+def _group_lines(spans: list[dict]) -> list[dict]:
     """Group spans into reading-order lines (top first), x-sorted within each.
 
     Two spans share a line when their vertical ranges overlap by at least
@@ -454,6 +482,10 @@ def _assemble_lines(spans: list[dict]) -> list[dict]:
     spans (the heading signal), and the gap-driven joined text (_join_spans,
     roadmap 50 — a space only at word-boundary gaps, glyph-level layers
     detected per page).
+
+    The single grouping unit: the single-column path calls it directly, and
+    the column-first reassembly (_reassemble_columns, roadmap 51) calls it
+    per band — one implementation, two callers.
     """
     lines: list[dict] = []
     for s in sorted(spans, key=lambda s: -s["y0"]):  # top of the page first
@@ -477,7 +509,153 @@ def _assemble_lines(spans: list[dict]) -> list[dict]:
         line["text"] = _join_spans(line["spans"], glyph_level)
         line["eff_size"] = max(s["eff_size"] for s in line["spans"])
         line["bold"] = any(s["bold"] for s in line["spans"])
+    # Strict top-first order (the key _render_page used to apply — moved here
+    # so the column-first path's band concatenation survives: _render_page
+    # trusts its input order, roadmap 51).
+    lines.sort(key=lambda ln: -ln["y0"])
     return lines
+
+
+def _column_bands(spans: list[dict], page_width: float, body: int,
+                  depth: int = 0) -> list[tuple[float, float]] | None:
+    """Detect vertical column bands from the page's x-projection (roadmap 51).
+
+    Merges every span's x-interval, then looks for a gutter — an uncovered
+    x-range at/above the column floor (max(COLUMN_GUTTER_MIN_EM x body,
+    COLUMN_GUTTER_MIN_PT)). A candidate gutter passes the MDPI adjacency
+    test: both sides carry >= COLUMN_MIN_SIDE_SPANS spans, their vertical
+    bands overlap by at least COLUMN_SIDE_OVERLAP_MIN of the smaller, and
+    the two sides' combined width reaches COLUMN_WIDTH_SHARE_MIN of the
+    page width. A passing gutter splits the page into two bands and the
+    split recurses on each side (a three-column page yields three bands,
+    COLUMN_MAX_DEPTH splits at most). None when the page reads
+    single-column — the common case; the reordering never fires on it.
+    """
+    if depth > COLUMN_MAX_DEPTH or page_width <= 0:
+        return None
+    # Wide spans (running headers/footers) are excluded from the projection —
+    # they span the gutter and would hide the column split (COLUMN_WIDE_SPAN_SHARE).
+    wide = COLUMN_WIDE_SPAN_SHARE * page_width
+    intervals = sorted((s["x0"], s["x1"]) for s in spans
+                       if s["text"].strip() and (s["x1"] - s["x0"]) < wide)
+    if len(intervals) < 2:
+        return None
+    # Merge overlapping intervals; a gap between two merged blocks is a
+    # candidate gutter (a wide inter-word gap on one line does not create
+    # one — the rest of the page fills that x-range on other lines).
+    merged: list[tuple[float, float]] = []
+    for x0, x1 in intervals:
+        if merged and x0 <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], x1))
+        else:
+            merged.append((x0, x1))
+    floor = max(COLUMN_GUTTER_MIN_EM * body, COLUMN_GUTTER_MIN_PT)
+    best: tuple[float, float, float] | None = None  # (gap, gap_start, gap_end)
+    for (_, a1), (b0, _) in itertools.pairwise(merged):
+        gap = b0 - a1
+        if gap >= floor and (best is None or gap > best[0]):
+            best = (gap, a1, b0)
+    if best is None:
+        return None
+    _, gap_start, gap_end = best
+    mid = (gap_start + gap_end) / 2
+    # Wide spans (headers/footers) take no side: they span the gutter, and
+    # counting them would inflate a side's bounds and mis-assign them below.
+    narrow = [s for s in spans if s["text"].strip() and (s["x1"] - s["x0"]) < wide]
+    left = [s for s in narrow if (s["x0"] + s["x1"]) / 2 < mid]
+    right = [s for s in narrow if (s["x0"] + s["x1"]) / 2 >= mid]
+    if len(left) < COLUMN_MIN_SIDE_SPANS or len(right) < COLUMN_MIN_SIDE_SPANS:
+        return None
+
+    def vband(group: list[dict]) -> tuple[float, float]:
+        """The group's vertical extent (bottom, top)."""
+        return (min(s["y0"] for s in group), max(s["y1"] for s in group))
+
+    l0, l1 = vband(left)
+    r0, r1 = vband(right)
+    overlap = min(l1, r1) - max(l0, r0)
+    smaller = min(l1 - l0, r1 - r0)
+    if smaller <= 0 or overlap / smaller < COLUMN_SIDE_OVERLAP_MIN:
+        return None
+    covered = sum(x1 - x0 for x0, x1 in merged)
+    if covered < COLUMN_WIDTH_SHARE_MIN * page_width:
+        return None
+    # Passing — recurse on each side, then emit the bands left to right.
+    bands: list[tuple[float, float]] = []
+    for side in (left, right):
+        sub = _column_bands(side, page_width, body, depth + 1)
+        if sub:
+            bands.extend(sub)
+        else:
+            bands.append((min(s["x0"] for s in side), max(s["x1"] for s in side)))
+    return bands
+
+
+def _reassemble_columns(spans: list[dict],
+                        bands: list[tuple[float, float]]) -> list[dict] | None:
+    """Read validated column bands column-first (EB-387 ordering, roadmap 51).
+
+    Each span joins the band holding its x-centre; a span whose centre falls
+    in a gutter (or outside every band) spans the columns — those above the
+    band content go first (the head), the rest go last (tail, y-ordered:
+    EB-387's "lines spanning below -> foot"; a mid-page spanning line is
+    ambiguous and joins the tail). Every group is line-assembled by the
+    shared grouping helper (_group_lines), and the groups concatenate
+    head -> left band -> ... -> right band -> tail. Returns None when no
+    span lands in any band (nothing to reassemble — the caller keeps the
+    single-pass grouping).
+    """
+    def band_index(cx: float) -> int | None:
+        """Index of the band holding x-centre cx, or None (gutter/outside)."""
+        for i, (x0, x1) in enumerate(bands):
+            if x0 <= cx <= x1:
+                return i
+        return None
+
+    grouped: list[list[dict]] = [[] for _ in bands]
+    spanning: list[dict] = []
+    for s in spans:
+        idx = band_index((s["x0"] + s["x1"]) / 2)
+        if idx is None:
+            spanning.append(s)
+        else:
+            grouped[idx].append(s)
+    if not any(grouped):
+        return None
+    band_spans = [s for group in grouped for s in group]
+    top = max(s["y1"] for s in band_spans)          # top of the band content
+    head = [s for s in spanning if (s["y0"] + s["y1"]) / 2 > top]
+    tail = [s for s in spanning if (s["y0"] + s["y1"]) / 2 <= top]
+    out: list[dict] = []
+    for group in [head, *grouped, tail]:
+        if group:
+            out.extend(_group_lines(group))
+    return out
+
+
+def _assemble_lines(spans: list[dict], page_width: float = 0.0,
+                    body: int = 0) -> list[dict]:
+    """Group spans into reading-order lines, column-first when the page has columns.
+
+    Single-column pages (the default — page_width 0) group exactly as before.
+    With page_width/body given (roadmap 51), the page's x-projection is
+    checked for validated column bands (_column_bands); when found, the
+    bands are read column-first (_reassemble_columns — EB-387 ordering):
+    margin notes stop interleaving into body lines and multi-column pages
+    (two-column bodies, TOCs) read column by column. Table pages keep the
+    single-pass grouping — column-first would split aligned rows apart —
+    the existing table groups (_table_row_groups) make that call.
+    """
+    lines = _group_lines(spans)
+    if page_width <= 0 or not spans:
+        return lines
+    if _table_row_groups(lines):
+        return lines
+    bands = _column_bands(spans, page_width, body)
+    if bands is None or len(bands) < 2:
+        return lines
+    reassembled = _reassemble_columns(spans, bands)
+    return reassembled if reassembled is not None else lines
 
 
 def _folio_stripped(text: str) -> str:
@@ -671,8 +849,13 @@ def _render_table(rows: list[dict]) -> str:
 
 
 def _render_page(lines: list[dict], body: int) -> str:
-    """Render one page's assembled lines as Markdown (headings/lists/tables/paras)."""
-    lines = sorted(lines, key=lambda ln: -ln["y0"])  # reading order: top first
+    """Render one page's assembled lines as Markdown (headings/lists/tables/paras).
+
+    The input order is the reading order (top first for single-column pages;
+    head -> bands -> tail for column-first pages, roadmap 51) — _group_lines
+    guarantees it, so no re-sort here (a re-sort would re-merge the column
+    bands by vertical position).
+    """
     groups = _table_row_groups(lines)
     group_start = {g[0]: g for g in groups}
     in_group: set[int] = {i for g in groups for i in g}

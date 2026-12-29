@@ -132,6 +132,12 @@ def test_thresholds_registry_complete_and_single_sourced():
     assert THRESHOLDS["invisible_majority"]["value"] == textlayer.INVISIBLE_MAJORITY
     assert THRESHOLDS["word_space_min_em"]["value"] == structure.WORD_SPACE_MIN_EM
     assert THRESHOLDS["stacked_overlap_em"]["value"] == structure.STACKED_OVERLAP_EM
+    assert THRESHOLDS["column_gutter_min_em"]["value"] == structure.COLUMN_GUTTER_MIN_EM
+    assert THRESHOLDS["column_gutter_min_pt"]["value"] == structure.COLUMN_GUTTER_MIN_PT
+    assert THRESHOLDS["column_min_side_spans"]["value"] == structure.COLUMN_MIN_SIDE_SPANS
+    assert THRESHOLDS["column_side_overlap_min"]["value"] == structure.COLUMN_SIDE_OVERLAP_MIN
+    assert THRESHOLDS["column_width_share_min"]["value"] == structure.COLUMN_WIDTH_SHARE_MIN
+    assert THRESHOLDS["column_wide_span_share"]["value"] == structure.COLUMN_WIDE_SPAN_SHARE
     assert THRESHOLDS["boilerplate_band"]["value"] == structure.BOILERPLATE_BAND
     assert THRESHOLDS["boilerplate_max_len"]["value"] == structure.BOILERPLATE_MAX_LEN
     assert THRESHOLDS["archaic_cutoff_year"]["value"] == metadata.ARCHAIC_CUTOFF_YEAR
