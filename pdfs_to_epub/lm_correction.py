@@ -34,6 +34,7 @@ import json
 import logging
 import os
 import re
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -227,13 +228,19 @@ def verify_correction(before: str, after: str,
     return True, f"change ratio {change:.3f}"
 
 
-def correct_markdown(text: str, generate: Callable[[str], str]) -> str:
+def correct_markdown(text: str, generate: Callable[[str], str],
+                     progress: Callable[[int, int], None] | None = None) -> str:
     """Correct a book's Markdown chunk-by-chunk through an LM callable.
 
     ``generate(prompt)`` is the injected backend seam (the MLX adapter in
     production; fakes in tests). The system prompt is prepended to each
     chunk; a failing or empty chunk keeps the original text (best-effort —
     one bad chunk never loses the book). Chunks rejoin with blank lines.
+
+    ``progress(done, total)`` (optional, roadmap 59) fires after every chunk
+    with the book-level chunk counters (1-based ``done`` over ``total``) —
+    the observability seam for the production pass's log. Protected regions
+    carry no chunks, so ``total`` counts the prose chunks only.
 
     Two structural regions are protected deterministically — the 2026-12-29
     macmini validation found the LM dropping the YAML front matter and
@@ -244,53 +251,76 @@ def correct_markdown(text: str, generate: Callable[[str], str]) -> str:
     """
     fm = _FRONT_MATTER_RE.match(text)
     if fm:
-        return fm.group(0) + _correct_segments(text[fm.end():], generate)
-    return _correct_segments(text, generate)
+        return fm.group(0) + _correct_segments(text[fm.end():], generate, progress)
+    return _correct_segments(text, generate, progress)
 
 
-def _correct_segments(body: str, generate: Callable[[str], str]) -> str:
+def _correct_segments(body: str, generate: Callable[[str], str],
+                      progress: Callable[[int, int], None] | None = None) -> str:
     """Correct the prose segments of ``body``, keeping <table> blocks verbatim.
 
     ``_HTML_TABLE_RE.split`` yields prose/table/prose/... (odd indices are the
-    table blocks); each prose segment is chunk-corrected, each table block is
-    reattached unchanged. The segment's own surrounding whitespace is preserved
-    (the correction works on the stripped content), so the layout around a
-    protected table survives byte-exactly.
+    table blocks). The prose chunks are computed up front so ``progress``
+    sees the book's true chunk count (roadmap 59 — protected regions carry
+    no chunks), then each chunk is corrected in order and each table block
+    is reattached unchanged. The segment's own surrounding whitespace is
+    preserved (the correction works on the stripped content), so the layout
+    around a protected table survives byte-exactly.
     """
     parts = _HTML_TABLE_RE.split(body)
-    out: list[str] = []
+    # Per part: (verbatim?, lead, trail, chunks) — verbatim parts (table
+    # blocks and empty gaps) carry the block itself in ``lead`` and no chunks.
+    work: list[tuple[bool, str, str, list[str]]] = []
+    total = 0
     for i, part in enumerate(parts):
         if i % 2 == 1 or not part:
-            out.append(part)              # table blocks and empty gaps verbatim
+            work.append((True, part, "", []))
         else:
             lead = part[:len(part) - len(part.lstrip())]
             trail = part[len(part.rstrip()):]
-            out.append(lead + _correct_chunks(part.strip(), generate) + trail)
+            chunks = chunk_markdown(part.strip(), LM_CHUNK_MAX_CHARS)
+            work.append((False, lead, trail, chunks))
+            total += len(chunks)
+    done = 0
+    out: list[str] = []
+    for verbatim, lead, trail, chunks in work:
+        if verbatim:
+            out.append(lead)
+            continue
+        corrected: list[str] = []
+        for chunk in chunks:
+            corrected.append(_correct_one_chunk(chunk, generate))
+            done += 1
+            if progress is not None:
+                progress(done, total)
+        out.append(lead + "\n\n".join(corrected) + trail)
     return "".join(out)
 
 
-def _correct_chunks(text: str, generate: Callable[[str], str]) -> str:
-    """Chunk ``text`` and correct each chunk through ``generate`` (best-effort)."""
-    chunks = chunk_markdown(text, LM_CHUNK_MAX_CHARS)
-    out: list[str] = []
-    for chunk in chunks:
-        prompt = f"{CORRECTION_SYSTEM_PROMPT}\n\n---\n{chunk}"
-        try:
-            result = generate(prompt)
-        except Exception:
-            logger.warning("LM chunk failed — keeping original text",
-                           exc_info=True)
-            result = ""
-        if not result or not result.strip():
-            out.append(chunk)          # empty/failed generation: keep original
-        else:
-            out.append(result.strip())
-    return "\n\n".join(out)
+def _correct_one_chunk(chunk: str, generate: Callable[[str], str]) -> str:
+    """Correct one chunk through ``generate`` (best-effort).
+
+    A raising or empty generation keeps the original chunk — one bad chunk
+    never loses the book.
+    """
+    prompt = f"{CORRECTION_SYSTEM_PROMPT}\n\n---\n{chunk}"
+    try:
+        result = generate(prompt)
+    except Exception:
+        logger.warning("LM chunk failed — keeping original text", exc_info=True)
+        result = ""
+    if not result or not result.strip():
+        return chunk
+    return result.strip()
 
 
 def correct_book(text: str, generate: Callable[[str], str],
-                 vocab: frozenset[str]) -> dict[str, Any]:
+                 vocab: frozenset[str],
+                 progress: Callable[[int, int], None] | None = None) -> dict[str, Any]:
     """Correct one book's text and verify it (the per-book pass).
+
+    ``progress`` (optional, roadmap 59) is forwarded to ``correct_markdown``
+    so the caller can report per-chunk progress through its own seam.
 
     Returns {"corrected", "verified", "reason", "change_ratio",
     "pre_ratio", "post_ratio"} — metrics come from book_quality so the
@@ -304,7 +334,7 @@ def correct_book(text: str, generate: Callable[[str], str],
         v = frozenset()          # no reference vocabulary — the ratio
         # check degrades to undecidable (0.0 vs 0.0, never rejects)
     pre = book_metrics(text, v) if text.strip() else {}
-    corrected = correct_markdown(text, generate) if text.strip() else text
+    corrected = correct_markdown(text, generate, progress) if text.strip() else text
     post = book_metrics(corrected, v) if corrected.strip() else {}
     verified, reason = verify_correction(text, corrected, pre, post)
     return {
@@ -338,7 +368,9 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
     original Markdown and stay flagged for human review. One record per
     book appends to ``<output_dir>/.lm-correction.jsonl`` (the queue's
     sibling convention). Returns a summary dict; never raises into the
-    caller — a per-book failure is a recorded verdict.
+    caller — a per-book failure is a recorded verdict. Per-chunk progress
+    lines (roadmap 59 — chunk n/m, elapsed, rolling rate, ETA) report
+    through the same ``emit`` seam while a book is being corrected.
     """
     from .metadata import is_archaic_era
     from .paths import epub_path_for, md_path_for
@@ -380,6 +412,36 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
 
     v = vocab if vocab is not None else load_vocabulary()
     report_path = Path(output_dir) / ".lm-correction.jsonl"
+
+    # Roadmap 59: progress observability — the production pass runs for days
+    # (~20 MB of flagged Markdown on the 16 GB macmini), so the log must carry
+    # chunk n/m, elapsed time, a rolling rate, and an ETA. Pure observability:
+    # verification, writes, and the summary lines are unchanged.
+    t0 = time.monotonic()
+    total_books = len(records)
+    books_done = 0
+    chunks_done = 0
+
+    def make_progress(stem: str) -> Callable[[int, int], None]:
+        """Per-chunk progress reporter for ``stem`` (roadmap 59).
+
+        Reports chunk n/m of the current book with elapsed time and the
+        rolling chunks/min rate; the pass-level ETA appears once at least one
+        book has finished (no honest rate before that).
+        """
+        def report(done: int, total: int) -> None:
+            nonlocal chunks_done
+            chunks_done += 1
+            elapsed = time.monotonic() - t0
+            rate = chunks_done / elapsed * 60.0 if elapsed > 0 else 0.0
+            eta = ""
+            if books_done > 0:
+                eta = (f", ETA "
+                       f"{elapsed / books_done * (total_books - books_done) / 60:.0f} min")
+            say(f"  [progress] {stem}: chunk {done}/{total} — "
+                f"{elapsed:.0f}s elapsed, {rate:.1f} chunks/min{eta}")
+        return report
+
     for rec in records:
         src = Path(str(rec.get("source")))
         stem = str(rec.get("stem") or src.stem)
@@ -422,7 +484,8 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
                     continue
                 say(f"  [RETRY] {stem} — backup present but correction never applied")
             book_result = correct_book(text, generate,
-                                       v if v is not None else frozenset())
+                                       v if v is not None else frozenset(),
+                                       progress=make_progress(stem))
             result.update({"change_ratio": book_result["change_ratio"],
                            "pre_ratio": book_result["pre_ratio"],
                            "post_ratio": book_result["post_ratio"],
@@ -461,6 +524,11 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
             summary["errors"] += 1
             logger.warning("LM correction failed for %s", stem, exc_info=True)
             _append_result(report_path, result)
+        finally:
+            # Every terminal verdict (corrected / rejected / skipped / error)
+            # counts toward the ETA rate — the pass's own pace, not just the
+            # books that reached the LM (roadmap 59).
+            books_done += 1
     say(f"  Summary: {summary['corrected']} corrected, "
         f"{summary['rejected']} rejected, {summary['skipped_archaic']} archaic, "
         f"{summary['skipped_missing']} missing, "

@@ -12,13 +12,14 @@ No GPU, no real LM — the correction pass injects a ``generate`` callable
   undecidable-ratio pass-through,
 - correct_markdown / correct_book: prompt shape, failed-chunk fallback,
   front matter + HTML table protection (verbatim, layout preserved),
+  progress callback book-level chunk counts (roadmap 59),
   verified and rejected end-to-end outcomes,
 - run_lm_correction: queue consumption + dedupe, archaic-era skip (item 57
   advisory flag), agreement-fail corrected regardless of era, missing-markdown
   skip, already-corrected skip, crash-recovery retry (backup identical to the
   Markdown), original backup + in-place corrected write,
   EPUB rebuild call + failure recording, report JSONL shape, malformed lines,
-  empty queue no-op,
+  empty queue no-op, per-chunk progress lines + ETA gating (roadmap 59),
 - the MLX adapter: availability probe, make_mlx_generate None without the
   backend, cached load + chat-template rendering with a fake mlx_lm.
 """
@@ -256,6 +257,24 @@ def test_correct_markdown_preserves_html_tables():
     assert "outwayof" not in out
 
 
+def test_correct_markdown_progress_reports_book_counts(monkeypatch):
+    """progress(done, total) fires per chunk with book-level counters —
+    front matter and <table> blocks carry no chunks, so the total is the
+    true prose count (roadmap 59)."""
+    monkeypatch.setattr(lm_correction, "LM_CHUNK_MAX_CHARS", 10)
+    fm = "---\ntitle: Book\n---\n"
+    table = "<table><tr><td>x</td></tr></table>"
+    # Three 10-char paragraphs (each its own chunk at cap 10), one between
+    # the front matter and the table, two after it.
+    text = fm + "aaaaaaaaaa\n\n" + table + "\n\nbbbbbbbbbb\n\ncccccccccc"
+    seen: list[tuple[int, int]] = []
+    out = correct_markdown(text, lambda p: p.split("---\n", 1)[1],
+                           progress=lambda d, t: seen.append((d, t)))
+    assert seen == [(1, 3), (2, 3), (3, 3)]
+    assert out.startswith(fm)
+    assert table in out                     # protected regions untouched
+
+
 def test_correct_book_verified_and_rejected():
     """End-to-end: unchanged text verifies; a full rewrite rejects."""
     text = _book_text()
@@ -312,6 +331,36 @@ def test_run_lm_correction_corrects_and_rebuilds(tmp_path):
     rec = json.loads(report)
     assert rec["verdict"] == "corrected"
     assert rec["stem"] == "goodbook"
+
+
+def test_run_lm_correction_emits_progress_lines(tmp_path):
+    """The queue consumer reports per-chunk progress through emit (roadmap 59):
+    chunk n/m per book, and the pass-level ETA appears once a book has
+    finished — the first book's lines carry no ETA (no honest rate yet)."""
+    pdf1, _, src_dir = _setup_book(tmp_path, "bookone", _book_text())
+    pdf2, _, _ = _setup_book(tmp_path, "booktwo", _book_text())
+    out = tmp_path / "out"
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(pdf1), "stem": "bookone",
+                    "reason": "book-quality"}) + "\n"
+        + json.dumps({"source": str(pdf2), "stem": "booktwo",
+                      "reason": "book-quality"}) + "\n",
+        encoding="utf-8")
+    lines: list[str] = []
+    summary = run_lm_correction(
+        out, lambda p: p.split("---\n", 1)[1], source_dir=src_dir,
+        preserve_folders=False, explicit_output=True, strict_epub=True,
+        build_epub=lambda *a: True, vocab=_VOCAB,
+        emit=lambda *a: lines.extend(str(x) for x in a))
+    assert summary["corrected"] == 2
+    progress = [ln for ln in lines if "[progress]" in ln]
+    assert progress                                     # chunk lines emitted
+    assert any("chunk 1/1" in ln for ln in progress)    # book-level counters
+    one = [ln for ln in progress if "bookone" in ln]
+    two = [ln for ln in progress if "booktwo" in ln]
+    assert one and two
+    assert all("ETA" not in ln for ln in one)           # first book: no ETA
+    assert all("ETA" in ln for ln in two)               # ETA once a book is done
 
 
 def test_run_lm_correction_rejected_keeps_original(tmp_path):
