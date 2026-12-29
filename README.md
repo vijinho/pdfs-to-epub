@@ -397,6 +397,7 @@ Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between releases are tracked
 - [docs/refactoring-guide.md](docs/refactoring-guide.md) — a guide/prompt that can be used for refactoring the project.
 - [docs/session-start.md](docs/session-start.md) — briefing a coding agent: prompt template, machine notes, session hygiene.
 - [docs/security.md](docs/security.md) — security rules: trust boundaries, validation, subprocesses, secrets, file-system, deps, logging.
+- [docs/history.md](docs/history.md) — the project's story, told informally: an era-by-era narrative from the first commit to the present.
 - [BUGS.md](BUGS.md) — confirmed defects.
 
 ## Project structure

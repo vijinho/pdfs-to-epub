@@ -22,6 +22,14 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Docs
+- docs/history.md added — an informal narrative history of the project
+  from the first commit to the present: the day-zero sprint (v0.1.0–v1.0.2,
+  all on 2026-12-22), the marker era (v1.x), the v2.0.0 engine switch with
+  the measured ~21.5× then-vs-now figure, the failed backend experiments
+  (easyocr/unlimited_ocr, removed pre-v3.0.0), the fleet era (v3.x), the
+  changelog retrospective, and the present (energy tracking). Written
+  against git history and the recovered pre-release CHANGES.md; README
+  §Guides indexes it.
 - CHANGELOG retrospective (2026-12-29): every release entry cross-checked against
   the tagged commits and corrected/expanded. v1.x and v2.x entries rewritten in
   grouped Added/Changed/Fixed/Docs form, with corrections: the v1.4.0–v1.6.0
