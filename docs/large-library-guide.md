@@ -491,6 +491,23 @@ quality gates, editing, orchestration — stays inside your home.
 - **Check the mount before relaunching** after any power event.
 - **Use SSH aliases, never IPs**, in anything committed (the repo is public).
 - **Verify CI claims.** Exit codes get masked by pipes; capture them honestly.
+- **Machine settings beat CLI defaults.** A flat output layout traced to the
+  production box's own settings file (`preserve_folders: false`), not a code
+  default — read the machine's config before debugging the code.
+- **The change ratio cannot see a tag.** An LM repair pass dropped two
+  `<i>` tags, the YAML front matter, and reflowed an HTML table — invisible
+  to the token change ratio, fatal at EPUB build time. Protect structure
+  deterministically (correct around protected regions, never inside), count
+  tags explicitly, and validate on a real book before trusting the pass.
+- **A silent log is the weakest monitoring surface.** A multi-day batch pass
+  that speaks only at book boundaries is unwatchable; per-unit progress
+  (n/m, elapsed, rate, ETA) is what an overnight watch can read.
+- **Share the GPU, not the memory.** On a 16 GB machine one small correction
+  model coexists with the OCR server; a second copy OOMs. Concurrency
+  budgets are memory budgets.
+- **Validate on a copy.** A long batch pass was calibrated against a copy of
+  the live tree, never the live tree itself — no write contention, and the
+  validation run's verdict is the pre-trust gate.
 
 ---
 
@@ -504,6 +521,11 @@ panicking over symptoms that are normal.
   can run many times slower per page than clean ones. Before intervening,
   check the processes and the progress file (§7); if they are moving, it is
   working, not hung.
+- **Zero EPUBs mid-run, but files keep appearing.** Expected — the run works
+  in two phases: OCR dispatches go first, and the EPUB jobs launch after all
+  OCR dispatches complete (the drain phase); already-Markdown-only books take
+  the inline EPUB-rebuild path when the loop reaches them. Judge by the
+  processes and the progress file, not the EPUB count.
 - **A book shows as failed.** Not fatal: resume skips finished files and
   redoes the failed one on the next run (§9). The worst loss is one in-flight
   book.
@@ -525,6 +547,11 @@ panicking over symptoms that are normal.
   job.
 - **An old or dense book is taking a long time.** Expected — it is the hard
   tail (§8, §12). Budget for the tail, not the mean; do not assume it is hung.
+- **The LM correction pass seems to run forever.** Expected — it repairs
+  flagged books chunk-by-chunk (~36 s/chunk under GPU contention on a 16 GB
+  macmini, measured 2026-12-29; surya.md §7). Its log carries per-chunk
+  progress (chunk n/m, elapsed, rate, ETA); a slow line with a live process
+  is contention, not a hang.
 
 The general rule behind all of these: judge job health by processes, the
 progress file, and disk — not by how a screen looks (§7, §11).

@@ -368,6 +368,15 @@ the surya server keeps serving its explicit `--model`, so the extra cache
 entry is inert for it. With no `mlx-lm` installed the pass warns and skips —
 the queue stays untouched, never a failure.
 
+**Measured pass timing (macmini, 2026-12-29 validation):** a 189 KB book
+(~47 chunks) took ~28 min under GPU contention with the live OCR run —
+~36 s/chunk. The production queue (~13 flagged books, ~20 MB of Markdown ≈
+~5,000 chunks) projects to roughly two days at the same contended pace
+(a 1–3-day band); the live log's per-chunk progress lines (roadmap 59 —
+chunk n/m, elapsed, rolling rate, ETA) are the honest unit before quoting
+an estimate, and contention from a concurrent OCR run is the dominant
+variable.
+
 ---
 
 *Compiled December 2026. Based on Surya OCR 2.5 with vLLM (NVIDIA) and llama.cpp/MLX (Apple Silicon) backends.*   

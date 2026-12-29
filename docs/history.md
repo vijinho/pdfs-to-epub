@@ -345,18 +345,52 @@ nine — and the sanitiser escapes every asterisk, so marker-era `*emphasis*`
 must become `<em>` and `<strong>` before the build, or the author's italics
 ship as literal asterisks. Accuracy applies to the project's own past as well.
 
+The quality chain met the library, and the library failed it — on purpose.
+Within hours of the run's first flags, thirteen books carried word-form
+ratios below the bar. The answer was not to re-OCR them but to send them
+through a small local LM: roadmap 48's post-correction stage — quality-gated,
+fidelity-restoration only (the author's words sacred, never polish),
+self-verified against the existing gates, rejected books left flagged for the
+human. The macmini validation pass earned its keep immediately: the first
+live correction repaired the fused words and spacing correctly — change
+ratio 0.142, word-form ratio up 0.3774 → 0.4031, character error rate against
+hand-read ground truth improved — but the EPUB rebuild failed. The LM had
+dropped the YAML front matter, reflowed a single-line HTML table, and lost
+two italic tags: three regressions invisible to the change ratio. The fix was
+deterministic protection — front matter and table blocks split off before
+chunking, corrected around, reattached byte-identical — plus explicit
+structural verification. Re-validated on the same book: clean rebuild, zero
+errors, every structural count preserved. The project's oldest lesson,
+re-earned at scale: verify against behaviour, not against metrics, and
+calibrate on the hard tail before trusting a proxy.
+
+The night the roadmap emptied. Under a delegated grant — the maintainer
+asleep, full authority — the chain's remaining items landed in one night:
+46, 51, 54, and 57 earlier in the day, then 48 with its crash-recovery and
+structural fixes, then 59 (progress visibility — a silent log is the weakest
+monitoring surface), 60 (chunk-level retry — a transient GPU blip silently
+left chunks uncorrected), 56 (the batched pattern review queue — human
+attention spent on patterns, not instances), 61 (Calibre sync — rebuilt
+EPUBs pushed back into the library), and 62 (the GUI surface). Section B
+stood empty for the first time: every recorded decision implemented, the
+file awaiting its next triage. The run's own operations became documentation
+too — the flat layout traced to the machine's settings file, the drain phase
+explaining the zero-EPUB window, the boundary plan encoding the restart batch
+and the concurrent correction pass as one approved sequence.
+
 And the present: the run is still in flight as this chapter is written — the
 machine grinds, the documentation writes itself, and Chapter 7's snake is
 still eating its own tail, except now the tail is converting books. Along the
 way the project corrected its own map: the docs said Ubuntu, the town was
 CachyOS — Chapter 5's trap, inverted, the map wrong this time — and every
 machine got its column in the fleet install matrix, verified machine by
-machine, drift and all (k12's pandoc predates the lock; the note is pinned
-where it can be seen). The README learned to say thank you: no transactional
-framing, just grace — PayPal, gift vouchers, a spare machine by post. Five
-thousand books is a lot of unpaid overtime, and the project finally
-acknowledged it.
+machine, drift and all (k12's pandoc drift was resolved the same week — the
+lock-pinned static binary in every login shell; the fleet matrix says so).
+The README learned to say thank you: no transactional framing, just grace —
+PayPal, gift vouchers, a spare machine by post. Five thousand books is a lot
+of unpaid overtime, and the project finally acknowledged it.
 
-The suite stands at 767 tests. The quality chain has five gates and one
-pilot. The library has not finished converting. That is the state of the
-union — and, for once, the interesting part is the middle of it.
+The suite stands at 908 tests. The quality chain has five gates, an LM
+repair pass, and the pattern-review queue built from its diff pairs. The
+library has not finished converting. That is the state of the union — and,
+for once, the interesting part is the middle of it.
