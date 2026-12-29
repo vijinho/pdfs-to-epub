@@ -113,3 +113,48 @@ def test_epub33_accessibility_metadata(tmp_path):
                      "schema:accessibilityHazard", "dc:title", "dc:language",
                      "dcterms:modified"):
         assert expected in content, f"missing {expected} in OPF"
+
+
+def test_make_epub_legacy_emphasis_renders(tmp_path):
+    """JHR lesson: real markdown emphasis in calibre/marker-era input
+    renders as <strong>/<em> — the B46 escape no longer destroys it."""
+    import zipfile
+
+    md = tmp_path / "book.md"
+    md.write_text(
+        "---\ntitle: Legacy Test\n---\n\n"
+        "# Chapter 1\n\n"
+        "**FREDERIC J. HASKIN**\n\n"
+        "*Illustrated from photographs taken by*\n\n"
+        "**ERNEST HALLEN**\n"
+    )
+    epub = tmp_path / "book.epub"
+    ok, messages = make_epub(md, epub, use_resource_path=True)
+    assert ok, messages
+    with zipfile.ZipFile(epub) as z:
+        text = "\n".join(z.read(n).decode() for n in z.namelist()
+                         if n.endswith(".xhtml") and "/text/" in n)
+    assert "<strong>FREDERIC J. HASKIN</strong>" in text
+    assert "<em>Illustrated from photographs taken by</em>" in text
+    assert "*Illustrated" not in text  # no literal asterisks left behind
+
+
+def test_make_epub_bold_in_b_stays_literal(tmp_path):
+    """JHR lesson (ch213 guard): `<b>**...**</b>` index entries stay
+    literal — the escape path is unchanged for that shape."""
+    import zipfile
+
+    md = tmp_path / "book.md"
+    md.write_text(
+        "---\ntitle: Index Test\n---\n\n"
+        "# Chapter 1\n\n"
+        "sea <b>**-</b>seal (vb.) <b>***</b>seal (n.)\n"
+    )
+    epub = tmp_path / "book.epub"
+    ok, messages = make_epub(md, epub, use_resource_path=True)
+    assert ok, messages
+    with zipfile.ZipFile(epub) as z:
+        text = "\n".join(z.read(n).decode() for n in z.namelist()
+                         if n.endswith(".xhtml") and "/text/" in n)
+    assert "<b>**-</b>seal" in text    # literal ** inside <b>, as authored
+    assert "<b><strong>" not in text   # not parsed as emphasis

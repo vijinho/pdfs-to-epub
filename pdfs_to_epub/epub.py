@@ -48,6 +48,133 @@ _MATHML_TAGS = frozenset({
 
 _MATHML_NS = 'xmlns="http://www.w3.org/1998/Math/MathML"'
 
+# Legacy markdown emphasis detection (JHR lesson, 2026-12-29). B46 escapes
+# every asterisk/underscore run because surya OCR output carries literal
+# asterisks (stray footnote markers, index `**` inside <b>, `___` fill-ins)
+# and no surya emphasis exists — but calibre- and marker-era markdown
+# carries REAL emphasis (**FREDERIC J. HASKIN**, *Illustrated from
+# photographs taken by*) that escaping destroys: the JHR refresh lost the
+# emphasis its old EPUBs carried, and the 1913 Panama Canal calibre output
+# carries 23 emphasis + 81 bold pairs. Detection: a body holding
+# >= LEGACY_EMPHASIS_MIN_PAIRS balanced `*word ... word*` / `**word ...
+# word**` pairs AND no `<b>**...**</b>` / `<i>**...**</i>` index entries
+# (ch213 guard — literal ** inside b/i must stay literal; a protected pair
+# there parses as <strong> and still crosses) keeps its asterisks/
+# underscores raw, so pandoc's gfm reader parses emphasis natively
+# (CommonMark flanking rules resolve the footnote/emphasis collisions a
+# regex pre-pass mispairs — validated 96/96 on the JHR corpus). Anything
+# else keeps the B46 escape-everything behaviour unchanged.
+LEGACY_EMPHASIS_MIN_PAIRS = 3
+
+# Balanced emphasis pairs: a `*`/`**` run opening on a letter and closing
+# on a letter, single-line, no asterisk inside, not adjacent to another
+# asterisk (so `**word**` never matches the single-asterisk pattern — the
+# lookbehinds keep the two counts disjoint).
+_EMPHASIS_PAIR_RE = re.compile(
+    r"(?<![a-zA-Z*])\*[A-Za-z][^*\n]{2,80}[a-zA-Z]\*(?![a-zA-Z*])")
+_BOLD_PAIR_RE = re.compile(
+    r"(?<![a-zA-Z*])\*\*[A-Za-z][^*\n]{2,80}[a-zA-Z]\*\*(?![a-zA-Z*])")
+# Index `**` inside a <b>/<i> wrapper — the ch213 literal-marker shape that
+# must stay literal; the backreference keeps opener and closer matched.
+_BOLD_IN_B_RE = re.compile(r"<(b|i)>([^<]*)\*\*[^<]*</\1>")
+
+# Bare <br> (no slash): XHTML void elements require the slash (epubcheck
+# RSC-005/016). 973 occurrences corpus-wide in the JHR refresh, mostly
+# inside table cells; pandoc passes raw <br> through unchanged, so
+# normalise before the build. Matches <br>/<br\s*> only — <br/> and
+# <br /> already carry the slash and are left untouched.
+VOID_BR_RE = re.compile(r"<br\s*>", re.IGNORECASE)
+
+
+def _is_legacy_emphasis(body: str) -> bool:
+    """True when the body carries real markdown emphasis worth preserving.
+
+    JHR lesson (2026-12-29): see LEGACY_EMPHASIS_MIN_PAIRS above. The ch213
+    guard wins over the pair count — a single `<b>**...**</b>` index entry
+    keeps the whole file on the B46 escape path (conservative: losing
+    emphasis beats crossing tags).
+    """
+    if _BOLD_IN_B_RE.search(body):
+        return False
+    pairs = (len(_EMPHASIS_PAIR_RE.findall(body))
+             + len(_BOLD_PAIR_RE.findall(body)))
+    return pairs >= LEGACY_EMPHASIS_MIN_PAIRS
+
+
+def _fence_spans(text: str) -> list[tuple[int, int]]:
+    """Character spans of fenced code blocks (``` / ~~~ lines).
+
+    Same fence rule as the per-line balancer in sanitize_markdown; the
+    span covers the opening line through the closing line (inclusive), or
+    runs to end-of-text for an unclosed fence.
+    """
+    spans: list[tuple[int, int]] = []
+    pos = 0
+    in_fence = False
+    fence_start = 0
+    for line in text.split("\n"):
+        s = line.strip()
+        if s.startswith("```") or s.startswith("~~~"):
+            if in_fence:
+                spans.append((fence_start, pos + len(line)))
+                in_fence = False
+            else:
+                fence_start = pos
+                in_fence = True
+        pos += len(line) + 1  # the newline that follows this line
+    if in_fence:
+        spans.append((fence_start, len(text)))
+    return spans
+
+
+def _repair_crossed_inline_tags(text: str) -> str:
+    """Repair crossed/unclosed <em>/<strong>/<b>/<i> tags (JHR fix 6).
+
+    The per-line balancer in sanitize_markdown tolerates a crossing by
+    popping the buried opener, which leaves the inner tag unclosed
+    (`<strong>a<em>b</strong></em>` -> `<strong>a<em>b</strong>`). This
+    whole-text stack walk reorders the closings instead: a closing tag
+    whose opener is buried closes the inner tags first; an orphan closing
+    tag (no matching opener anywhere) is dropped; unclosed openers close
+    in reverse order at the end. Content is never touched. Code fences
+    pass through untouched (their tags are literal content) while the tag
+    stack persists across fence boundaries.
+    """
+    spans = _fence_spans(text)
+
+    def _in_fence(pos: int) -> bool:
+        """True when a character offset falls inside a fenced code block."""
+        return any(a <= pos < b for a, b in spans)
+
+    out: list[str] = []
+    stack: list[str] = []
+    last = 0
+    for m in re.finditer(r"</?(?:em|strong|b|i)>", text):
+        if _in_fence(m.start()):
+            continue  # literal code content — the span keeps it verbatim
+        out.append(text[last:m.start()])
+        last = m.end()
+        tag = m.group(0)
+        if tag[1] == "/":
+            name = tag[2:-1]
+            if stack and stack[-1] == name:
+                stack.pop()
+                out.append(tag)
+            elif name in stack:
+                # buried opener: close the inner tags first, then this one
+                while stack and stack[-1] != name:
+                    out.append(f"</{stack.pop()}>")
+                stack.pop()
+                out.append(tag)
+            # else: orphan closing tag — drop
+        else:
+            stack.append(tag[1:-1])
+            out.append(tag)
+    out.append(text[last:])
+    for name in reversed(stack):
+        out.append(f"</{name}>")
+    return "".join(out)
+
 
 def _math_fix(m: re.Match) -> str:
     """Rewrite an OCR <math> wrapper so the output validates (B46).
@@ -117,6 +244,20 @@ def sanitize_markdown(md_file: Path) -> bool:
         runs escape (words kept); no generator emits markdown emphasis, so
         there is nothing to protect. Front matter is excluded — YAML
         values are taken raw, so escapes would show literally.
+        Gated by legacy-emphasis detection (JHR lesson, 2026-12-29):
+        calibre/marker-era markdown carries REAL emphasis, so a body with
+        >= LEGACY_EMPHASIS_MIN_PAIRS balanced emphasis pairs and no
+        <b|i>**…** index entries (ch213 guard) keeps its asterisks raw —
+        pandoc's gfm reader parses them natively (see _is_legacy_emphasis).
+      - Bare `<br>` normalised to `<br />` (JHR lesson, fix 5): XHTML void
+        elements require the slash (epubcheck RSC-005/016); 973 occurrences
+        corpus-wide in the JHR refresh, mostly table cells. Pandoc passes
+        raw `<br>` through unchanged, so normalise before the build.
+      - Crossed/unclosed `<em>`/`<strong>`/`<b>`/`<i>` repaired by a
+        whole-text stack walk (JHR lesson, fix 6): the per-line balancer
+        leaves a crossing's inner tag unclosed; this reorders the closings,
+        drops orphan closers, closes unclosed openers in reverse order.
+        Content and code fences untouched (_repair_crossed_inline_tags).
       - Raw `<img>` tags (B46): well-formed src-less tags become their alt
         text in italics; tags with a src are kept. Malformed OCR tags
         (garbage attribute names, unbalanced quotes, nested tags) are
@@ -174,8 +315,21 @@ def sanitize_markdown(md_file: Path) -> bool:
     # excluded — YAML values are taken raw, so escapes would show
     # literally. The alt-italic the image transforms below generate lands
     # after this pass, so it survives.
-    body = body.replace("*", "\\*")
-    body = re.sub(r"_{2,}", lambda m: "\\_" * len(m.group(0)), body)
+    # Legacy markdown emphasis detection (JHR lesson, 2026-12-29): the
+    # escapes below are the B46 fix for surya-era literal asterisks, but
+    # calibre/marker-era markdown carries real emphasis that escaping
+    # destroys. A body with >= LEGACY_EMPHASIS_MIN_PAIRS balanced emphasis
+    # pairs and no <b|i>**…** index entries (ch213 guard) keeps its
+    # asterisks/underscores raw — pandoc's gfm reader parses them natively.
+    # See _is_legacy_emphasis.
+    if not _is_legacy_emphasis(body):
+        body = body.replace("*", "\\*")
+        body = re.sub(r"_{2,}", lambda m: "\\_" * len(m.group(0)), body)
+
+    # Bare <br> (no slash) -> <br /> (JHR lesson, fix 5): XHTML void
+    # elements require the slash (epubcheck RSC-005/016); pandoc passes
+    # raw <br> through unchanged. <br/>/<br /> already carry the slash.
+    body = VOID_BR_RE.sub("<br />", body)
     text = fm_text + body
 
     # Images with empty src: pandoc emits src="../" (RSC-007). Keep the alt text.
@@ -266,6 +420,12 @@ def sanitize_markdown(md_file: Path) -> bool:
             line = line + "".join(f"</{t}>" for t in reversed(stack))
         out2.append(line)
     text = "\n".join(out2)
+
+    # Crossed/unclosed <em>/<strong>/<b>/<i> repair (JHR lesson, fix 6):
+    # the per-line pass above leaves a crossing's inner tag unclosed; the
+    # whole-text balancer reorders the closings. Content untouched, code
+    # fences passed through.
+    text = _repair_crossed_inline_tags(text)
 
     # Preserve the trailing newline if the original had one.
     if original.endswith("\n") and not text.endswith("\n"):

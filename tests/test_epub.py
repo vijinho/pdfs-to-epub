@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from pdfs_to_epub.epub import sanitize_markdown
+from pdfs_to_epub.epub import _is_legacy_emphasis, _repair_crossed_inline_tags, sanitize_markdown
 
 
 def test_sanitize_strips_empty_src_image(tmp_path):
@@ -367,3 +367,98 @@ def test_sanitize_balancer_skips_code_fences(tmp_path):
     text = md.read_text()
     assert "<p>unclosed\n```" in text  # no close injected inside the fence
     assert "<p>real</p>" in text
+
+
+def test_sanitize_legacy_emphasis_kept_raw(tmp_path):
+    """JHR lesson: calibre/marker-era markdown emphasis survives — a body
+    with >= LEGACY_EMPHASIS_MIN_PAIRS balanced pairs and no <b>** index
+    entries keeps its asterisks raw so pandoc parses emphasis natively."""
+    md = tmp_path / "a.md"
+    md.write_text(
+        "**FREDERIC J. HASKIN**\n"
+        "*Illustrated from photographs taken by*\n"
+        "**ERNEST HALLEN**\n"
+    )
+    sanitize_markdown(md)
+    text = md.read_text()
+    assert "\\*" not in text  # nothing escaped
+    assert "**FREDERIC J. HASKIN**" in text
+    assert "*Illustrated from photographs taken by*" in text
+
+
+def test_sanitize_emphasis_below_threshold_escaped(tmp_path):
+    """JHR lesson: two balanced pairs are not enough — the B46 escape path
+    stays (stray-asterisk OCR text can pair by accident; three is the bar)."""
+    md = tmp_path / "a.md"
+    md.write_text("**Bold one**\n*Italic one*\n")
+    sanitize_markdown(md)
+    text = md.read_text()
+    assert "\\*\\*Bold one\\*\\*" in text
+    assert "\\*Italic one\\*" in text
+
+
+def test_sanitize_bold_in_b_guard_wins_over_pairs(tmp_path):
+    """JHR lesson (ch213 guard): one `<b>**...**</b>` index entry keeps the
+    whole file on the escape path — losing emphasis beats crossing tags."""
+    md = tmp_path / "a.md"
+    md.write_text(
+        "sea <b>**-</b>seal (vb.)\n"
+        "**Real emphasis**\n"
+        "*Also real*\n"
+        "**And more**\n"
+    )
+    sanitize_markdown(md)
+    text = md.read_text()
+    assert "<b>\\*\\*-</b>seal" in text
+    # The genuine pairs are escaped too — the guard is file-wide, conservative.
+    assert "\\*\\*Real emphasis\\*\\*" in text
+
+
+def test_sanitize_br_normalised(tmp_path):
+    """JHR lesson (fix 5): bare <br> becomes <br /> (XHTML void element,
+    epubcheck RSC-005/016); already-slashed forms are untouched."""
+    md = tmp_path / "a.md"
+    md.write_text("one<br>two<br >three<BR>four<br/>five<br />six\n")
+    sanitize_markdown(md)
+    text = md.read_text()
+    assert "one<br />two" in text
+    assert "two<br />three" in text
+    assert "three<br />four" in text
+    assert "four<br/>five" in text   # already slashed — unchanged
+    assert "five<br />six" in text   # already slashed — unchanged
+
+
+def test_repair_crossed_inline_tags_reorders():
+    """JHR lesson (fix 6): a crossing's closings are reordered — the buried
+    opener's inner tag closes first; content is never touched."""
+    assert (_repair_crossed_inline_tags("<strong>a<em>b</strong></em>")
+            == "<strong>a<em>b</em></strong>")
+    assert (_repair_crossed_inline_tags("<b>a<i>b</b>c</i>")
+            == "<b>a<i>b</i></b>c")
+
+
+def test_repair_crossed_inline_tags_orphan_and_unclosed():
+    """JHR lesson (fix 6): an orphan closer is dropped; unclosed openers
+    close in reverse order at the end."""
+    assert _repair_crossed_inline_tags("a</em>b") == "ab"
+    assert (_repair_crossed_inline_tags("<em><strong>x")
+            == "<em><strong>x</strong></em>")
+
+
+def test_repair_crossed_inline_tags_skips_fences():
+    """JHR lesson (fix 6): fenced code content passes through untouched —
+    its tags are literal content, not markup to repair."""
+    text = "```\n<em>x\n```\n<p>y</em>"
+    out = _repair_crossed_inline_tags(text)
+    assert "<em>x\n```" in out          # fence content verbatim
+    assert "<p>y" in out                # orphan closer outside the fence dropped
+    assert "</em>" not in out.split("```")[-1]
+
+
+def test_is_legacy_emphasis_shapes():
+    """JHR lesson: detection fires only on genuine multi-pair emphasis and
+    is vetoed by the ch213 in-<b> guard."""
+    assert _is_legacy_emphasis("**Alpha**\n*Beta*\n**Gamma**") is True      # 3 pairs
+    assert _is_legacy_emphasis("**Alpha**\n*Beta*") is False                # 2 pairs
+    assert _is_legacy_emphasis("<b>**x**</b> **Alpha** *Beta* **Gamma**") is False  # guard
+    assert _is_legacy_emphasis("asterisk * indicates.\n5 * 7 8 * 9") is False  # strays
