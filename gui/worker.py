@@ -33,13 +33,19 @@ class ConversionWorker(QThread):
     epub_outcome = Signal(str, bool)     # absolute path, success
 
     def __init__(self, pdfs: list[Path], output_dir: Path, settings: dict, parent: QWidget | None = None,
-                 dry_run: bool = False, lm_correct: bool = False) -> None:
+                 dry_run: bool = False, lm_correct: bool = False,
+                 context: dict | None = None) -> None:
         super().__init__(parent)
         self.pdfs = pdfs               # resolved PDF list to process
         self.output_dir = output_dir   # resolved output root for md/epub placement
         self.settings = settings       # snapshot of user settings used for the run
         self.dry_run = dry_run         # item 42: plan-only pass — emit the plan lines, convert nothing
         self.lm_correct = lm_correct   # roadmap 62: run the LM post-correction stage after the EPUB stage
+        # Pre-resolved run context (resolve_context output). The production
+        # path (gui/app.py) passes it so the worker uses the backend/cores the
+        # context already resolved instead of re-deriving them (cohesion pass
+        # step 12 / D5). None for hermetic/test callers — the worker derives.
+        self._context = context
         self._cancel = threading.Event()  # set by cancel(); checked between files and in _wait_for_epub_jobs
         self._pause = threading.Event()   # set by pause(); polled between files (wait 0.1s)
         self._epub_jobs = EpubJobTracker()  # tracks background pandoc subprocesses so they can be waited/killed
@@ -130,12 +136,27 @@ class ConversionWorker(QThread):
         from pdfs_to_epub.ocr import get_backend, resolve_backend_name
         from pdfs_to_epub.pipeline import run_single_pdf
         from pdfs_to_epub.progress import (
+            epub_rebuild_due,
+            fresh_deliverables,
             init_resume,
             set_epub_done,
             set_status,
         )
 
-        backend = get_backend(resolve_backend_name(self.settings))  # OCR engine for this run
+        if self._context is not None:
+            # Production path: gui/app.py resolved the full context via
+            # resolve_context — use it wholesale instead of re-deriving
+            # (cohesion pass step 12 / D5). backend_name normalises a falsy
+            # ocr_backend to "surya" (the owner's rule) instead of passing it
+            # through raw.
+            backend_name = self._context["backend_name"]
+            backend = self._context["backend"]
+            cpu_cores = self._context["cores"]
+        else:
+            # Hermetic/test callers construct without a context — derive as before.
+            backend = get_backend(resolve_backend_name(self.settings))  # OCR engine for this run
+            backend_name = self.settings.get("ocr_backend", "surya")
+            cpu_cores = detect_cpu_cores()  # used for OCR parallelism
 
         pdfs = [p.resolve() for p in self.pdfs]
         # Counters used for the final summary emitted to the UI
@@ -154,7 +175,6 @@ class ConversionWorker(QThread):
             self.finished.emit(0, 0, 0)
             return
 
-        backend_name = self.settings.get("ocr_backend", "surya")
         # Energy sampling (item 43) — wraps the conversion loop like the
         # CLI's --benchmark window; the history row below carries the
         # measurement. Same gate as the row write (benchmark setting on,
@@ -168,8 +188,6 @@ class ConversionWorker(QThread):
         # The surya backend ignores the `lang` setting; warn so the user knows
         if backend_name == "surya" and (self.settings.get("lang", "en") or "en") != "en":
             self.log.emit("WARNING: surya backend ignores the `lang` setting — the EPUB tag reflects it, but OCR runs backend-detected.")
-
-        cpu_cores = detect_cpu_cores()  # used for OCR parallelism
         pending_done: list[tuple[str, Path]] = []  # (key, epub_file) pairs waiting on background EPUB builds
         # Resume support: load prior progress; a corrupt file is treated as empty
         src_dir = self._source_dir()
@@ -217,10 +235,10 @@ class ConversionWorker(QThread):
                     # resume semantics differ subtly from the CLI's (a fully-done
                     # file skips entirely here), so the plan mirrors the GUI's
                     # branches, not the CLI's run_state wording.
-                    if md_exists and epub_ok and epub_done_val is not False:
+                    if fresh_deliverables(md_exists, epub_ok, epub_done_val):
                         skipped += 1
                         self.log.emit(f"  [DRY-RUN] would skip (already done): {pdf.name}")
-                    elif md_exists and (not epub_ok or epub_done_val is False) and status in ("done", None):
+                    elif epub_rebuild_due(md_exists, epub_ok, epub_done_val, status):
                         converted += 1
                         self.log.emit(f"  [DRY-RUN] would rebuild EPUB only: {pdf.name} (OCR skipped — md exists)")
                     else:
@@ -231,13 +249,13 @@ class ConversionWorker(QThread):
                     self.overall_progress.emit(idx, total)
                     continue
 
-                if md_exists and epub_ok and epub_done_val is not False:
+                if fresh_deliverables(md_exists, epub_ok, epub_done_val):
                     # Both deliverables present — skip entirely
                     skipped += 1
                     self.log.emit(f"  [SKIP] {pdf.name} (already done)")
                     self.overall_progress.emit(idx, total)
                     continue
-                if md_exists and (not epub_ok or epub_done_val is False) and status in ("done", None):
+                if epub_rebuild_due(md_exists, epub_ok, epub_done_val, status):
                     # Markdown exists but EPUB is missing/stale — do NOT re-run OCR;
                     # only rebuild the EPUB. status None = untracked but md exists.
                     set_status(self.output_dir, key, "pending")
@@ -350,10 +368,8 @@ class ConversionWorker(QThread):
             if failed_items:
                 def _relaunch(label, md_file, epub_file):
                     """Relaunch a failed EPUB build; None when it already exists."""
-                    epub_file.parent.mkdir(parents=True, exist_ok=True)
-                    proc, status = launch_epub_job(
-                        md_file, epub_file, bool(self.settings.get("strict_epub")),
-                        cover=cover_for(Path(label), md_file.parent))
+                    proc, status = self._launch_epub(
+                        md_file, epub_file, cover_for(Path(label), md_file.parent))
                     if status == "skipped":
                         return None  # already built — treated as a win
                     self.log.emit(f"  Building EPUB (retry): {epub_file.name}")
@@ -482,36 +498,30 @@ class ConversionWorker(QThread):
         """Append one benchmark history row (item 26 — mirrors the CLI's --benchmark).
 
         Best-effort: a benchmark failure never breaks the run (logged as a
-        warning). The history location follows the shared resolve order
-        (repo-root benchmarks/history.jsonl in a checkout, else beside the
-        output folder) — the same file `--bench-report` reads, so GUI runs
-        now appear in trend reports (item 26 motivation).
+        warning). The collection flow is the shared benchlog.record_history_row
+        (cohesion pass step 13); the history location follows the shared
+        resolve order (repo-root benchmarks/history.jsonl in a checkout, else
+        beside the output folder) — the same file `--bench-report` reads, so
+        GUI runs appear in trend reports (item 26 motivation).
 
         power (item 43) is the PowerSampler measurement for the run window,
-        None when unmeasured — passed through to build_row like the CLI.
+        None when unmeasured — passed through to the row like the CLI.
         """
         try:
-            from pdfs_to_epub.benchlog import (
-                append_row,
-                build_row,
-                fingerprint,
-                page_count_for,
-                resolve_history_path,
+            from pdfs_to_epub.benchlog import record_history_row
+            from pdfs_to_epub.version import (
+                version as _version,  # canonical version owner (moved out of cli)
             )
-            from pdfs_to_epub.cli import _version  # canonical version owner
 
-            hist = resolve_history_path(output_dir=self.output_dir)
-            row = build_row(
+            hist = record_history_row(
                 version=_version(), backend=backend_name,
-                source=str(self._source_dir()), output=str(self.output_dir),
+                source=str(self._source_dir()), output_dir=self.output_dir,
                 pages="all",  # the GUI has no page-range flag
-                page_count=page_count_for(pdfs),
-                pdfs=len(pdfs), durations=durations,
+                pdfs=pdfs, durations=durations,
                 wall_seconds=time.time() - t_start,
                 total=total, converted=converted, skipped=skipped, failed=failed,
-                failures=failures, hw=fingerprint(), power=power,
+                failures=failures, power=power,
             )
-            append_row(hist, row)
             self.log.emit(f"  Benchmark: appended history row to {hist}")
         except Exception as e:
             # Never let a benchmark failure break the run's completion.
@@ -550,6 +560,21 @@ class ConversionWorker(QThread):
             set_epub_done(self.output_dir, key, False)
         return epub_result not in ("launched", "skipped")
 
+    def _launch_epub(self, md_file: Path, epub_file: Path,
+                     cover: Path | None) -> tuple:
+        """mkdir + launch via the shared owner (cohesion pass step 14 / D2).
+
+        The worker's single launch adapter: both _make_epub and the retry
+        _relaunch closure need the same mechanics — create the EPUB's parent
+        folder, read the strict-epub setting, and hand off to
+        epub_jobs.launch_epub_job (the one launch owner; the test patchable
+        module attribute). Return shapes, logging, tracking, and error
+        policies stay with the callers — they legitimately differ.
+        """
+        epub_file.parent.mkdir(parents=True, exist_ok=True)
+        return launch_epub_job(md_file, epub_file,
+                               bool(self.settings.get("strict_epub")), cover=cover)
+
     def _make_epub(self, pdf: Path, md_file: Path, epub_file: Path) -> str:
         """Launch the EPUB build as a background subprocess (like the CLI).
 
@@ -557,8 +582,8 @@ class ConversionWorker(QThread):
         """
         self.log.emit(f"  Building EPUB: {epub_file.name}")
         try:
-            epub_file.parent.mkdir(parents=True, exist_ok=True)
-            proc, status = launch_epub_job(md_file, epub_file, bool(self.settings.get("strict_epub")), cover=cover_for(pdf, md_file.parent))
+            proc, status = self._launch_epub(md_file, epub_file,
+                                             cover_for(pdf, md_file.parent))
             if status == "skipped":
                 # Already built — do not relaunch; treat as done, not a failure
                 self.log.emit(f"  [EPUB SKIP] {epub_file.name}")

@@ -7,22 +7,17 @@ extraction logic; this script only formats it as YAML on stdout.
 Author: Vijay Mahrra — https://github.com/vijinho — vijay@yoyo.org
 """
 import sys
-from pathlib import Path
 
 import yaml
 
-from pdfs_to_epub.metadata import front_matter_for
+from pdfs_to_epub.metadata import front_matter_for, parse_pdf_arg
 
 
 def main():
-    """CLI: print the PDF metadata as JSON on stdout."""
-    if len(sys.argv) < 2:
-        print("Usage: extract_pdf_meta.py <pdf>", file=sys.stderr)
-        sys.exit(2)
-    pdf = Path(sys.argv[1]).expanduser()
-    if not pdf.is_file():
-        print(f"Error: {pdf} is not a file", file=sys.stderr)
-        sys.exit(2)
+    """CLI: print the PDF metadata as YAML front matter on stdout."""
+    # Shared argument preamble — metadata.parse_pdf_arg is the one owner
+    # (cohesion pass step 16 / A9); usage text stays this entry point's.
+    pdf = parse_pdf_arg(sys.argv, "Usage: extract_pdf_meta.py <pdf>")
     front = front_matter_for(pdf)
     print("---")
     print(yaml.safe_dump(front, allow_unicode=True).rstrip())

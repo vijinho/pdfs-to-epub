@@ -25,6 +25,9 @@ import sys
 import time
 from pathlib import Path
 
+from .paths import epub_exists_nonempty
+from .subprocess_utils import run_text
+
 
 def _kill_proc(proc: subprocess.Popen | None) -> None:
     """Best-effort kill of a background job (tolerate already-exited processes)."""
@@ -43,7 +46,7 @@ def launch_epub_job(md_file: Path, epub_file: Path, strict_epub: bool = False,
     Returns (Popen, "launched") or (None, "skipped"). Callers that need to
     distinguish "already built" from "spawned" use the status directly.
     """
-    if Path(epub_file).exists() and Path(epub_file).stat().st_size > 0:
+    if epub_exists_nonempty(epub_file):
         return None, "skipped"
     proc = make_epub_job(md_file, epub_file, strict_epub, cover=cover)
     return proc, "launched"
@@ -317,11 +320,9 @@ def run_completion_hook(script, epub_file: Path | None = None,
         if p is not None:
             args.append(str(p))
     try:
-        # B43 hardening: the hook's output can carry book content; replace
-        # invalid bytes instead of raising on the strict decode.
-        proc = subprocess.run(args, timeout=timeout,
-                              capture_output=True, text=True,
-                              encoding="utf-8", errors="replace")
+        # B43 hardening: the hook's output can carry book content; the decode
+        # contract lives in subprocess_utils.run_text (cohesion pass step 7).
+        proc = run_text(args, timeout)
     except FileNotFoundError:
         return f"WARNING: on-complete script not found: {script}"
     except PermissionError:

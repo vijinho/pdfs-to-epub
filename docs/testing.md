@@ -227,7 +227,7 @@ outside `tmp_path`. Fast and unconditional.
 | `test_parse_settings_resolve_context.py` | `parse_settings` + `resolve_context` |
 | `test_pipeline_paths.py` | `md_path_for` / `epub_path_for` path math |
 | `test_platform.py` | `platform.py` dispatch (25 tests, monkeypatched OS calls) |
-| `test_progress.py` | `progress.py` status round-trips + locked atomic writes + `ProgressStore` |
+| `test_progress.py` | `progress.py` status round-trips + locked atomic writes |
 | `test_stage_chain.py` | pipeline stage chain composition + result shapes |
 | `test_verify.py` | `verify.py` snapshot/restore facade (probes monkeypatched) |
 | `test_check_latest_deps.py` | `scripts/check-latest-deps.py` — dependency survey tool (http monkeypatched) |

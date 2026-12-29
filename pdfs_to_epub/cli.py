@@ -47,51 +47,24 @@ from .validation import (
     check_parallel,
     resolve_existing_file,
 )
-from .window_hours import in_window, seconds_until_open, settings_bounds
+from .version import version as _canonical_version
+from .window_hours import WINDOWS, in_window, seconds_until_open, settings_bounds
 
 logger = logging.getLogger(__name__)
 
-# Window name → end hour (exclusive). All windows start at midnight.
-WINDOWS = {
-    "default": 7,    # 00:00–07:00 (exclusive end)
-    "off": 24,       # no pause
-    "none": 24,
-}
-
 
 def _version() -> str:
-    """Return the canonical project version — the one derivation every surface uses.
+    """Canonical project version — cli's entry point for the version string.
 
-    Canonical derivation (roadmap 33): a dev checkout (a `.git` beside the
-    package directory) reports `git describe --tags --always`, because an
-    editable install's dist metadata can be stale (observed: a 3.3.1 dist-info
-    on a v3.5.0+11 checkout) while git describe reflects the true checkout.
-    An installed dist (no checkout — site-packages) reports importlib.metadata.
-    Each branch falls through to the other on failure, then to "unknown".
-    The CLI banner, benchlog rows (cli/bench.py/GUI worker), and the
-    --check/--setup reports all read this one function, so they agree on every
-    machine.
+    Delegates to version.version (the canonical owner, moved to
+    pdfs_to_epub/version.py in the cohesion pass), passing this module's
+    derived repo root and this module's subprocess probe so the version tests'
+    patches of ``cli.__file__`` and ``cli.subprocess`` drive the derivation
+    unchanged. The body lives outside cli so the GUI worker and bench.py can
+    import version.version directly instead of pulling in the whole CLI module.
     """
-    repo_root = Path(__file__).resolve().parent.parent
-    if (repo_root / ".git").exists():
-        # Dev checkout (also covers worktrees — `.git` is a file there).
-        try:
-            out = subprocess.check_output(
-                ["git", "-C", str(repo_root), "describe", "--tags", "--always"],
-                stderr=subprocess.DEVNULL, text=True,
-            ).strip()
-            if out:
-                return out
-        except Exception:
-            # git unavailable in the checkout — fall through to the dist metadata.
-            logger.debug("git describe failed", exc_info=True)
-    try:
-        from importlib.metadata import version
-        return version("pdfs-to-epub")
-    except Exception:
-        # Not installed as a dist either — the fallback string keeps reporting alive.
-        logger.debug("importlib.metadata version failed", exc_info=True)
-    return "unknown"
+    return _canonical_version(Path(__file__).resolve().parent.parent,
+                              check_output=subprocess.check_output)
 
 
 def _activate_conda() -> None:
@@ -1135,18 +1108,18 @@ def main(argv: list[str] | None = None) -> int:
         pdfs, inbox_notes = apply_inbox_policy(pdfs, source)
     # Validate the requested range against each PDF's page count (best-effort:
     # skipped silently when pypdfium2 is unavailable — surya_ocr will reject it).
+    # Per-document probing is the shared pdfinfo.pdf_page_count owner
+    # (cohesion pass step 19 / A11); None (library absent or document
+    # unreadable) ends the check, exactly as the old whole-loop except did.
     if args.pages:
-        try:
-            import pypdfium2 as pdfium
-            for p in pdfs:
-                with pdfium.PdfDocument(str(p)) as doc:
-                    n = len(doc)
-                if max(args.pages) > n:
-                    print(f"Error: --pages {args.pages_raw} exceeds {p.name} ({n} page(s))", file=sys.stderr)
-                    return 2
-        except Exception:
-            # Best-effort check only — an unreadable/missing PDF is surya's problem.
-            pass
+        from .pdfinfo import pdf_page_count
+        for p in pdfs:
+            n = pdf_page_count(p)
+            if n is None:
+                break
+            if max(args.pages) > n:
+                print(f"Error: --pages {args.pages_raw} exceeds {p.name} ({n} page(s))", file=sys.stderr)
+                return 2
     total = len(pdfs)
     # Corrupt progress file → empty map; done-marks whose deliverables are
     # gone are dropped in one pass (shared with the GUI resume path via
@@ -1420,30 +1393,22 @@ def main(argv: list[str] | None = None) -> int:
     # Opportunistic benchmark collection (item 20): append one history row
     # for this run. Skipped for dry-runs (nothing measured) and interrupts
     # (the early return above never reaches here). The chosen location is
-    # logged to stderr so a --json stdout stays clean.
+    # logged to stderr so a --json stdout stays clean. The collection flow
+    # is the shared benchlog.record_history_row (cohesion pass step 13);
+    # the CLI keeps its explicit-path and page-range semantics, and a
+    # failure here propagates as before.
     if args.benchmark is not None and not args.dry_run:
-        from .benchlog import (
-            append_row,
-            build_row,
-            fingerprint,
-            page_count_for,
-            resolve_history_path,
-        )
-
-        hist = resolve_history_path(explicit=args.benchmark or None, output_dir=output)
-        row = build_row(
-            version=_version(), backend=backend_name, source=str(source), output=str(output),
-            pages=args.pages_raw if args.pages else "all",
-            page_count=page_count_for(pdfs, args.pages),
-            pdfs=len(pdfs),
+        from .benchlog import record_history_row
+        hist = record_history_row(
+            version=_version(), backend=backend_name, source=str(source),
+            output_dir=output, pages=args.pages_raw if args.pages else "all",
+            page_range=args.pages, pdfs=pdfs,
             durations={e["pdf"]: e["seconds"] for e in per_pdf if "seconds" in e},
             wall_seconds=time.time() - _run_start,
-            total=total, converted=total_converted, skipped=skipped, failed=len(failures),
-            failures=failures,
-            hw=fingerprint(),
-            power=power_measurements,
+            total=total, converted=total_converted, skipped=skipped,
+            failed=len(failures), failures=failures, power=power_measurements,
+            explicit=args.benchmark or None,
         )
-        append_row(hist, row)
         print(f"Benchmark: appended history row to {hist}", file=sys.stderr)
 
     # Exit 1 when any OCR/EPUB step failed — callers (CI, piped consumers)

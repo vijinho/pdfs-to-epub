@@ -3,8 +3,9 @@
 #
 # You don't need to know how to program to run this. It:
 #   1. Checks whether the required tools are installed (conda, pandoc).
-#   2. Creates the "pdfs-to-epub" conda environment if it is missing.
-#   3. Installs the Python packages needed (OCR, GUI, PDF reading).
+#   2. Creates the "pdfs-to-epub" conda environment if it is missing and
+#      installs the Python packages needed (OCR, GUI, PDF reading).
+#   3. Verifies the installation (and checks GPU acceleration, advisory).
 #
 # Run it once, then launch the GUI with ./launch-gui.sh.
 #
@@ -58,36 +59,24 @@ MSG
     exit 1
 fi
 
-hr "Step 2 — creating the 'pdfs-to-epub' environment (if missing)"
-env_resolve_python
-if [[ -z "$ENV_PY" ]]; then
-    echo "Environment 'pdfs-to-epub' not found — creating it (python 3.12)…"
-    # shellcheck disable=SC1090
-    source "$CONDA_SH"
-    if ! conda create -y -n pdfs-to-epub python=3.12; then
-        echo "ERROR: could not create the conda environment." >&2
-        echo "Try running this command yourself:  conda create -y -n pdfs-to-epub python=3.12" >&2
-        exit 1
-    fi
-    env_resolve_python
+hr "Step 2 — environment and Python packages"
+# The env create + package install live in env.sh (env_setup -> env_auto_fix,
+# cohesion pass step 10): the env name is pinned there ($CONDA_ENV), and the
+# CONDA_PREFIX fallback and error handling come with the shared owner.
+if ! env_setup; then
+    echo "ERROR: could not create the '$CONDA_ENV' environment or install its packages." >&2
+    echo "Setup could not complete — see the messages above." >&2
+    exit 1
 fi
 
-hr "Step 3 — installing Python packages"
-if "$ENV_PY" -c "import yaml, pypdfium2, PySide6" &>/dev/null \
-   && { [[ -x "$(dirname "$ENV_PY")/surya_ocr" ]] || command -v surya_ocr &>/dev/null; }; then
-    echo "All Python packages already installed — nothing to do."
-else
-    "$ENV_PY" -m pip install --quiet PyYAML pypdfium2 PySide6 surya-ocr
-fi
-
-hr "Step 4 — verifying"
+hr "Step 3 — verifying"
 env_resolve_python
 if ! env_missing; then
     echo "Setup could not complete. See the MISSING lines above, or check README.md." >&2
     exit 1
 fi
 
-hr "Step 4b — checking GPU acceleration"
+hr "Step 3b — checking GPU acceleration"
 env_check_gpu || true
 
 hr "All done!"

@@ -42,11 +42,13 @@ import json
 import logging
 import posixpath
 import re
-import shutil
 import subprocess
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
+
+from .constants import EPUBCHECK_TIMEOUT
+from .epub import run_epubcheck
 
 logger = logging.getLogger(__name__)
 
@@ -54,9 +56,6 @@ logger = logging.getLogger(__name__)
 EXIT_CLEAN = 0
 EXIT_FINDINGS = 1
 EXIT_ERROR = 2
-
-#: epubcheck subprocess timeout (matches the build-time validation, epub.py).
-EPUBCHECK_TIMEOUT = 60
 
 #: Full ISO dates (YYYY-MM-DD) — the date-match check compares these only;
 #: year-only mentions are undecidable noise and are ignored.
@@ -226,26 +225,20 @@ def _scan_document(name: str, text: str, zip_names: list[str],
 def _check_epubcheck(epub: Path, findings: list[dict], checks: dict) -> None:
     """epubcheck strict: ERROR/FATAL lines are findings; absent binary skips.
 
-    Mirrors the build-time validation (epub.py): argv-list subprocess,
-    ``errors="replace"`` (B43 — epubcheck output quotes the book's content),
-    explicit timeout. A failing run records "error" and moves on — the other
-    checks still apply.
+    Delegates the run and the ERROR/FATAL classification to epub.run_epubcheck
+    (the shared owner — argv-list subprocess, ``errors="replace"`` B43
+    hardening, explicit timeout), passing this module's ``subprocess.run`` as
+    the seam so this module's reference stays the test-patchable one. A
+    failing run records "error" and moves on — the other checks still apply.
     """
-    if shutil.which("epubcheck") is None:
-        checks["epubcheck"] = "unavailable"
-        return
     try:
-        proc = subprocess.run(
-            ["epubcheck", str(epub)],
-            capture_output=True, text=True,
-            encoding="utf-8", errors="replace",
-            timeout=EPUBCHECK_TIMEOUT,
-        )
+        available, _lines, bad = run_epubcheck(epub, EPUBCHECK_TIMEOUT, run=subprocess.run)
     except Exception as e:
         checks["epubcheck"] = f"error: {e}"
         return
-    bad = [ln.strip() for ln in (proc.stdout + proc.stderr).splitlines()
-           if re.search(r"\b(ERROR|FATAL)\b", ln)]
+    if not available:
+        checks["epubcheck"] = "unavailable"
+        return
     checks["epubcheck"] = "errors" if bad else "ok"
     for ln in bad:
         # Detail is truncated: the JSONL stays triage-sized, not book-sized.

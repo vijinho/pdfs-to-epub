@@ -37,6 +37,7 @@ import re
 from pathlib import Path
 
 from .inbox import content_fingerprint  # shared content identity (item 38)
+from .json_utils import atomic_replace  # shared tmp+rename write mechanics (cohesion pass)
 from .structure import PAGE_NUMBER_RE  # shared page-number rule (item 34)
 
 logger = logging.getLogger(__name__)
@@ -332,19 +333,19 @@ def _load_cache(cache_path: Path, pdf_path: Path) -> dict[int, list[dict]] | Non
 
 
 def _save_cache(cache_path: Path, pdf_path: Path, by_page: dict[int, list[dict]]) -> None:
-    """Write the cache atomically (temp + rename — the quarantine pattern)."""
+    """Write the cache atomically (temp + rename — the quarantine pattern).
+
+    Delegates the tmp+rename mechanics to json_utils.atomic_replace; this site
+    keeps its with_suffix(".tmp") convention and its log-and-cleanup error
+    policy (the helper unlinks the failed tmp before re-raising).
+    """
     payload = {"fingerprint": content_fingerprint(pdf_path),
                "pages": {str(p): items for p, items in sorted(by_page.items())}}
-    tmp = cache_path.with_suffix(".tmp")
     try:
-        tmp.write_text(json.dumps(payload), encoding="utf-8")
-        tmp.replace(cache_path)
+        atomic_replace(cache_path.with_suffix(".tmp"), cache_path, json.dumps(payload),
+                       unlink_tmp_on_error=True)
     except Exception as e:
         logger.debug("Layout cache write failed for %s: %s", pdf_path.name, e)
-        try:
-            tmp.unlink(missing_ok=True)
-        except Exception:
-            pass
 
 
 def refine_roles(page: dict, page_items: list[dict] | None, page_height_pts: float | None,

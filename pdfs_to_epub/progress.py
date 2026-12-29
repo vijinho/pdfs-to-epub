@@ -221,68 +221,6 @@ def set_epub_done(output_dir: Path, key: str, ok: bool) -> None:
         _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
 
 
-class ProgressStore:
-    """One read-modify-write per status flip.
-
-    Holds the in-memory status dict + failures map, persists once on save().
-    Free functions (load_progress/set_status/...) remain as backwards-compatible
-    one-shot wrappers.
-    """
-
-    def __init__(self, output_dir: Path):
-        """Bind a ProgressTracker to an output dir (loads current status + failures)."""
-        self.output_dir = Path(output_dir)
-        self.pdfs = load_progress(self.output_dir)        # in-memory status snapshot
-        self.failures = load_failures(self.output_dir)    # in-memory failure-reason snapshot
-        self._dirty: set[str] = set()  # keys mutated since last save(); only these are persisted
-
-    def status(self, key: str) -> str | None:
-        """Current status of a key, or None when untracked."""
-        return self.pdfs.get(key)
-
-    def set(self, key: str, status: str, reason: str | None = None) -> None:
-        """Set a key's status (and failure reason); persists nothing — call save().
-
-        Invalid statuses are ignored (no silent corruption). A failed status
-        records `reason`; any other status clears any recorded reason.
-        """
-        if status not in VALID_STATUSES:
-            return
-        self.pdfs[key] = status
-        self._dirty.add(key)  # remember for save()
-        if status == "failed" and reason:
-            self.failures[key] = reason
-        else:
-            self.failures.pop(key, None)
-
-    def save(self) -> None:
-        """Flush pending status + failures to disk.
-
-        Merges into the on-disk file (read under lock) so writes made by
-        other writers since this store was initialized are not clobbered.
-        """
-        now = datetime.now(timezone.utc).isoformat()
-        with _locked_progress(self.output_dir):
-            data = _read_all(self.output_dir)  # re-read under lock: pick up concurrent changes
-            for key in self._dirty:
-                # Only keys this store actually mutated are overwritten; other
-                # writers' flips since init survive.
-                data["pdfs"][key] = self.pdfs[key]
-                if self.failures.get(key):
-                    data["failures"][key] = self.failures[key]
-                else:
-                    data["failures"].pop(key, None)  # clear stale reason for non-failed status
-                # Mirror set_status timestamp semantics on the store path.
-                ts = data.setdefault("timestamps", {}).setdefault(key, {})
-                _apply_timestamps(ts, self.pdfs[key], now)
-            _atomic_save(self.output_dir / PROGRESS_FILE, data)
-            self._dirty.clear()  # everything persisted — future saves are no-ops
-
-    def __len__(self) -> int:
-        """Number of tracked PDFs."""
-        return len(self.pdfs)
-
-
 def load_resume_progress(output_dir: Path) -> tuple[dict, list[str]]:
     """Load the resume map: done/pending/failed + drop stale done-keys.
 
@@ -300,6 +238,30 @@ def load_resume_progress(output_dir: Path) -> tuple[dict, list[str]]:
     for k in stale:
         progress.pop(k, None)
     return progress, sorted(stale)
+
+
+def fresh_deliverables(md_exists: bool, epub_ok: bool, epub_done: bool | None) -> bool:
+    """True when both deliverables are present and the recorded EPUB outcome is not a failure.
+
+    epub_done=False means the last EPUB build failed — the pair is not fresh
+    even when both files exist. epub_done=None (missing marker, e.g. from a
+    pre-v3 writer) falls back to the existence check only. Shared by
+    resolve_resume (which composes it with the done-status gate) and the GUI
+    worker's resume branches — the condition used to be inlined at every site
+    (cohesion pass step 2).
+    """
+    return md_exists and epub_ok and epub_done is not False
+
+
+def epub_rebuild_due(md_exists: bool, epub_ok: bool,
+                     epub_done: bool | None, status: str | None) -> bool:
+    """True when Markdown exists but the EPUB is missing/stale and the file is done/untracked.
+
+    status None = untracked but md exists. Shared by resolve_resume and the
+    GUI worker's resume branches — the condition used to be inlined at every
+    site (cohesion pass step 2).
+    """
+    return md_exists and (not epub_ok or epub_done is False) and status in ("done", None)
 
 
 def resolve_resume(output_dir: Path, source_dir: Path, pdf: Path,
@@ -321,11 +283,11 @@ def resolve_resume(output_dir: Path, source_dir: Path, pdf: Path,
     epub_file = epub_path_for(pdf, source_dir, output_dir, explicit_output, preserve_folders)
     md_exists = md_exists_nonempty(md_file)
     epub_ok = epub_exists_nonempty(epub_file)
-    # epub_done=False: the recorded EPUB outcome was a failure — do not skip.
-    # epub_done=None (missing marker, e.g. from a pre-v3 writer): fall back to
-    # the md+epub existence check only.
-    done_skip = status == "done" and md_exists and epub_ok and epub_done is not False
-    rebuild = md_exists and (not epub_ok or epub_done is False) and status in ("done", None)
+    # The epub_done semantics live in the predicates: False = the recorded EPUB
+    # outcome was a failure (do not skip); None (missing marker, e.g. from a
+    # pre-v3 writer) falls back to the md+epub existence check only.
+    done_skip = status == "done" and fresh_deliverables(md_exists, epub_ok, epub_done)
+    rebuild = epub_rebuild_due(md_exists, epub_ok, epub_done, status)
     return {
         "md_file": md_file,
         "epub_file": epub_file,

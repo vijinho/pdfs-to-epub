@@ -23,6 +23,7 @@ source of truth for:
 
 import logging
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -30,6 +31,7 @@ from .hardware import (
     default_dpi,
     parallel_default,
 )
+from .json_utils import atomic_replace
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +137,10 @@ def _parse_backend(v, default: str):
     return default
 
 
-DEFAULTS = {
+# Heterogeneous schema: values are bool/int/str/None per key — Any keeps the
+# dict honest for mypy (cohesion pass step 11); consumers coerce at the point
+# of use (settings_bounds does so for the running-hours defaults).
+DEFAULTS: dict[str, Any] = {
     "running_hours_enabled": False,
     "start_hour": 0,
     "stop_hour": 8,
@@ -428,13 +433,16 @@ def _read_raw(path: Path) -> dict:
 
 
 def _write_raw(path: Path, raw: dict) -> None:
-    """Atomically write raw YAML (tmp + rename); never raises."""
+    """Atomically write raw YAML (tmp + rename); never raises.
+
+    Delegates the tmp+rename mechanics to json_utils.atomic_replace; this site
+    keeps its with_suffix(suffix+".tmp") convention, its default_flow_style
+    payload, and its swallow policy.
+    """
     import yaml
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(yaml.safe_dump(raw, default_flow_style=False), encoding="utf-8")
-        tmp.replace(path)
+        atomic_replace(path.with_suffix(path.suffix + ".tmp"), path,
+                       yaml.safe_dump(raw, default_flow_style=False), mkdir=True)
     except Exception:
         logger.debug("settings write failed", exc_info=True)
 

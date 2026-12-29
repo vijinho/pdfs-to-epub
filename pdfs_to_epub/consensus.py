@@ -51,6 +51,7 @@ from .ocr_preprocess import (  # roadmap 53 OCR-path preprocessing
     sauvola_binarize,
     tsv_mean_confidence,
 )
+from .subprocess_utils import run_text
 
 logger = logging.getLogger(__name__)
 
@@ -215,9 +216,7 @@ def _transcribe_variant(exe: str, bmp: Any, gray: bytes, wd: Path, pno: int,
     if deskew:
         cmd.append("--deskew")
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace",
-                              timeout=_CONSENSUS_TIMEOUT)
+        proc = run_text(cmd, _CONSENSUS_TIMEOUT)
     except subprocess.TimeoutExpired:
         logger.warning("tesseract timed out on page %d of %s", pno, pdf_name)
         return None

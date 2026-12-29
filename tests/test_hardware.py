@@ -57,6 +57,23 @@ def test_auto_parallel_no_gpu_uses_min_cores_four(monkeypatch):
     assert auto_parallel(0, 1) == 1
 
 
+def test_probe_strips_stdout_and_degrades_to_none(monkeypatch):
+    """_probe (shared hardware-probe primitive): stripped stdout on success,
+    empty success stays "", any failure returns None."""
+    import pdfs_to_epub.hardware as hw
+    monkeypatch.setattr("pdfs_to_epub.hardware.subprocess.check_output",
+                        lambda argv, **k: "  value \n")
+    assert hw._probe(["tool"]) == "value"
+    monkeypatch.setattr("pdfs_to_epub.hardware.subprocess.check_output",
+                        lambda argv, **k: "")
+    assert hw._probe(["tool"]) == ""  # empty success stays "" — callers decide
+    def _boom(*a, **k):
+        """Test helper: _boom."""
+        raise OSError("no tool")
+    monkeypatch.setattr("pdfs_to_epub.hardware.subprocess.check_output", _boom)
+    assert hw._probe(["tool"]) is None
+
+
 @pytest.fixture
 def cgroup_env(tmp_path, monkeypatch):
     """Test helper: cgroup_env."""

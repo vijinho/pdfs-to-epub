@@ -18,6 +18,8 @@ Outputs:
     front_matter_for -> dict ready for yaml.safe_dump.
     inject_metadata -> writes front matter + sidecar meta.json next to the
                        Markdown file.
+    parse_pdf_arg -> expanded path of the single CLI PDF argument (exits 2
+                     on missing argument or non-file path).
 
 Pipeline position:
     Stage 2 of pipeline.py ("Metadata injection"), between OCR and EPUB
@@ -27,6 +29,7 @@ Pipeline position:
 import json
 import logging
 import re
+import sys
 import xml.etree.ElementTree as ET
 from datetime import date
 from pathlib import Path
@@ -35,9 +38,32 @@ import yaml
 
 from .text_utils import HEADING_RE as _HEADING_RE_SHARED
 from .text_utils import clean_text as _clean_text
+from .text_utils import has_front_matter
 from .validation import clean_lang as _clean_lang
 
 logger = logging.getLogger(__name__)
+
+
+def parse_pdf_arg(argv: list[str], usage: str) -> Path:
+    """Parse the single-PDF-path argument shared by both metadata CLIs.
+
+    ``python -m pdfs_to_epub.metadata`` and ``extract_pdf_meta.py`` take
+    exactly one PDF path with identical error behaviour: a missing argument
+    prints *usage* and exits 2, a path that is not a regular file prints an
+    error and exits 2. Returns the expanded path on success (cohesion pass
+    step 16 / A9 — one owner for the duplicated preamble).
+
+    Example:
+        >>> pdf = parse_pdf_arg(["prog", "~/book.pdf"], "Usage: prog <pdf>")  # doctest: +SKIP
+    """
+    if len(argv) < 2:
+        print(usage, file=sys.stderr)
+        sys.exit(2)
+    pdf = Path(argv[1]).expanduser()
+    if not pdf.is_file():
+        print(f"Error: {pdf} is not a file", file=sys.stderr)
+        sys.exit(2)
+    return pdf
 
 
 def extract_pdf_meta(pdf_path: Path) -> dict:
@@ -261,7 +287,7 @@ def inject_metadata(md_file: Path, metadata: dict, lang: str = "en") -> None:
     header = "---\n" + yaml.safe_dump(front_matter, allow_unicode=True) + "---\n\n"
 
     existing = md_file.read_text(encoding="utf-8", errors="replace") if md_file.exists() else ""
-    if existing.lstrip().startswith("---"):
+    if has_front_matter(existing):
         # Front matter already present — leave content untouched; do not
         # refresh the sidecar either (it may belong to a hand-edited file).
         return
@@ -281,16 +307,9 @@ def inject_metadata(md_file: Path, metadata: dict, lang: str = "en") -> None:
 
 
 if __name__ == "__main__":
-    import sys
-
-    # CLI entry point: print the extracted metadata as JSON
-    if len(sys.argv) < 2:
-        print("Usage: python -m pdfs_to_epub.metadata <pdf>", file=sys.stderr)
-        sys.exit(2)
-    pdf = Path(sys.argv[1]).expanduser()
-    if not pdf.is_file():
-        print(f"Error: {pdf} is not a file", file=sys.stderr)
-        sys.exit(2)
+    # CLI entry point: print the extracted metadata as JSON. The argument
+    # preamble is the shared parse_pdf_arg owner (cohesion pass step 16).
+    pdf = parse_pdf_arg(sys.argv, "Usage: python -m pdfs_to_epub.metadata <pdf>")
     result = extract_pdf_meta(pdf)
     print(json.dumps(result))
 

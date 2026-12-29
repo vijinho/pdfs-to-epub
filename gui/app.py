@@ -38,7 +38,7 @@ from pdfs_to_epub.eta import (
     tier_seconds_per_file,
 )
 from pdfs_to_epub.settings import SETTINGS_FILE, load_settings, save_settings
-from pdfs_to_epub.window_hours import in_window
+from pdfs_to_epub.window_hours import in_window, settings_bounds
 
 from .fonts import default_mono, default_sans, resolve_font
 from .settings_panel import SettingsDialog
@@ -807,11 +807,12 @@ class MainWindow(QMainWindow):
             # A conversion is already in flight (should be handled by the toggle, but guard anyway)
             return
 
-        # Enforce running-hours window
-        if self.settings.get("running_hours_enabled"):
-            # Wrap-midnight windows (e.g. 22–6) are handled by the shared predicate
-            start = self.settings.get("start_hour", 0)
-            stop = self.settings.get("stop_hour", 8)
+        # Enforce running-hours window — the bounds come from the shared
+        # owner (window_hours.settings_bounds, cohesion pass step 11) and
+        # the wrap-midnight check from in_window.
+        bounds = settings_bounds(self.settings)
+        if bounds is not None:
+            start, stop = bounds
             now = datetime.now().hour
             if not in_window(start, stop, datetime.now()):
                 # Outside the allowed window — warn and abort before any work starts
@@ -880,9 +881,12 @@ class MainWindow(QMainWindow):
         # Create the worker and wire up its signals before start()
         self._generated_markdowns: list[Path] = []
         self._log_file_path = self._compute_log_file_path()
+        # context=ctx hands the worker the resolve_context output wholesale —
+        # backend/cores come from the context, not a re-derivation (D5, step 12).
         self.worker = ConversionWorker(self.pdfs, out, self.settings, self,
                                        dry_run=self.chk_dry_run.isChecked(),
-                                       lm_correct=self.chk_lm_correct.isChecked())
+                                       lm_correct=self.chk_lm_correct.isChecked(),
+                                       context=ctx)
         self.worker.log.connect(self._log)
         self.worker.file_started.connect(self._on_file_started)
         self.worker.file_done.connect(self._on_file_done)

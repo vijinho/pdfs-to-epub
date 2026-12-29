@@ -42,6 +42,9 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
+from .json_utils import append_jsonl, load_jsonl
+from .paths import flat_md_path
+
 logger = logging.getLogger(__name__)
 
 #: Review batch size — editor.md: ~10-15 pattern decisions per prompt.
@@ -177,12 +180,13 @@ def make_batches(patterns: list[dict[str, Any]],
 def find_markdown(output_dir: Path, stem: str) -> Path | None:
     """Locate a book's Markdown under ``output_dir`` by stem (best-effort).
 
-    Flat layout first (``<output>/<stem>/<stem>.md`` — the production setting),
-    then any nested ``<...>/<stem>/<stem>.md``. The stem is compared as a
-    literal (book titles carry glob-hostile characters), so no escaping is
-    needed. Returns None when the Markdown is absent.
+    Flat layout first (``<output>/<stem>/<stem>.md`` — the production setting,
+    via the shared paths.flat_md_path owner), then any nested
+    ``<...>/<stem>/<stem>.md``. The stem is compared as a literal (book titles
+    carry glob-hostile characters), so no escaping is needed. Returns None
+    when the Markdown is absent.
     """
-    flat = Path(output_dir) / stem / f"{stem}.md"
+    flat = flat_md_path(output_dir, stem)
     if flat.exists():
         return flat
     target = f"{stem}.md"
@@ -196,14 +200,11 @@ def record_decision(decisions_path: Path, decision: dict[str, Any]) -> None:
     """Append one human pattern decision to the review queue's sibling report.
 
     Best-effort — an unwritable report is logged, never raised (the JSONL
-    convention shared with the correction report).
+    convention shared with the correction report). Delegates to _append_line,
+    the module's single append shell, with the decision-specific message.
     """
-    try:
-        with open(decisions_path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(decision) + "\n")
-    except OSError:
-        logger.warning("Pattern decision append failed for %s",
-                       decisions_path, exc_info=True)
+    _append_line(decisions_path, decision,
+                 message="Pattern decision append failed for %s")
 
 
 def run_pattern_review(output_dir: Path, *,
@@ -285,14 +286,18 @@ def run_pattern_review(output_dir: Path, *,
     return summary
 
 
-def _append_line(path: Path, record: dict[str, Any]) -> None:
-    """Append one JSON record to a JSONL report (best-effort)."""
+def _append_line(path: Path, record: dict[str, Any], *,
+                 message: str = "Pattern review report append failed for %s") -> None:
+    """Append one JSON record to a JSONL report (best-effort).
+
+    The module's single append shell (record_decision delegates here with its
+    own message — cohesion pass step 6): the append mechanics live in
+    json_utils.append_jsonl; this shell keeps the log-and-continue policy.
+    """
     try:
-        with open(path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record) + "\n")
+        append_jsonl(path, record)
     except OSError:
-        logger.warning("Pattern review report append failed for %s", path,
-                       exc_info=True)
+        logger.warning(message, path, exc_info=True)
 
 
 def apply_accepted(output_dir: Path, *,
@@ -315,32 +320,24 @@ def apply_accepted(output_dir: Path, *,
     decisions_path = root / ".pattern-decisions.jsonl"
     pairs: list[tuple[str, str]] = []
     try:
-        for line in decisions_path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if str(rec.get("verdict")) != "accepted":
-                continue
-            before, after = rec.get("before"), rec.get("after")
-            if isinstance(before, str) and isinstance(after, str) and before:
-                pairs.append((before, after))
+        decision_records = load_jsonl(decisions_path)
     except OSError:
         say("  [pattern-apply] no decision report — nothing to apply")
         return summary
+    for rec in decision_records:
+        if str(rec.get("verdict")) != "accepted":
+            continue
+        before, after = rec.get("before"), rec.get("after")
+        if isinstance(before, str) and isinstance(after, str) and before:
+            pairs.append((before, after))
     summary["accepted_patterns"] = len(pairs)
     if not pairs:
         return summary
 
     report_path = root / ".lm-correction.jsonl"
     try:
-        records = [json.loads(ln) for ln in
-                   report_path.read_text(encoding="utf-8").splitlines()
-                   if ln.strip()]
-    except (OSError, json.JSONDecodeError):
+        records = load_jsonl(report_path)
+    except OSError:
         records = []
 
     spot_checked = False

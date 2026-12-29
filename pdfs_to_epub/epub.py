@@ -24,11 +24,15 @@ import re  # regex-based markdown/YAML front-matter cleaning
 import shutil  # used to check whether epubcheck is on PATH
 import subprocess  # run pandoc / epubcheck
 import time  # backoff sleep between pandoc retries
+from collections.abc import Callable  # injectable subprocess seam (run_epubcheck)
 from pathlib import Path  # path types for inputs/outputs
+from typing import Any  # untyped result type for the injectable seam
 
-from .constants import PANDOC_TIMEOUT_S
+from .constants import EPUBCHECK_TIMEOUT, PANDOC_TIMEOUT_S
 from .epub_text import paragraphize  # line-structured md -> paragraph form (roadmap 52)
-from .text_utils import clean_text  # strips OCR markup from metadata values
+from .paths import sibling_epub  # shared "EPUB beside the source" rule (cohesion pass step 18)
+from .subprocess_utils import run_text  # B43 decode contract (cohesion pass step 7)
+from .text_utils import FRONT_MATTER_RE, clean_text  # front-matter owner + OCR markup strip
 from .toc import chapterize  # demotes non-chapter headings so --split-level works
 
 logger = logging.getLogger(__name__)
@@ -284,7 +288,9 @@ def sanitize_markdown(md_file: Path) -> bool:
     # Drop empty scalar keys and strip OCR markup from the title — a raw
     # HTML span or markdown link inside the title is rendered by pandoc as
     # an empty span in nav.xhtml and as a duplicate page-anchor id (RSC-005).
-    text = re.sub(r'\A(---\n)(.*?)(---\n)', _clean_fm, text, flags=re.DOTALL)
+    # The block shape is the shared FRONT_MATTER_RE (text_utils, cohesion
+    # pass step 9); _clean_fm keeps its header/body/footer group indices.
+    text = FRONT_MATTER_RE.sub(_clean_fm, text)
 
     # Raw <math> tags (OCR output wraps LaTeX in them): pandoc passes them
     # through unnamed and epubcheck rejects the element (RSC-005 + OPF-015).
@@ -298,7 +304,7 @@ def sanitize_markdown(md_file: Path) -> bool:
 
     # Front matter is YAML — pandoc takes metadata values raw, so the
     # backslash escapes below would show literally in the title. Exclude it.
-    fm = re.match(r"\A---\n.*?\n---\n", text, flags=re.DOTALL)
+    fm = FRONT_MATTER_RE.match(text)
     fm_text = fm.group(0) if fm else ""
     body = text[fm.end():] if fm else text
 
@@ -608,6 +614,32 @@ def _sanitize_and_chapterize(build_file: Path) -> Path:
     return build_file
 
 
+def run_epubcheck(epub_file: Path, timeout: int = EPUBCHECK_TIMEOUT,
+                  run: Callable[..., Any] | None = None) -> tuple[bool, list[str], list[str]]:
+    """Run epubcheck against one EPUB — the shared build-time and audit-time owner.
+
+    Returns ``(available, lines, bad)``: epubcheck absent from PATH yields
+    ``(False, [], [])``; ``lines`` are the non-empty stdout+stderr lines in
+    order; ``bad`` are the stripped ERROR/FATAL lines. Raises on a failed run —
+    each caller keeps its own policy: the build warns and continues unless
+    strict_epub, the corpus audit records "error" and moves on.
+
+    B43 hardening lives here: epubcheck output quotes the book's content, so
+    the run replaces invalid bytes instead of raising on the strict decode.
+    ``run`` injects the subprocess entry point so the calling module's own
+    ``subprocess`` reference stays the test-patchable seam; it defaults to
+    this module's (resolved at call time, so module-attribute patches apply).
+    """
+    if shutil.which("epubcheck") is None:
+        return False, [], []
+    runner: Callable[..., Any] = run if run is not None else subprocess.run
+    proc = runner(["epubcheck", str(epub_file)], capture_output=True, text=True,
+                  encoding="utf-8", errors="replace", timeout=timeout)
+    lines = [ln for ln in (proc.stdout + proc.stderr).splitlines() if ln.strip()]
+    bad = [ln.strip() for ln in lines if re.search(r"\b(ERROR|FATAL)\b", ln)]
+    return True, lines, bad
+
+
 def _pandoc_build(md_file: Path, epub_file: Path, use_resource_path: bool, toc_depth: int, split_level: int, strict_epub: bool, cover: Path | None, messages: list):
     """Run pandoc on the scratch markdown file.
 
@@ -645,16 +677,9 @@ def _pandoc_build(md_file: Path, epub_file: Path, use_resource_path: bool, toc_d
 
     for attempt in range(1, max_attempts + 1):
         try:
-            # B43 hardening: pandoc output can quote book content; replace
-            # invalid bytes instead of raising on the strict decode.
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=PANDOC_TIMEOUT_S,  # 30 min timeout per EPUB
-            )
+            # B43 hardening: pandoc output can quote book content; the decode
+            # contract lives in subprocess_utils.run_text (cohesion pass step 7).
+            result = run_text(cmd, PANDOC_TIMEOUT_S)  # 30 min timeout per EPUB
             _append_output(messages, seen, result.stdout + result.stderr)
 
             if result.returncode == 0:
@@ -691,25 +716,18 @@ def _pandoc_build(md_file: Path, epub_file: Path, use_resource_path: bool, toc_d
 
     # Optionally validate with epubcheck. Epubcheck complaints are non-fatal
     # by default — surface them as warnings and ignore the outcome. With
-    # strict_epub, ERROR/FATAL lines make the build fail loudly.
+    # strict_epub, ERROR/FATAL lines make the build fail loudly. The run and
+    # the ERROR/FATAL classification live in run_epubcheck (shared owner with
+    # the corpus audit — cohesion pass step 3).
     epubcheck_errors: list[str] = []
-    if result.returncode == 0 and shutil.which("epubcheck"):
+    if result.returncode == 0:
         try:
-            # B43 hardening: epubcheck output quotes the book's content;
-            # replace invalid bytes instead of raising on the strict decode.
-            ec = subprocess.run(
-                ["epubcheck", str(epub_file)],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=60,
-            )
-            for line in (ec.stdout + ec.stderr).splitlines():
-                if line.strip():
+            available, lines, bad = run_epubcheck(epub_file, EPUBCHECK_TIMEOUT)
+            if available:
+                for line in lines:
                     logger.warning(f"epubcheck: {line}")
-                    if strict_epub and re.search(r"\b(ERROR|FATAL)\b", line):
-                        epubcheck_errors.append(line.strip())
+                if strict_epub:
+                    epubcheck_errors = bad
         except Exception as e:
             logger.warning(f"epubcheck failed: {e}")  # validation is best-effort
 
@@ -752,11 +770,12 @@ if __name__ == "__main__":
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(2)  # CLI usage error exit code
 
-    # Default output: same folder as the input, .epub extension
+    # Default output: same folder as the input, .epub extension — the shared
+    # paths.sibling_epub owner (cohesion pass step 18 / A12).
     epub_file = (
         args.output.resolve()
         if args.output
-        else (md_file.parent / f"{md_file.stem}.epub")
+        else sibling_epub(md_file)
     )
 
     success, messages = make_epub(md_file, epub_file, use_resource_path=True, strict_epub=args.strict_epub, cover=args.cover)

@@ -25,12 +25,13 @@ Usage:
     1
 """
 
-import json
 import logging
 import os
 import socket
 from datetime import datetime, timezone
 from pathlib import Path
+
+from .json_utils import append_jsonl, load_jsonl
 
 logger = logging.getLogger(__name__)
 
@@ -195,64 +196,76 @@ def resolve_history_path(explicit: str | Path | None = None, output_dir: Path | 
 
 def append_row(path: Path, row: dict) -> None:
     """Append one row as a JSON line, creating parent folders as needed."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(row) + "\n")
+    append_jsonl(path, row, mkdir=True)
+
+
+def record_history_row(*, version: str, backend: str, source: str,
+                       output_dir: Path, pdfs: list[Path], pages: str,
+                       page_range: list[int] | None = None,
+                       durations: dict[str, float], wall_seconds: float,
+                       total: int, converted: int, skipped: int, failed: int,
+                       failures: list[dict], power: dict | None = None,
+                       explicit: str | Path | None = None) -> Path:
+    """Resolve the history path, build one row, append it; return the path.
+
+    The shared collection flow (cohesion pass step 13): the CLI's
+    --benchmark tail and the GUI worker's row write differ only in the
+    explicit-path and page-range arguments and in their error policies —
+    the path resolution, row build, and append are identical. Callers keep
+    their own gate, their page-range semantics, and whether a failure
+    propagates or is logged. Raises whatever the underlying calls raise.
+    """
+    hist = resolve_history_path(explicit=explicit, output_dir=output_dir)
+    row = build_row(
+        version=version, backend=backend, source=source, output=str(output_dir),
+        pages=pages, page_count=page_count_for(pdfs, page_range),
+        pdfs=len(pdfs), durations=durations, wall_seconds=wall_seconds,
+        total=total, converted=converted, skipped=skipped, failed=failed,
+        failures=failures, hw=fingerprint(), power=power,
+    )
+    append_row(hist, row)
+    return hist
 
 
 def load_rows(path: Path) -> list[dict]:
     """Load JSONL rows best-effort: blank and malformed lines are skipped."""
-    rows: list[dict] = []
     try:
-        text = Path(path).read_text(encoding="utf-8")
+        return load_jsonl(path)
     except OSError:
         # Unreadable/missing history — report empty, never raise.
         logger.debug("history unreadable: %s", path, exc_info=True)
-        return rows
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            # A torn/corrupt line must not break the report — skip it.
-            logger.debug("skipping malformed history line: %.80s", line)
-            continue
-        if isinstance(row, dict):
-            rows.append(row)
-    return rows
+        return []
 
 
 def page_count_for(pdfs: list[Path], page_range: list[int] | None = None) -> int | None:
-    """Best-effort total page count across PDFs (pypdfium2 metadata reads).
+    """Best-effort total page count across PDFs (shared pdfinfo probe).
 
     With a page_range, counts the requested pages (the CLI validates the
     range against each document length before conversion); without one,
     counts every page. Returns None when pypdfium2 is unavailable or any
     document fails to open — partial sums would misrepresent the workload.
+    Per-document probing is the shared pdfinfo.pdf_page_count owner
+    (cohesion pass step 19 / A11); the availability gate below is kept so
+    an empty list with no library still reports None exactly as before.
     """
     try:
-        import pypdfium2 as pdfium
+        import pypdfium2  # noqa: F401 — availability gate: absent lib -> None
     except ImportError:
         # Optional rasterizer metadata lib — the row simply omits page_count.
         return None
+    from .pdfinfo import pdf_page_count
     total = 0
     for p in pdfs:
-        try:
-            with pdfium.PdfDocument(str(p)) as doc:
-                n = len(doc)
-            if page_range:
-                # Count the requested pages that exist in this document (the
-                # CLI validates ranges before conversion; clamp defensively).
-                total += len({p for p in page_range if 1 <= p <= n})
-            else:
-                total += n
-        except Exception:
+        n = pdf_page_count(p)
+        if n is None:
             # Any unreadable document invalidates the whole count — report None.
-            logger.debug("page-count probe failed for %s", p, exc_info=True)
             return None
+        if page_range:
+            # Count the requested pages that exist in this document (the
+            # CLI validates ranges before conversion; clamp defensively).
+            total += len({q for q in page_range if 1 <= q <= n})
+        else:
+            total += n
     return total
 
 

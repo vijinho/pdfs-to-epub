@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 # ── check_bool ────────────────────────────────────────────────────────────────
 
 def test_check_bool_passthrough_and_tokens():
@@ -250,11 +252,64 @@ def test_append_output_dedups_and_skips_blanks():
     assert msgs == ["line one", "line two"]
 
 
+# ── parse_pdf_arg ─────────────────────────────────────────────────────────────
+
+def test_parse_pdf_arg_returns_expanded_path(tmp_path, monkeypatch):
+    """Success: returns the expanduser'd path of a regular file."""
+    from pdfs_to_epub.metadata import parse_pdf_arg
+    pdf = tmp_path / "book.pdf"
+    pdf.write_bytes(b"x")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert parse_pdf_arg(["prog", "~/book.pdf"], "Usage: prog <pdf>") == pdf
+
+
+def test_parse_pdf_arg_missing_arg_exits_2_with_usage(capsys):
+    """Missing argument: prints the caller's usage line and exits 2."""
+    from pdfs_to_epub.metadata import parse_pdf_arg
+    with pytest.raises(SystemExit) as exc:
+        parse_pdf_arg(["prog"], "Usage: prog <pdf>")
+    assert exc.value.code == 2
+    assert "Usage: prog <pdf>" in capsys.readouterr().err
+
+
+def test_parse_pdf_arg_not_a_file_exits_2(tmp_path, capsys):
+    """A directory path: prints the error and exits 2."""
+    from pdfs_to_epub.metadata import parse_pdf_arg
+    with pytest.raises(SystemExit) as exc:
+        parse_pdf_arg(["prog", str(tmp_path)], "Usage: prog <pdf>")
+    assert exc.value.code == 2
+    assert "is not a file" in capsys.readouterr().err
+
+
 # ── flat_md_path ──────────────────────────────────────────────────────────────
 
 def test_flat_md_path_shape(tmp_path):
     from pdfs_to_epub.paths import flat_md_path
     assert flat_md_path(tmp_path, "book") == tmp_path / "book" / "book.md"
+
+
+def test_sibling_epub_beside_source(tmp_path):
+    """The shared rule: the EPUB goes beside the source — same stem, .epub."""
+    from pdfs_to_epub.paths import sibling_epub
+    assert sibling_epub(tmp_path / "book.md") == tmp_path / "book.epub"
+    assert sibling_epub(tmp_path / "sub" / "book.pdf") == tmp_path / "sub" / "book.epub"
+
+
+# ── pdf_page_count ────────────────────────────────────────────────────────────
+
+def test_pdf_page_count_real_and_unopenable(tmp_path):
+    """Counts real pages; an unopenable document returns None, never raises."""
+    from pdfs_to_epub.pdfinfo import pdf_page_count
+    stub = tmp_path / "stub.pdf"
+    stub.write_bytes(b"%PDF-1.4")  # placeholder — fails to open
+    assert pdf_page_count(stub) is None
+    pdfium = pytest.importorskip("pypdfium2")  # optional metadata extra
+    doc = pdfium.PdfDocument.new()
+    for _ in range(2):
+        doc.new_page(612, 792)
+    pdf = tmp_path / "a.pdf"
+    doc.save(str(pdf))
+    assert pdf_page_count(pdf) == 2
 
 
 # ── inject_metadata_for ───────────────────────────────────────────────────────
