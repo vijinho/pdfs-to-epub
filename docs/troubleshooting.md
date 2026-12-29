@@ -45,6 +45,15 @@ It measured ~2.4× faster on the M6 16 GB Mac (parity on the M1 Pro 32 GB) —
 opt in with `SURYA_INFERENCE_BACKEND=mlx` + `SURYA_MLX_MODEL`
 ([surya.md](surya.md) §7). Warn-only, never blocks.
 
+**"WARNING: SURYA_INFERENCE_BACKEND=mlx is set but SURYA_MLX_MODEL is not"** —
+the MLX opt-in is half-complete: surya's MLX backend refuses to start without
+the model variable, so every file fails with a raw `SpawnError` traceback
+(warn-only, never blocks). Complete the opt-in per the [surya.md](surya.md) §7
+recipe: `export SURYA_MLX_MODEL=kltng/surya-ocr-2.5-mlx-8bit` and
+`export HF_HUB_CACHE="$HOME/.cache/hf-mlx"` — the isolated cache is required
+(`mlx_vlm.server` lists every model in its cache and may serve the wrong one
+regardless of `SURYA_MLX_MODEL`).
+
 **First conversion fails: "OCR failed (surya returned no result)"** — cold
 surya model load; retry once (the first run includes model download/load).
 

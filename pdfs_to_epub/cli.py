@@ -273,8 +273,12 @@ def _mlx_not_active_warning(report: dict | None = None) -> str | None:
     MLX is surya's experimental Apple Silicon backend; on the fleet M6 16 GB Mac
     it measured ~2.4x faster than the default llama.cpp stack (parity on the
     M1 Pro 32 GB) — docs/surya.md §7. Fires only when the GPU is enabled (the
-    disabled case is already covered by _gpu_not_enabled_warning's MLX note) and
-    SURYA_INFERENCE_BACKEND is not set to mlx. Never blocks; one stderr line.
+    disabled case is already covered by _gpu_not_enabled_warning's MLX note).
+    Two shapes: not opted in at all (nudge toward the opt-in), or opted in
+    (`SURYA_INFERENCE_BACKEND=mlx`) but missing `SURYA_MLX_MODEL` — surya's MLX
+    backend refuses to start without it (SpawnError per file), so the warning
+    names the missing half of the opt-in instead of letting every file fail with
+    a raw traceback (B41). Never blocks; one stderr line.
     """
     report = report if report is not None else _info_report()
     if report.get("os") != "macos":
@@ -283,8 +287,16 @@ def _mlx_not_active_warning(report: dict | None = None) -> str | None:
         return None  # GPU disabled — _gpu_not_enabled_warning covers the MLX note.
     if not report.get("mlx"):
         return None
-    if os.environ.get("SURYA_INFERENCE_BACKEND", "").strip().lower() == "mlx":
-        return None  # already opted in.
+    backend = os.environ.get("SURYA_INFERENCE_BACKEND", "").strip().lower()
+    if backend == "mlx":
+        # Opted in — but the model half is required for the backend to start.
+        # Warn on the incomplete opt-in rather than silent per-file failures.
+        if not os.environ.get("SURYA_MLX_MODEL", "").strip():
+            return ("WARNING: SURYA_INFERENCE_BACKEND=mlx is set but SURYA_MLX_MODEL "
+                    "is not — the MLX backend will fail on every file. Complete the "
+                    "opt-in: export SURYA_MLX_MODEL (e.g. kltng/surya-ocr-2.5-mlx-8bit) "
+                    "and HF_HUB_CACHE=\"$HOME/.cache/hf-mlx\" (docs/surya.md §7).")
+        return None  # opted in and complete.
     return ("NOTE: MLX is installed but not active — it measured ~2.4x faster on "
             "the M6 16 GB Mac (parity on the M1 Pro 32 GB). Opt in via "
             "SURYA_INFERENCE_BACKEND=mlx + SURYA_MLX_MODEL (docs/surya.md §7).")

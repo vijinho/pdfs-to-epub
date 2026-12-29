@@ -103,10 +103,27 @@ def test_mlx_warning_when_installed_but_not_opted_in(monkeypatch):
 
 
 def test_mlx_silent_when_opted_in(monkeypatch):
-    """SURYA_INFERENCE_BACKEND=mlx → already opted in, no warning."""
+    """SURYA_INFERENCE_BACKEND=mlx + SURYA_MLX_MODEL → complete opt-in, no warning."""
     _patch_mlx(monkeypatch)
     monkeypatch.setenv("SURYA_INFERENCE_BACKEND", "mlx")
+    monkeypatch.setenv("SURYA_MLX_MODEL", "kltng/surya-ocr-2.5-mlx-8bit")
     assert _mlx_not_active_warning() is None
+
+
+def test_mlx_warns_when_opted_in_without_model(monkeypatch):
+    """backend=mlx but SURYA_MLX_MODEL unset → incomplete opt-in warning (B41).
+
+    The MLX backend refuses to start without the model variable (surya raises
+    SpawnError per file); the warning must name the missing half and point at
+    the docs/surya.md §7 recipe instead of silent per-file failures.
+    """
+    _patch_mlx(monkeypatch)
+    monkeypatch.setenv("SURYA_INFERENCE_BACKEND", "mlx")
+    monkeypatch.delenv("SURYA_MLX_MODEL", raising=False)
+    warn = _mlx_not_active_warning()
+    assert warn is not None
+    assert "SURYA_MLX_MODEL" in warn
+    assert "docs/surya.md" in warn
 
 
 def test_mlx_silent_when_not_installed(monkeypatch):

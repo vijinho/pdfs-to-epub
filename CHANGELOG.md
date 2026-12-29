@@ -21,6 +21,19 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+### Fixed
+- MLX opt-in without `SURYA_MLX_MODEL` now warns up front instead of failing
+  per-file with raw surya tracebacks (B41): `_mlx_not_active_warning` returned
+  None as soon as `SURYA_INFERENCE_BACKEND=mlx` was set, never checking the
+  model half of the opt-in — a half-complete opt-in proceeded silently and
+  every file died on `SpawnError: SURYA_MLX_MODEL is not set` (found during
+  the 2026-12-29 library-calibration MLX run on the macmini). The warning now
+  fires when backend=mlx is set but `SURYA_MLX_MODEL` is unset, naming the
+  missing half and pointing at the full docs/surya.md §7 recipe (model +
+  isolated `HF_HUB_CACHE`). Warn, never block — consistent with the existing
+  warning family. troubleshooting.md gains the symptom entry; tests pin both
+  branches (complete opt-in silent, incomplete opt-in warns).
+
 ## v3.9.0 — tagged v3.9.0 (main) (2026-12-29)
 
 ### Added
