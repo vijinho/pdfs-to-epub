@@ -457,10 +457,11 @@ is the only channel that reaches it):
 - **The write is persistent:** the values also apply to later plain GUI
   launches.
 - **CLI-only flags warn once and are ignored:** `--jobs`, `--pages`,
-  `--force-ocr`, `--consensus`, `--layout`, `--benchmark`, `--bench-report`,
-  `--json`, `--verbose`, `--version`, `--dry-run`, `--setup`, `--info`,
-  `--list-backends`, `--watch`, `--check`, `--cleanup`, `--cleanup-dry-run`,
-  `--snapshot`, `--verify`, `--verify-restore`, `--lock`, `--gui`.
+  `--force-ocr`, `--files-from`, `--consensus`, `--layout`, `--benchmark`,
+  `--bench-report`, `--json`, `--verbose`, `--version`, `--dry-run`, `--setup`,
+  `--info`, `--list-backends`, `--watch`, `--check`, `--cleanup`,
+  `--cleanup-dry-run`, `--snapshot`, `--verify`, `--verify-restore`, `--lock`,
+  `--gui`.
 
 Schema detail: [docs/settings.md](settings.md) §CLI-args → GUI bridge.
 

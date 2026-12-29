@@ -724,6 +724,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="1-indexed inclusive page range to OCR (e.g. 1-50,83)")
     parser.add_argument("--force-ocr", action="store_true",
                         help="OCR every page (skip the born-digital text-layer fast path)")
+    parser.add_argument("--files-from", type=Path, default=None, metavar="PATH",
+                        help="Newline-separated list of source PDF paths (absolute, or relative "
+                             "to the working directory); convert only those — fleet splits. "
+                             "Resume state (.progress.json) unchanged.")
     parser.add_argument("--consensus", action="store_true",
                         help="Opt-in cross-engine consensus: re-transcribe low-confidence/degenerate "
                              "pages with Tesseract and flag disagreements in quality.json "
@@ -854,6 +858,7 @@ def main(argv: list[str] | None = None) -> int:
     from .cleanup import delete_intermediate_markdown, should_cleanup
     from .json_utils import emit_json
     from .ocr import backend_unavailable_warning
+    from .paths import filter_pdfs_by_file_list
     from .pipeline import find_pdfs, md_exists_nonempty, md_path_for, process_pdf
     from .progress import (
         init_resume,
@@ -1014,6 +1019,11 @@ def main(argv: list[str] | None = None) -> int:
     if single_pdf is not None:
         # Single-file invocation — restrict to that exact PDF.
         pdfs = [p for p in pdfs if p == single_pdf]
+    if args.files_from is not None:
+        # Roadmap 54: explicit file-list subset — restrict discovery to the
+        # listed paths (fleet splits, page-count-balanced partitions). Resume
+        # state is keyed by source + relative path, so it is unaffected.
+        pdfs = filter_pdfs_by_file_list(pdfs, args.files_from)
     # Inbox policies (roadmap 38): quarantine-folder exclusion, the size-
     # stability guard, and the re-drop policy. Notes are reported below; the
     # convert list feeds the unchanged batch loop.

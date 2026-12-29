@@ -7,7 +7,61 @@ from pathlib import Path
 
 from helpers import touch_pdf as _touch
 
+from pdfs_to_epub.paths import filter_pdfs_by_file_list
 from pdfs_to_epub.pipeline import cli_main, epub_path_for, find_pdfs, md_path_for, process_pdf
+
+
+def test_filter_by_file_list_absolute_match_and_order(tmp_path):
+    """Roadmap 54: listed absolute paths match discovered PDFs; discovery
+    order is preserved and unlisted PDFs are excluded."""
+    _touch(tmp_path / "a.pdf")
+    _touch(tmp_path / "b.pdf")
+    _touch(tmp_path / "c.pdf")
+    lst = tmp_path / "list.txt"
+    lst.write_text(f"{tmp_path / 'c.pdf'}\n{tmp_path / 'a.pdf'}\n")
+    found = find_pdfs(tmp_path)                     # [a, b, c] sorted
+    matched = filter_pdfs_by_file_list(found, lst)
+    assert [p.name for p in matched] == ["a.pdf", "c.pdf"]   # order kept, b dropped
+
+
+def test_filter_by_file_list_relative_to_cwd(tmp_path, monkeypatch):
+    """Relative listed paths resolve against the working directory."""
+    _touch(tmp_path / "sub" / "a.pdf")
+    lst = tmp_path / "list.txt"
+    lst.write_text("sub/a.pdf\n")                   # relative to cwd
+    monkeypatch.chdir(tmp_path)
+    matched = filter_pdfs_by_file_list(find_pdfs(tmp_path), lst)
+    assert [p.name for p in matched] == ["a.pdf"]
+
+
+def test_filter_by_file_list_blank_lines_ignored(tmp_path):
+    """Blank/whitespace-only lines carry no path and are skipped."""
+    a = _touch(tmp_path / "a.pdf")
+    lst = tmp_path / "list.txt"
+    lst.write_text(f"\n   \n{a}\n\n")
+    assert [p.name for p in filter_pdfs_by_file_list([a], lst)] == ["a.pdf"]
+
+
+def test_filter_by_file_list_unreadable_returns_all(tmp_path):
+    """A missing/unreadable list file is best-effort — full discovery stands."""
+    a = _touch(tmp_path / "a.pdf")
+    assert filter_pdfs_by_file_list([a], tmp_path / "missing.txt") == [a]
+
+
+def test_filter_by_file_list_no_match_returns_empty(tmp_path):
+    """Listed paths that are not discovered yield an empty match set."""
+    _touch(tmp_path / "a.pdf")
+    lst = tmp_path / "list.txt"
+    lst.write_text(f"{tmp_path / 'other.pdf'}\n")
+    assert filter_pdfs_by_file_list(find_pdfs(tmp_path), lst) == []
+
+
+def test_filter_by_file_list_duplicate_entries_dedup(tmp_path):
+    """A path listed repeatedly matches once (the wanted set dedups)."""
+    a = _touch(tmp_path / "a.pdf")
+    lst = tmp_path / "list.txt"
+    lst.write_text(f"{a}\n{a}\n{a}\n")
+    assert filter_pdfs_by_file_list([a], lst) == [a]
 
 
 def test_find_pdfs_recursive_sorted(tmp_path):

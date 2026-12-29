@@ -91,6 +91,43 @@ def test_converted_path_writes_progress_and_json(monkeypatch, fake_pdf, settings
     assert list(recorded.values()) == ["done"]
 
 
+def test_files_from_restricts_conversion(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
+    """Roadmap 54: --files-from converts only the listed PDFs — an unlisted
+    one is left untouched (fleet-split / page-count-balanced subsets)."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
+    fake_pdf("a.pdf")
+    fake_pdf("b.pdf")
+    fake_pdf("c.pdf")
+    out_dir = tmp_path / "out"
+    # List a.pdf + b.pdf by absolute path; c.pdf is deliberately omitted.
+    lst = tmp_path / "list.txt"
+    lst.write_text(f"{tmp_path / 'src' / 'a.pdf'}\n{tmp_path / 'src' / 'b.pdf'}\n")
+
+    processed: list = []
+
+    def fake_process(pdf, source, output, *a, **k):
+        """Record the PDF and write a per-PDF Markdown file (converted)."""
+        processed.append(Path(pdf).name)
+        stem = Path(pdf).stem
+        md = output / stem / f"{stem}.md"
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# Hello\n")
+        return {"status": "converted", "rel_path": Path(pdf).name, "stem": stem,
+                "md_file": str(md), "epub_file": str(tmp_path / "book.epub"),
+                "already_converted": False}
+
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+    rc = main(["--json", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out_dir), "--files-from", str(lst)])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert data["converted"] == 2                   # only the listed pair
+    assert sorted(processed) == ["a.pdf", "b.pdf"]  # c.pdf never processed
+    assert not (out_dir / "c" / "c.md").exists()    # unlisted PDF untouched
+
+
 def test_failed_path_records_failure(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
     """Tests failed path records failure."""
     no_conda(monkeypatch)

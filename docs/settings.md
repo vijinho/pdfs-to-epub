@@ -53,10 +53,10 @@ before the GUI launches. How it behaves:
 - **The write is persistent** — the values also apply to later plain GUI
   launches.
 - **Unmappable CLI-only flags warn once and are ignored** — `--jobs`,
-  `--pages`, `--force-ocr`, `--consensus`, `--layout`, `--benchmark`,
-  `--bench-report`, `--json`, `--verbose`, `--version`, `--dry-run`,
-  `--setup`, `--info`, `--list-backends`, `--watch`, `--check`, `--cleanup`,
-  `--cleanup-dry-run`, `--snapshot`, `--verify`, `--verify-restore`,
-  `--lock`, `--gui` — plus unknown flags and invalid values.
+  `--pages`, `--force-ocr`, `--files-from`, `--consensus`, `--layout`,
+  `--benchmark`, `--bench-report`, `--json`, `--verbose`, `--version`,
+  `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,
+  `--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`,
+  `--verify-restore`, `--lock`, `--gui` — plus unknown flags and invalid values.
 
 User-facing walkthrough: docs/user-guide.md §Desktop GUI.

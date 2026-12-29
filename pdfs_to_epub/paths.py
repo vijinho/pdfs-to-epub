@@ -47,6 +47,40 @@ def find_pdfs(source_dir: Path) -> list[Path]:
     return sorted(pdfs)
 
 
+def filter_pdfs_by_file_list(pdfs: list[Path], files_from: Path) -> list[Path]:
+    """Restrict discovered PDFs to those listed in a file (roadmap 54).
+
+    ``files_from`` is a newline-separated list of source paths — absolute, or
+    relative to the current working directory — and blank lines are ignored.
+    Each listed path is resolved and matched against ``pdfs`` by resolved
+    path, so symlinks and ``..`` segments compare consistently; matched PDFs
+    keep discovery order. Listed paths that are not in ``pdfs`` (or do not
+    exist) simply do not match. Best-effort: an unreadable list file is
+    logged and ``pdfs`` is returned unchanged — the filter refines discovery
+    for fleet splits, it is never a hard gate.
+
+    >>> filter_pdfs_by_file_list([Path("/src/a.pdf")], Path("/src/list.txt"))
+    [PosixPath('/src/a.pdf')]  # list.txt contains "/src/a.pdf"
+    """
+    try:
+        raw = Path(files_from).read_text(encoding="utf-8")
+    except OSError:
+        # Unreadable/missing list — warn and convert everything discovered.
+        logger.warning("--files-from list unreadable: %s — converting all "
+                       "discovered PDFs", files_from)
+        return pdfs
+    wanted: set[Path] = set()
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line:
+            continue  # blank lines carry no path
+        p = Path(line)
+        if not p.is_absolute():
+            p = Path.cwd() / p  # relative paths resolve against the working dir
+        wanted.add(p.resolve())
+    return [p for p in pdfs if p.resolve() in wanted]
+
+
 def common_ancestor(paths: list) -> Path:
     """Common ancestor directory of `paths` — the source root for the preserved layout."""
     dirs = [Path(p).resolve().parent for p in paths]
