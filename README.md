@@ -43,7 +43,7 @@ but no resume; scans fall back to Tesseract/RapidOCR.
 | **Quality signal** | ✅ per-block confidence report + opt-in cross-engine consensus (`--consensus`, Tesseract second pass) | ✅ per-page confidence, CER/WER eval harness, cross-engine consensus | ❌ | ❌ (dev-only corpus accuracy scripts) |
 | **Metadata / cover / library** | ✅ PDF + Calibre `metadata.opf` metadata → front matter, rendered cover, optional Calibre push | ❌ | ❌ | ✅ cover + title/author/language detection |
 | **GUI** | ✅ PySide6 desktop app | ❌ | ❌ (CLI + Python library) | ❌ |
-| **License / maturity** | MIT · v3.9.1 | none · 0★ · 25 commits | MIT · ~7.0k★ · active | AGPL-3.0 · PyPI 1.1.0 · 2★ |
+| **License / maturity** | MIT · v3.10.0 | none · 0★ · 25 commits | MIT · ~7.0k★ · active | AGPL-3.0 · PyPI 1.1.0 · 2★ |
 
 Also notable: [pdf2epub](https://github.com/jfensign/pdf2epub) (MIT — inbox
 watcher, docling + OCRmyPDF, EPUBCheck gate with quarantine reports);
