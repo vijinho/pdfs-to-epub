@@ -10,7 +10,9 @@ optionally, a cover image. Outputs: an EPUB3 file (written next to the
 Markdown by default) plus a list of human-readable log messages.
 
 Key guarantees:
-  - The source .md is never mutated: a scratch copy is built from.
+  - The source .md is never mutated: a scratch copy is built from, and the
+    copy is paragraphised for the EPUB (roadmap 52 — the .md keeps its line
+    structure for LLM consumption; `pdfs_to_epub/epub_text.paragraphize`).
   - The build is skipped when a non-empty EPUB already exists and is newer
     than the Markdown (incremental rebuilds).
   - Transient Pandoc failures are retried with backoff; deterministic ones
@@ -25,6 +27,7 @@ import time  # backoff sleep between pandoc retries
 from pathlib import Path  # path types for inputs/outputs
 
 from .constants import PANDOC_TIMEOUT_S
+from .epub_text import paragraphize  # line-structured md -> paragraph form (roadmap 52)
 from .text_utils import clean_text  # strips OCR markup from metadata values
 from .toc import chapterize  # demotes non-chapter headings so --split-level works
 
@@ -147,12 +150,14 @@ def make_epub(
         messages.append(f"[EPUB SKIP] {epub_file.name}")
         return True, messages
 
-    # Build on a temp copy so a failed/killed build never mutates the source .md
+    # Build on a temp copy so a failed/killed build never mutates the source
+    # .md. The copy is paragraphised (roadmap 52): the source .md keeps its
+    # line structure for LLM consumption, the EPUB gets real paragraphs.
     import tempfile
     with tempfile.NamedTemporaryFile(
         mode="w", encoding="utf-8", suffix=".md", dir=md_file.parent, delete=False
     ) as tmp:
-        tmp.write(md_file.read_text(encoding="utf-8"))
+        tmp.write(paragraphize(md_file.read_text(encoding="utf-8")))
         build_file = Path(tmp.name)
     try:
         build_file = _sanitize_and_chapterize(build_file)
