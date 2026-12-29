@@ -413,14 +413,11 @@ def _pdf_page_count(pdf_path: Path) -> int | None:
 
     Used for the OCR timeout budget when the fast path made no page decision
     (forced/unprobeable) — the timeout falls back to the floor on None.
+    Thin delegation to the shared pdfinfo.pdf_page_count owner (cohesion
+    pass step 19 / A11); the local name keeps the call site readable.
     """
-    try:
-        import pypdfium2 as pdfium  # optional dependency — degrade to the floor
-
-        with pdfium.PdfDocument(str(pdf_path)) as doc:
-            return len(doc)
-    except Exception:
-        return None
+    from .pdfinfo import pdf_page_count
+    return pdf_page_count(pdf_path)
 
 
 def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600):

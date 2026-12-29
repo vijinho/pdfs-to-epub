@@ -295,6 +295,23 @@ def test_sibling_epub_beside_source(tmp_path):
     assert sibling_epub(tmp_path / "sub" / "book.pdf") == tmp_path / "sub" / "book.epub"
 
 
+# ── pdf_page_count ────────────────────────────────────────────────────────────
+
+def test_pdf_page_count_real_and_unopenable(tmp_path):
+    """Counts real pages; an unopenable document returns None, never raises."""
+    from pdfs_to_epub.pdfinfo import pdf_page_count
+    stub = tmp_path / "stub.pdf"
+    stub.write_bytes(b"%PDF-1.4")  # placeholder — fails to open
+    assert pdf_page_count(stub) is None
+    pdfium = pytest.importorskip("pypdfium2")  # optional metadata extra
+    doc = pdfium.PdfDocument.new()
+    for _ in range(2):
+        doc.new_page(612, 792)
+    pdf = tmp_path / "a.pdf"
+    doc.save(str(pdf))
+    assert pdf_page_count(pdf) == 2
+
+
 # ── inject_metadata_for ───────────────────────────────────────────────────────
 
 def test_inject_metadata_for_wires_extract_and_inject(tmp_path, monkeypatch):

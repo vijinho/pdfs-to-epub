@@ -1108,18 +1108,18 @@ def main(argv: list[str] | None = None) -> int:
         pdfs, inbox_notes = apply_inbox_policy(pdfs, source)
     # Validate the requested range against each PDF's page count (best-effort:
     # skipped silently when pypdfium2 is unavailable — surya_ocr will reject it).
+    # Per-document probing is the shared pdfinfo.pdf_page_count owner
+    # (cohesion pass step 19 / A11); None (library absent or document
+    # unreadable) ends the check, exactly as the old whole-loop except did.
     if args.pages:
-        try:
-            import pypdfium2 as pdfium
-            for p in pdfs:
-                with pdfium.PdfDocument(str(p)) as doc:
-                    n = len(doc)
-                if max(args.pages) > n:
-                    print(f"Error: --pages {args.pages_raw} exceeds {p.name} ({n} page(s))", file=sys.stderr)
-                    return 2
-        except Exception:
-            # Best-effort check only — an unreadable/missing PDF is surya's problem.
-            pass
+        from .pdfinfo import pdf_page_count
+        for p in pdfs:
+            n = pdf_page_count(p)
+            if n is None:
+                break
+            if max(args.pages) > n:
+                print(f"Error: --pages {args.pages_raw} exceeds {p.name} ({n} page(s))", file=sys.stderr)
+                return 2
     total = len(pdfs)
     # Corrupt progress file → empty map; done-marks whose deliverables are
     # gone are dropped in one pass (shared with the GUI resume path via

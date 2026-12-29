@@ -25,7 +25,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 | A8 | `metadata.py:264`, `epub.py:287/301`, `lm_correction.py:106-110`, `epub_text.py:81-88` | Four front-matter (`---\n…---\n`) detection/split variants, subtly different regexes | done (step 9): `text_utils.FRONT_MATTER_RE` (grouped — the epub sanitiser's `_clean_fm` keeps its header/body/footer indices) + `split_front_matter` + `has_front_matter`; epub.py both sites, lm_correction, epub_text route through the owner; metadata keeps its loose startswith check via `has_front_matter` (deliberately looser — a truncated hand-edited header still counts as present). Edge normalised: an empty `---\n---\n` block now matches at the regex sites (it is a block; production front matter always has keys) | done (step 9) |
 | A9 | `metadata.py:283-295`, `extract_pdf_meta.py:17-29` | Identical CLI preamble (usage/expanduser/is_file/exit 2) | `metadata.py` owns a `parse_pdf_arg` helper; `extract_pdf_meta` delegates | done (step 16) |
 | A10 | `setup.sh:61-81` vs `scripts/lib/env.sh:121-160` | setup.sh re-implements env_auto_fix inline + hardcodes the env name instead of `$CONDA_ENV` | done (step 10): `env.sh` gains `env_setup` (documents the explicit-setup contract, delegates to `env_auto_fix`); setup.sh steps 2+3 collapse into one `env_setup` call — the hardcoded names die, the CONDA_PREFIX fallback comes with the owner, steps renumber (verify → Step 3, GPU → Step 3b) | done (step 10) |
-| A11 | `surya_worker.py:411`, `benchlog.py:228` | Two pypdfium2 page-count open idioms | shared `pdf_page_count(pdf) -> int \| None` (low priority — semantics differ) | planned |
+| A11 | `surya_worker.py:411`, `benchlog.py:228` | Two pypdfium2 page-count open idioms | shared `pdf_page_count(pdf) -> int \| None` (low priority — semantics differ) | done (step 19: `pdfinfo.pdf_page_count` owner; a third site — the CLI --pages validation — also routes through it) |
 | A12 | `paths.py:150`, `epub.py:759` | Default "EPUB beside source" stem-joining rule twice | route `epub.py`'s fallback through `paths` (minor) | done (step 18: `paths.sibling_epub` owner) |
 | A13 | `pattern_review.py:185/188` vs `paths.py:151-153` (`flat_md_path`) | Inline `<output>/<stem>/<stem>.md` construction instead of the shared helper | `find_markdown` calls `flat_md_path` | done (step 17) |
 | A14 | owner `window_hours.py:45-52`; copies `gui/app.py:811-816`, `settings.py:140-141`, `settings_panel.py:43/51` | Running-hours defaults (0/8) restated on four surfaces; GUI re-derives `settings_bounds` | done (step 11): `settings_bounds` is the bounds owner and reads its missing-key fallbacks from `settings.DEFAULTS` (the schema home — annotated `dict[str, Any]`); `gui/app.py` calls `settings_bounds` instead of re-deriving; `settings_panel.py` display defaults read `DEFAULTS`. Robustness normalisation: bounds values are int-coerced (a None-valued key no longer reaches `in_window`) | done (step 11) |
@@ -198,6 +198,15 @@ its own branch — its findings live in `BUGS.md`, not here.
   and the `epub.py` CLI's --output fallback route through it (behaviour
   identical: same folder, same stem, .epub). New focused test pins the rule.
   Gates green: 912 tests, ruff, mypy. Findings A12 synced.
+- **Step 19 — page-count probe (2026-12-30):** `pdfinfo.pdf_page_count` owns the
+  shared "open one PDF, read its page count" probe (None when the library is
+  absent or the document fails — never raises). `surya_worker._pdf_page_count`
+  delegates; `benchlog.page_count_for` keeps its availability gate (empty-list
+  behaviour preserved exactly) and routes per-document probing through the owner;
+  the CLI's --pages range validation — a third site found during implementation —
+  routes through it too (None ends the check, as the old whole-loop except did).
+  design.md shared-helpers list extended (steps 13-19 additions). New focused test
+  pins the probe. Gates green: 913 tests, ruff, mypy. Findings A11 synced.
 
 ## F. Execution order (remaining)
 
@@ -212,7 +221,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 9. ~~**A10** — setup.sh → env.sh~~ done (step 10: `env_setup` owner; setup.sh steps 2+3 collapse, hardcoded names die). Next: **D2/D3/D4/D5/D7** — the GUI cohesion set.
 10. ~~**D7** — GUI window-bounds reading~~ done (step 11: `gui/app.py` calls `settings_bounds`; defaults single-sourced into `settings.DEFAULTS`). Remaining: **D2/D3/D4/D5** — EPUB-launch owner, benchmark-row collector, interrupt primitive, `resolve_context` use.
 11. ~~**D5** — GUI uses `resolve_context` wholesale~~ done (step 12). ~~**D3** — benchmark-row collector~~ done (step 13). ~~**D2** — EPUB-launch~~ done (step 14, worker-side). ~~**D4** — interrupt primitive~~ evaluated (step 15, no action — false friend; A16 with it). The GUI cohesion set is complete.
-12. ~~**A9** — metadata CLI preamble~~ done (step 16). ~~**A13** — flat-md-path owner~~ done (step 17). ~~**A12** — sibling-EPUB rule~~ done (step 18). Remaining: **A11/A15/A18/A19** — minor consolidations (A14 done, step 11).
+12. ~~**A9** — metadata CLI preamble~~ done (step 16). ~~**A13** — flat-md-path owner~~ done (step 17). ~~**A12** — sibling-EPUB rule~~ done (step 18). ~~**A11** — page-count probe~~ done (step 19). Remaining: **A15/A18/A19** — minor consolidations (A14 done, step 11).
 13. **C** — dead-code removals after re-verification (ProgressStore, pipeline.main).
 
 Ordering rule: owner-exists-and-is-ignored first (A6/A5), then constant

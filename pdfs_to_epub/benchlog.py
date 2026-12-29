@@ -238,33 +238,34 @@ def load_rows(path: Path) -> list[dict]:
 
 
 def page_count_for(pdfs: list[Path], page_range: list[int] | None = None) -> int | None:
-    """Best-effort total page count across PDFs (pypdfium2 metadata reads).
+    """Best-effort total page count across PDFs (shared pdfinfo probe).
 
     With a page_range, counts the requested pages (the CLI validates the
     range against each document length before conversion); without one,
     counts every page. Returns None when pypdfium2 is unavailable or any
     document fails to open — partial sums would misrepresent the workload.
+    Per-document probing is the shared pdfinfo.pdf_page_count owner
+    (cohesion pass step 19 / A11); the availability gate below is kept so
+    an empty list with no library still reports None exactly as before.
     """
     try:
-        import pypdfium2 as pdfium
+        import pypdfium2  # noqa: F401 — availability gate: absent lib -> None
     except ImportError:
         # Optional rasterizer metadata lib — the row simply omits page_count.
         return None
+    from .pdfinfo import pdf_page_count
     total = 0
     for p in pdfs:
-        try:
-            with pdfium.PdfDocument(str(p)) as doc:
-                n = len(doc)
-            if page_range:
-                # Count the requested pages that exist in this document (the
-                # CLI validates ranges before conversion; clamp defensively).
-                total += len({p for p in page_range if 1 <= p <= n})
-            else:
-                total += n
-        except Exception:
+        n = pdf_page_count(p)
+        if n is None:
             # Any unreadable document invalidates the whole count — report None.
-            logger.debug("page-count probe failed for %s", p, exc_info=True)
             return None
+        if page_range:
+            # Count the requested pages that exist in this document (the
+            # CLI validates ranges before conversion; clamp defensively).
+            total += len({q for q in page_range if 1 <= q <= n})
+        else:
+            total += n
     return total
 
 
