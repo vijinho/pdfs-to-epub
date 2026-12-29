@@ -24,9 +24,11 @@ import re  # regex-based markdown/YAML front-matter cleaning
 import shutil  # used to check whether epubcheck is on PATH
 import subprocess  # run pandoc / epubcheck
 import time  # backoff sleep between pandoc retries
+from collections.abc import Callable  # injectable subprocess seam (run_epubcheck)
 from pathlib import Path  # path types for inputs/outputs
+from typing import Any  # untyped result type for the injectable seam
 
-from .constants import PANDOC_TIMEOUT_S
+from .constants import EPUBCHECK_TIMEOUT, PANDOC_TIMEOUT_S
 from .epub_text import paragraphize  # line-structured md -> paragraph form (roadmap 52)
 from .text_utils import clean_text  # strips OCR markup from metadata values
 from .toc import chapterize  # demotes non-chapter headings so --split-level works
@@ -608,6 +610,32 @@ def _sanitize_and_chapterize(build_file: Path) -> Path:
     return build_file
 
 
+def run_epubcheck(epub_file: Path, timeout: int = EPUBCHECK_TIMEOUT,
+                  run: Callable[..., Any] | None = None) -> tuple[bool, list[str], list[str]]:
+    """Run epubcheck against one EPUB — the shared build-time and audit-time owner.
+
+    Returns ``(available, lines, bad)``: epubcheck absent from PATH yields
+    ``(False, [], [])``; ``lines`` are the non-empty stdout+stderr lines in
+    order; ``bad`` are the stripped ERROR/FATAL lines. Raises on a failed run —
+    each caller keeps its own policy: the build warns and continues unless
+    strict_epub, the corpus audit records "error" and moves on.
+
+    B43 hardening lives here: epubcheck output quotes the book's content, so
+    the run replaces invalid bytes instead of raising on the strict decode.
+    ``run`` injects the subprocess entry point so the calling module's own
+    ``subprocess`` reference stays the test-patchable seam; it defaults to
+    this module's (resolved at call time, so module-attribute patches apply).
+    """
+    if shutil.which("epubcheck") is None:
+        return False, [], []
+    runner: Callable[..., Any] = run if run is not None else subprocess.run
+    proc = runner(["epubcheck", str(epub_file)], capture_output=True, text=True,
+                  encoding="utf-8", errors="replace", timeout=timeout)
+    lines = [ln for ln in (proc.stdout + proc.stderr).splitlines() if ln.strip()]
+    bad = [ln.strip() for ln in lines if re.search(r"\b(ERROR|FATAL)\b", ln)]
+    return True, lines, bad
+
+
 def _pandoc_build(md_file: Path, epub_file: Path, use_resource_path: bool, toc_depth: int, split_level: int, strict_epub: bool, cover: Path | None, messages: list):
     """Run pandoc on the scratch markdown file.
 
@@ -691,25 +719,18 @@ def _pandoc_build(md_file: Path, epub_file: Path, use_resource_path: bool, toc_d
 
     # Optionally validate with epubcheck. Epubcheck complaints are non-fatal
     # by default — surface them as warnings and ignore the outcome. With
-    # strict_epub, ERROR/FATAL lines make the build fail loudly.
+    # strict_epub, ERROR/FATAL lines make the build fail loudly. The run and
+    # the ERROR/FATAL classification live in run_epubcheck (shared owner with
+    # the corpus audit — cohesion pass step 3).
     epubcheck_errors: list[str] = []
-    if result.returncode == 0 and shutil.which("epubcheck"):
+    if result.returncode == 0:
         try:
-            # B43 hardening: epubcheck output quotes the book's content;
-            # replace invalid bytes instead of raising on the strict decode.
-            ec = subprocess.run(
-                ["epubcheck", str(epub_file)],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=60,
-            )
-            for line in (ec.stdout + ec.stderr).splitlines():
-                if line.strip():
+            available, lines, bad = run_epubcheck(epub_file, EPUBCHECK_TIMEOUT)
+            if available:
+                for line in lines:
                     logger.warning(f"epubcheck: {line}")
-                    if strict_epub and re.search(r"\b(ERROR|FATAL)\b", line):
-                        epubcheck_errors.append(line.strip())
+                if strict_epub:
+                    epubcheck_errors = bad
         except Exception as e:
             logger.warning(f"epubcheck failed: {e}")  # validation is best-effort
 

@@ -18,7 +18,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 | A1 | `json_utils.py:32`, `layout.py:334`, `inbox.py:118`, `settings.py:430`, `verify.py:158` | Atomic tmp+rename writes, 5 implementations (JSON + YAML flavours) | `json_utils.py`: add `save_yaml`; route the four sites through the family | planned |
 | A2 | `benchlog.py:196/204`, `book_quality.py:158`, `pattern_review.py:288/195`, `lm_correction.py:582`, `corpus_verify.py:305` + 4 read loops | JSONL append/read loops; `record_decision` ≈ `_append_line` in the same file | `jsonl_utils.py` (or `json_utils.py`): `append_jsonl`/`load_jsonl`; collapse the pattern_review pair | planned |
 | A3 | `calibre.py:105`, `consensus.py:218`, `corpus_verify.py:238`, `epub.py:650/700`, `epub_jobs.py:322` | B43 `subprocess.run` decode/timeout pattern, 5 files | new `subprocess_utils.py`: `run_text(cmd, timeout)` baking the B43 flags | planned |
-| A4 | `epub.py:696-714`, `corpus_verify.py:226-252` | epubcheck invocation + `\b(ERROR\|FATAL)\b` scan; timeout 60 named in one file, literal in the other | one `run_epubcheck` owner in `epub.py`; `EPUBCHECK_TIMEOUT` → `constants.py` | planned |
+| A4 | `epub.py:696-714`, `corpus_verify.py:226-252` | epubcheck invocation + `\b(ERROR\|FATAL)\b` scan; timeout 60 named in one file, literal in the other | done (step 3): `run_epubcheck` owner in `epub.py` with an injectable `run` seam — the corpus audit passes its own `subprocess.run`, keeping its test-patchable module reference (no test edits); `EPUBCHECK_TIMEOUT` → `constants.py`; corpus_verify's now-unused `shutil` import dropped | done (step 3) |
 | A5 | `paths.py:97/106` (byte-identical bodies), `epub_jobs.py:46`, `run_state.py:185-186` | exists-and-non-empty check inlined instead of calling `paths.epub_exists_nonempty` | collapse onto one private `_exists_nonempty`; the two inline sites call `epub_exists_nonempty` | planned |
 | A6 | owner `progress.py:305-338` (`resolve_resume`); copies `gui/worker.py:220-228/234/240` | GUI re-implements the done-skip/EPUB-rebuild conditions verbatim (3 copies incl. dry-run mirror) although the owner's docstring claims CLI+GUI share it | condition-level sharing done (step 2): `fresh_deliverables` + `epub_rebuild_due` in `progress.py`, used by `resolve_resume` + the worker's 4 sites. Full `resolve_resume` adoption rejected on behavior grounds: the worker's path policy has a lone-pdf flat fallback the owner doesn't model (`md_path_for` raises outside the source dir), and the worker's skip rule deliberately omits the done-status gate (worker.py:217-219) | done (step 2) |
 | A7 | `cli.py:54-59` (`WINDOWS`), `gui_bridge.py:31-39` (`WINDOW_SETTINGS`) | Window map facts restated; changing `cli.WINDOWS` won't move the GUI | one `WINDOWS` map (`window_hours.py` or `constants.py`); `gui_bridge` derives | planned |
@@ -40,7 +40,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 | Constant | Occurrences | Fix |
 |----------|-------------|-----|
 | Conda env name `pdfs-to-epub` | `constants.py:3` (canonical) + `constants.py:4` (same literal, second definition); unpinned duplicate: `setup.sh:67/69` (see A10) | drop the `constants.py` duplicate; setup.sh uses `$CONDA_ENV` |
-| epubcheck timeout 60 | `corpus_verify.py:59` (named) vs `epub.py:706` (literal) | → `constants.py` (see A4) |
+| epubcheck timeout 60 | `corpus_verify.py:59` (named) vs `epub.py:706` (literal) | done (step 3): → `constants.py` |
 | Pandoc retry 3×/5 s | `epub.py:641-642` inline locals vs named-constant style elsewhere | → `constants.py` (aligns with `PANDOC_TIMEOUT_S` home) |
 | Running-hours defaults 0/8 | four surfaces (see A14) | via `settings_bounds` |
 | `WINDOWS` map | `cli.py` vs `gui_bridge.py` (see A7) | single owner |
@@ -78,11 +78,18 @@ its own branch — its findings live in `BUGS.md`, not here.
   extraction — paths, existence checks, and every emitted line unchanged. Gates
   green. Findings A6/D1 synced; full `resolve_resume` adoption rejected on
   behavior grounds (see A6 row).
+- **Step 3 — epubcheck owner (2026-12-30):** `epub.run_epubcheck` owns the
+  invocation + ERROR/FATAL classification (B43 hardening included);
+  `EPUBCHECK_TIMEOUT` moves to `constants.py` (build-time literal + audit
+  constant unified). `corpus_verify._check_epubcheck` delegates, passing its
+  own `subprocess.run` as the injectable seam so its test-patchable module
+  reference is unchanged — no test edits; the now-unused `shutil` import drops.
+  Gates green. Findings A4 + B synced.
 
 ## F. Execution order (remaining)
 
 1. ~~**A6/D1** — GUI calls `progress.resolve_resume`~~ done (step 2, condition-level sharing). Next: **A4** — epubcheck owner + timeout constant.
-2. **A4** — epubcheck owner + timeout constant.
+2. ~~**A4** — epubcheck owner + timeout constant~~ done (step 3). Next: **A5/D6** — exists-non-empty consolidation.
 3. **A5/D6** — exists-non-empty consolidation; inline sites call the owner.
 4. **A1** — atomic-write family (`save_yaml` + route four sites).
 5. **A2** — JSONL family; collapse `record_decision`/`_append_line`.
