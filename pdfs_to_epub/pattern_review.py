@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any
 
 from .json_utils import append_jsonl, load_jsonl
+from .paths import flat_md_path
 
 logger = logging.getLogger(__name__)
 
@@ -179,12 +180,13 @@ def make_batches(patterns: list[dict[str, Any]],
 def find_markdown(output_dir: Path, stem: str) -> Path | None:
     """Locate a book's Markdown under ``output_dir`` by stem (best-effort).
 
-    Flat layout first (``<output>/<stem>/<stem>.md`` — the production setting),
-    then any nested ``<...>/<stem>/<stem>.md``. The stem is compared as a
-    literal (book titles carry glob-hostile characters), so no escaping is
-    needed. Returns None when the Markdown is absent.
+    Flat layout first (``<output>/<stem>/<stem>.md`` — the production setting,
+    via the shared paths.flat_md_path owner), then any nested
+    ``<...>/<stem>/<stem>.md``. The stem is compared as a literal (book titles
+    carry glob-hostile characters), so no escaping is needed. Returns None
+    when the Markdown is absent.
     """
-    flat = Path(output_dir) / stem / f"{stem}.md"
+    flat = flat_md_path(output_dir, stem)
     if flat.exists():
         return flat
     target = f"{stem}.md"
