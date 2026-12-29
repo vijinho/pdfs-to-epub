@@ -81,7 +81,7 @@ def test_evaluate_collects_in_order():
 def test_evaluate_skips_raising_rule():
     """A raising rule is skipped; the others still run — never raises."""
     f = Finding(name="ok", score=1.0, verdict=VERDICT_PASS, detail="ok")
-    rules: list[QualityRule] = [_RaisingRule(), _FixedRule(f)]  # type: ignore[list-item]
+    rules: list[QualityRule] = [_RaisingRule(), _FixedRule(f)]
     out = evaluate(rules, payload=None)
     assert [x.name for x in out] == ["ok"]
 
