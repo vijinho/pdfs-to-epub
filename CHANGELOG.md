@@ -22,6 +22,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Changed
+- docs: roadmap triage pass completed 2026-12-29 — items 44–53 each carry a Decision line (44+B44: implement now, same pass; 45: implement now; 46–53: record approach, implement in order); implementation-order note and Last-reviewed updated; the file is actionable.
 - docs: roadmap items 44–53 added from the 2026-12-29 conversion-quality audit (20 random books, 101-file artifact scan) + community research — invisible-text provenance check (44), text-layer quality score (45), agreement cross-check (46), book-level OCRQA score + reprocessing gate (47), quality-gated MLX LM post-correction (48), hardened text-path boilerplate removal (49), gap-based word reconstruction (50), column/margin reading order (51), line joining + hyphen repair (52), adaptive binarisation + noise-line drop (53); decisions pending per item.
 - BUGS.md: B44 filed — born-digital image-coverage probe under-reports on OCRmyPDF scans (0.0 coverage on 227/228 pages of a real scan), so the fast-path gate trusts a letter-spaced machine text layer instead of demoting to OCR.
 - README: new "Why you will enjoy using it" bullet — the measured M6 Mac mini MLX performance as a USP (0.87 s/page on real books, ~week/~2–3 kWh for a 5,465-book library; summary + link, canonical home stays benchmarking.md §15).
