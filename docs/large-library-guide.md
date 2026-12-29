@@ -483,6 +483,43 @@ quality gates, editing, orchestration — stays inside your home.
 
 ---
 
+## Troubleshooting — a short gotcha list
+
+A brief list of things you will encounter, what they usually mean, and the
+one action to take. Read it once before you launch; it will save you from
+panicking over symptoms that are normal.
+
+- **The job looks idle or stuck.** Dense old scans are genuinely slow — they
+  can run many times slower per page than clean ones. Before intervening,
+  check the processes and the progress file (§7); if they are moving, it is
+  working, not hung.
+- **A book shows as failed.** Not fatal: resume skips finished files and
+  redoes the failed one on the next run (§9). The worst loss is one in-flight
+  book.
+- **A quality flag appeared on a book.** Usually expected, not a failure —
+  non-English and very old (archaic) books score low against a modern English
+  reference (§8). Read the flag, then judge the book yourself; the gate is
+  advisory.
+- **Disk space is dropping.** Normal — outputs grow while the source stays
+  untouched (§2). Watch free space and raise your threshold if the library is
+  large.
+- **After a power cut the count looks wrong.** Compare the resume count to the
+  pre-cut count — it must be at least as high (§9). If it dropped, the resume
+  state was lost; spot-check one book before walking away.
+- **My terminal session dropped.** The job runs detached and outlives your
+  session (§7). Reattach (e.g. `screen -x`) or just check the processes — the
+  work is not lost.
+- **Two machines produced the same book.** The split overlapped. Make the
+  subsets disjoint (§6) and exclude each machine's folders from the other's
+  job.
+- **An old or dense book is taking a long time.** Expected — it is the hard
+  tail (§8, §12). Budget for the tail, not the mean; do not assume it is hung.
+
+The general rule behind all of these: judge job health by processes, the
+progress file, and disk — not by how a screen looks (§7, §11).
+
+---
+
 ## 12. Realistic expectations
 
 | Machine class | Measured rate (real project) | Notes |
