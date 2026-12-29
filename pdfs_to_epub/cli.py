@@ -612,6 +612,33 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
             return 2
         return 0 if summary["findings_total"] == 0 else EXIT_FINDINGS
 
+    if args.pattern_review is not None:
+        # Batched pattern review queue (roadmap 56) — builds the review queue
+        # from the corrected books' diff pairs and exits before any conversion
+        # work. Root resolution mirrors --corpus-verify: an explicit DIR wins,
+        # else the output dir, else the source dir, else the working directory.
+        from .pattern_review import run_pattern_review
+
+        if args.pattern_review:
+            root = Path(args.pattern_review)
+        elif args.output_dir is not None:
+            root = Path(args.output_dir)
+        elif args.source_dir is not None:
+            root = Path(args.source_dir)
+            if root.is_file():
+                root = root.parent
+        else:
+            root = Path.cwd()
+        if not root.is_dir():
+            print(f"Error: --pattern-review '{root}' is not a directory.",
+                  file=sys.stderr)
+            return 2
+        summary = run_pattern_review(root, emit=print)
+        if args.json:
+            from .json_utils import emit_json
+            emit_json(summary)
+        return 0
+
     if args.info:
         from .json_utils import emit_json
 
@@ -828,6 +855,13 @@ def main(argv: list[str] | None = None) -> int:
                              "asterisk residue, U+FFFD/page-span/malformed-tag artifacts, "
                              "image references vs files in the EPUB; writes .corpus-verify.jsonl; "
                              "exit 0 clean / 1 findings / 2 error")
+    parser.add_argument("--pattern-review", nargs="?", const="", default=None, metavar="DIR",
+                        help="Build the batched pattern review queue under DIR (default: the "
+                             "output dir, else the source dir, else the working directory): diff "
+                             "each corrected book's original backup against its corrected "
+                             "Markdown, group identical edits into patterns, and write "
+                             ".pattern-review.jsonl for the light-editing review prompts "
+                             "(editor.md §Light-editing); exits before conversion work")
     parser.add_argument("--snapshot", action="store_true",
                         help="Record the current environment into the lockfile and exit")
     parser.add_argument("--verify", action="store_true",

@@ -207,7 +207,7 @@ and audits the automation** — hundreds, not thousands:
    source-image crop rendered from the PDF (essential for typography-vs-damage
    calls like the §17 p6 letter-spacing), and the LM's confidence + one-line
    reasoning — with accept / reject / fix / escalate-to-full-review answers. The
-   human decides from the prompt, not by opening each book. (Tooling: roadmap 56.)
+   human decides from the prompt, not by opening each book. (Tooling: roadmap 56 — `--pattern-review` builds the queue from the correction report's diff pairs; the human's answers are recorded with `record_decision()` and applied with `apply_accepted()`.)
 5. **Calibrate once, then trust the proxy.** The maintainer + agent hand-read a
    small set of books across the quality spectrum to set the readability bar and
    tune the LM prompt + quality-score thresholds; a random audit sample of
