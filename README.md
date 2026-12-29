@@ -13,6 +13,7 @@ It is built for real libraries — hundreds of books, where OCR quality matters 
 **Why you will enjoy using it:**
 
 - **AMD GPUs are first-class** — native ROCm support for the RX 7000/7900 series; no CUDA required. NVIDIA works too; Apple Silicon is verified (experimental path).
+- **Quiet, low-power Mac conversion** — with the opt-in MLX backend, a Mac mini M6 ran a live 5,465-book library (~660k pages) at a measured 0.87 s/page on real books: about a week at ~2–3 kWh — wall time comparable to the NVIDIA/AMD boxes at ~3% of the energy ([docs/benchmarking.md](docs/benchmarking.md) §15).
 - **State-of-the-art OCR** — the Surya 2.5 VLM produces 62% fewer output tokens than its predecessor, with native table recognition (HTML with colspan/rowspan), inline LaTeX math, and a 0.1% failure rate in our runs.
 - **Batch-first by design** — crash-resume, parallel processing, and overnight processing windows: queue a library in the evening and let the GPU work while you sleep.
 - **Two deliverables, one pass** — every conversion yields both an EPUB3 and Markdown, so a single run serves your reading and your models alike.
