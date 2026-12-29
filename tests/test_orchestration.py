@@ -87,12 +87,20 @@ def test_seconds_until_open_wrap_outside_before_start():
 
 
 def test_seconds_until_open_never_negative():
-    """Tests seconds until open never negative."""
+    """Seconds-until-open: None exactly inside the window, positive wait outside."""
     for hour in range(24):
         for start in (0, 7, 22):
             for stop in (0, 6, 8, 12, 24):
-                wait = seconds_until_open(start, stop, datetime(2026, 12, 24, hour, 30))
-                assert wait is None or wait >= 0
+                now = datetime(2026, 12, 24, hour, 30)
+                wait = seconds_until_open(start, stop, now)
+                # B66: pin both branches via the public in_window — inside the
+                # window the wait must be None; outside it must be a positive
+                # wait (the old `wait is None or wait >= 0` second disjunct is
+                # structurally guaranteed by max(0, ...) and never failed).
+                if in_window(start, stop, now):
+                    assert wait is None
+                else:
+                    assert wait is not None and wait > 0
 
 
 # ─── settings_bounds ───────────────────────────────────────────────────────
