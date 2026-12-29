@@ -237,14 +237,18 @@ editorial mode, decided per book.
 standard gates handle them; the cliff is pre-1826, and pre-1726 above all.
 40 books is a human-scale set: policy and batch review, not automation.
 
-**Gate behaviour (expected, advisory):** the quality gates reference a
-modern top-10k vocabulary. On archaic books the dictionary-hit rate can
-fall below the demotion floor and the distinct-forms ratio below the flag
-threshold — a good layer may be demoted to full OCR (a time cost, not an
-accuracy loss: OCR reads archaic words fine) and the book may flag for
-reprocessing. Same class as the non-English caveat: expected, not a
-failure. At 40 books the cost is acceptable; an era-aware vocabulary or
-threshold adjustment is a future option, not a current need.
+**Gate behaviour (era-aware bypass landed — roadmap 57):** the quality gates
+reference a modern top-10k vocabulary, which under-scores archaic books — the
+dictionary-hit rate can fall below the demotion floor and the distinct-forms
+ratio below the flag threshold. Roadmap 57 lands an era-aware bypass:
+`metadata.is_archaic_era` (curated OPF publication date, falling back to the
+PDF embedded date; cliff `ARCHAIC_CUTOFF_YEAR` = 1826) flags pre-1826 books,
+and `surya_worker` suppresses the era-sensitive gates for them — the
+text-layer dictionary-hit demotion (the U+FFFD encoding-damage gate still
+applies) and the book-level word-form flag (the ratio records but stays
+advisory). A book published after 1826, or with no parseable date, keeps the
+standard gates. Same class as the non-English caveat: the bypass is
+best-effort and never fails a conversion.
 
 **The modernisation tier (editorial policy):**
 
@@ -265,9 +269,10 @@ threshold adjustment is a future option, not a current need.
 
 **Decision (2026-12-29): modernisation tier recorded.** Archaic English is
 a distinct editorial mode outside fidelity restoration; per-book human
-decision, LM-assisted bulk via the light-editing workflow. Gate adjustment
-(era-aware vocabulary) deferred as an optional future item — exposure is
-40 books.
+decision, LM-assisted bulk via the light-editing workflow. Gate adjustment:
+**landed (roadmap 57, 2026-12-29)** — the era-aware bypass above (pre-1826
+publication-date gate bypass); an era-aware *vocabulary* remains a future
+option if exposure grows or false demotions become a real time cost.
 
 ## Rules of thumb
 

@@ -21,7 +21,7 @@ import re
 from pathlib import Path
 
 import pytest
-from helpers import fake_ocr_writing_results, make_pdf
+from helpers import fake_ocr_writing_results, make_pdf, write_opf
 
 import pdfs_to_epub.book_quality as book_quality
 import pdfs_to_epub.surya_worker as surya_worker
@@ -122,6 +122,19 @@ def test_rule_flags_below_threshold():
     assert f.score == 0.49
 
 
+def test_rule_archaic_does_not_flag():
+    """Roadmap 57: an archaic book's low word-form ratio records but does not
+    flag — the ratio stays advisory (the non-archaic contrast flags)."""
+    text = " ".join(_FORMS)
+    archaic = BookQualityRule(vocab=frozenset(_FORMS[:49])).check(
+        {"text": text, "archaic": True})
+    assert archaic.verdict == VERDICT_PASS        # archaic -> advisory, no flag
+    assert archaic.score == 0.49                   # the ratio still records
+    assert "archaic era" in archaic.detail
+    plain = BookQualityRule(vocab=frozenset(_FORMS[:49])).check({"text": text})
+    assert plain.verdict == VERDICT_FLAG           # contrast
+
+
 def test_rule_detail_reports_counts_and_threshold():
     """The finding detail carries the form count, ratio, and threshold."""
     f = BookQualityRule(vocab=frozenset(_FORMS[:50])).check({"text": " ".join(_FORMS)})
@@ -191,6 +204,37 @@ def test_book_gate_flags_low_quality_ocr_output(tmp_path, monkeypatch, pypdfium2
              .splitlines()]
     assert queue[0]["stem"] == "lowq"
     assert queue[0]["word_form_ratio"] < BOOK_FORM_RATIO_MIN
+
+
+def test_archaic_book_quality_gate_not_flagged(tmp_path, monkeypatch, pypdfium2_available):
+    """Roadmap 57: an archaic book (pre-1826 curated OPF date) with a low
+    word-form ratio does not flag or join the reprocessing queue — the ratio is
+    advisory for the era (the non-archaic contrast flags above)."""
+    out = tmp_path / "out"
+    pdf = tmp_path / "archaic.pdf"
+    pdf.write_bytes(make_pdf([{"text": None, "image": True}]))
+    write_opf(tmp_path, date="1776-01-01")          # curated publication date
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
+    # 50 real words + 70 fragments -> ratio ~0.42 < 0.5 (would flag if not archaic).
+    text = " ".join(_REAL_50 + _FRAGMENTS)
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess",
+                        fake_ocr_writing_results(out, "archaic",
+                                                {"archaic": [{"page": 1, "blocks": [
+                                                    {"label": "text", "reading_order": 0,
+                                                     "confidence": 0.9, "html": text}]}]}))
+
+    md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert md is not None
+    quality = json.loads((md.parent / "quality.json").read_text(encoding="utf-8"))
+    bq = [r for r in quality["rules"] if r["name"] == "book-quality"]
+    assert bq and bq[0]["verdict"] == "pass"        # archaic -> advisory, no flag
+    assert "archaic era" in bq[0]["detail"]
+    assert bq[0]["score"] < BOOK_FORM_RATIO_MIN     # the ratio still records low
+    # no reprocessing queue entry for this book (the gate did not flag it)
+    queue_path = out / ".reprocess.jsonl"
+    if queue_path.exists():
+        queue = [json.loads(line) for line in queue_path.read_text(encoding="utf-8").splitlines()]
+        assert not any(r["stem"] == "archaic" for r in queue)
 
 
 def test_book_gate_passes_clean_output(tmp_path, monkeypatch, pypdfium2_available):

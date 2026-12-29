@@ -18,7 +18,7 @@ subprocess monkeypatched. Pins:
 import json
 
 import pytest
-from helpers import fake_ocr_writing_results, make_pdf
+from helpers import fake_ocr_writing_results, make_pdf, write_opf
 
 import pdfs_to_epub.surya_worker as surya_worker
 from pdfs_to_epub.quality_rules import (
@@ -144,6 +144,18 @@ def test_verdict_clean_passes():
     assert verdict_for(_metrics()) == (VERDICT_PASS, False)
 
 
+def test_verdict_archaic_skips_dict_demote():
+    """Roadmap 57: an archaic book's low dictionary hit does not demote — the
+    encoding-damage gate (era-independent) still does."""
+    assert verdict_for(_metrics(dict_hit_rate=0.0), archaic=True) == (VERDICT_PASS, False)
+    assert verdict_for(_metrics(dict_hit_rate=0.0)) == (VERDICT_FAIL, True)  # contrast
+
+
+def test_verdict_archaic_fffd_still_demotes():
+    """The U+FFFD garbling gate is era-independent — it still demotes."""
+    assert verdict_for(_metrics(fffd_ratio=0.2), archaic=True) == (VERDICT_FAIL, True)
+
+
 # ── TextLayerRule ─────────────────────────────────────────────────────────
 
 def test_rule_conforms_to_protocol():
@@ -171,6 +183,18 @@ def test_rule_scores_pages_and_records():
 def test_rule_empty_pages_no_finding():
     """An empty page set yields no finding (nothing to score)."""
     assert TextLayerRule(vocab=_V).check({"pages": {}, "scores": []}) is None
+
+
+def test_rule_archaic_payload_skips_dict_demote():
+    """Roadmap 57: an archaic payload does not demote a low-dictionary page;
+    the non-archaic contrast does (the era flag flows through the payload)."""
+    archaic_payload = {"pages": {1: _DAMAGED}, "scores": [], "archaic": True}
+    TextLayerRule(vocab=_V).check(archaic_payload)
+    assert archaic_payload["scores"][0]["demote"] is False
+    assert archaic_payload["scores"][0]["archaic"] is True
+    plain_payload = {"pages": {1: _DAMAGED}, "scores": [], "archaic": False}
+    TextLayerRule(vocab=_V).check(plain_payload)
+    assert plain_payload["scores"][0]["demote"] is True
 
 
 # ── load_vocabulary ───────────────────────────────────────────────────────
@@ -241,4 +265,37 @@ def test_clean_layer_passes_and_skips_ocr(tmp_path, monkeypatch, pypdfium2_avail
     assert quality["rules"][0]["verdict"] == "pass"
     assert quality["rules"][0]["score"] == 1.0
     assert quality["text_scores"][0]["verdict"] == "pass"
+    assert quality["text_scores"][0]["demote"] is False
+
+
+def test_archaic_book_dict_gate_bypassed(tmp_path, monkeypatch, pypdfium2_available):
+    """Roadmap 57: an archaic book (pre-1826 curated OPF date) with a
+    low-dictionary text layer is NOT demoted to OCR — the dictionary gate is
+    bypassed for the era (the non-archaic contrast demotes above)."""
+    out = tmp_path / "out"
+    pdf = tmp_path / "archaic.pdf"
+    pdf.write_bytes(make_pdf([{"text": _DAMAGED}]))
+    write_opf(tmp_path, date="1776-01-01")          # curated publication date
+    # OCR would fail if invoked — prove the era bypass keeps the page as text.
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: None)
+
+    # Isolate the era bypass from the agreement gate (item 46): the synthetic
+    # single-line PDF overflows the page, so the agreement check would otherwise
+    # demote it on its own.
+    class _NoAgreement:
+        name = "agreement"
+
+        def check(self, payload):
+            payload["scores"] = []
+            return None
+
+    monkeypatch.setattr(surya_worker, "AgreementRule", _NoAgreement)
+
+    md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert md is not None
+    content = md.read_text(encoding="utf-8")
+    assert "xqzwr" in content                        # the layer text ships
+    quality = json.loads((md.parent / "quality.json").read_text(encoding="utf-8"))
+    assert quality["page_modes"] == [{"page": 1, "mode": "text"}]   # not demoted
+    assert quality["text_scores"][0]["archaic"] is True
     assert quality["text_scores"][0]["demote"] is False

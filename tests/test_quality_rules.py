@@ -7,7 +7,7 @@ owning modules' constants (single-sourced, never copied).
 
 from typing import Any
 
-from pdfs_to_epub import structure, textlayer
+from pdfs_to_epub import metadata, structure, textlayer
 from pdfs_to_epub.quality_rules import (
     THRESHOLDS,
     VERDICT_FAIL,
@@ -134,3 +134,4 @@ def test_thresholds_registry_complete_and_single_sourced():
     assert THRESHOLDS["stacked_overlap_em"]["value"] == structure.STACKED_OVERLAP_EM
     assert THRESHOLDS["boilerplate_band"]["value"] == structure.BOILERPLATE_BAND
     assert THRESHOLDS["boilerplate_max_len"]["value"] == structure.BOILERPLATE_MAX_LEN
+    assert THRESHOLDS["archaic_cutoff_year"]["value"] == metadata.ARCHAIC_CUTOFF_YEAR

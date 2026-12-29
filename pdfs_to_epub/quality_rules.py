@@ -29,7 +29,7 @@ import logging
 from dataclasses import asdict, dataclass
 from typing import Any, Protocol, runtime_checkable
 
-from . import agreement, book_quality, ocr_preprocess, structure, text_quality, textlayer
+from . import agreement, book_quality, metadata, ocr_preprocess, structure, text_quality, textlayer
 
 logger = logging.getLogger(__name__)
 
@@ -222,6 +222,12 @@ def _threshold_registry() -> dict[str, dict[str, Any]]:
             "value": book_quality.MIN_BOOK_FORMS,
             "owner": "book_quality",
             "purpose": "distinct word forms needed before the book score decides",
+        },
+        # metadata — era-aware gate bypass (roadmap 57).
+        "archaic_cutoff_year": {
+            "value": metadata.ARCHAIC_CUTOFF_YEAR,
+            "owner": "metadata",
+            "purpose": "publication year below which the era-sensitive quality gates are bypassed",
         },
         # agreement — sampled agreement cross-check (roadmap 46).
         "agreement_trust_min": {

@@ -2,13 +2,16 @@
 
 
 
-from helpers import write_opf
+from helpers import touch_pdf, write_opf
 
 from pdfs_to_epub.metadata import (
+    ARCHAIC_CUTOFF_YEAR,
     _first_heading,
     front_matter_for,
     inject_metadata,
     inject_metadata_for,
+    is_archaic_era,
+    publication_year,
     read_calibre_opf,
 )
 
@@ -236,3 +239,53 @@ def test_inject_metadata_for_without_opf_unchanged(tmp_path, monkeypatch):
     assert "title: PDF Title" in text
     assert "author: PDF Author" in text
     assert "date: '2017-12-04'" in text
+
+
+# ── Era-aware gate bypass (roadmap 57) ────────────────────────────────────
+
+def test_publication_year_from_opf(tmp_path):
+    """The curated OPF date is the publication year (roadmap 57 era gate)."""
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    write_opf(tmp_path, date="1776-07-04")
+    assert publication_year(pdf) == 1776
+
+
+def test_publication_year_none_when_no_date(tmp_path):
+    """No OPF and no PDF embedded date — undecidable, None."""
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    assert publication_year(pdf) is None
+
+
+def test_is_archaic_era_pre_cutoff(tmp_path):
+    """A pre-1826 publication year is archaic — era-sensitive gates bypassed."""
+    pdf = touch_pdf(tmp_path / "old.pdf")
+    write_opf(tmp_path, date="1776-01-01")
+    assert is_archaic_era(pdf) is True
+
+
+def test_is_archaic_era_post_cutoff(tmp_path):
+    """A post-1826 publication year uses the standard gates."""
+    pdf = touch_pdf(tmp_path / "new.pdf")
+    write_opf(tmp_path, date="1900-01-01")
+    assert is_archaic_era(pdf) is False
+
+
+def test_is_archaic_era_boundary_is_strict(tmp_path):
+    """The cutoff is strict — exactly the cutoff year is NOT archaic."""
+    pdf = touch_pdf(tmp_path / "edge.pdf")
+    write_opf(tmp_path, date=f"{ARCHAIC_CUTOFF_YEAR}-01-01")
+    assert is_archaic_era(pdf) is False
+
+
+def test_is_archaic_era_no_date_false(tmp_path):
+    """No parseable date — best-effort False (standard gates apply)."""
+    pdf = touch_pdf(tmp_path / "node.pdf")
+    assert is_archaic_era(pdf) is False
+
+
+def test_is_archaic_era_custom_cutoff(tmp_path):
+    """The cutoff year is a parameter — the pre-1726 band uses a higher bar."""
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    write_opf(tmp_path, date="1776-01-01")
+    assert is_archaic_era(pdf, cutoff_year=1726) is False   # 1776 >= 1726
+    assert is_archaic_era(pdf, cutoff_year=1826) is True    # 1776 < 1826

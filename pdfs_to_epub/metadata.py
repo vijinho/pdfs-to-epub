@@ -121,6 +121,63 @@ def parse_pdf_date(meta: dict) -> str:
     return ""
 
 
+# Archaic-vocabulary cliff (roadmap 57): books published before this year use
+# forms the modern top-10k reference under-scores, so the era-sensitive quality
+# gates (the dictionary-hit demotion and the book word-form flag) are bypassed
+# for them. 1826 is the measured cliff — docs/editor.md §Archaic English
+# (pre-1826: 40 books, ~0.7% of dated OPFs; pre-1726 above all).
+ARCHAIC_CUTOFF_YEAR = 1826
+
+
+def _year_from_date(value: object) -> int | None:
+    """Extract a 4-digit year from an ISO-ish date string; None when absent."""
+    if not value:
+        return None
+    m = re.match(r"\s*(\d{4})", str(value))
+    return int(m.group(1)) if m else None
+
+
+def publication_year(pdf_path: Path) -> int | None:
+    """Best-effort publication year for a book (roadmap 57 era gate).
+
+    The curated Calibre metadata.opf date beside the PDF is the publication
+    date and wins; the PDF's embedded CreationDate/ModDate is a fallback proxy
+    — for a scan it is the scan date, not the publication date, so it can only
+    under-detect (an undetected archaic book keeps the standard gates, the
+    documented advisory cost). Returns the year, or None when no parseable
+    date exists.
+
+    >>> publication_year(Path("book.pdf"))  # metadata.opf dated 1776-01-01
+    1776
+    """
+    pdf_path = Path(pdf_path)
+    # Curated OPF publication date wins (the reliable source on-library).
+    year = _year_from_date(read_calibre_opf(pdf_path).get("date"))
+    if year is not None:
+        return year
+    # Fallback proxy: the PDF's embedded date (under-detects for scans).
+    return _year_from_date(parse_pdf_date(extract_pdf_meta(pdf_path)))
+
+
+def is_archaic_era(pdf_path: Path, cutoff_year: int = ARCHAIC_CUTOFF_YEAR) -> bool:
+    """Whether the book predates the archaic-vocabulary cliff (roadmap 57).
+
+    True when the publication year is parseable and strictly below
+    ``cutoff_year`` (default ``ARCHAIC_CUTOFF_YEAR``). Best-effort — no
+    parseable date or any failure means False, so the standard quality gates
+    apply; this never raises (the gates must not fail a conversion).
+
+    >>> is_archaic_era(Path("old.pdf"))   # publication year 1776
+    True
+    """
+    try:
+        year = publication_year(pdf_path)
+    except Exception:  # best-effort: era detection never fails a conversion
+        logger.debug("era detection failed for %s", pdf_path, exc_info=True)
+        return False
+    return year is not None and year < cutoff_year
+
+
 def front_matter_for(pdf_path: Path, metadata: dict | None = None, lang: str = "en") -> dict:
     """Build the YAML front-matter dict for a PDF (shared by inject_metadata
     and the standalone extract_pdf_meta helper).

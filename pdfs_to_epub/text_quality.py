@@ -154,7 +154,7 @@ def page_metrics(text: str, vocab: frozenset[str] | None) -> dict[str, Any]:
     }
 
 
-def verdict_for(metrics: dict[str, Any]) -> tuple[str, bool]:
+def verdict_for(metrics: dict[str, Any], archaic: bool = False) -> tuple[str, bool]:
     """Map page metrics to (verdict, demote) per the roadmap 45 gates.
 
     FAIL + demote: U+FFFD above FFFD_GARBLED_RATIO, or dictionary hit rate
@@ -163,12 +163,20 @@ def verdict_for(metrics: dict[str, Any]) -> tuple[str, bool]:
     PASS otherwise. The harness verdict constants are imported lazily:
     quality_rules imports this module at module level (the registry), so a
     top-level import here would cycle.
+
+    Era-aware (roadmap 57): when ``archaic``, the dictionary-hit gate does not
+    demote — an archaic book's vocabulary under-scores against the modern
+    reference, so a low hit rate is expected, not damage. The U+FFFD
+    encoding-damage gate is era-independent and still demotes.
     """
     from . import quality_rules  # lazy — quality_rules imports this module at top
 
     fffd = metrics["fffd_ratio"]
     dict_hit = metrics["dict_hit_rate"]
-    if fffd > FFFD_GARBLED_RATIO or (dict_hit is not None and dict_hit < DICT_HIT_MIN):
+    # Era-aware: the dictionary gate is suppressed for archaic books; the
+    # encoding-damage gate (era-independent) still fires.
+    dict_damaged = (not archaic and dict_hit is not None and dict_hit < DICT_HIT_MIN)
+    if fffd > FFFD_GARBLED_RATIO or dict_damaged:
         return quality_rules.VERDICT_FAIL, True
     if (fffd > FFFD_SUSPECT_RATIO
             or metrics["short_token_share"] > SHORT_TOKEN_SHARE_MAX
@@ -202,12 +210,17 @@ class TextLayerRule:
         pages = payload.get("pages") or {}
         if not pages:
             return None
+        # Era-aware (roadmap 57): an archaic book's vocabulary under-scores
+        # against the modern reference — the dictionary-hit gate is suppressed
+        # for it (the encoding-damage gate still applies).
+        archaic = bool(payload.get("archaic", False))
         vocab = self._vocab if self._vocab is not None else load_vocabulary()
         scores: list[dict] = []
         for page, text in sorted(pages.items()):
             metrics = page_metrics(text, vocab)
-            verdict, demote = verdict_for(metrics)
-            scores.append({"page": page, "verdict": verdict, "demote": demote, **metrics})
+            verdict, demote = verdict_for(metrics, archaic=archaic)
+            scores.append({"page": page, "verdict": verdict, "demote": demote,
+                           "archaic": archaic, **metrics})
         payload["scores"] = scores
 
         n = len(scores)

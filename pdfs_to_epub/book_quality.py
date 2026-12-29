@@ -113,6 +113,10 @@ class BookQualityRule:
         text = payload.get("text") or ""
         if not text.strip():
             return None
+        # Era-aware (roadmap 57): an archaic book's distinct forms under-score
+        # against the modern reference, so the word-form ratio is advisory —
+        # it records but never flags (the ratio still rides for QA).
+        archaic = bool(payload.get("archaic", False))
         vocab = self._vocab if self._vocab is not None else load_vocabulary()
         if vocab is None:
             return None  # no reference vocabulary — undecidable
@@ -121,13 +125,17 @@ class BookQualityRule:
         if ratio is None:
             return None  # too few distinct forms — undecidable
         payload["metrics"] = metrics
-        verdict = (quality_rules.VERDICT_PASS
-                   if ratio >= BOOK_FORM_RATIO_MIN
-                   else quality_rules.VERDICT_FLAG)
+        if archaic:
+            verdict = quality_rules.VERDICT_PASS
+        else:
+            verdict = (quality_rules.VERDICT_PASS
+                       if ratio >= BOOK_FORM_RATIO_MIN
+                       else quality_rules.VERDICT_FLAG)
         detail = (f"{metrics['distinct_forms']} distinct word forms, {ratio} in the "
                   f"reference vocabulary (min {BOOK_FORM_RATIO_MIN}); artifacts: "
                   f"short {metrics['short_token_share']}, long {metrics['long_token_share']}, "
-                  f"alpha {metrics['alpha_ratio']}")
+                  f"alpha {metrics['alpha_ratio']}"
+                  + ("; archaic era — ratio advisory" if archaic else ""))
         return quality_rules.Finding(
             name=self.name, score=ratio, verdict=verdict, detail=detail)
 

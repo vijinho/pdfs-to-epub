@@ -49,6 +49,7 @@ from .layout import (  # layout pass (roadmap 35)
     refine_roles,
     render_page,
 )
+from .metadata import is_archaic_era  # era-aware gate bypass (roadmap 57)
 from .paths import flat_md_path  # low-level PNG writer for block images
 from .quality_rules import (  # quality-rules harness (roadmap 55)
     VERDICT_FAIL,
@@ -590,6 +591,16 @@ def run_surya_single(
     mdc_dir = flat_md_path(output_dir, stem).parent
     mdc_dir.mkdir(parents=True, exist_ok=True)
 
+    # Roadmap 57: era-aware gate bypass — a book published before the
+    # archaic-vocabulary cliff (pre-1826) under-scores against the modern
+    # reference, so the era-sensitive gates (the dictionary-hit demotion and
+    # the book word-form flag) are suppressed for it. Best-effort: no or
+    # undecidable date means the standard gates apply.
+    archaic = is_archaic_era(pdf_path)
+    if archaic:
+        logger.info("Archaic era detected for %s — era-sensitive quality "
+                    "gates bypassed (roadmap 57)", pdf_path.name)
+
     # ── Born-digital fast path (item 18) ─────────────────────────────────
     # Per-page decision: text layer vs OCR. modes None = no decision
     # possible (forced / unprobeable) → OCR everything as before. The fast
@@ -624,7 +635,8 @@ def run_surya_single(
         # signals are recorded as flags. The book-level finding and the
         # per-page scores ride in quality.json ("rules" + "text_scores").
         if text_by_page:
-            text_rule_payload = {"pages": dict(text_by_page), "scores": []}
+            text_rule_payload = {"pages": dict(text_by_page), "scores": [],
+                                 "archaic": archaic}
             text_findings = evaluate([TextLayerRule()], text_rule_payload)
             demoted = [e["page"] for e in text_rule_payload["scores"] if e["demote"]]
             for p in sorted(demoted):
@@ -848,7 +860,8 @@ def run_surya_single(
         # reference vocabulary; books below the threshold flag in quality.json
         # and join the run's reprocessing queue (.reprocess.jsonl), which
         # item 48 (LM correction) and full-OCR reprocessing consume.
-        book_payload: dict = {"text": md_file.read_text(encoding="utf-8")}
+        book_payload: dict = {"text": md_file.read_text(encoding="utf-8"),
+                              "archaic": archaic}
         book_findings = evaluate([BookQualityRule()], book_payload)
         merge_findings(quality, book_findings)
         for bf in book_findings:
