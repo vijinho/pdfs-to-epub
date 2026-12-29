@@ -21,7 +21,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 | A4 | `epub.py:696-714`, `corpus_verify.py:226-252` | epubcheck invocation + `\b(ERROR\|FATAL)\b` scan; timeout 60 named in one file, literal in the other | done (step 3): `run_epubcheck` owner in `epub.py` with an injectable `run` seam — the corpus audit passes its own `subprocess.run`, keeping its test-patchable module reference (no test edits); `EPUBCHECK_TIMEOUT` → `constants.py`; corpus_verify's now-unused `shutil` import dropped | done (step 3) |
 | A5 | `paths.py:97/106` (byte-identical bodies), `epub_jobs.py:46`, `run_state.py:185-186` | exists-and-non-empty check inlined instead of calling `paths.epub_exists_nonempty` | done (step 4): private `_exists_nonempty` owner in `paths.py`, both public names are thin wrappers; `epub_jobs.launch_epub_job` + `run_state` skipped-branch call `epub_exists_nonempty` | done (step 4) |
 | A6 | owner `progress.py:305-338` (`resolve_resume`); copies `gui/worker.py:220-228/234/240` | GUI re-implements the done-skip/EPUB-rebuild conditions verbatim (3 copies incl. dry-run mirror) although the owner's docstring claims CLI+GUI share it | condition-level sharing done (step 2): `fresh_deliverables` + `epub_rebuild_due` in `progress.py`, used by `resolve_resume` + the worker's 4 sites. Full `resolve_resume` adoption rejected on behavior grounds: the worker's path policy has a lone-pdf flat fallback the owner doesn't model (`md_path_for` raises outside the source dir), and the worker's skip rule deliberately omits the done-status gate (worker.py:217-219) | done (step 2) |
-| A7 | `cli.py:54-59` (`WINDOWS`), `gui_bridge.py:31-39` (`WINDOW_SETTINGS`) | Window map facts restated; changing `cli.WINDOWS` won't move the GUI | one `WINDOWS` map (`window_hours.py` or `constants.py`); `gui_bridge` derives | planned |
+| A7 | `cli.py:54-59` (`WINDOWS`), `gui_bridge.py:31-39` (`WINDOW_SETTINGS`) | Window map facts restated; changing `cli.WINDOWS` won't move the GUI | done (step 8): `window_hours.WINDOWS` is the single owner; `cli` re-exports it (module attribute kept — the test import is unchanged) and `gui_bridge` derives `WINDOW_SETTINGS` from it (end hour → stop_hour; end 24 → disabled-only write, start/stop untouched) | done (step 8) |
 | A8 | `metadata.py:264`, `epub.py:287/301`, `lm_correction.py:106-110`, `epub_text.py:81-88` | Four front-matter (`---\n…---\n`) detection/split variants, subtly different regexes | `text_utils.py`: one `FRONT_MATTER_RE` + `split_front_matter` | planned |
 | A9 | `metadata.py:283-295`, `extract_pdf_meta.py:17-29` | Identical CLI preamble (usage/expanduser/is_file/exit 2) | `metadata.py` owns a `parse_pdf_arg` helper; `extract_pdf_meta` delegates | planned |
 | A10 | `setup.sh:61-81` vs `scripts/lib/env.sh:121-160` | setup.sh re-implements env_auto_fix inline + hardcodes the env name instead of `$CONDA_ENV` | `env.sh` gains an `env_setup`; setup.sh calls it | planned |
@@ -39,11 +39,11 @@ its own branch — its findings live in `BUGS.md`, not here.
 
 | Constant | Occurrences | Fix |
 |----------|-------------|-----|
-| Conda env name `pdfs-to-epub` | `constants.py:3` (canonical) + `constants.py:4` (same literal, second definition); unpinned duplicate: `setup.sh:67/69` (see A10) | drop the `constants.py` duplicate; setup.sh uses `$CONDA_ENV` |
+| Conda env name `pdfs-to-epub` | `constants.py:3` (canonical) + `constants.py:4` (same literal, second definition); unpinned duplicate: `setup.sh:67/69` (see A10) | done (step 8, partial): `ALL_BACKENDS_ENV` dropped — `conda.find_env_bin` compares against `CONDA_ENV` (same literal, behaviour unchanged); setup.sh unpinned duplicate dies with A10 | done (step 8, setup.sh pending) |
 | epubcheck timeout 60 | `corpus_verify.py:59` (named) vs `epub.py:706` (literal) | done (step 3): → `constants.py` |
 | Pandoc retry 3×/5 s | `epub.py:641-642` inline locals vs named-constant style elsewhere | → `constants.py` (aligns with `PANDOC_TIMEOUT_S` home) |
 | Running-hours defaults 0/8 | four surfaces (see A14) | via `settings_bounds` |
-| `WINDOWS` map | `cli.py` vs `gui_bridge.py` (see A7) | single owner |
+| `WINDOWS` map | `cli.py` vs `gui_bridge.py` (see A7) | done (step 8): single owner `window_hours.WINDOWS`; GUI derives | done (step 8) |
 
 ## C. Dead-code candidates
 
@@ -116,6 +116,16 @@ its own branch — its findings live in `BUGS.md`, not here.
   epubcheck sites keep `run_epubcheck`'s injectable seam (step 3) by design.
   Module-attribute test patches intercept the call unchanged. Gates green.
   Findings A3 synced.
+- **Step 8 — WINDOWS single owner + env-name merge (2026-12-30):**
+  `window_hours.WINDOWS` is the single owner of the window map; `cli`
+  re-exports it (the module attribute the test imports is unchanged) and
+  `gui_bridge` derives `WINDOW_SETTINGS` from it — end hour becomes
+  stop_hour, end 24 writes only `running_hours_enabled: False` (start/stop
+  untouched, same as before). `ALL_BACKENDS_ENV` (same literal as
+  `CONDA_ENV`, no test/doc references) is dropped; `conda.find_env_bin`
+  compares against `CONDA_ENV` — behaviour unchanged. Gates green. Findings
+  A7 + B (conda env name, WINDOWS) synced; setup.sh unpinned duplicate
+  pending A10.
 
 ## F. Execution order (remaining)
 
@@ -125,7 +135,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 4. ~~**A1** — atomic-write family~~ done (step 5: `atomic_replace` mechanics owner; payload/error policies stay caller-side). Next: **A2** — JSONL family; collapse `record_decision`/`_append_line`.
 5. ~~**A2** — JSONL family~~ done (step 6: `append_jsonl`/`load_jsonl` in `json_utils`; two documented deviations). Next: **A3** — B43 subprocess wrapper.
 6. ~~**A3** — B43 subprocess wrapper~~ done (step 7: `subprocess_utils.run_text`). Next: **A7/B** — `WINDOWS` single owner; `constants.py` duplicate env name.
-7. **A7/B** — `WINDOWS` single owner; `constants.py` duplicate env name.
+7. ~~**A7/B** — `WINDOWS` single owner; `constants.py` duplicate env name~~ done (step 8: `window_hours.WINDOWS` owner, GUI derives; `ALL_BACKENDS_ENV` merged into `CONDA_ENV`). Next: **A8** — front-matter single owner.
 8. **A8** — front-matter single owner.
 9. **A10** — setup.sh → env.sh (hardcoded env name dies with it).
 10. **D2/D3/D4/D5/D7** — EPUB-launch owner, benchmark-row collector, interrupt

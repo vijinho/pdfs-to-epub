@@ -27,15 +27,18 @@ from pathlib import Path
 
 from .settings import _read_raw, _resolve_settings_path, _write_raw
 from .validation import check_dpi, check_lang, check_parallel
+from .window_hours import WINDOWS
 
-# CLI window name → settings keys to write. Mirrors cli.WINDOWS (all windows
-# start at midnight; "default" is 00:00–07:00). "off"/"none" disable the
-# window; start/stop hours are left untouched so an existing custom window
-# is not clobbered when the user re-enables it with a bare --window off.
+# CLI window name → settings keys to write. Derived from window_hours.WINDOWS
+# (the single owner — cohesion pass step 8): every window starts at midnight,
+# so its end hour becomes stop_hour; an end of 24 ("off"/"none") writes only
+# running_hours_enabled=False, leaving start/stop untouched so an existing
+# custom window is not clobbered when the user re-enables it with a bare
+# --window off.
 WINDOW_SETTINGS: dict[str, dict[str, int | bool]] = {
-    "default": {"running_hours_enabled": True, "start_hour": 0, "stop_hour": 7},
-    "off": {"running_hours_enabled": False},
-    "none": {"running_hours_enabled": False},
+    name: ({"running_hours_enabled": True, "start_hour": 0, "stop_hour": end}
+           if end < 24 else {"running_hours_enabled": False})
+    for name, end in WINDOWS.items()
 }
 
 # CLI flags that have no settings.yml counterpart (the GUI never sees them):

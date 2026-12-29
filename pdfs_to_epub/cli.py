@@ -48,16 +48,9 @@ from .validation import (
     resolve_existing_file,
 )
 from .version import version as _canonical_version
-from .window_hours import in_window, seconds_until_open, settings_bounds
+from .window_hours import WINDOWS, in_window, seconds_until_open, settings_bounds
 
 logger = logging.getLogger(__name__)
-
-# Window name → end hour (exclusive). All windows start at midnight.
-WINDOWS = {
-    "default": 7,    # 00:00–07:00 (exclusive end)
-    "off": 24,       # no pause
-    "none": 24,
-}
 
 
 def _version() -> str:

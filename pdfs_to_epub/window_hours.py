@@ -12,6 +12,17 @@ from __future__ import annotations
 
 from datetime import datetime
 
+#: CLI/GUI window name → end hour (exclusive); every window starts at
+#: midnight. "default" is 00:00–07:00; "off"/"none" end at 24 = no pause.
+#: Single owner (cohesion pass step 8): cli re-exports this map (its
+#: --window choices and pause math read WINDOWS), and gui_bridge derives
+#: its settings-key map from it — changing a window here moves both.
+WINDOWS: dict[str, int] = {
+    "default": 7,    # 00:00–07:00 (exclusive end)
+    "off": 24,       # no pause
+    "none": 24,
+}
+
 
 def in_window(start_hour: int, stop_hour: int, now: datetime | None = None) -> bool:
     """Return True if `now` is inside [start_hour, stop_hour), wrapping midnight.
