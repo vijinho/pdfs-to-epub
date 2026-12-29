@@ -299,3 +299,131 @@ def test_fast_path_emits_structured_markdown(tmp_path, monkeypatch, pypdfium2_av
     import json
     quality = json.loads((md.parent / "quality.json").read_text(encoding="utf-8"))
     assert quality["page_modes"] == [{"page": 1, "mode": "text"}]  # mode recording unchanged
+
+
+# ── Roadmap 50 — gap-based word reconstruction ─────────────────────────────
+
+def span(text, x0, x1, eff=12.0):
+    """One synthetic span dict for the join tests (text + x bounds + size)."""
+    return {"text": text, "x0": x0, "x1": x1, "eff_size": eff,
+            "y0": 700.0, "y1": 712.0, "bold": False}
+
+
+def test_glyph_level_detection():
+    """Median stripped span length separates glyph-level from word-level layers."""
+    glyph = [span("A ", 0, 5), span("t", 5, 8), span("i", 8, 10), span("n", 10, 13)]
+    assert structure._is_glyph_level(glyph) is True
+    word = [span("Hello", 0, 30), span("world", 35, 65), span("again", 70, 100)]
+    assert structure._is_glyph_level(word) is False
+    assert structure._is_glyph_level([]) is False
+
+
+def test_line_space_threshold_finds_cluster_split():
+    """Bimodal gaps -> the geometric mean between the tight and wide clusters."""
+    gaps = [0.10, 0.12, 0.15, 0.80, 0.90, 1.00]
+    thr = structure._line_space_threshold(gaps)
+    assert thr is not None
+    assert 0.30 < thr < 0.55  # sqrt(0.15 * 0.80) ~ 0.35
+
+
+def test_line_space_threshold_rejects_outlier_seed():
+    """One huge column-boundary gap cannot seed the split (Death Object's 85 em)."""
+    gaps = [0.10, 0.12, 0.15, 0.80, 0.90, 85.0]
+    thr = structure._line_space_threshold(gaps)
+    assert thr is not None
+    assert thr < 0.55  # the split stays between 0.15 and 0.80, not 0.90/85
+
+
+def test_line_space_threshold_unimodal_is_none():
+    """Uniform gaps (all tight or all wide) find no split -> None (caller default)."""
+    assert structure._line_space_threshold([0.10, 0.11, 0.12, 0.13]) is None
+    assert structure._line_space_threshold([0.50, 0.52, 0.55, 0.60]) is None
+    assert structure._line_space_threshold([0.1, 0.9]) is None  # too few gaps
+
+
+def test_join_spans_glyph_word_end_gap_inserts_space():
+    """Glyph level: a wide gap at a word end inserts exactly one space;
+    tight within-word gaps concatenate. Measured pattern (Death Object):
+    word-end gaps ~0.42+ em, within-word ~0-0.22 em."""
+    # 12pt em. Gaps: A->t 5pt=0.42em (wide), t->i 0, i->n 2.7pt=0.225em (tight),
+    # n->y 0, y->f 5pt=0.42em (wide). Below 4 positive gaps -> clustering
+    # returns None -> default threshold 0.30 governs.
+    spans = [span("A", 0, 8), span("t", 13, 16.3), span("i", 16.3, 19),
+             span("n", 21.7, 28.4), span("y", 28.4, 35.7), span("f", 40.7, 44)]
+    assert structure._join_spans(spans, glyph_level=True) == "A tiny f"
+
+
+def test_join_spans_glyph_tight_gap_concatenates():
+    """Glyph level: a tight gap (kerning) never inserts a space ("f|aced")."""
+    spans = [span("f", 0, 4), span("aced", 4.5, 20)]  # gap 0.5pt ~ 0.04 em
+    assert structure._join_spans(spans, glyph_level=True) == "faced"
+
+
+def test_join_spans_glyph_advance_artifact_spaces_normalised():
+    """Glyph level: pdfium attributes advance space to the preceding object;
+    a trailing space over a TIGHT gap is that artefact — normalised away,
+    the gap decides (measured: word ends carry wide gaps, not text spaces)."""
+    spans = [span("A ", 0, 8), span("t", 8.5, 11.8), span("i", 12, 14.7),
+             span("n", 15, 21.7), span("y ", 22, 29.3)]  # all gaps ~0.03 em
+    assert structure._join_spans(spans, glyph_level=True) == "Atiny"
+
+
+def test_join_spans_spaced_header_concatenates():
+    """Uniform wide gaps between single characters: a tracked header re-joins."""
+    spans = [span(c, i * 10.0, i * 10.0 + 5.0, 12.0) for i, c in enumerate("HEADING")]
+    assert structure._join_spans(spans, glyph_level=True) == "HEADING"
+
+
+def test_join_spans_word_level_boundaries_and_tight_splits():
+    """Word level: real gaps keep spaces; tight gaps merge OCR-split words;
+    TeX tight justification (0.147 em) stays a space; embedded space + wide
+    gap yields exactly one space (never doubled)."""
+    real = [span("Hello", 0, 30), span("world", 34.4, 64)]   # 0.37 em > 0.08
+    assert structure._join_spans(real, glyph_level=False) == "Hello world"
+    tight = [span("f", 0, 4), span("aced", 4.3, 19)]          # 0.025 em < 0.08
+    assert structure._join_spans(tight, glyph_level=False) == "faced"
+    tex = [span("word1", 0, 30), span("word2", 31.8, 61)]     # 0.15 em TeX-tight
+    assert structure._join_spans(tex, glyph_level=False) == "word1 word2"
+    embedded = [span("word1 ", 0, 31), span("word2", 35, 66)]  # 0.33 em wide gap
+    assert structure._join_spans(embedded, glyph_level=False) == "word1 word2"
+
+
+def test_join_spans_stacked_duplicates_get_spaces():
+    """Stacked duplicate copies overlap deeply -> space them (the pre-item-50
+    behaviour), never merge. Measured on "Untitled - A Fleming" (2026-12-29):
+    the same word drawn three times at -2.5 to -10.4 em overlap while
+    distinct words sit at +0.4 to +0.74 em. Shallow overlap (tight kerning)
+    stays a join."""
+    # 12pt em; three "Fleming" copies at -31/0/31 offsets (gaps -2.42 em,
+    # -2.42 em — both deeper than STACKED_OVERLAP_EM), then a real word at
+    # +0.75 em.
+    stacked = [span("Fleming", -31, 29), span("Fleming", 0, 60),
+               span("Fleming", 31, 91), span("next", 100, 130)]
+    assert structure._join_spans(stacked, glyph_level=False) == \
+        "Fleming Fleming Fleming next"
+    assert structure._join_spans(stacked, glyph_level=True) == \
+        "Fleming Fleming Fleming next"
+    shallow = [span("f", 0, 4), span("aced", -2, 19)]  # overlap -0.5 em
+    assert structure._join_spans(shallow, glyph_level=False) == "faced"
+
+
+def test_glyph_level_layer_reconstructs_words(tmp_path, pypdfium2_available):
+    """End-to-end: a glyph-level OCR-style layer (one object per glyph, tight
+    typesetting, wide word-end gaps) reconstructs readable words, not
+    letter-spacing. Measured on Death Object page 81 (2026-12-29): 1,365
+    glyph objects for 1,688 chars; word-end gap median 0.81 em vs 0.11 em
+    within-word."""
+    pdf = tmp_path / "glyph.pdf"
+    # "A tiny fraction" as per-glyph objects at cumulative Helvetica advances
+    # (12pt: A=8.0, t=3.34, i=2.66, n=6.67, y=7.33, f=3.34, r=4.0, a=6.67,
+    # c=6.0, o=6.67 pt); word ends add a 5pt gap (0.42 em > 0.30 default).
+    xs = [72.0, 85.0, 88.34, 91.0, 97.67, 110.0, 113.34, 117.34,
+          124.01, 130.01, 133.35, 136.01, 142.68]
+    glyphs = ["A", "t", "i", "n", "y", "f", "r", "a", "c", "t", "i", "o", "n"]
+    pdf.write_bytes(make_pdf([{"lines": [
+        {"text": g, "size": 12, "x": x, "y": 720} for g, x in zip(glyphs, xs, strict=True)
+    ]}]))
+    out = structure.extract_structured(pdf, [1])
+    text = out[1]
+    assert "tiny fraction" in text
+    assert "t i n y" not in text  # the letter-spacing artefact is gone

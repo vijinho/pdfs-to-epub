@@ -199,12 +199,20 @@ inference cost for text that is already exact. Before OCR, the surya backend
   headings, lists, and best-effort tables derived from pypdfium2 text-object
   spans (font family/weight, effective size, bounds), with page-number and
   repeated-header/footer boilerplate stripped (`pdfs_to_epub/structure.py`,
-  roadmap 34). An optional enhancement — pymupdf4llm (AGPL, optional
-  `structure` extra, never required) — produces the Markdown directly when
-  installed and skips the baseline; the extra is absent from the lockfile and
-  the contributor install line. Pages the structured path misses fall back to
-  the flat text layer (`textlayer.extract_text`), so the worst case equals the
-  pre-item-34 behaviour. OCR runs only on the remaining pages
+  roadmap 34). Line text is joined gap-driven (roadmap 50): a space goes
+  between consecutive text-object spans only where the horizontal gap exceeds
+  the line's adaptive threshold — glyph-level OCR layers (median stripped
+  span length ≤ 2) find the threshold per line by gap clustering; word-level
+  layers join above a fixed minimum (TeX tight justification at 0.147 em
+  stays spaced); deep overlaps are stacked duplicate copies and are spaced;
+  typographically tracked headers re-join. This replaced the flat
+  `" ".join`, which re-spaced every glyph of a glyph-level layer
+  (letter-spacing artefacts). An optional enhancement — pymupdf4llm (AGPL,
+  optional `structure` extra, never required) — produces the Markdown directly
+  when installed and skips the baseline; the extra is absent from the lockfile
+  and the contributor install line. Pages the structured path misses fall back
+  to the flat text layer (`textlayer.extract_text`), so the worst case equals
+  the pre-item-34 behaviour. OCR runs only on the remaining pages
   (`surya_ocr --page_range` restricted to them, intersected with any
   caller page-range restriction). The merged Markdown is written in document
   order — same `<out>/<stem>/<stem>.md` layout, same quality report.
