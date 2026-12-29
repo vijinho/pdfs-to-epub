@@ -40,6 +40,13 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   tariff-scheduling note. 20 new tests (650 total).
 
 ### Docs
+- benchmarks/history.jsonl: recorded the 2026-12-28 evening fleet timing
+  rows — 11 rows recovered from the machines' working copies (m1pro/macmini
+  re-verification 20:50–20:56; m1 fleet rejoin 22:56–23:01 — m1's first
+  canonical-history rows, showing the §7 cold 149.6 s vs warm 123.3 s
+  pattern); sorted by timestamp, every row verified. The 25-page energy
+  runs used explicit `--benchmark` paths and are recorded in
+  benchmarking.md §13.
 - docs/history.md added — an informal narrative history of the project
   from the first commit to the present: the day-zero sprint (v0.1.0–v1.0.2,
   all on 2026-12-22), the marker era (v1.x), the v2.0.0 engine switch with
