@@ -881,9 +881,12 @@ class MainWindow(QMainWindow):
         # Create the worker and wire up its signals before start()
         self._generated_markdowns: list[Path] = []
         self._log_file_path = self._compute_log_file_path()
+        # context=ctx hands the worker the resolve_context output wholesale —
+        # backend/cores come from the context, not a re-derivation (D5, step 12).
         self.worker = ConversionWorker(self.pdfs, out, self.settings, self,
                                        dry_run=self.chk_dry_run.isChecked(),
-                                       lm_correct=self.chk_lm_correct.isChecked())
+                                       lm_correct=self.chk_lm_correct.isChecked(),
+                                       context=ctx)
         self.worker.log.connect(self._log)
         self.worker.file_started.connect(self._on_file_started)
         self.worker.file_done.connect(self._on_file_done)

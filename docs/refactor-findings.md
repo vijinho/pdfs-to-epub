@@ -58,7 +58,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 - **D2** EPUB-launch logic triplicated: `cli._make_epub_bg` + `worker._make_epub` + `worker._relaunch` → one launch owner.
 - **D3** Benchmark-row collector duplicated between CLI and GUI worker → one collector.
 - **D4** Interrupt primitives unfied: CLI signal-flag vs GUI `threading.Event` pause/cancel; a shared interrupt primitive would also settle A16.
-- **D5** `gui/app.py:826-834` discards `resolve_context`, keeps only `output_dir`, then re-derives the rest → use the context wholesale.
+- **D5** `gui/app.py:826-834` discards `resolve_context`, keeps only `output_dir`, then re-derives the rest — done (step 12): the worker takes a `context` keyword; the production path (app.py) passes the resolve_context output wholesale (backend_name / backend / cores come from the context); hermetic/test callers keep the derive-as-before fallback. `backend_name` normalises a falsy ocr_backend to "surya" (the owner's rule).
 - **D6** CLI ignores `paths.epub_exists_nonempty` — done (step 4; both inline sites now call the owner).
 - **D7** GUI re-implements window-bounds reading (= A14) — done (step 11): `gui/app.py` calls `settings_bounds`.
 
@@ -151,6 +151,13 @@ its own branch — its findings live in `BUGS.md`, not here.
   `DEFAULTS`. Robustness normalisation: bounds values are int-coerced (a
   None-valued key no longer reaches `in_window`). Gates green. Findings
   D7/A14 + B (running-hours defaults) synced.
+- **Step 12 — worker uses the resolved context wholesale (2026-12-30):**
+  `ConversionWorker` takes an optional `context` keyword; the production path
+  (`gui/app.py`) passes the `resolve_context` output, so backend_name/backend/
+  cores come from the context instead of being re-derived in the worker.
+  Hermetic/test callers keep the derive-as-before fallback (three positional
+  args unchanged — no test edits). `backend_name` normalises a falsy
+  ocr_backend to "surya" (the owner's rule). Gates green. Findings D5 synced.
 
 ## F. Execution order (remaining)
 
@@ -164,10 +171,11 @@ its own branch — its findings live in `BUGS.md`, not here.
 8. ~~**A8** — front-matter single owner~~ done (step 9: `text_utils.FRONT_MATTER_RE` + `split_front_matter`/`has_front_matter`; metadata keeps its loose check). Next: **A10** — setup.sh → env.sh.
 9. ~~**A10** — setup.sh → env.sh~~ done (step 10: `env_setup` owner; setup.sh steps 2+3 collapse, hardcoded names die). Next: **D2/D3/D4/D5/D7** — the GUI cohesion set.
 10. ~~**D7** — GUI window-bounds reading~~ done (step 11: `gui/app.py` calls `settings_bounds`; defaults single-sourced into `settings.DEFAULTS`). Remaining: **D2/D3/D4/D5** — EPUB-launch owner, benchmark-row collector, interrupt primitive, `resolve_context` use.
-11. **D2/D3/D4/D5** — EPUB-launch owner, benchmark-row collector, interrupt
-    primitive, `resolve_context` use.
-12. **A9/A11/A12/A13/A15/A18/A19** — remaining minor consolidations (A14 done, step 11).
-13. **C** — dead-code removals after re-verification (ProgressStore, pipeline.main).
+11. ~~**D5** — GUI uses `resolve_context` wholesale~~ done (step 12). Remaining: **D2/D3/D4** — EPUB-launch owner, benchmark-row collector, interrupt primitive.
+12. **D2/D3/D4** — EPUB-launch owner, benchmark-row collector, interrupt
+    primitive.
+13. **A9/A11/A12/A13/A15/A18/A19** — remaining minor consolidations (A14 done, step 11).
+14. **C** — dead-code removals after re-verification (ProgressStore, pipeline.main).
 
 Ordering rule: owner-exists-and-is-ignored first (A6/A5), then constant
 consolidation, then family extractions, then the GUI cohesion set; dead-code

@@ -33,13 +33,19 @@ class ConversionWorker(QThread):
     epub_outcome = Signal(str, bool)     # absolute path, success
 
     def __init__(self, pdfs: list[Path], output_dir: Path, settings: dict, parent: QWidget | None = None,
-                 dry_run: bool = False, lm_correct: bool = False) -> None:
+                 dry_run: bool = False, lm_correct: bool = False,
+                 context: dict | None = None) -> None:
         super().__init__(parent)
         self.pdfs = pdfs               # resolved PDF list to process
         self.output_dir = output_dir   # resolved output root for md/epub placement
         self.settings = settings       # snapshot of user settings used for the run
         self.dry_run = dry_run         # item 42: plan-only pass — emit the plan lines, convert nothing
         self.lm_correct = lm_correct   # roadmap 62: run the LM post-correction stage after the EPUB stage
+        # Pre-resolved run context (resolve_context output). The production
+        # path (gui/app.py) passes it so the worker uses the backend/cores the
+        # context already resolved instead of re-deriving them (cohesion pass
+        # step 12 / D5). None for hermetic/test callers — the worker derives.
+        self._context = context
         self._cancel = threading.Event()  # set by cancel(); checked between files and in _wait_for_epub_jobs
         self._pause = threading.Event()   # set by pause(); polled between files (wait 0.1s)
         self._epub_jobs = EpubJobTracker()  # tracks background pandoc subprocesses so they can be waited/killed
@@ -137,7 +143,20 @@ class ConversionWorker(QThread):
             set_status,
         )
 
-        backend = get_backend(resolve_backend_name(self.settings))  # OCR engine for this run
+        if self._context is not None:
+            # Production path: gui/app.py resolved the full context via
+            # resolve_context — use it wholesale instead of re-deriving
+            # (cohesion pass step 12 / D5). backend_name normalises a falsy
+            # ocr_backend to "surya" (the owner's rule) instead of passing it
+            # through raw.
+            backend_name = self._context["backend_name"]
+            backend = self._context["backend"]
+            cpu_cores = self._context["cores"]
+        else:
+            # Hermetic/test callers construct without a context — derive as before.
+            backend = get_backend(resolve_backend_name(self.settings))  # OCR engine for this run
+            backend_name = self.settings.get("ocr_backend", "surya")
+            cpu_cores = detect_cpu_cores()  # used for OCR parallelism
 
         pdfs = [p.resolve() for p in self.pdfs]
         # Counters used for the final summary emitted to the UI
@@ -156,7 +175,6 @@ class ConversionWorker(QThread):
             self.finished.emit(0, 0, 0)
             return
 
-        backend_name = self.settings.get("ocr_backend", "surya")
         # Energy sampling (item 43) — wraps the conversion loop like the
         # CLI's --benchmark window; the history row below carries the
         # measurement. Same gate as the row write (benchmark setting on,
@@ -170,8 +188,6 @@ class ConversionWorker(QThread):
         # The surya backend ignores the `lang` setting; warn so the user knows
         if backend_name == "surya" and (self.settings.get("lang", "en") or "en") != "en":
             self.log.emit("WARNING: surya backend ignores the `lang` setting — the EPUB tag reflects it, but OCR runs backend-detected.")
-
-        cpu_cores = detect_cpu_cores()  # used for OCR parallelism
         pending_done: list[tuple[str, Path]] = []  # (key, epub_file) pairs waiting on background EPUB builds
         # Resume support: load prior progress; a corrupt file is treated as empty
         src_dir = self._source_dir()
