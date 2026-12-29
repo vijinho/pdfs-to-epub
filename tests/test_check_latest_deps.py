@@ -1,4 +1,4 @@
-"""Real tests for scripts/check-latest-deps.py (survey tool for docs/dependency-updates.md).
+"""Real tests for scripts/check-latest-deps.py (survey tool for docs/maintenance.md §Updating dependencies).
 
 The script is loaded by path (it lives outside the package); all HTTP goes
 through a monkeypatched http_json, so the suite is hermetic.

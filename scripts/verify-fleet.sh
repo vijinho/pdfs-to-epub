@@ -15,7 +15,7 @@
 #     pandoc-dependent integration test would skip silently);
 #   - machine-record conflict handling: environment.lock / benchmarks/
 #     history.jsonl can carry uncommitted machine records (docs/
-#     environment-locking.md §Machine records — the committed lock is the
+#     maintenance.md §Machine records — the committed lock is the
 #     canonical snapshot). Locally-modified records are stashed so the
 #     ff-only pull lands, then restored; a record that conflicts upstream
 #     stays stashed and is reported, never silently dropped.
@@ -75,7 +75,7 @@ step() {
 
 # ── 1. Pull, with machine-record conflict handling ──────────────────────
 # environment.lock and benchmarks/history.jsonl can carry uncommitted
-# machine records; the committed lock is canonical (environment-locking.md
+# machine records; the committed lock is canonical (maintenance.md
 # §Machine records). Stash them so the ff-only pull lands, then restore.
 RECORDS=(environment.lock benchmarks/history.jsonl)
 DIRTY=()
@@ -95,7 +95,7 @@ if [[ "$STASHED" == "1" ]]; then
         echo "  PASS  machine records restored (${DIRTY[*]})"
     else
         echo "  WARN  machine records conflict upstream — kept in stash (${DIRTY[*]})"
-        echo "        resolve per docs/environment-locking.md §Machine records"
+        echo "        resolve per docs/maintenance.md §Machine records"
     fi
 fi
 
@@ -109,7 +109,7 @@ step "pytest tests/" env QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest te
 # --verify: informational, never a sweep gate — on non-snapshot machines
 # the committed lock (the canonical snapshot from the known-good machine)
 # legitimately reports machine-record drift (python version, GPU — docs/
-# environment-locking.md §Machine records). The report surfaces drift for a
+# maintenance.md §Machine records). The report surfaces drift for a
 # human; the suite/smoke/e2e steps are the gates. The PATH papercut above
 # keeps its output honest (no false pandoc drift from a missing
 # ~/.local/bin).

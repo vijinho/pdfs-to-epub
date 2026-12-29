@@ -81,8 +81,8 @@ fact restated in several docs with small variations, which then diverged. Rules:
   docs/git-workflow.md · release process → docs/releases.md · security rules →
   docs/security.md · env setup + launchers → docs/conda-env-setup.md · macOS
   deltas → docs/setup-macos.md · per-machine hardware tuning → docs/surya.md ·
-  environment locking → docs/environment-locking.md · dependency updates →
-  docs/dependency-updates.md · benchmarking → docs/benchmarking.md · refactor
+  environment locking + dependency updates → docs/maintenance.md ·
+  benchmarking → docs/benchmarking.md · refactor
   protocol → docs/refactoring-guide.md · bug format → BUGS.md · roadmap format
   → docs/roadmap.md. When a restatement is genuinely needed (user-facing docs),
   update every copy in the same commit.

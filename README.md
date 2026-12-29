@@ -400,11 +400,15 @@ Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between releases are tracked
 
 - [docs/user-guide.md](docs/user-guide.md) — batch conversion, CLI usage, GUI walkthrough.
 - [docs/troubleshooting.md](docs/troubleshooting.md) — symptom-driven troubleshooting and FAQ.
-- [docs/design.md](docs/design.md) — pipeline internals, re-implementation guide, CLI/GUI layout.
+- [docs/design.md](docs/design.md) — pipeline internals, CLI/GUI layout.
+- [docs/reimplementation.md](docs/reimplementation.md) — the rebuild contract for porting the project to another language.
 - [docs/testing.md](docs/testing.md) — test suite layout, coverage gate.
 - [docs/benchmarking.md](docs/benchmarking.md) — benchmarking on the CLI: per-file timing, `--benchmark` history, `--bench-report` trends, `bench.py` harness.
-- [docs/environment-locking.md](docs/environment-locking.md) — environment snapshot/verify/restore workflow.
+- [docs/maintenance.md](docs/maintenance.md) — environment snapshot/verify/restore + dependency-bump workflow.
 - [docs/roadmap.md](docs/roadmap.md) — planned improvements + out-of-scope decisions.
+- [docs/git-workflow.md](docs/git-workflow.md) — branch strategy, naming, commit discipline, CI verification.
+- [docs/releases.md](docs/releases.md) — release process: version choice, readiness pass, one-command flow.
+- [docs/surya.md](docs/surya.md) — Surya OCR 2.5 VRAM/GPU guidance + backend tuning (incl. the MLX opt-in).
 - [docs/refactoring-guide.md](docs/refactoring-guide.md) — a guide/prompt that can be used for refactoring the project.
 - [docs/session-start.md](docs/session-start.md) — briefing a coding agent: prompt template, machine notes, session hygiene.
 - [docs/security.md](docs/security.md) — security rules: trust boundaries, validation, subprocesses, secrets, file-system, deps, logging.
@@ -432,8 +436,8 @@ scripts/             ensure-env.sh (env checks), verify-fleet.sh (remote
                      machine verification sweep — docs/testing.md),
                      release.sh, check-latest-deps.py, lib/env.sh
 assets/fonts/        Bundled OFL 1.1 fonts (Sora + Intel One Mono, Reg+Bold) + OFL.txt
-docs/                user-guide.md, design.md, testing.md, roadmap.md, environment-locking.md,
-                     GUI images
+docs/                user-guide.md, design.md, reimplementation.md, testing.md,
+                     roadmap.md, maintenance.md, GUI images
 samples/             Sample PDFs (gitignored)
 output/              Default output folder (gitignored)
 README.md / AGENTS.md / CONTRIBUTING.md / CHANGELOG.md / BUGS.md / docs/

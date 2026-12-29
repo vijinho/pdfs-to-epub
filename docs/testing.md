@@ -146,7 +146,7 @@ together).
 Per ssh alias (`k12`, `m1`, `m1pro`, `macmini`; checkouts at `~/src/pdfs-to-epub`)
 it: pulls `--ff-only` with machine-record conflict handling (stash/restore
 `environment.lock` / `benchmarks/history.jsonl` — the committed lock is the
-canonical snapshot, docs/environment-locking.md §Machine records), runs the
+canonical snapshot, docs/maintenance.md §Machine records), runs the
 gates (pytest offscreen, ruff/mypy where `.venv` has them, `--verify`
 informational — machine-record drift is expected on non-snapshot machines),
 CLI smoke (`--version`/`--check`/`--list-backends`), GUI smoke (`--check` plus
@@ -159,7 +159,7 @@ reach:
 1. `git pull --ff-only` — if `environment.lock` shows locally modified, the
    committed file is the canonical snapshot: `git checkout -- environment.lock`
    before pulling, then re-record on the machine if its own facts matter
-   (docs/environment-locking.md §Machine records).
+   (docs/maintenance.md §Machine records).
 2. Gates: `pytest tests/ -q` (plus `ruff`/`mypy` where `.venv` has them).
 3. CLI smoke: `./pdfs-to-epub.sh --version`, `--check`, `--list-backends`.
 4. GUI smoke: `./launch-gui.sh --check`; start the GUI, confirm it stays alive,

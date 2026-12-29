@@ -84,38 +84,11 @@ Runs are guarded per output folder, not per machine (`pdfs_to_epub/run_lock.py`,
 
 ## Re-implementation guide
 
-If you are rebuilding this project in another language, the contract is:
-
-**Pipeline contract (per PDF):**
-1. Scan source folder recursively for `*.pdf` (case-insensitive, sorted, skip symlinked directories).
-2. For each PDF: compute `base` (filename stem), `rel` (source-relative parent subfolder), `md_file = <output>/<rel>/<base>/<base>.md`, `epub_file` = next to source PDF (default) or `<output>/<rel>/<base>/<base>.epub` (explicit output folder). Full examples: [Output layout](#output-layout).
-3. If non-empty Markdown already exists: skip OCR. CLI still builds the EPUB in the background; the GUI skips the file entirely.
-4. Otherwise run the OCR backend (external tool) → Markdown appears in output folder.
-5. If Markdown appeared: inject metadata (YAML front matter) and launch a background EPUB job (pandoc).
-6. Record status in `.progress.json` (`pending` / `done` / `failed` + reasons map + `timestamps` section: `created_at` on first pending, `finished_at` on done/failed, cleared on re-pending). Stale-but-done detection: a `done` status without `finished_at` is treated as untracked (no `stat` calls needed).
-
-**Facade contract (`run_full_pipeline`):** returns `{success, md_file, epub_file, metadata_error?, epub_error?}`. `success` is False when EPUB generation fails (surfaced as `epub_error`); metadata injection failure is tolerated and surfaces as `metadata_error` only. CLI path unaffected (background jobs tracked separately).
-
-**Settings precedence (highest first):** CLI flag > environment variable > `settings.yml` > hardware auto-detection. Schema: `docs/settings.md`; the full key list is below.
-
-**Files the pipeline owns:**
-- `<output>/.progress.json` — per-PDF status, keyed by absolute PDF path; v2 adds a `timestamps` map (`{key: {created_at, finished_at}}`) beside `pdfs`/`failures`.
-- `<output>/.progress.lock` — flock guarding progress-file writes.
-- `<output>/<rel>/<base>/<base>.md` — Markdown + front matter (deleted at end of run when `keep_markdown: false`).
-- `<base>.epub` — the deliverable.
-- `cover-<stem>.png` — rendered cover next to the Markdown (see [Per-PDF processing](#per-pdf-processing)); embedded via pandoc `cover-image` metadata.
-- `quality.json` — per-block confidence report next to the Markdown (see [Per-PDF processing](#per-pdf-processing)).
-- `settings.yml` — `~/.config/pdfs-to-epub/settings.yml` (repo checkout = dev fallback).
-
-**External tool contracts:**
-- OCR (`surya_ocr`): `surya_ocr <pdf> --output_dir <output>` (plus `SURYA_INFERENCE_PARALLEL`, `IMAGE_DPI_HIGHRES` envs; `--keep_server` when the conda server should stay alive). Produces `<output>/<base>/<base>.md` + results.json. Bounded by a 1 h timeout.
-- `pandoc`: Markdown → EPUB3 with toc (depth 2), one chapter per top-level heading (after `toc.py` chapterization — see [Per-PDF processing](#per-pdf-processing)). Bounded retries: 3 attempts, backoff 5 s → 10 s → 20 s on transient failure only.
-- `epubcheck` (optional): log findings as warnings; only `--strict-epub` turns ERROR/FATAL into a failure.
-- `calibredb` (optional, final stage): `calibredb add <epub>` pushes the finished EPUB into a Calibre library; fire-and-forget (see [Per-PDF processing](#per-pdf-processing)).
-
-**Exit codes:** 0 = success (including tolerated failures); 2 = usage error / unknown option; 1 = unexpected errors.
-
-**CLI options:** the full flag set and defaults are documented in README.md §Usage (canonical reference). Environment variables owned by the conversion path: `SURYA_INFERENCE_PARALLEL` (`--parallel`), `IMAGE_DPI_HIGHRES` (`--dpi`).
+Rebuilding this project in another language? The full contract — pipeline
+contract, facade contract, owned files, external tool contracts, exit codes,
+CLI options — lives in [docs/reimplementation.md](reimplementation.md)
+(split out 2026-12-29, docs refactor). The settings key list is mirrored
+below (canonical: docs/settings.md — update both in the same commit).
 
 **Full key list for `settings.yml`:** `running_hours_enabled` (bool, false), `start_hour`/`stop_hour` (0–23, 0/8), `parallel` (1–64, auto), `dpi` (50–1200, auto-detected 96/192), `output_dir` (string, empty = default), `save_logs` (bool, false), `log_file` (string, empty), `keep_markdown` (bool, true), `lang` (string, "en" — feeds the EPUB front-matter/language tag only; the surya backend has no language flag and ignores it for OCR), `calibre` (bool, false), `on_complete` (string, empty = disabled — user script path run after each EPUB build completes; receives the EPUB/Markdown/source paths as arguments, argv-list no shell, warn-only; item 41), `strict_epub` (bool, false), `preserve_folders` (bool, true — preserve source-relative layout in the output tree; false = flat `<output>/<stem>/<stem>.{md,epub}`), `benchmark` (bool, false — GUI: append one benchmark history row when the run completes; mirrors the CLI's `--benchmark` flag), `ocr_backend` (string, "surya"), `theme` ("dark"/"light"), `font_sans`/`font_mono` (string, empty = default).
 

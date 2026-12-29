@@ -77,7 +77,7 @@ Environment and maintenance options (`--setup`, `--check`, `--info`, `--snapshot
 `--verify`, `--verify-restore`, `--lock`, `--cleanup`, `--cleanup-dry-run`,
 `--list-backends`, `--ocr-backend`, `--lang`, `--calibre`, `--settings`,
 `--verbose`, `--version`): README.md §Usage. Environment drift workflow:
-[environment-locking.md](environment-locking.md).
+[maintenance.md](maintenance.md) §Environment locking.
 
 Named windows always start at midnight. A settings-based window (`--window off` + `running_hours_enabled` in settings.yml, or the GUI toggle) can start/stop mid-day and wraps midnight (e.g. 22–06); the CLI sleeps until the window next opens.
 
