@@ -19,7 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v3.9.0 — tagged v3.9.0 (main) (2026-12-29)
 
 ### Added
 - Power/energy tracking for benchmark runs (roadmap 43): new
