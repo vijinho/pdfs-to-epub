@@ -30,7 +30,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 | A13 | `pattern_review.py:185/188` vs `paths.py:151-153` (`flat_md_path`) | Inline `<output>/<stem>/<stem>.md` construction instead of the shared helper | `find_markdown` calls `flat_md_path` | planned |
 | A14 | owner `window_hours.py:45-52`; copies `gui/app.py:811-816`, `settings.py:140-141`, `settings_panel.py:43/51` | Running-hours defaults (0/8) restated on four surfaces; GUI re-derives `settings_bounds` | done (step 11): `settings_bounds` is the bounds owner and reads its missing-key fallbacks from `settings.DEFAULTS` (the schema home — annotated `dict[str, Any]`); `gui/app.py` calls `settings_bounds` instead of re-deriving; `settings_panel.py` display defaults read `DEFAULTS`. Robustness normalisation: bounds values are int-coerced (a None-valued key no longer reaches `in_window`) | done (step 11) |
 | A15 | `cli.py:75-76` (`.git` marker), `benchlog.py:154-165` (walk for `pyproject.toml`) | Two repo-root/checkout-detection algorithms that can disagree | one owner (extend `find_repo_root`; `_version` already moved to `version.py` — align its probe) | planned |
-| A16 | `cli.py:459-477`, `epub_jobs.py:187-197` | Cancellable sleep — SIGINT-flag vs `threading.Event` | weak candidate; unify only if a shared primitive emerges (D4) | optional |
+| A16 | `cli.py:459-477`, `epub_jobs.py:187-197` | Cancellable sleep — SIGINT-flag vs `threading.Event` | evaluated (step 15, with D4): no shared primitive emerged — the two sleep mechanisms serve different contexts and `_backoff_wait` already owns the shared backoff wait; no action | evaluated (step 15) |
 | A17 | `epub.py:641-669`, `epub_jobs.py:183-280`, `lm_correction.py:74-325` | Retry/backoff loop shape ×3, genuinely different policies | optional generic `retry_with_backoff`; do not force | optional |
 | A18 | `hardware.py:43-411` (8 blocks) | Eight near-identical probe `check_output` blocks in one file | private `_probe(argv) -> str \| None` reusing `_PROBE_TIMEOUT_S` | planned |
 | A19 | `gui_bridge.py:119-133` | Three identical try/except override blocks | loop over `((dest, checker), …)` (minor) | planned |
@@ -57,7 +57,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 - **D1** GUI worker re-implements `resolve_resume` — done (step 2, condition-level sharing; see A6 for why full adoption is rejected).
 - **D2** EPUB-launch logic triplicated: `cli._make_epub_bg` + `worker._make_epub` + `worker._relaunch` — done (step 14, worker-side): one `_launch_epub` worker adapter owns mkdir + strict-epub read + the `launch_epub_job` hand-off for both worker sites; the CLI adapter stays thin (different seam contract — no mkdir, status discarded). Deviation: a cross-module single wrapper would over-parameterise (return shapes, tracking, error policies differ legitimately); `launch_epub_job` remains the one launch owner and the test-patchable module attribute.
 - **D3** Benchmark-row collector duplicated between CLI and GUI worker — done (step 13): `benchlog.record_history_row` owns the shared flow (resolve path + build row + append); the CLI tail and the worker's `_append_benchmark_row` route through it. Callers keep their gates, page-range semantics (CLI explicit-path/pages_raw; GUI "all"), and error policies (CLI propagates, GUI logs-and-continues).
-- **D4** Interrupt primitives unfied: CLI signal-flag vs GUI `threading.Event` pause/cancel; a shared interrupt primitive would also settle A16.
+- **D4** Interrupt primitives unfied — evaluated (step 15), **no action**: the two models are structurally different and each is the right primitive for its context — the CLI is signal-driven single-process (`_stop_requested` flag + `_interruptible_sleep` install/restore, used only for the window pause; KeyboardInterrupt elsewhere), the GUI worker is cross-thread (`threading.Event` set from the Qt UI thread, plumbed between files, into retry, and into kill_on_cancel). `_backoff_wait` already owns the shared backoff-wait mechanics with both variants (Event.wait for the GUI, plain sleep for the CLI). A unifying primitive would either over-parameterise or change behaviour: moving the CLI's signal registration to run-start extends the handler lifetime beyond the window pause, turning Ctrl-C-during-conversion from KeyboardInterrupt into a flag the loop never checks outside the pause. No duplicated block exists to extract.
 - **D5** `gui/app.py:826-834` discards `resolve_context`, keeps only `output_dir`, then re-derives the rest — done (step 12): the worker takes a `context` keyword; the production path (app.py) passes the resolve_context output wholesale (backend_name / backend / cores come from the context); hermetic/test callers keep the derive-as-before fallback. `backend_name` normalises a falsy ocr_backend to "surya" (the owner's rule).
 - **D6** CLI ignores `paths.epub_exists_nonempty` — done (step 4; both inline sites now call the owner).
 - **D7** GUI re-implements window-bounds reading (= A14) — done (step 11): `gui/app.py` calls `settings_bounds`.
@@ -173,6 +173,15 @@ its own branch — its findings live in `BUGS.md`, not here.
   retry test's fake signature is unchanged — no test edits). A cross-module
   single wrapper was rejected as over-parameterised: return shapes, tracking,
   and error policies differ legitimately. Gates green. Findings D2 synced.
+- **Step 15 — interrupt-primitive evaluation (2026-12-30, docs-only, no code
+  change):** D4 evaluated as a false friend — the CLI's signal-driven flag
+  (window pause only; KeyboardInterrupt elsewhere) and the GUI worker's
+  cross-thread Event (plumbed between files, retry, kill_on_cancel) are
+  structurally different and each is the right primitive for its context;
+  `_backoff_wait` already owns the shared backoff wait with both variants.
+  Unifying would over-parameterise or change behaviour (signal-handler
+  lifetime). A16 stands with it — no shared primitive emerged. Findings
+  D4 + A16 synced; the GUI cohesion set (D2–D7) is complete.
 
 ## F. Execution order (remaining)
 
@@ -186,10 +195,9 @@ its own branch — its findings live in `BUGS.md`, not here.
 8. ~~**A8** — front-matter single owner~~ done (step 9: `text_utils.FRONT_MATTER_RE` + `split_front_matter`/`has_front_matter`; metadata keeps its loose check). Next: **A10** — setup.sh → env.sh.
 9. ~~**A10** — setup.sh → env.sh~~ done (step 10: `env_setup` owner; setup.sh steps 2+3 collapse, hardcoded names die). Next: **D2/D3/D4/D5/D7** — the GUI cohesion set.
 10. ~~**D7** — GUI window-bounds reading~~ done (step 11: `gui/app.py` calls `settings_bounds`; defaults single-sourced into `settings.DEFAULTS`). Remaining: **D2/D3/D4/D5** — EPUB-launch owner, benchmark-row collector, interrupt primitive, `resolve_context` use.
-11. ~~**D5** — GUI uses `resolve_context` wholesale~~ done (step 12). ~~**D3** — benchmark-row collector~~ done (step 13). ~~**D2** — EPUB-launch~~ done (step 14, worker-side). Remaining: **D4** — interrupt primitive.
-12. **D4** — interrupt primitive (CLI signal-flag vs GUI `threading.Event`).
-13. **A9/A11/A12/A13/A15/A18/A19** — remaining minor consolidations (A14 done, step 11).
-14. **C** — dead-code removals after re-verification (ProgressStore, pipeline.main).
+11. ~~**D5** — GUI uses `resolve_context` wholesale~~ done (step 12). ~~**D3** — benchmark-row collector~~ done (step 13). ~~**D2** — EPUB-launch~~ done (step 14, worker-side). ~~**D4** — interrupt primitive~~ evaluated (step 15, no action — false friend; A16 with it). The GUI cohesion set is complete.
+12. **A9/A11/A12/A13/A15/A18/A19** — remaining minor consolidations (A14 done, step 11).
+13. **C** — dead-code removals after re-verification (ProgressStore, pipeline.main).
 
 Ordering rule: owner-exists-and-is-ignored first (A6/A5), then constant
 consolidation, then family extractions, then the GUI cohesion set; dead-code
