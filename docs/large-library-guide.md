@@ -1,5 +1,7 @@
 # Converting a large library on a home fleet — a real-world guide
 
+[toc]
+
 This is a how-to written from a real project: a **5,465-book Calibre library
 (~660,000 pages, mixed born-digital PDFs and scans)** converted to EPUBs
 across a home network of ordinary machines — a quiet Mac mini as the
