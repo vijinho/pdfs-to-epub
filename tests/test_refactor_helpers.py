@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 # ── check_bool ────────────────────────────────────────────────────────────────
 
 def test_check_bool_passthrough_and_tokens():
@@ -248,6 +250,35 @@ def test_append_output_dedups_and_skips_blanks():
     msgs, seen = [], set()
     _append_output(msgs, seen, "\nline one\n\nline two\nline one\n")
     assert msgs == ["line one", "line two"]
+
+
+# ── parse_pdf_arg ─────────────────────────────────────────────────────────────
+
+def test_parse_pdf_arg_returns_expanded_path(tmp_path, monkeypatch):
+    """Success: returns the expanduser'd path of a regular file."""
+    from pdfs_to_epub.metadata import parse_pdf_arg
+    pdf = tmp_path / "book.pdf"
+    pdf.write_bytes(b"x")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert parse_pdf_arg(["prog", "~/book.pdf"], "Usage: prog <pdf>") == pdf
+
+
+def test_parse_pdf_arg_missing_arg_exits_2_with_usage(capsys):
+    """Missing argument: prints the caller's usage line and exits 2."""
+    from pdfs_to_epub.metadata import parse_pdf_arg
+    with pytest.raises(SystemExit) as exc:
+        parse_pdf_arg(["prog"], "Usage: prog <pdf>")
+    assert exc.value.code == 2
+    assert "Usage: prog <pdf>" in capsys.readouterr().err
+
+
+def test_parse_pdf_arg_not_a_file_exits_2(tmp_path, capsys):
+    """A directory path: prints the error and exits 2."""
+    from pdfs_to_epub.metadata import parse_pdf_arg
+    with pytest.raises(SystemExit) as exc:
+        parse_pdf_arg(["prog", str(tmp_path)], "Usage: prog <pdf>")
+    assert exc.value.code == 2
+    assert "is not a file" in capsys.readouterr().err
 
 
 # ── flat_md_path ──────────────────────────────────────────────────────────────
