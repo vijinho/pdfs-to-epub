@@ -329,6 +329,22 @@ came home to roost, and the project did not blink: the fix took the findings
 from 258 to zero — no errors, no warnings — and the author's words never
 changed once. Fidelity is not negotiable; the markup around it is.
 
+Then the project turned its standards backward, onto its own older work. The
+marker-era JHR magazine set — 97 issues converted in December — was audited
+against the new book-level gate: 96 scored, two borderline (0.491, 0.499), no
+weak tail. The old text was good; the refresh needed no re-OCR. What it needed
+was honesty about dates: every old EPUB's title page carried the Calibre add
+date, 2019-06-07, not the issue's own — and the cover date must match the
+issue inside. The truth sat in the body text, issue by issue, from Spring 1980
+to the 2002 double; five early issues and the 1998 index carried no date line
+at all and were dated by schedule, cross-checked against their OPFs and the
+cover scans themselves. The refresh also exposed two assumptions the pipeline
+had never been asked to test: chapterisation presumes repeated heading text —
+unique-heading Markdown over-promoted to thirteen chapters against the natural
+nine — and the sanitiser escapes every asterisk, so marker-era `*emphasis*`
+must become `<em>` and `<strong>` before the build, or the author's italics
+ship as literal asterisks. Accuracy applies to the project's own past as well.
+
 And the present: the run is still in flight as this chapter is written — the
 machine grinds, the documentation writes itself, and Chapter 7's snake is
 still eating its own tail, except now the tail is converting books. Along the

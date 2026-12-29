@@ -374,7 +374,7 @@ else:
 
 **Layout-aware mode for scans** (`pdfs_to_epub/layout.py`, roadmap 35 — opt-in via `--layout`): OCR'd pages render from the OCR engine's own block structure instead of flat text — the "OCR is ground truth, the model is structure" split. The 2026-12-28 evaluation (roadmap item 35) found surya's OCR output already carries the structure (block labels PageHeader/PageFooter/SectionHeader/TableOfContents/ListGroup/Table/Caption plus heading levels inside the block HTML `<h1>`–`<h5>` — richer than the evaluated [Docling](https://github.com/docling-project/docling) standard pipeline, whose flat export emits no header/footer labels), so the surya-structure core needs zero new dependencies: page-header/footer and page-number boilerplate is stripped, heading levels are kept, ListGroup blocks render as Markdown list items, tables/TOC/equations pass through for pandoc. An optional **Docling refinement layer** (the `layout` extra, Docling is MIT — same optional-extra pattern as item 34's `structure` extra) adds footnote/code/formula roles via region detection: Docling's standard PDF pipeline runs with `do_ocr=False` (structure only), its prov bboxes (PDF points, bottom-left origin) map onto surya's image-pixel bboxes (top-left origin at the OCR dpi) via `pts = px * 72/dpi` with a y-flip, and a block takes a role when its centre lands inside a region (robust against OCR bbox jitter). Predictions cache in the output directory (`.layout.json`, keyed by the document fingerprint — size + sha256, the item-38 identity pattern) so a cached hit skips Docling entirely. Born-digital pages are untouched — item 34's structure path covers them. The pass records what it did in `quality.json` under `layout` (annotations flag, page count, per-category counters). Best-effort throughout: an absent Docling, a failed conversion, or a failed annotation layer degrades to the surya-structure core, which never fails; the default path without the flag is untouched. Pinned by `tests/test_layout.py` (injected `layout_fn` — hermetic, model-free).
 
-**Chapterization** (`pdfs_to_epub/toc.py`, B1): OCR emits every section header as a top-level `#` heading, which would split the spine at every heading. Before pandoc, `epub.py::_sanitize_and_chapterize` keeps the N most frequent unique heading texts as chapter-level `#` headings and demotes the rest to `##`, so the TOC reflects real chapters.
+**Chapterization** (`pdfs_to_epub/toc.py`, B1): OCR emits every section header as a top-level `#` heading, which would split the spine at every heading. Before pandoc, `epub.py::_sanitize_and_chapterize` keeps the N most frequent unique heading texts as chapter-level `#` headings and demotes the rest to `##`, so the TOC reflects real chapters. The heuristic presumes heading text repeats — OCR repeats section headers across pages and the TOC, so the frequent texts are the real chapters. Where every heading is unique (structured Markdown), promotion falls back to first-occurrence order regardless of the original level and subsections are promoted too: observed on the JHR magazine refresh (2026-12-29), marker-era Markdown over-promoted to 13 chapters against the natural 9 — that refresh's build path skips chapterize.
 
 **Paragraphisation** (`pdfs_to_epub/epub_text.py`, roadmap 52): the source `.md` keeps its line structure (one visual line per source line) for LLM consumption; at EPUB build time `make_epub` applies `paragraphize` to its scratch copy, so the EPUB reads as real paragraphs while the `.md` stays faithful. Heuristics (fidelity only — re-flow the author's words, never change them): wrapped lines join into paragraphs; a paragraph boundary opens at sentence punctuation + a capital start; line-end hyphens are repaired (lowercase start → hyphenation break, joined without the hyphen; otherwise the compound is intact and the hyphen is kept — never auto-join all); drop caps rejoin ("T" + "he" → "The", the pronoun "I" exempt); paragraphs split by a page break after `,` `;` `:` merge when the next content starts lowercase; repeated whitespace collapses. Front matter, code fences, and structural lines (headings, lists, tables, images, HTML) pass through verbatim. Corpus-validated on surya OCR output (234 lines joined, structure intact, character count preserved). Pinned by `tests/test_epub_text.py`.
 
@@ -385,7 +385,7 @@ else:
 - Errors are logged but do not abort the entire pipeline.
 - `--strict-epub` (CLI flag / `strict_epub` setting) makes epubcheck ERROR/FATAL lines fail the EPUB job instead.
 
-**Markup sanitisation** (`pdfs_to_epub/epub.py::sanitize_markdown`, B46): before pandoc, the scratch copy is repaired for markup that breaks XML parsing or epubcheck validation — OCR Markdown carries raw HTML from the VLM, and dense scans carry four defect classes. Fidelity only: words never change. (1) `<math>` tags — LaTeX-only content converts to `$...$` (pandoc renders it as MathML); pure MathML is namespaced; mixed content unwraps so table/superscript children don't break the math element. (2) Lone literal `*` and `___` runs escape — pandoc opens emphasis on them and the span crosses raw `<i>`/`<sup>`/`<b>` tags, emitting crossed tags (RSC-016 FATAL → RSC-012 nav cascade); front matter is excluded (YAML values are taken raw, so escapes would show literally). (3) Malformed OCR `<img>` tags normalise per-tag — well-formed src-less become alt italics, src is kept, garbage attribute names repaired. (4) Raw block/formatting tags unclosed at end of line are balanced — missing closes appended, orphan closes stripped (OCR table garbage split across lines); code fences untouched. Pinned by `tests/test_epub.py`; validated on the library's densest book (Egyptian Grammar: strict build 258 findings → 0).
+**Markup sanitisation** (`pdfs_to_epub/epub.py::sanitize_markdown`, B46): before pandoc, the scratch copy is repaired for markup that breaks XML parsing or epubcheck validation — OCR Markdown carries raw HTML from the VLM, and dense scans carry four defect classes. Fidelity only: words never change. (1) `<math>` tags — LaTeX-only content converts to `$...$` (pandoc renders it as MathML); pure MathML is namespaced; mixed content unwraps so table/superscript children don't break the math element. (2) All literal `*` and underscore runs escape — pandoc opens emphasis on them and the span crosses raw `<i>`/`<sup>`/`<b>` tags, emitting crossed tags (RSC-016 FATAL → RSC-012 nav cascade); no emphasis-pair protection exists — the pipeline's generators emit `<b>`/`<em>` tags, never Markdown emphasis, and a protected pair inside `<b>` parses as `<strong>` and still crosses (ch213). Legacy Markdown-emphasis input (e.g. marker-era magazine Markdown) must pre-convert `*x*`/`**x**` to `<em>`/`<strong>` before the build — the escape pass renders paired asterisks literally (JHR refresh, 2026-12-29). Front matter is excluded (YAML values are taken raw, so escapes would show literally). (3) Malformed OCR `<img>` tags normalise per-tag — well-formed src-less become alt italics, src is kept, garbage attribute names repaired. (4) Raw block/formatting tags unclosed at end of line are balanced — missing closes appended, orphan closes stripped (OCR table garbage split across lines); code fences untouched. Pinned by `tests/test_epub.py`; validated on the library's densest book (Egyptian Grammar: strict build 258 findings → 0).
 
 **Calibre push** (`pdfs_to_epub/calibre.py`, C3): when the `calibre` setting / `--calibre` flag is on, the finished EPUB is pushed into a Calibre library via `calibredb add` (the CLI, not an API). Fire-and-forget: missing CLI/library or a non-zero exit logs a warning and returns False — never raises, never fails an otherwise-successful conversion. Runs as the final stage from the CLI layer.
 
@@ -479,22 +479,28 @@ The window is time-based, not quota-based — it caps runtime hours, not files p
 
 ```
 load .progress.json (key = absolute PDF path)
+  init_resume (run start): done marks whose deliverables are gone are dropped
+  in one pass — treated as untracked, a WARNING count is emitted
 resolve source (a single PDF file resolves to its parent folder) and output folder
 compute hardware defaults + settings defaults (precedence: see Re-implementation guide)
 for each PDF (sorted, recursive):
   wait_for_window(remaining)              # sleep until the window next opens if outside it
-  skip-if-done:
-    if status is "done":
-      skipped count += 1; move to next PDF    # no EPUB rebuild
-    if status is "pending" or "failed":
-      retry (fall back to existence check if untracked)
-  else:
-    run OCR (surya_ocr) into the output folder
-    if non-empty Markdown file exists:
-      converted count += 1
-      set status "done" in .progress.json
-      inject PDF metadata
-      build the EPUB (background job — launched for converted files only; already-converted files are skipped end-to-end)
+  resolve_resume (progress.resolve_resume — the single owner shared by CLI and GUI;
+  the epub_done marker (v3) records the EPUB outcome: False = recorded failure,
+  never skip; None = pre-v3 writer, fall back to the existence check):
+    done_skip — status "done" AND Markdown + EPUB both present AND not a recorded
+                EPUB failure -> skipped count += 1; next PDF
+    rebuild — Markdown present AND (EPUB missing OR recorded EPUB failure) AND
+              status "done"/untracked -> [EPUB-REBUILD]: OCR skipped, EPUB stage
+              only; background job launched immediately on the same tracker;
+              counted as converted; status set "done"
+    otherwise — full re-run:
+      run OCR (surya_ocr) into the output folder
+      if non-empty Markdown file exists:
+        converted count += 1
+        set status "done" in .progress.json
+        inject PDF metadata
+        build the EPUB (background job — launched for converted files only; already-converted files are skipped end-to-end)
   on failure: set status "failed" in .progress.json, record the reason
   (--dry-run: print the planned actions per PDF, no OCR/EPUB, and exit without side effects)
 after the loop:
@@ -504,7 +510,7 @@ after the loop:
   print summary (or --json: emit JSON summary to stdout, human output suppressed; warnings stay on stderr)
 ```
 
-**Background EPUB jobs** (both CLI and GUI): each PDF that converted launches `python3 -m pdfs_to_epub.epub <md> --output <epub>` as a subprocess (with `--strict-epub` when the strict setting/flag is on) via the shared `epub_jobs.launch_epub_job()` spawn (which skips the launch when the EPUB already exists non-empty). The worker waits for the jobs after the loop via `epub_jobs.EpubJobTracker.wait_all()` (tolerating failures; one shared deadline across the whole batch — poll-based, so a finished job returns immediately without waiting on a hung sibling; the CLI kills timed-out jobs; the GUI falls back to `kill_all()` on cancel, killing outstanding jobs immediately instead of blocking on them) and logs each `[EPUB ✓]` / `[EPUB ✗]`. Failed builds are then re-queued through `epub_jobs.retry_failed_epubs()` — the one owner shared by both front ends (item 25; the former CLI-only B7 loop): bounded exponential backoff (3 attempts, 10s/20s/40s), `[EPUB-RETRY]` / `[EPUB-RETRY ✓]` / `[EPUB-RETRY ✗]` log lines, and an EPUB that already exists counts as a win; the GUI's Cancel abandons the remaining attempts (backoff waits and retry builds are cancel-aware, so a Cancel never hangs on retries — B7). A file whose EPUB still fails after the retries is recorded `failed` with its `epub_done` [marker](https://github.com/datalab-to/marker) cleared.
+**Background EPUB jobs** (both CLI and GUI): each PDF that converted launches `python3 -m pdfs_to_epub.epub <md> --output <epub>` as a subprocess (with `--strict-epub` when the strict setting/flag is on) via the shared `epub_jobs.launch_epub_job()` spawn (which skips the launch when the EPUB already exists non-empty). A resume-time EPUB-REBUILD (Markdown present, EPUB missing or recorded failed, status done/untracked) launches its job immediately inside the loop instead of after a fresh conversion — the same tracker, the same post-loop wait. The worker waits for the jobs after the loop via `epub_jobs.EpubJobTracker.wait_all()` (tolerating failures; one shared deadline across the whole batch — poll-based, so a finished job returns immediately without waiting on a hung sibling; the CLI kills timed-out jobs; the GUI falls back to `kill_all()` on cancel, killing outstanding jobs immediately instead of blocking on them) and logs each `[EPUB ✓]` / `[EPUB ✗]`. Failed builds are then re-queued through `epub_jobs.retry_failed_epubs()` — the one owner shared by both front ends (item 25; the former CLI-only B7 loop): bounded exponential backoff (3 attempts, 10s/20s/40s), `[EPUB-RETRY]` / `[EPUB-RETRY ✓]` / `[EPUB-RETRY ✗]` log lines, and an EPUB that already exists counts as a win; the GUI's Cancel abandons the remaining attempts (backoff waits and retry builds are cancel-aware, so a Cancel never hangs on retries — B7). A file whose EPUB still fails after the retries is recorded `failed` with its `epub_done` [marker](https://github.com/datalab-to/marker) cleared.
 
 **Command-line interface:**
 
