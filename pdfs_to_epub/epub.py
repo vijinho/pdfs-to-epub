@@ -33,6 +33,69 @@ from .toc import chapterize  # demotes non-chapter headings so --split-level wor
 
 logger = logging.getLogger(__name__)
 
+# MathML element names — used to classify <math> content (B46): a tag whose
+# content carries only these elements is real MathML and keeps its wrapper
+# (gaining the namespace); anything else is OCR noise mixed with LaTeX text
+# and gets unwrapped instead.
+_MATHML_TAGS = frozenset({
+    "mi", "mo", "mn", "mtext", "ms", "mrow", "msup", "msub", "msubsup",
+    "mfrac", "msqrt", "mroot", "mfenced", "menclose", "mspace", "mphantom",
+    "munderline", "mover", "munder", "munderover", "mmultiscripts", "mstyle",
+    "merror", "maction", "semantics", "annotation", "annotation-xml",
+    "maligngroup", "malignmark", "mlongdiv", "mstack", "mtable", "mtr", "mtd",
+    "mglyph", "mpadded", "mscarries", "mscarry", "msgroup", "mlines",
+})
+
+_MATHML_NS = 'xmlns="http://www.w3.org/1998/Math/MathML"'
+
+
+def _math_fix(m: re.Match) -> str:
+    """Rewrite an OCR <math> wrapper so the output validates (B46).
+
+    Three classes of content, in priority order:
+      - No markup inside (LaTeX text): unwrap to ``$...$`` inline math —
+        pandoc's gfm reader renders it as proper MathML.
+      - Only MathML elements inside: keep the wrapper, add the MathML
+        namespace when missing (an unnamed ``<math>`` is invalid in XHTML,
+        RSC-005; the namespace also satisfies the OPF ``mathml`` property,
+        OPF-015).
+      - Mixed (LaTeX text + stray HTML tags): unwrap the wrapper; LaTeX-like
+        text runs become ``$...$``; bare MathML tags kept outside the wrapper
+        gain the namespace. Verified against pandoc 3.15 / epubcheck 5.4.0.
+    """
+    open_tag, inner, close_tag = m.group(1), m.group(2).strip(), m.group(3)
+    if "<" not in inner:
+        return f"${inner}$" if inner else m.group(0)
+    tags = re.findall(r"<([a-zA-Z][a-zA-Z0-9]*)", inner)
+    if tags and all(t in _MATHML_TAGS for t in tags):
+        if "xmlns" in open_tag:
+            return m.group(0)  # already named
+        return open_tag[:-1] + " " + _MATHML_NS + ">" + inner + close_tag
+    # Mixed: namespace any bare MathML tags, then unwrap and wrap LaTeX runs.
+    inner = re.sub(
+        r"<([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>",
+        lambda t: t.group(0)
+        if t.group(1) not in _MATHML_TAGS or "xmlns" in t.group(2)
+        else f"<{t.group(1)}{t.group(2)} {_MATHML_NS}>",
+        inner,
+    )
+    # An empty <td></td> left inside the cell is invalid (a bare td is not
+    # td-content) and carries no information — drop it (B46/ch038).
+    inner = re.sub(r"<td>\s*</td>", "", inner)
+
+    def _wrap_text_run(t: re.Match) -> str:
+        """Wrap a LaTeX-like text run (outside tags) in $...$, keeping spacing."""
+        run = t.group(0)
+        core = run.strip()
+        if not core or not any(c in core for c in "\\^_"):
+            return run
+        lead = run[: len(run) - len(run.lstrip())]
+        trail = run[len(run.rstrip()):]
+        return f"{lead}${core}${trail}"
+
+    inner = re.sub(r"[^<>$]+", _wrap_text_run, inner)
+    return inner
+
 
 def sanitize_markdown(md_file: Path) -> bool:
     """Strip OCR-output constructs that Pandoc turns into epubcheck errors.
@@ -43,6 +106,22 @@ def sanitize_markdown(md_file: Path) -> bool:
       - Images with an empty src (`![alt]()`): Pandoc emits `<img src="../">`,
         which epubcheck rejects as an unresolvable resource (RSC-007). The alt
         text is kept as italic text so nothing is lost.
+      - Raw `<math>` tags (B46): LaTeX-only content converts to `$...$`
+        inline math so Pandoc renders proper MathML; pure-MathML content
+        gains the MathML namespace; mixed content is unwrapped (unnamed
+        `<math>` is invalid in XHTML — RSC-005 + OPF-015).
+      - Lone literal `*` and `___` runs in OCR text (B46): Pandoc opens
+        emphasis on them and the span crosses raw `<i>`/`<sup>`/`<b>` tags
+        → crossed tags (RSC-016 FATAL) → every nav fragment into the
+        unparsable chapter fails (RSC-012). All asterisks and underscore
+        runs escape (words kept); no generator emits markdown emphasis, so
+        there is nothing to protect. Front matter is excluded — YAML
+        values are taken raw, so escapes would show literally.
+      - Raw `<img>` tags (B46): well-formed src-less tags become their alt
+        text in italics; tags with a src are kept. Malformed OCR tags
+        (garbage attribute names, unbalanced quotes, nested tags) are
+        repaired — a clean src tag or the alt text is kept and the tag
+        dropped, so the output stays valid XML.
 
     Returns True if the file was modified.
     """
@@ -66,12 +145,52 @@ def sanitize_markdown(md_file: Path) -> bool:
     # an empty span in nav.xhtml and as a duplicate page-anchor id (RSC-005).
     text = re.sub(r'\A(---\n)(.*?)(---\n)', _clean_fm, text, flags=re.DOTALL)
 
+    # Raw <math> tags (OCR output wraps LaTeX in them): pandoc passes them
+    # through unnamed and epubcheck rejects the element (RSC-005 + OPF-015).
+    # LaTeX-only content becomes $...$ inline math — pandoc's gfm reader
+    # renders proper MathML (verified against pandoc 3.15, 2026-12-29).
+    # Markup-bearing content is classified: pure MathML gets the namespace;
+    # mixed content is unwrapped so its LaTeX text runs become $...$ and its
+    # stray HTML tags survive outside the math element (B46).
+    text = re.sub(r"(<math\b[^>]*>)(.*?)(</math>)", _math_fix, text,
+                  flags=re.DOTALL)
+
+    # Front matter is YAML — pandoc takes metadata values raw, so the
+    # backslash escapes below would show literally in the title. Exclude it.
+    fm = re.match(r"\A---\n.*?\n---\n", text, flags=re.DOTALL)
+    fm_text = fm.group(0) if fm else ""
+    body = text[fm.end():] if fm else text
+
+    # Lone literal asterisks (OCR text, e.g. "The asterisk * indicates ..."):
+    # pandoc opens emphasis on them and the span crosses raw <i>/<sup>/<b>
+    # tags, emitting crossed tags — RSC-016 FATAL malformed XML; the
+    # unparsable chapter then fails every nav fragment into it (RSC-012
+    # cascade, B46). No **bold** protection: no generator emits markdown
+    # emphasis (bold flows as <b> tags), index entries carry literal **
+    # markers inside <b> that must stay literal — a protected pair inside
+    # <b> parses as <strong> and still crosses (ch213). Underscore runs
+    # (OCR "___" fill-in placeholders) pair as emphasis across raw tags the
+    # same way and get the same treatment (B46/ch046). Front matter is
+    # excluded — YAML values are taken raw, so escapes would show
+    # literally. The alt-italic the image transforms below generate lands
+    # after this pass, so it survives.
+    body = body.replace("*", "\\*")
+    body = re.sub(r"_{2,}", lambda m: "\\_" * len(m.group(0)), body)
+    text = fm_text + body
+
     # Images with empty src: pandoc emits src="../" (RSC-007). Keep the alt text.
     text = re.sub(r'!\[([^\]]*)\]\(\s*\)', _empty_img, text)
 
-    # Raw HTML <img> tags with no src attribute: pandoc passes them through
-    # verbatim and epubcheck rejects them (RSC-005). Keep the alt text as italics.
-    text = re.sub(r'<img\b[^>]*?/?>', _src_less_img, text, flags=re.IGNORECASE)
+    # Raw HTML <img> tags (OCR output): well-formed src-less tags become
+    # their alt text in italics; tags with a src are kept. Malformed tags
+    # (garbage attribute names, unbalanced quotes, nested <img> in alt) are
+    # repaired — the first quoted src/alt value is kept and the tag itself
+    # is dropped, so the output stays valid XML (B46). Per-tag matching ends
+    # at the tag's '>' or the line end — the old lazy match crossed newlines
+    # and swallowed real content (ch078), and grabbing to EOL left later
+    # tags on the same line unprocessed (ch021 tables).
+    text = re.sub(r"<img\b[^\n>]*(?:>|(?=\n|$))", _normalize_img, text,
+                  flags=re.IGNORECASE)
 
     # Page-anchor spans inside headings: pandoc embeds them in TOC anchors,
     # producing spans with no text (RSC-005). Move them to a standalone
@@ -95,6 +214,58 @@ def sanitize_markdown(md_file: Path) -> bool:
                 continue
         out.append(line)
     text = "\n".join(out)
+
+    # Raw block/formatting tags opened without their close on the same line
+    # (OCR table garbage: raw opens, escaped closes) leave the next line's
+    # content nested inside them — <p> inside <p>, RSC-005 (B46/ch078).
+    # Balance them: append the missing closes at end of line, and strip
+    # closes whose open is not on this line (a split table's continuation
+    # line, whose closes were just satisfied by the append). Void and
+    # self-closing tags are skipped; escaped tags (&lt;p&gt;) are not raw
+    # and do not touch the stack; code fences pass through untouched.
+    _VOID = {"img", "br", "hr", "meta", "link", "input", "area", "base",
+             "col", "embed", "source", "track", "wbr"}
+    _TRACKED = _VOID | {
+        "table", "thead", "tbody", "tfoot", "tr", "td", "th", "p", "div",
+        "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote",
+        "pre", "i", "b", "em", "strong", "sup", "sub", "u", "span", "a",
+    }
+    tag_re = re.compile(r"<(/?)([a-zA-Z][a-zA-Z0-9]*)\b[^>]*?(/?)>")
+    out2: list[str] = []
+    in_fence = False
+    for line in text.split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = not in_fence
+            out2.append(line)
+            continue
+        if in_fence:
+            out2.append(line)
+            continue
+        stack: list[str] = []
+        orphans: list[tuple[int, int]] = []
+        for tm in tag_re.finditer(line):
+            closing, name, selfclose = tm.group(1), tm.group(2).lower(), tm.group(3)
+            if name not in _TRACKED:
+                continue
+            if closing:
+                if name in stack:  # pop to the match, tolerating crossings
+                    while stack and stack.pop() != name:
+                        pass
+                else:
+                    orphans.append(tm.span())  # close with no open on this line
+            elif not selfclose and name not in _VOID:
+                stack.append(name)
+        if orphans:
+            # A split table closes its tags on the line that opened them
+            # (above); the continuation line's matching closes are now
+            # orphaned and fail XML — strip them (B46/ch078).
+            for a, b in reversed(orphans):
+                line = line[:a] + line[b:]
+        if stack:
+            line = line + "".join(f"</{t}>" for t in reversed(stack))
+        out2.append(line)
+    text = "\n".join(out2)
 
     # Preserve the trailing newline if the original had one.
     if original.endswith("\n") and not text.endswith("\n"):
@@ -217,12 +388,55 @@ def _clean_fm(m: re.Match):
     return header + "\n".join(lines) + "\n" + footer
 
 
-def _src_less_img(m: re.Match):
+# Attribute shape for a well-formed <img> tag: XML-legal name="value"
+# pairs. Malformed OCR tags (garbage names, unbalanced quotes, a nested
+# <img> in alt) fail this match and take the repair path (B46).
+_IMG_ATTR = r"[a-zA-Z_:][a-zA-Z0-9_.:-]*\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]*)"
+_IMG_WELL_FORMED = re.compile(rf"<img\b(?:\s+{_IMG_ATTR})*\s*/?>", re.IGNORECASE)
+
+
+def _clean_ocr_alt(value: str) -> str:
+    """Strip OCR noise from an extracted alt value (B46).
+
+    Cuts at the first '&lt;' — a nested '<img' leaked into the attribute
+    value — and trims trailing table-pipe debris.
+    """
+    return value.split("&lt;", 1)[0].rstrip("|").strip()
+
+
+def _normalize_img(m: re.Match) -> str:
+    """Normalize a raw <img> tag from OCR output (B46).
+
+    The match ends at the tag's '>' or the line end — never crossing a
+    newline (the old lazy match swallowed real content up to a distant '>'
+    on a later line; ch078). Classification against _IMG_WELL_FORMED:
+
+      - Well-formed with src: kept as-is (the image is the content).
+      - Well-formed without src: replaced by the alt text in italics
+        (an unnamed resource, or no src at all, fails epubcheck RSC-005/007).
+      - Malformed: the raw tag is dropped — emitting it verbatim fataled
+        the chapter (invalid attribute names, nested tags, RSC-016). The
+        first quoted src is rebuilt as a clean tag; else the first alt
+        value is kept (cleaned by _clean_ocr_alt).
+
+    Text after the match is untouched — re.sub replaces only the tag, so
+    every tag on a line is processed (tables carry many per line).
+    """
     tag = m.group(0)
-    if re.search(r'\bsrc\s*=', tag):
-        return tag  # has a src — leave it alone
-    alt = re.search(r'\balt\s*=\s*"([^"]*)"', tag) or re.search(r"\balt\s*=\s*'([^']*)'", tag)
-    a = alt.group(1).strip() if alt else ""
+    if _IMG_WELL_FORMED.match(tag):
+        if re.search(r"\bsrc\s*=", tag, re.IGNORECASE):
+            return tag  # has a src — keep the image
+        alt = re.search(r'\balt\s*=\s*"([^"]*)"', tag) or re.search(r"\balt\s*=\s*'([^']*)'", tag)
+        a = alt.group(1).strip() if alt else ""
+        return f"*{a}*" if a else ""
+    # Malformed: rebuild from the first quoted src, else keep the alt text.
+    src = re.search(r'\bsrc\s*=\s*"([^"]*)"', tag)
+    if src:
+        return f'<img src="{src.group(1)}"/>'
+    alt = (re.search(r'\balt\s*=\s*"([^"]*)"', tag)
+           or re.search(r"\balt\s*=\s*'([^']*)'", tag)
+           or re.search(r'\balt\s*=\s*"(.*)', tag))
+    a = _clean_ocr_alt(alt.group(1)) if alt else ""
     return f"*{a}*" if a else ""
 
 

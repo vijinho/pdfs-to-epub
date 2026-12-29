@@ -116,7 +116,9 @@ def test_table_math_passthrough_verbatim():
         md_file.write_text(md)
         sanitize_markdown(md_file)
         assert "<table><tr><td>A</td></tr></table>" in md_file.read_text()
-        assert "<math><mi>x</mi></math>" in md_file.read_text()
+        # B46: the math block survives, now carrying the MathML namespace —
+        # an unnamed <math> is invalid in XHTML (RSC-005).
+        assert '<math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi></math>' in md_file.read_text()
 
 
 def test_inline_formatting_kept_and_other_tags_stripped():
@@ -227,3 +229,141 @@ def test_pandoc_build_missing_cover_skips_metadata(tmp_path, monkeypatch):
     assert ok, messages
     pairs = [(c[i], c[i + 1]) for c in captured for i in range(len(c) - 1)]
     assert not any(k == "--metadata" for k, _ in pairs)
+
+
+def test_sanitize_math_classification(tmp_path):
+    """B46: <math> content is classified — LaTeX-only → $...$; pure MathML →
+    namespaced; mixed → unwrapped with LaTeX runs wrapped."""
+    md = tmp_path / "a.md"
+    md.write_text(
+        "Text <math>\\overline{o}</math> end\n"
+        "<math display=\"block\">\\begin{array}{c} 1 \\\\ 1 \\end{array}</math>\n"
+        "<math><mi>x</mi></math>\n"
+        "<td><math>\\hat{a} tw.<sup>6</sup><td></td></math></td>\n"
+    )
+    assert sanitize_markdown(md) is True
+    text = md.read_text()
+    # LaTeX-only content becomes inline math.
+    assert "$\\overline{o}$" in text
+    assert "<math>\\overline{o}</math>" not in text
+    assert "$\\begin{array}{c} 1 \\\\ 1 \\end{array}$" in text
+    # Pure MathML keeps its wrapper, gaining the namespace (RSC-005 fix).
+    assert '<math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi></math>' in text
+    # Mixed content: wrapper unwrapped, LaTeX run wrapped, stray tags kept,
+    # and the empty <td></td> inside the math dropped (a bare td inside a td
+    # is invalid XML — B46/ch038).
+    assert "<math>\\hat{a}" not in text
+    assert "$\\hat{a} tw.$" in text
+    assert "<sup>6</sup>" in text
+    assert "<td></td>" not in text
+
+
+def test_sanitize_escapes_all_asterisks(tmp_path):
+    """B46: every literal asterisk escapes — no markdown emphasis remains,
+    so nothing can cross raw tags (RSC-016 FATAL → RSC-012 nav cascade)."""
+    md = tmp_path / "a.md"
+    md.write_text(
+        "The asterisk * indicates hypothetical.\n"
+        "**Bold** stays bold.\n"
+        "5 * 7 and 8 * 9 lone.\n"
+        "sea <b>**-</b>seal (vb.) <b>***</b>seal (n.)\n"
+    )
+    assert sanitize_markdown(md) is True
+    text = md.read_text()
+    assert "asterisk \\* indicates" in text
+    assert "\\*\\*Bold\\*\\*" in text  # all asterisks escape, words kept
+    assert "5 \\* 7 and 8 \\* 9" in text
+    # Index-marker asterisks inside <b> tags stay literal — a protected
+    # pair inside <b> parsed as <strong> and still crossed (ch213).
+    assert "<b>\\*\\*-</b>seal" in text
+    assert "<b>\\*\\*\\*</b>seal" in text
+
+
+def test_sanitize_escapes_underscore_runs(tmp_path):
+    """B46: '___' fill-in placeholders escape; single '_' (LaTeX subscripts)
+    is untouched; front-matter values are not escaped (YAML is raw)."""
+    md = tmp_path / "a.md"
+    md.write_text(
+        "---\ntitle: a * b_c\n---\n\n"
+        "clauses with <sup>___</sup> <i>ntt</i>\n"
+        "subscript \\hat{0}_{1,1,1} stays\n"
+    )
+    assert sanitize_markdown(md) is True
+    text = md.read_text()
+    assert "<sup>\\_\\_\\_</sup>" in text
+    assert "\\hat{0}_{1,1,1}" in text  # single underscore untouched
+    assert "title: a * b_c" in text  # front matter raw — no escapes
+
+
+def test_sanitize_repairs_malformed_img(tmp_path):
+    """B46: malformed src-less <img> tags are repaired — the alt text is
+    kept in italics, the tag dropped, and the line tail preserved."""
+    md = tmp_path / "a.md"
+    md.write_text(
+        'Table <img alt="Arabic script: x |\nrest of tag"/>\nafter\n'
+        'Row <img 195="" alt="Icon of a person|&lt;/p&gt;/> tail text\n'
+    )
+    sanitize_markdown(md)
+    text = md.read_text()
+    assert "<img" not in text  # both malformed tags dropped
+    assert "*Arabic script: x*" in text  # unclosed-quote alt recovered
+    assert "*Icon of a person*" in text  # numeric-attr tag: alt kept, tail preserved
+    assert "tail text" in text
+
+
+def test_sanitize_img_wellformed_keeps_tail(tmp_path):
+    """B46: a well-formed src-less img becomes alt italics; text after the
+    tag survives (the grab spans to end of line)."""
+    md = tmp_path / "a.md"
+    md.write_text('Table <img alt="Battery icon"/>trailing text\n')
+    sanitize_markdown(md)
+    text = md.read_text()
+    assert "*Battery icon*" in text
+    assert "trailing text" in text
+
+
+def test_sanitize_normalizes_every_img_on_a_line(tmp_path):
+    """B46 regression: tables carry many <img> tags per line — every one
+    is processed, not just the first (an end-of-line grab left later tags
+    raw, failing epubcheck with 'img missing required attributes')."""
+    md = tmp_path / "a.md"
+    md.write_text('<tr><td><img alt="Vulture symbol"/></td><td><img alt="Reed symbol"/></td></tr>\n')
+    sanitize_markdown(md)
+    text = md.read_text()
+    assert "<img" not in text
+    assert "*Vulture symbol*" in text
+    assert "*Reed symbol*" in text
+
+
+def test_sanitize_balances_unclosed_raw_tags(tmp_path):
+    """B46: raw block tags unclosed at end of line get their closes
+    appended (OCR table garbage), so the next line's content is not nested
+    inside them — <p> inside <p> fails epubcheck (RSC-005)."""
+    md = tmp_path / "a.md"
+    md.write_text('<table><tr><td><p>cell\n<p>fresh\n')
+    sanitize_markdown(md)
+    text = md.read_text()
+    assert "</p></td></tr></table>" in text
+    assert "<p>fresh</p>" in text
+
+
+def test_sanitize_strips_orphan_closes_of_split_table(tmp_path):
+    """B46: a split table's opens get closed on the opening line; the
+    continuation line's orphaned closes are stripped — end tags without
+    matching start tags fail XML (RSC-016)."""
+    md = tmp_path / "a.md"
+    md.write_text('<table><tr><td><p>cell\ncontent</p></p></td></tr></table>\n')
+    sanitize_markdown(md)
+    lines = md.read_text().split("\n")
+    assert lines[0] == "<table><tr><td><p>cell</p></td></tr></table>"
+    assert lines[1] == "content"
+
+
+def test_sanitize_balancer_skips_code_fences(tmp_path):
+    """B46: the balancer must not touch code-fence content."""
+    md = tmp_path / "a.md"
+    md.write_text('```\n<p>unclosed\n```\n<p>real\n')
+    sanitize_markdown(md)
+    text = md.read_text()
+    assert "<p>unclosed\n```" in text  # no close injected inside the fence
+    assert "<p>real</p>" in text
