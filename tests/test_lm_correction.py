@@ -11,7 +11,8 @@ No GPU, no real LM — the correction pass injects a ``generate`` callable
   word-form non-regression rejection, empty-output rejection,
   undecidable-ratio pass-through,
 - correct_markdown / correct_book: prompt shape, failed-chunk fallback,
-  front matter + HTML table protection (verbatim, layout preserved),
+  transient-failure retry + backoff (roadmap 60), front matter + HTML table
+  protection (verbatim, layout preserved),
   progress callback book-level chunk counts (roadmap 59),
   verified and rejected end-to-end outcomes,
 - run_lm_correction: queue consumption + dedupe, archaic-era skip (item 57
@@ -212,6 +213,8 @@ def test_correct_markdown_prompt_shape_and_join(monkeypatch):
 def test_correct_markdown_failed_chunk_keeps_original(monkeypatch):
     """A raising or empty generation keeps that chunk's original text."""
     monkeypatch.setattr(lm_correction, "LM_CHUNK_MAX_CHARS", 10)
+    # No real backoff in tests (roadmap 60 retry sleeps between attempts).
+    monkeypatch.setattr(lm_correction.time, "sleep", lambda s: None)
 
     def flaky(prompt: str) -> str:
         if "para one" in prompt:
@@ -273,6 +276,45 @@ def test_correct_markdown_progress_reports_book_counts(monkeypatch):
     assert seen == [(1, 3), (2, 3), (3, 3)]
     assert out.startswith(fm)
     assert table in out                     # protected regions untouched
+
+
+def test_correct_one_chunk_retries_transient_failure(monkeypatch):
+    """A transient backend failure gets one retry after the backoff (roadmap 60
+    — Metal OOM under OCR contention); the retried generation's result wins."""
+    sleeps: list[float] = []
+    monkeypatch.setattr(lm_correction.time, "sleep", lambda s: sleeps.append(s))
+    calls = 0
+
+    def flaky(prompt: str) -> str:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("Metal OOM")
+        return "repaired chunk"
+
+    out = lm_correction._correct_one_chunk("broken chunk", flaky)
+    assert out == "repaired chunk"
+    assert calls == 2
+    assert sleeps == [lm_correction.LM_CHUNK_RETRY_BACKOFF_SECONDS]
+
+
+def test_correct_one_chunk_persistent_failure_keeps_original(monkeypatch):
+    """Persistent failure falls back to the original text after exactly one
+    retry (roadmap 60) — best-effort by design, one bad chunk never loses the
+    book."""
+    sleeps: list[float] = []
+    monkeypatch.setattr(lm_correction.time, "sleep", lambda s: sleeps.append(s))
+    calls = 0
+
+    def dead(prompt: str) -> str:
+        nonlocal calls
+        calls += 1
+        raise RuntimeError("backend down")
+
+    out = lm_correction._correct_one_chunk("original chunk", dead)
+    assert out == "original chunk"
+    assert calls == 2                          # one retry only
+    assert sleeps == [lm_correction.LM_CHUNK_RETRY_BACKOFF_SECONDS]
 
 
 def test_correct_book_verified_and_rejected():
