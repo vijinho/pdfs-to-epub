@@ -659,6 +659,10 @@ def test_margin_note_pdf_not_interleaved(tmp_path, pypdfium2_available):
     text = out[1]
     for t in body:
         assert t in text                          # body lines intact
-        assert not any(n in text.split(t)[0].split("\n")[-1] and n in t
+        # B56: the old `and n in t` conjunct was dead for all 12 pairs (the
+        # notes never occur inside the body lines), so any(...) was constant
+        # False. The disjunct alone is the fusion check; the ordering pin
+        # below is the real structural assertion.
+        assert not any(n in text.split(t)[0].split("\n")[-1]
                        for n in notes)            # no note fused into a body line
     assert text.index(body[3]) < text.index(notes[0])   # notes after the body

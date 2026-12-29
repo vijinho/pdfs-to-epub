@@ -54,8 +54,6 @@ Fix committed; relevant tests pass; new bugs logged.
 > The refactor protocol forbids editing tests *for the refactor* — this
 > backlog is the separate test-quality workstream.
 
-- [ ] B56 (1/10). Dead conjunct makes the assertion unfalsifiable — `tests/test_structure.py:662` `and n in t` is False for all 12 pairs, so `any(...)` is constant False. Repro: read the comprehension — the conjunct short-circuits every pair. Expected vs actual: expected the fusion pinned; actual the disjunct never fires. Decision (2026-12-30): drop the dead conjunct; assert the fusion directly (line 664 stays the real pin).
-
 ## C. Medium
 
 - [ ] B57 (1/10). Only test in the suite with zero assertions — `tests/test_pattern_review.py:137` never asserts; the "logs" half unverified. Repro: read the test — no assert. Expected vs actual: expected the logging pinned; actual nothing asserted. Decision (2026-12-30): add a caplog assertion (cf. `test_book_quality.py:182`).
