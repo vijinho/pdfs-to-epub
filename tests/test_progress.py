@@ -4,7 +4,6 @@
 from pdfs_to_epub.progress import (
     PROGRESS_FILE,
     VALID_STATUSES,
-    ProgressStore,
     load_failures,
     load_progress,
     save_progress,
@@ -121,37 +120,3 @@ def test_stale_done_keys_clean_when_finished_at_present(tmp_path):
     set_status(tmp_path, "k", "pending")
     set_status(tmp_path, "k", "done")
     assert stale_done_keys(tmp_path, {"k": "done"}) == set()
-
-
-def test_progress_store_set_save_roundtrip(tmp_path):
-    """ProgressStore: set() stages flips in memory; save() persists them.
-
-    Pins the store contract: invalid statuses ignored, failed records the
-    reason, any other status clears it, and nothing reaches disk until save().
-    """
-    store = ProgressStore(tmp_path)
-    store.set("/a.pdf", "done")
-    store.set("/b.pdf", "failed", reason="OCR failed")
-    store.set("/c.pdf", "bogus")  # invalid status ignored — not staged
-    assert store.status("/a.pdf") == "done"
-    assert store.status("/c.pdf") is None
-    assert load_progress(tmp_path) == {}  # nothing persisted before save()
-
-    store.save()
-    assert load_progress(tmp_path) == {"/a.pdf": "done", "/b.pdf": "failed"}
-    assert load_failures(tmp_path) == {"/b.pdf": "OCR failed"}
-
-    # A failed→done flip clears the recorded reason on the next save.
-    store.set("/b.pdf", "done")
-    store.save()
-    assert load_failures(tmp_path) == {}
-
-
-def test_progress_store_save_merges_concurrent_writes(tmp_path):
-    """save() re-reads under lock — flips made by other writers since init survive."""
-    store = ProgressStore(tmp_path)
-    store.set("/a.pdf", "done")
-    set_status(tmp_path, "/b.pdf", "done")  # another writer, after this store was created
-    store.save()
-    loaded = load_progress(tmp_path)
-    assert loaded == {"/a.pdf": "done", "/b.pdf": "done"}  # neither clobbered

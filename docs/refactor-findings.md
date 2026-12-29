@@ -47,7 +47,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 
 ## C. Dead-code candidates
 
-- **`ProgressStore` (`progress.py:224-283`)** — no production constructor; only `tests/test_progress.py:132/152`. Its own docstring calls the free functions "backwards-compatible wrappers". Removal candidate (check docs/testing.md keep-rules first).
+- **`ProgressStore` (`progress.py:224-283`)** — no production constructor; only `tests/test_progress.py:132/152`. Its own docstring calls the free functions "backwards-compatible wrappers". Removed (step 23): the class and its two tests are gone; keep-rules verified first — all four fail (no production path reaches the class, so no credible regression; the free-function tests retain the real contracts); docs/testing.md inventory updated.
 - **`pipeline.main()` (`pipeline.py:452`, 73 lines)** — earlier scan confirmed no callers/tests/docs (`cli_main` at L733 is the real `__main__` entry). Removal candidate; re-verify before deleting.
 - **`extract_pdf_meta.main()`** — never imported; documented standalone entry (README/CONTRIBUTING). Keep, but fold its preamble into A9.
 - **`viewer.main()`** — documented entry, reachable via `-m`. Keep (noted only).
@@ -243,6 +243,13 @@ its own branch — its findings live in `BUGS.md`, not here.
   ignored-message shape, same skip-own-key semantics. Existing bridge tests
   pin the behaviour unchanged. Gates green: 914 tests, ruff, mypy.
   Findings A19 synced; the A-item set is complete.
+- **Step 23 — ProgressStore removal (2026-12-30):** the dead `ProgressStore`
+  class (progress.py) and its two tests are removed. Keep-rules verified first:
+  all four fail — no production constructor exists (`set_status` is an independent
+  one-shot implementation), so no credible regression reaches the class; the
+  retained free-function tests cover the real status/failures contracts. The
+  docs/testing.md inventory line loses its `ProgressStore` mention. Suite 914 →
+  912. Gates green: 912 tests, ruff, mypy.
 
 ## F. Execution order (remaining)
 
@@ -258,7 +265,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 10. ~~**D7** — GUI window-bounds reading~~ done (step 11: `gui/app.py` calls `settings_bounds`; defaults single-sourced into `settings.DEFAULTS`). Remaining: **D2/D3/D4/D5** — EPUB-launch owner, benchmark-row collector, interrupt primitive, `resolve_context` use.
 11. ~~**D5** — GUI uses `resolve_context` wholesale~~ done (step 12). ~~**D3** — benchmark-row collector~~ done (step 13). ~~**D2** — EPUB-launch~~ done (step 14, worker-side). ~~**D4** — interrupt primitive~~ evaluated (step 15, no action — false friend; A16 with it). The GUI cohesion set is complete.
 12. ~~**A9** — metadata CLI preamble~~ done (step 16). ~~**A13** — flat-md-path owner~~ done (step 17). ~~**A12** — sibling-EPUB rule~~ done (step 18). ~~**A11** — page-count probe~~ done (step 19). ~~**A15** — repo detection~~ evaluated (step 20, no action — false friend). ~~**A18** — hardware probes~~ done (step 21). ~~**A19** — bridge validators~~ done (step 22). The minor-consolidation set (A-items) is complete.
-13. **C** — dead-code removals after re-verification (ProgressStore, pipeline.main).
+13. ~~**C** — ProgressStore~~ done (step 23). Remaining: **C** — `pipeline.main()` re-verification + removal (step 24).
 
 Ordering rule: owner-exists-and-is-ignored first (A6/A5), then constant
 consolidation, then family extractions, then the GUI cohesion set; dead-code
