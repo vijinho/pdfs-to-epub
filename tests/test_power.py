@@ -9,8 +9,6 @@ import subprocess
 import time
 from pathlib import Path
 
-import pytest
-
 import pdfs_to_epub.platform as platform_mod
 import pdfs_to_epub.power as power_mod
 from pdfs_to_epub.power import (
@@ -23,6 +21,56 @@ from pdfs_to_epub.power import (
     _rapl_max_uj,
     _rapl_zone,
 )
+
+# ── B67: deterministic time ──────────────────────────────────────────────
+
+class FakeClock:
+    """Deterministic monotonic clock — the test advances it, the sampler reads it.
+
+    Replaces real wall-clock timing in the sampler tests: start() captures the
+    current value as the window origin and stop() measures against it, so
+    advancing the clock by hand pins every timing assertion exactly.
+    """
+
+    def __init__(self, t: float = 0.0) -> None:
+        self.t = t
+
+    def monotonic(self) -> float:
+        """Current fake monotonic time."""
+        return self.t
+
+    def advance(self, dt: float) -> None:
+        """Move the clock forward by dt seconds."""
+        self.t += dt
+
+
+class FakeStopEvent:
+    """Stop-event stand-in: wait() advances the clock and counts polls.
+
+    Returns False for a fixed number of polls (each advancing the clock by the
+    poll interval), then True — the sampling loop terminates deterministically
+    with no wall-clock sleeps, so the number of samples and the window length
+    are exact. set() ends it early if the test stops before the poll budget.
+    """
+
+    def __init__(self, clock: FakeClock, polls: int) -> None:
+        self.clock = clock
+        self.polls = polls
+        self.n = 0
+        self._set = False
+
+    def wait(self, interval: float) -> bool:
+        """Advance the clock by the poll interval; True once the budget is used."""
+        if self._set or self.n >= self.polls:
+            return True
+        self.n += 1
+        self.clock.advance(interval)
+        return False
+
+    def set(self) -> None:
+        """Request termination (the loop's next wait returns True)."""
+        self._set = True
+
 
 # ── RAPL probes ──────────────────────────────────────────────────────────
 
@@ -175,15 +223,22 @@ def test_sampler_linux_backend(monkeypatch, tmp_path):
     import pdfs_to_epub.hardware as hardware_mod
     monkeypatch.setattr(hardware_mod, "detect_gpu_vendor", lambda: "nvidia")
 
+    # B67: frozen clock + fixed poll budget — the timing asserts are exact.
+    # 4 polls: the first establishes the RAPL baseline, the remaining 3 each
+    # integrate 500000 µJ over the 0.05 s interval -> exactly 10 W; the window
+    # is exactly 4 x 0.05 = 0.2 s.
+    clock = FakeClock(100.0)
+    monkeypatch.setattr(time, "monotonic", clock.monotonic)
     s = PowerSampler(interval=0.05)
+    s._stop_evt = FakeStopEvent(clock, polls=4)
     s.start()
-    time.sleep(0.25)
+    s._thread.join(timeout=5)          # the loop ends by its own poll budget
     result = s.stop()
     assert result["gpu_w"] == 25.0
-    assert result["cpu_w"] == pytest.approx(10.0, abs=3.0)  # 500000 µJ / ~0.05 s
-    assert result["total_w"] == pytest.approx(result["cpu_w"] + 25.0, abs=0.1)
+    assert result["cpu_w"] == 10.0     # 500000 µJ / 0.05 s, exact
+    assert result["total_w"] == 35.0
     assert result["source"] == "rapl+nvidia"
-    assert result["seconds"] > 0
+    assert result["seconds"] == 0.2    # 4 polls x 0.05 s, exact
 
 
 def test_sampler_linux_counter_wrap(monkeypatch, tmp_path):
@@ -205,15 +260,20 @@ def test_sampler_linux_counter_wrap(monkeypatch, tmp_path):
     import pdfs_to_epub.hardware as hardware_mod
     monkeypatch.setattr(hardware_mod, "detect_gpu_vendor", lambda: "amd")
 
+    # B67: frozen clock + fixed poll budget — exact asserts (no wall-clock).
+    clock = FakeClock(0.0)
+    monkeypatch.setattr(time, "monotonic", clock.monotonic)
     s = PowerSampler(interval=0.05)
+    s._stop_evt = FakeStopEvent(clock, polls=4)
     s.start()
-    time.sleep(0.25)
+    s._thread.join(timeout=5)
     result = s.stop()
-    # Every wrapped delta (100000 - 500000 + 1000000 = 500000 µJ over ~0.05 s)
-    # is ~10 W — never negative, never dropped.
-    assert result["cpu_w"] == pytest.approx(10.0, abs=3.0)
+    # Every wrapped delta (-500000 + 1000000 = 500000 µJ over 0.05 s) is
+    # exactly 10 W — never negative, never dropped.
+    assert result["cpu_w"] == 10.0
     assert result["gpu_w"] is None
     assert result["source"] == "rapl"
+    assert result["seconds"] == 0.2
 
 
 def test_sampler_macos_backend(monkeypatch):
@@ -228,14 +288,19 @@ def test_sampler_macos_backend(monkeypatch):
             cmd, 0, stdout="CPU Power: 100 mW\nGPU Power: 50 mW\n", stderr="")
 
     monkeypatch.setattr(power_mod.subprocess, "run", fake_run)
+    # B67: frozen clock + fixed poll budget — 2 powermetrics samples, exact.
+    clock = FakeClock(0.0)
+    monkeypatch.setattr(time, "monotonic", clock.monotonic)
     s = PowerSampler(interval=0.05)
+    s._stop_evt = FakeStopEvent(clock, polls=2)
     s.start()
-    time.sleep(0.2)
+    s._thread.join(timeout=5)
     result = s.stop()
     assert result["cpu_w"] == 0.1
     assert result["gpu_w"] == 0.05
     assert result["total_w"] == 0.15
     assert result["source"] == "powermetrics"
+    assert result["seconds"] == 0.1
 
 
 def test_sampler_macos_no_sudoers(monkeypatch):
@@ -248,37 +313,53 @@ def test_sampler_macos_no_sudoers(monkeypatch):
         raise subprocess.CalledProcessError(1, cmd)
 
     monkeypatch.setattr(power_mod.subprocess, "run", fail)
+    # B67: frozen clock + fixed poll budget — every call fails, the window is
+    # exactly 2 x 0.05 s, and the sampler degrades to "unavailable" exactly.
+    clock = FakeClock(0.0)
+    monkeypatch.setattr(time, "monotonic", clock.monotonic)
     s = PowerSampler(interval=0.05)
+    s._stop_evt = FakeStopEvent(clock, polls=2)
     s.start()
-    time.sleep(0.15)
+    s._thread.join(timeout=5)
     result = s.stop()
     assert result["cpu_w"] is None and result["gpu_w"] is None
     assert result["total_w"] is None
     assert result["source"] == "unavailable"
+    assert result["seconds"] == 0.1
 
 
 def test_sampler_unsupported_platform(monkeypatch):
     """unknown/windows/bsd: sampler stays unavailable (no UnsupportedPlatformError)."""
     monkeypatch.setattr(platform_mod, "detect_platform", lambda: "windows")
+    # B67: frozen clock — no thread runs, no time advances: the window is
+    # exactly 0 s and the result dict compares exactly.
+    clock = FakeClock(50.0)
+    monkeypatch.setattr(time, "monotonic", clock.monotonic)
     s = PowerSampler()
     s.start()
     result = s.stop()
     assert result == {"cpu_w": None, "gpu_w": None, "total_w": None,
-                      "seconds": pytest.approx(0.0, abs=0.1), "source": "unavailable"}
+                      "seconds": 0.0, "source": "unavailable"}
 
 
 def test_add_inactive_subtracts_window_sleep(monkeypatch):
     """Window-sleep seconds are excluded from the energy window (floor at 0)."""
     monkeypatch.setattr(platform_mod, "detect_platform", lambda: "windows")
+    # B67: the fake clock replaces the private _t0 mutation — start() at
+    # t=0, advance the window by hand, and assert the net exactly.
+    clock = FakeClock(0.0)
+    monkeypatch.setattr(time, "monotonic", clock.monotonic)
     s = PowerSampler()
     s.start()
-    s._t0 = time.monotonic() - 10.0  # simulate 10 s elapsed
+    clock.advance(10.0)               # simulate 10 s elapsed
     s.add_inactive(4.0)
     result = s.stop()
-    assert result["seconds"] == pytest.approx(6.0, abs=0.5)
+    assert result["seconds"] == 6.0   # 10 s window - 4 s sleep, exact
     # Over-subtraction floors at 0 — never a negative window.
+    clock2 = FakeClock(0.0)
+    monkeypatch.setattr(time, "monotonic", clock2.monotonic)
     s2 = PowerSampler()
     s2.start()
-    s2._t0 = time.monotonic() - 2.0
+    clock2.advance(2.0)
     s2.add_inactive(5.0)
     assert s2.stop()["seconds"] == 0.0
