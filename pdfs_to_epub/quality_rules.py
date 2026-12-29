@@ -1,0 +1,182 @@
+"""Quality-rules harness — the shared shape of the quality chain (roadmap 55).
+
+Roadmap items 45 (per-page text-layer score), 46 (sampled agreement
+cross-check), 47 (book-level OCRQA + reprocessing gate) and 48
+(quality-gated LM post-correction) all share one shape: compute a signal
+→ compare a threshold → record in quality.json → demote/flag. This
+module is the shared harness so those items become thin rule
+implementations instead of four parallel mechanisms:
+
+- `Finding` — the result shape (name, score, verdict, detail).
+- `QualityRule` — the rule protocol (`check(payload) -> Finding | None`).
+- `evaluate` — runs rules best-effort over a payload, collecting findings.
+- `merge_findings` — records findings in the existing quality.json schema
+  assembled in surya_worker.py (`page_modes`/`mode_summary`/`consensus`/
+  `layout` keys; findings land under a `rules` key).
+- `THRESHOLDS` — the consolidated threshold registry: the single
+  documented home for the quality chain's thresholds. Existing constants
+  stay single-sourced in their owning modules and are referenced here,
+  never copied; new thresholds from items 45/46/47 register here when
+  they land.
+
+The harness never fails a conversion: a rule that raises is logged and
+skipped, a rule that cannot evaluate its payload returns None.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import asdict, dataclass
+from typing import Any, Protocol, runtime_checkable
+
+from . import structure, textlayer
+
+logger = logging.getLogger(__name__)
+
+# Verdict values — a rule's gate outcome.
+VERDICT_PASS = "pass"   # signal within threshold — no action
+VERDICT_FLAG = "flag"   # below threshold — demote / reprocess / re-OCR
+VERDICT_FAIL = "fail"   # severe damage — reprocess
+
+
+@dataclass
+class Finding:
+    """One rule's result: name, score, verdict, detail.
+
+    `score` is the rule's measured signal on its own scale (most rules:
+    higher is better — each rule documents its scale in `detail`);
+    `verdict` is the threshold comparison (`VERDICT_*`); `detail` is the
+    human-readable explanation recorded in quality.json.
+    """
+
+    name: str
+    score: float
+    verdict: str
+    detail: str
+
+
+@runtime_checkable
+class QualityRule(Protocol):
+    """A quality rule: inspect a payload, return a Finding or None.
+
+    Best-effort contract — a rule that cannot evaluate its payload
+    returns None (no finding) rather than raising; the evaluator also
+    guards against a raising rule (logged, skipped).
+    """
+
+    name: str
+
+    def check(self, payload: Any) -> Finding | None:
+        """Evaluate the payload; return a Finding, or None when not applicable."""
+        ...
+
+
+def evaluate(rules: list[QualityRule], payload: Any) -> list[Finding]:
+    """Run every rule over the payload, collecting findings in rule order.
+
+    A rule raising is logged and skipped; a rule returning None
+    contributes no finding. The harness never raises — the conversion
+    proceeds regardless of rule health.
+    """
+    findings: list[Finding] = []
+    for rule in rules:
+        try:
+            finding = rule.check(payload)
+        except Exception:
+            logger.warning("Quality rule %s raised — skipped",
+                           getattr(rule, "name", rule), exc_info=True)
+            continue
+        if finding is not None:
+            findings.append(finding)
+    return findings
+
+
+def merge_findings(quality: dict, findings: list[Finding]) -> dict:
+    """Record findings in the quality.json schema, in place.
+
+    Findings land under the `rules` key alongside the existing
+    `page_modes`/`mode_summary`/`consensus`/`layout` keys assembled in
+    surya_worker.py. An empty finding list leaves the dict untouched —
+    no empty `rules` key without rules to report.
+    """
+    if findings:
+        quality["rules"] = [asdict(f) for f in findings]
+    return quality
+
+
+def _threshold_registry() -> dict[str, dict[str, Any]]:
+    """The consolidated threshold registry (roadmap 55).
+
+    Each entry: the threshold's value (referenced from its owning module
+    — never copied, so the source stays single-sourced), the owner, and
+    its purpose. New thresholds from items 45/46/47 (damage ratio,
+    agreement IoU/Jaccard, confidence floors) register here when they
+    land. The consensus confidence floor is a default argument in
+    `surya_worker.quality_report`, not a named constant — recorded here
+    for documentation.
+    """
+    return {
+        # textlayer — born-digital provenance gate (roadmap 44).
+        "min_chars_per_page": {
+            "value": textlayer.MIN_CHARS_PER_PAGE,
+            "owner": "textlayer",
+            "purpose": "a text page needs >= this many characters to be trusted",
+        },
+        "max_image_coverage": {
+            "value": textlayer.MAX_IMAGE_COVERAGE,
+            "owner": "textlayer",
+            "purpose": "image coverage above this demotes a text page to OCR",
+        },
+        "invisible_majority": {
+            "value": textlayer.INVISIBLE_MAJORITY,
+            "owner": "textlayer",
+            "purpose": "invisible-text page share above which the book is a scan",
+        },
+        # structure — gap-based word reconstruction (roadmap 50).
+        "glyph_level_max_token": {
+            "value": structure.GLYPH_LEVEL_MAX_TOKEN,
+            "owner": "structure",
+            "purpose": "median stripped span length at/under this is glyph-level",
+        },
+        "glyph_tight_max_em": {
+            "value": structure.GLYPH_TIGHT_MAX_EM,
+            "owner": "structure",
+            "purpose": "tight-band ceiling for glyph-level gap clustering",
+        },
+        "glyph_default_space_em": {
+            "value": structure.GLYPH_DEFAULT_SPACE_EM,
+            "owner": "structure",
+            "purpose": "fallback space threshold when no gap cluster split",
+        },
+        "word_space_min_em": {
+            "value": structure.WORD_SPACE_MIN_EM,
+            "owner": "structure",
+            "purpose": "word-level: gaps above this are word boundaries",
+        },
+        "stacked_overlap_em": {
+            "value": structure.STACKED_OVERLAP_EM,
+            "owner": "structure",
+            "purpose": "deeper overlap is a stacked duplicate copy, not kerning",
+        },
+        # structure — boilerplate removal (roadmap 49).
+        "boilerplate_band": {
+            "value": structure.BOILERPLATE_BAND,
+            "owner": "structure",
+            "purpose": "top/bottom fraction of the page height treated as band",
+        },
+        "boilerplate_max_len": {
+            "value": structure.BOILERPLATE_MAX_LEN,
+            "owner": "structure",
+            "purpose": "characters — longer repeated lines need the band",
+        },
+        # surya_worker — consensus confidence floor (roadmap 37); a default
+        # argument in quality_report, recorded here for documentation.
+        "consensus_confidence_floor": {
+            "value": 0.80,
+            "owner": "surya_worker.quality_report",
+            "purpose": "mean block confidence below which a page is re-transcribed",
+        },
+    }
+
+
+THRESHOLDS = _threshold_registry()
