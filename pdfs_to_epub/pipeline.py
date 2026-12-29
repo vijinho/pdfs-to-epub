@@ -13,13 +13,16 @@ Pipeline position (stage chain):
   2. Metadata injection (PDF metadata -> YAML front matter)
   3. EPUB generation (Markdown -> EPUB3 via Pandoc)
 
-The CLI entry points are `main` (full conversion) and `cli_main` (orchestrated
-detect/list/single-PDF JSON modes). Stage chain: OcrStage, MetadataStage,
+The CLI entry point is `cli_main` (orchestrated detect/settings/list/single-PDF
+JSON modes — `python3 -m pdfs_to_epub.pipeline` runs it; the dead full-conversion
+`main` entry was removed in the cohesion pass, step 24 — full conversion runs
+through the `pdfs-to-epub` console script). Stage chain: OcrStage, MetadataStage,
 EpubStage; OCR_ONLY_CHAIN composes only the OCR stage.
 
 Usage:
-    python3 -m pdfs_to_epub.pipeline --source /path/to/pdfs --output /path/to/output
-    python3 -m pdfs_to_epub.pipeline --pipeline ocr-only
+    python3 -m pdfs_to_epub.pipeline --detect
+    python3 -m pdfs_to_epub.pipeline --list --source /path/to/pdfs
+    python3 -m pdfs_to_epub.pipeline --pdf /path/to/book.pdf --source DIR --output DIR
 """
 
 import logging
@@ -449,79 +452,6 @@ def run_full_pipeline(
     return result
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Entry point for the command-line tool.
-
-    Usage:
-        python3 -m pdfs_to_epub.pipeline --source DIR --output DIR
-        python3 -m pdfs_to_epub.pipeline --pipeline ocr-only --source DIR --output DIR
-
-    Args:
-        argv: Command-line arguments (defaults to sys.argv).
-
-    Returns:
-        Exit code (0 for success, non-zero for failure).
-    """
-    import argparse
-
-    parser = argparse.ArgumentParser(
-        description="Convert PDFs to Markdown + EPUB books.",
-        epilog="Example: pdfs-to-epub.pipeline --source ./samples --output ./output",
-    )
-    parser.add_argument("--source", type=Path, default=Path("."),
-                        help="Source directory containing the PDFs")
-    parser.add_argument("--output", type=Path, default=None,
-                        help="Output directory (default: <source>/output)")
-    add_ocr_args(parser, dpi_default=None)
-    parser.add_argument("--pipeline", choices=("full", "ocr-only"), default="full",
-                        help="full = OCR + metadata + EPUB; ocr-only = OCR only")
-    args = parser.parse_args(argv)
-
-    # Validate numeric args (parallel only checked when non-zero; dpi always checked).
-    try:
-        if args.parallel:
-            args.parallel = check_parallel(args.parallel)
-        args.dpi = check_dpi(args.dpi) if args.dpi is not None else default_dpi()
-    except ValueError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 2
-
-    # Validate source directory
-    if not args.source.exists():
-        print(f"Error: Source directory '{args.source}' does not exist.", file=sys.stderr)
-        return 1
-
-    # Resolve and validate output directory
-    try:
-        explicit_output = args.output is not None
-        args.output = resolve_output_dir(str(args.output) if args.output else None, args.source, explicit=explicit_output)
-    except ValueError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-
-    # Ensure output directory exists
-    args.output.mkdir(parents=True, exist_ok=True)
-
-    # Run the pipeline
-    results = run_pipeline(
-        args.source,
-        args.output,
-        args.parallel,
-        args.dpi,
-        pipeline=args.pipeline,
-        explicit_output=explicit_output,
-        force_ocr=args.force_ocr,
-    )
-
-    # Print summary
-    print("\n=== Conversion Summary ===")
-    print(f"  Total: {results['total']} PDFs")
-    print(f"  Converted: {results['converted']}")
-    print(f"  Skipped: {results['skipped']}")
-    print(f"  Failed: {results['failed']}")
-    print("========================")
-
-    return 0 if results["failed"] == 0 else 1
 
 
 # ─── CLI orchestration helpers ─────────────────────────────────────────────────
