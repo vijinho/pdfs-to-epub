@@ -314,7 +314,11 @@ def test_setup_sh_missing_env_fails_cleanly(tmp_path):
     r = _run("setup.sh", home)
     assert r.returncode == 1
     # env is missing -> setup attempts creation and reports it cleanly
-    assert "could not create the conda environment" in r.stderr or "Setup could not complete" in r.stderr
+    # B66: both failure messages are deterministic under the fake home —
+    # pin each branch unconditionally (the old first disjunct matched
+    # nothing; the test passed only via the second).
+    assert "could not create the 'pdfs-to-epub' environment" in r.stderr
+    assert "Setup could not complete" in r.stderr
 
 
 def _hint_env(tmp_path, *, with_pacman):

@@ -77,7 +77,12 @@ def test_ensure_env_no_install_never_installs(tmp_path):
     """--no-install reports the exact rc (missing host -> 1) and never installs."""
     r = _run("scripts/ensure-env.sh", "--no-install", env=_stub_env(tmp_path, healthy=False))
     assert r.returncode == 1
-    assert "conda create" not in (r.stdout + r.stderr) or "manual" in (r.stdout + r.stderr).lower()
+    # B66: the stubbed missing host makes the guidance deterministic — pin
+    # both branches unconditionally (the old disjunct let the no-guidance
+    # branch pass trivially).
+    combined = r.stdout + r.stderr
+    assert "conda create" in combined
+    assert "manual" in combined.lower()
     # never installed: the env was not created under the stubbed HOME.
     assert not (tmp_path / "home" / "miniconda3" / "envs" / "pdfs-to-epub").exists()
 

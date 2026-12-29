@@ -174,9 +174,12 @@ def test_run_pattern_review_builds_queue(tmp_path):
     assert summary["reviewed"] == 2
     assert summary["skipped_missing"] == 1                    # ghost has no md
     assert summary["patterns"] == 1
-    assert summary["instances"] >= 1
+    assert summary["instances"] == 2                          # the pair recurs exactly twice
     assert summary["batches"] == 1
-    assert summary["medium"] >= 1 or summary["high"] >= 1     # recurring pair
+    # B66: count == 2 -> the medium tier exactly (high needs >= 3); both
+    # branches pinned (the old disjunct accepted either tier alone).
+    assert summary["medium"] == 1
+    assert summary["high"] == 0
     queue = (out / ".pattern-review.jsonl").read_text(encoding="utf-8")
     rec = json.loads(queue)
     assert rec["count"] == 2 and rec["op"] == "space-repair"

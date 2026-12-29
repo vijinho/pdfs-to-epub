@@ -66,7 +66,10 @@ def test_golden_fixture_epubcheck(tmp_path):
     combined = out.stdout + out.stderr
     for line in combined.splitlines():
         assert not re.search(r"\b(ERROR|FATAL)\b", line), f"epubcheck: {line}"
-    assert "No errors" in combined or "0 errors" in combined
+    # B66: a clean epubcheck run prints both summary surfaces — pin each
+    # unconditionally (the old disjunct accepted either phrase alone).
+    assert "No errors" in combined
+    assert "0 errors" in combined
 
 
 def test_cover_embedded_in_epub(tmp_path):
