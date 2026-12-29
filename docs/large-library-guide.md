@@ -350,7 +350,7 @@ sample. The project's quality chain, in plain language (internals:
    accepted, advisory caveat.
 5. **Light editing** — flagged books get fidelity restoration: recover the
    author's words from OCR damage (no grammar fixes, no rephrasing — the
-   author's content is sacred). A local language model does the bulk on
+   author's content is sacred). A local language model (on the production box — §10) does the bulk on
    flagged books; a human reviews the uncertain decisions in batches and
    audits the automation.
 
@@ -415,6 +415,31 @@ What the real project granted its assistant:
 and read them), the trust decisions on quality flags, and the final accept.
 Everything else — installs, benchmarks, splits, launches, monitoring,
 recovery, gated reprocessing — delegates well.
+
+**Where the language model runs — local inference.** Two language models
+take part, on different machines, for different jobs:
+
+- **The orchestration assistant** (the one you delegate to) runs on the dev
+  box. Running it locally keeps your library, commands, and editorial
+  decisions on the home network — nothing about the collection leaves it —
+  and costs nothing per token. The assistant used here was a ~3B-active
+  mixture-of-experts model (35B total parameters) at aggressive quantization
+  on a 24 GB AMD GPU with speculative decoding: measured ~350 tokens/sec
+  decode and ~0.5 s to the first token. You do not need that hardware — a
+  cloud assistant works too — but local inference is the privacy-preserving,
+  zero-API-cost choice, and a mid-range GPU runs a small active-parameter
+  model at usable speed.
+- **The light-editing model** (§8 step 5) runs on the production box's MLX
+  stack (Apple Silicon); it does the bulk fidelity restoration on flagged
+  books while a human reviews the uncertain decisions. It is a smaller job
+  than orchestration and rides the machine already running the conversion.
+
+Two caveats. The assistant's speed is not just token generation — reasoning
+effort, a large context, and tool calls add latency, so judge it by how
+quickly it finishes real tasks, not raw tokens/sec. And "local" is a
+spectrum worth choosing deliberately: the conversion itself needs no cloud
+service, so keeping the assistant local means the whole pipeline — OCR,
+quality gates, editing, orchestration — stays inside your home.
 
 ---
 
