@@ -54,7 +54,6 @@ Fix committed; relevant tests pass; new bugs logged.
 > The refactor protocol forbids editing tests *for the refactor* — this
 > backlog is the separate test-quality workstream.
 
-- [ ] B55 (1/10). Arg-blind auto_parallel fake — `tests/test_refactor_helpers.py:55` fake ignores its arguments; wrong vram/cores/ram undetected. Repro: pass wrong hardware values — assertion passes. Expected vs actual: expected the exact call asserted; actual the fake discards args. Decision (2026-12-30): record args in the fake; assert the exact call.
 - [ ] B56 (1/10). Dead conjunct makes the assertion unfalsifiable — `tests/test_structure.py:662` `and n in t` is False for all 12 pairs, so `any(...)` is constant False. Repro: read the comprehension — the conjunct short-circuits every pair. Expected vs actual: expected the fusion pinned; actual the disjunct never fires. Decision (2026-12-30): drop the dead conjunct; assert the fusion directly (line 664 stays the real pin).
 
 ## C. Medium
