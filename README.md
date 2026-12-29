@@ -56,6 +56,17 @@ Marker, Docling, and pymupdf4llm are Markdown-first engines — no EPUB packagin
 keys/quota, output policy) and belongs in a dedicated tool — translate the
 finished EPUB/Markdown (e.g. pdf-craft). The ❌ is intentional.
 
+**Performance history — the marker → Surya switch.** The project began
+(v1.0.x, 2026-12-22) as a Bash pipeline driving `marker_single` (marker 1.x +
+surya-ocr, serial). v2.0.0 (2026-12-25) replaced that dependency with a native
+Surya 2.5 backend (`surya_worker.py`, served via llama-server on the GPU).
+Measured on the same machine and input — a 4-page archive-scan slice, both
+sides forced re-OCR — the original took 796.5 s against 37.0 s today:
+**~21.5× faster** (docs/benchmarking.md §14: measurement, reproduction
+procedure, quality note). The gap is engine + acceleration — a single VLM on
+the GPU instead of a serial multi-model pipeline — compounded by the
+born-digital fast path and the pipeline work since.
+
 ## What you get
 
 `surya_ocr` is an OCR engine, not a workflow — it converts a PDF to Markdown and stops. pdfs-to-epub provides the rest of the toolbox:

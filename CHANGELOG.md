@@ -74,6 +74,11 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   benchmarking.md §7 checklist gains the rejoin warm-up rule (m1 cold
   145.9 s vs warm 119.4 s); testing.md — fleet-list coupling rule
   (§Remote machine verification) + verified-results snapshot semantics.
+- README comparison section gains a performance-history note: the v2.0.0
+  marker_single → native Surya 2.5 switch measured ~21.5× faster (796.5 s →
+  37.0 s, same machine/input, 4-page archive-scan slice) — a one-line summary
+  pointing at benchmarking.md §14 (the canonical measurement + reproduction
+  procedure + quality note).
 
 ## v3.8.0 — tagged v3.8.0 (main) (2026-12-28)
 
