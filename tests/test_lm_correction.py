@@ -6,9 +6,12 @@ No GPU, no real LM — the correction pass injects a ``generate`` callable
 - chunk_markdown: paragraph packing under the cap, oversized paragraphs
   atomic, empty input,
 - change_ratio / cer: identical zero, repair low, rewrite high, empty edges,
-- verify_correction: rewrite-cap rejection, word-form non-regression
-  rejection, empty-output rejection, undecidable-ratio pass-through,
+- verify_correction: rewrite-cap rejection, structural non-regression
+  rejection (dropped inline tags, dropped pipe rows, lost front matter),
+  word-form non-regression rejection, empty-output rejection,
+  undecidable-ratio pass-through,
 - correct_markdown / correct_book: prompt shape, failed-chunk fallback,
+  front matter + HTML table protection (verbatim, layout preserved),
   verified and rejected end-to-end outcomes,
 - run_lm_correction: queue consumption + dedupe, archaic-era skip (item 57
   advisory flag), agreement-fail corrected regardless of era, missing-markdown
@@ -155,6 +158,39 @@ def test_verify_undecidable_ratio_skips_check():
     assert ok
 
 
+def test_verify_rejects_dropped_inline_tags():
+    """A dropped inline tag rejects even under the cap and a stable ratio —
+    the change ratio cannot see a two-tag loss (the 2026-12-29 validation
+    measured 98 -> 96 <i> with the prose fidelity intact)."""
+    before = "alpha <i>beta</i> gamma <i>delta</i>"
+    after = "alpha <i>beta</i> gamma"
+    ok, reason = verify_correction(before, after,
+                                   {"word_form_ratio": 0.4}, {"word_form_ratio": 0.4})
+    assert not ok
+    assert "<i> tags dropped" in reason
+
+
+def test_verify_rejects_dropped_pipe_rows():
+    """A merged or dropped pipe-table row rejects."""
+    before = "| a | b |\n| --- | --- |\n| c | d |"
+    after = "| a | b |\n| --- | --- |"
+    ok, reason = verify_correction(before, after,
+                                   {"word_form_ratio": 0.4}, {"word_form_ratio": 0.4})
+    assert not ok
+    assert "pipe-table rows dropped" in reason
+
+
+def test_verify_rejects_lost_front_matter():
+    """The front matter block must survive the correction."""
+    body = "alpha beta gamma delta epsilon zeta eta theta"
+    before = "---\ntitle: Book\n---\n\n" + body
+    after = "\n\n" + body
+    ok, reason = verify_correction(before, after,
+                                   {"word_form_ratio": 0.4}, {"word_form_ratio": 0.4})
+    assert not ok
+    assert "front matter" in reason
+
+
 # ── correct_markdown / correct_book ──────────────────────────────────────────
 
 def test_correct_markdown_prompt_shape_and_join(monkeypatch):
@@ -188,6 +224,36 @@ def test_correct_markdown_failed_chunk_keeps_original(monkeypatch):
         return "   "
 
     assert correct_markdown("only para", empty_gen) == "only para"
+
+
+def test_correct_markdown_preserves_front_matter():
+    """The front matter block is split off before chunking, the body corrected,
+    and the block reattached byte-identical (the validation found the LM
+    dropping it — the EPUB build then lost dc:title)."""
+    fm = "---\ntitle: Book\nauthor: Someone\n---\n"
+    out = correct_markdown(
+        fm + "\nalphawayof beta",
+        lambda p: p.split("---\n", 1)[1].replace("alphawayof", "alpha way of"))
+    assert out.startswith(fm)
+    assert "alpha way of beta" in out
+
+
+def test_correct_markdown_preserves_html_tables():
+    """<table> blocks are corrected around, never inside — the block survives
+    byte-identical and the surrounding layout whitespace too (the validation
+    found the LM reflowing a single-line table; pandoc then emitted an empty
+    <table> plus orphaned rows)."""
+    table = "<table><tr><td>ROSA COELI.</td><td>1</td></tr></table>"
+    text = "introwayof text\n\n" + table + "\n\noutwayof text"
+
+    def gen(prompt: str) -> str:
+        return prompt.split("---\n", 1)[1].replace("wayof", " way of ")
+
+    out = correct_markdown(text, gen)
+    assert table in out                     # the block survives verbatim
+    assert "intro way of  text\n\n" + table in out   # layout preserved
+    assert "out way of  text" in out        # the prose around it corrected
+    assert "outwayof" not in out
 
 
 def test_correct_book_verified_and_rejected():

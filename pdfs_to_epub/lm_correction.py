@@ -10,11 +10,14 @@ introduces; the GPT post-OCR study gates on quality estimation because LLMs
 over-correct already-good output).
 
 Verification is objective and reuses the existing gates: the corrected text
-must not drop the book's word-form ratio (book_quality metrics), and the
-token-level change rate must stay under the rewrite cap — the LM rewrote,
-it did not correct. Books failing verification keep their original Markdown
-untouched and stay flagged for human review (the tiered workflow in
-docs/editor.md §Light-editing; its batching tooling is roadmap 56).
+must not drop the book's word-form ratio (book_quality metrics), the
+token-level change rate must stay under the rewrite cap, and the structure
+must not drop (front matter, tag counts, pipe rows — the change ratio
+cannot see a two-tag loss). Books failing verification keep their original
+Markdown untouched and stay flagged for human review (the tiered workflow in
+docs/editor.md §Light-editing; its batching tooling is roadmap 56). The
+front matter block and every <table> block are additionally protected
+deterministically — corrected around, never inside.
 
 The LM backend is optional and machine-conditional: the MLX adapter
 (``mlx_lm`` on Apple Silicon, opt-in like the surya MLX backend) loads a
@@ -76,6 +79,10 @@ CORRECTION_SYSTEM_PROMPT = (
     "polish, summarise, or add content.\n"
     "- Preserve the Markdown structure: headings (#), lists, tables, "
     "bold/italic markers.\n"
+    "- Preserve inline HTML tags exactly (<i>, <b>, <em>, <strong>, "
+    "<span>): never remove, unwrap, or re-flow them.\n"
+    "- Keep pipe-table rows exactly as printed: one row per line; do not "
+    "merge, split, or re-wrap rows.\n"
     "- Preserve proper nouns, archaic spelling, and technical terminology "
     "as printed.\n"
     "- If a passage is already correct, return it unchanged. If unsure, "
@@ -85,6 +92,30 @@ CORRECTION_SYSTEM_PROMPT = (
 
 # Paragraph separator: one or more blank lines.
 _PARA_SPLIT_RE = re.compile(r"\n\s*\n")
+
+# Front matter block: the YAML header at the top of the file (the metadata
+# pandoc reads for dc:title/author/date). The 2026-12-29 macmini validation
+# found the LM dropping it under the repair prompt — the EPUB build then lost
+# dc:title. Protected deterministically: split off before chunking, reattach.
+_FRONT_MATTER_RE = re.compile(r"\A---\n(?:[^\n]*\n)*?---\n")
+
+# Raw HTML table blocks. The same validation found the LM reflowing a
+# single-line <table> into many lines, after which pandoc emitted an empty
+# <table> plus orphaned <tr>/<td> rows (RSC-005). Protected deterministically:
+# corrected around, never inside. The capture group keeps the matched blocks
+# in re.split's result (odd indices) — without it the separators are dropped
+# and the tables would be lost.
+_HTML_TABLE_RE = re.compile(r"(<table\b.*?</table>)", re.IGNORECASE | re.DOTALL)
+
+# Structural + inline tags whose opening count must not drop during repair —
+# the change ratio cannot see a two-tag loss (98 -> 96 <i> measured on the
+# validation book), so the verification counts them explicitly.
+_STRUCTURAL_TAGS = ("table", "tr", "td", "b", "i", "em", "strong")
+
+# A pipe-table row: a line starting and ending with a pipe. The row count
+# must not drop (the LM may add trailing whitespace harmlessly; dropping or
+# merging rows is the regression to catch).
+_PIPE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$", re.MULTILINE)
 
 
 # ── Chunking ─────────────────────────────────────────────────────────────────
@@ -156,10 +187,16 @@ def verify_correction(before: str, after: str,
                       post_metrics: dict[str, Any]) -> tuple[bool, str]:
     """Self-verification: did the LM correct, or rewrite? (roadmap 48 gate)
 
-    Two objective checks, both reusing existing measurements:
+    Objective checks, all reusing existing measurements or pure-text counts:
     1. Rewrite cap — token-level change_ratio must stay at or below
        LM_CHANGE_MAX_RATIO (above it the LM rewrote rather than repaired).
-    2. Score non-regression — the book's word-form ratio (book_quality
+    2. Structural non-regression — the front matter block, the opening-tag
+       counts of the structural/inline tags, and the pipe-table row count must
+       not drop. The change ratio cannot see a two-tag loss (the 2026-12-29
+       validation measured 98 -> 96 <i> with the prose fidelity intact), so
+       the structure is counted explicitly. Front matter and <table> blocks
+       are protected by construction; the check is belt-and-braces.
+    3. Score non-regression — the book's word-form ratio (book_quality
        metrics) must not drop (post < pre means the correction broke text
        the gate already accepted). Undecidable ratios (None, short texts)
        skip the check.
@@ -171,6 +208,18 @@ def verify_correction(before: str, after: str,
     change = change_ratio(before, after)
     if change > LM_CHANGE_MAX_RATIO:
         return False, f"change ratio {change:.3f} exceeds cap {LM_CHANGE_MAX_RATIO}"
+    fm = _FRONT_MATTER_RE.match(before)
+    if fm and not after.startswith(fm.group(0)):
+        return False, "front matter block not preserved"
+    for tag in _STRUCTURAL_TAGS:
+        pre_n = len(re.findall(rf"<{tag}\b", before))
+        post_n = len(re.findall(rf"<{tag}\b", after))
+        if post_n < pre_n:
+            return False, f"<{tag}> tags dropped {pre_n} -> {post_n}"
+    pre_rows = len(_PIPE_ROW_RE.findall(before))
+    post_rows = len(_PIPE_ROW_RE.findall(after))
+    if post_rows < pre_rows:
+        return False, f"pipe-table rows dropped {pre_rows} -> {post_rows}"
     pre = pre_metrics.get("word_form_ratio")
     post = post_metrics.get("word_form_ratio")
     if pre is not None and post is not None and post < pre:
@@ -185,7 +234,43 @@ def correct_markdown(text: str, generate: Callable[[str], str]) -> str:
     production; fakes in tests). The system prompt is prepended to each
     chunk; a failing or empty chunk keeps the original text (best-effort —
     one bad chunk never loses the book). Chunks rejoin with blank lines.
+
+    Two structural regions are protected deterministically — the 2026-12-29
+    macmini validation found the LM dropping the YAML front matter and
+    reflowing HTML tables (both lost at EPUB build time, neither visible to
+    the change ratio): the leading front matter block and every ``<table>``
+    block are split off before chunking and reattached byte-identical; only
+    the prose between them is corrected.
     """
+    fm = _FRONT_MATTER_RE.match(text)
+    if fm:
+        return fm.group(0) + _correct_segments(text[fm.end():], generate)
+    return _correct_segments(text, generate)
+
+
+def _correct_segments(body: str, generate: Callable[[str], str]) -> str:
+    """Correct the prose segments of ``body``, keeping <table> blocks verbatim.
+
+    ``_HTML_TABLE_RE.split`` yields prose/table/prose/... (odd indices are the
+    table blocks); each prose segment is chunk-corrected, each table block is
+    reattached unchanged. The segment's own surrounding whitespace is preserved
+    (the correction works on the stripped content), so the layout around a
+    protected table survives byte-exactly.
+    """
+    parts = _HTML_TABLE_RE.split(body)
+    out: list[str] = []
+    for i, part in enumerate(parts):
+        if i % 2 == 1 or not part:
+            out.append(part)              # table blocks and empty gaps verbatim
+        else:
+            lead = part[:len(part) - len(part.lstrip())]
+            trail = part[len(part.rstrip()):]
+            out.append(lead + _correct_chunks(part.strip(), generate) + trail)
+    return "".join(out)
+
+
+def _correct_chunks(text: str, generate: Callable[[str], str]) -> str:
+    """Chunk ``text`` and correct each chunk through ``generate`` (best-effort)."""
     chunks = chunk_markdown(text, LM_CHUNK_MAX_CHARS)
     out: list[str] = []
     for chunk in chunks:
