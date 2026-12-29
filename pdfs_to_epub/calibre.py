@@ -99,8 +99,11 @@ def push_to_library(epub_path: Path, library: Path | None = None) -> bool:
         # the call non-blocking and lets us surface stderr on failure.
         cmd = [cli, "add", str(library), str(epub_path)]
         logger.info("Calibre: %s", " ".join(cmd))
-        # 300s timeout guards against a hung calibredb process.
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        # 300s timeout guards against a hung calibredb process. B43 hardening:
+        # calibredb output carries book titles; replace invalid bytes instead
+        # of raising on the strict decode.
+        result = subprocess.run(cmd, capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", timeout=300)
         # Success is defined by a zero exit code; calibredb exits non-zero on
         # duplicate/invalid adds, so we treat anything but 0 as failure.
         if result.returncode == 0:

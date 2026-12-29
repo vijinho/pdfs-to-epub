@@ -292,3 +292,29 @@ def test_cli_consensus_flag_reaches_process_pdf(monkeypatch, tmp_path):
     rc = main(["--consensus", "--settings", str(settings), str(src), str(tmp_path / "out")])
     assert rc == 0
     assert recorded == [True]
+
+def test_tesseract_transcribe_replaces_invalid_bytes(tmp_path, monkeypatch):
+    """B43: tesseract stdout carrying an invalid UTF-8 byte decodes with
+    replacement — the strict decode raised UnicodeDecodeError and the whole
+    page lost its consensus check (observed: 0x89 on real books)."""
+    pdf = tmp_path / "book.pdf"
+    pdf.write_bytes(make_pdf([{"text": "hello"}]))  # real PDF so rasterize parses it
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen.update(kw)
+
+        class _Proc:
+            """Test helper/fake: a successful tesseract run."""
+            returncode = 0
+            stdout = "transcribed text"
+
+        return _Proc()
+
+    # Bypass the real-binary requirement; record the decode kwargs.
+    monkeypatch.setattr(consensus.shutil, "which", lambda _name: "/usr/bin/tesseract")
+    monkeypatch.setattr(consensus.subprocess, "run", fake_run)
+    out = consensus.tesseract_transcribe(pdf, 1, 96)
+    assert seen.get("encoding") == "utf-8"  # deterministic decode, not locale-dependent
+    assert seen.get("errors") == "replace"  # invalid bytes become replacement chars
+    assert out == "transcribed text"

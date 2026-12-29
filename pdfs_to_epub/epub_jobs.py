@@ -317,8 +317,11 @@ def run_completion_hook(script, epub_file: Path | None = None,
         if p is not None:
             args.append(str(p))
     try:
+        # B43 hardening: the hook's output can carry book content; replace
+        # invalid bytes instead of raising on the strict decode.
         proc = subprocess.run(args, timeout=timeout,
-                              capture_output=True, text=True)
+                              capture_output=True, text=True,
+                              encoding="utf-8", errors="replace")
     except FileNotFoundError:
         return f"WARNING: on-complete script not found: {script}"
     except PermissionError:

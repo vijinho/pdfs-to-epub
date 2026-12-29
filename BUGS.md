@@ -50,7 +50,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## C. Medium
 
-- [ ] B43 (2/10). Strict UTF-8 decode of tesseract output kills the consensus pass — `consensus.py` `_transcribe_page` uses `subprocess.run(text=True)` (strict); one invalid byte (e.g. `0x89`) raises `UnicodeDecodeError` and the whole page loses its consensus check (observed overnight: 22 pages across two real books). Same latent class on book-content outputs: `epub.py` (pandoc, epubcheck), `epub_jobs.py` (completion hook), `calibre.py` (calibredb). Repro: tesseract stdout containing an invalid UTF-8 byte. Expected vs actual: page consensus compared vs page silently skipped. Decision (2026-12-29): `encoding="utf-8", errors="replace"` on the tesseract call and the same-class book-content sites.
+(empty)
 
 
 ## D. Low

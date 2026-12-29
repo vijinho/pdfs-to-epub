@@ -143,8 +143,12 @@ def tesseract_transcribe(pdf_path: Path, pno: int, dpi: int) -> str | None:
             png = Path(wd) / f"p{pno}.png"
             _write_png(png, bytes(bmp.buffer), bmp.width, bmp.height, stride=bmp.stride)
             try:
+                # B43: tesseract stdout can carry an invalid UTF-8 byte on bad
+                # scans (observed: 0x89) — strict decode raised UnicodeDecodeError
+                # and the whole page lost its consensus check. Replace, never raise.
                 proc = subprocess.run([exe, str(png), "stdout"],
                                       capture_output=True, text=True,
+                                      encoding="utf-8", errors="replace",
                                       timeout=_CONSENSUS_TIMEOUT)
             except subprocess.TimeoutExpired:
                 logger.warning("tesseract timed out on page %d of %s", pno, Path(pdf_path).name)

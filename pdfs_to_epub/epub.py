@@ -266,10 +266,14 @@ def _pandoc_build(md_file: Path, epub_file: Path, use_resource_path: bool, toc_d
 
     for attempt in range(1, max_attempts + 1):
         try:
+            # B43 hardening: pandoc output can quote book content; replace
+            # invalid bytes instead of raising on the strict decode.
             result = subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=PANDOC_TIMEOUT_S,  # 30 min timeout per EPUB
             )
             _append_output(messages, seen, result.stdout + result.stderr)
@@ -312,10 +316,14 @@ def _pandoc_build(md_file: Path, epub_file: Path, use_resource_path: bool, toc_d
     epubcheck_errors: list[str] = []
     if result.returncode == 0 and shutil.which("epubcheck"):
         try:
+            # B43 hardening: epubcheck output quotes the book's content;
+            # replace invalid bytes instead of raising on the strict decode.
             ec = subprocess.run(
                 ["epubcheck", str(epub_file)],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=60,
             )
             for line in (ec.stdout + ec.stderr).splitlines():
