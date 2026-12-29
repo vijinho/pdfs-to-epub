@@ -217,6 +217,28 @@ inference cost for text that is already exact. Before OCR, the surya backend
     typographically tracked headers re-join. This replaced the flat
     `" ".join`, which re-spaced every glyph of a glyph-level layer
     (letter-spacing artefacts).
+  - **Column-first reading order** (roadmap 51) — margin notes and multi-column
+    pages stop interleaving. The page's x-projection (span intervals merged,
+    wide spans excluded so a running header cannot hide the split) is checked
+    for a gutter at/above the column floor (`max(COLUMN_GUTTER_MIN_EM × body,
+    COLUMN_GUTTER_MIN_PT)`); a candidate gutter passes the MDPI adjacency test
+    (both sides carry ≥ `COLUMN_MIN_SIDE_SPANS` spans, their vertical bands
+    overlap by ≥ `COLUMN_SIDE_OVERLAP_MIN` of the smaller, combined width
+    ≥ `COLUMN_WIDTH_SHARE_MIN` of the page) and splits the page into column
+    bands (recursing, ≤ `COLUMN_MAX_DEPTH`). The bands are read column-first
+    (EB-387: head → left band → … → spanning tail/foot — a full-width span
+    above the band content is the head, below is the tail; the shared
+    grouping helper assembles each band). Calibration 2026-12-29 on the two
+    audited failures: Spanish Constitution p23 (body column + right margin
+    notes, 11 pt gutter = 1.47 em of body — the notes now group after the
+    body instead of scattering into it) and Hardware Maintenance Manual TOC
+    p3 (two 226 pt columns, 29 pt gutter = 3.2 em — entries no longer merge
+    across columns). Table pages keep the single-pass grouping — column-first
+    would split aligned rows apart (the existing table groups make that
+    call). Verified: 4/6 samples byte-identical, the 2 differing samples are
+    genuine multi-zone pages the old code interleaved (cover + TOC, feature
+    bullets + spec callouts); 10 new tests in `tests/test_structure.py`.
+    All thresholds register in `THRESHOLDS`.
   - **Optional enhancement** — [pymupdf4llm](https://pymupdf.readthedocs.io/pymupdf4llm/) (AGPL, optional `structure`
     extra, never required) produces the Markdown directly when installed and
     skips the baseline; the extra is absent from the lockfile and the

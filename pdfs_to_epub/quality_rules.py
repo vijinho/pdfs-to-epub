@@ -160,6 +160,37 @@ def _threshold_registry() -> dict[str, dict[str, Any]]:
             "owner": "structure",
             "purpose": "deeper overlap is a stacked duplicate copy, not kerning",
         },
+        # structure — column/margin reading order (roadmap 51).
+        "column_gutter_min_em": {
+            "value": structure.COLUMN_GUTTER_MIN_EM,
+            "owner": "structure",
+            "purpose": "gutter >= this many em of body size splits column bands",
+        },
+        "column_gutter_min_pt": {
+            "value": structure.COLUMN_GUTTER_MIN_PT,
+            "owner": "structure",
+            "purpose": "absolute gutter floor for tiny body sizes",
+        },
+        "column_min_side_spans": {
+            "value": structure.COLUMN_MIN_SIDE_SPANS,
+            "owner": "structure",
+            "purpose": "each side of a candidate gutter must carry >= this",
+        },
+        "column_side_overlap_min": {
+            "value": structure.COLUMN_SIDE_OVERLAP_MIN,
+            "owner": "structure",
+            "purpose": "MDPI adjacency: sides' vertical bands must overlap by >= this",
+        },
+        "column_width_share_min": {
+            "value": structure.COLUMN_WIDTH_SHARE_MIN,
+            "owner": "structure",
+            "purpose": "MDPI: sides' combined width must reach >= this share of page",
+        },
+        "column_wide_span_share": {
+            "value": structure.COLUMN_WIDE_SPAN_SHARE,
+            "owner": "structure",
+            "purpose": "spans wider than this share of the page do not fill the projection",
+        },
         # structure — boilerplate removal (roadmap 49).
         "boilerplate_band": {
             "value": structure.BOILERPLATE_BAND,
