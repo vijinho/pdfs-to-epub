@@ -19,13 +19,15 @@ def app():
     return qapp()
 
 
-def _worker_env(monkeypatch, tmp_path, settings_extra=None, fake_epubs=True, dry_run=False):
+def _worker_env(monkeypatch, tmp_path, settings_extra=None, fake_epubs=True,
+                dry_run=False, lm_correct=False):
     """Shared worker scaffolding: one placeholder PDF, fake OCR, worker + log sink.
 
     fake_epubs=True neutralizes pandoc spawning (no_gui_epubs); False leaves
     _make_epub/_wait_for_epub_jobs real so tests can patch launch_epub_job
     instead (the retry tests script the EPUB exit codes that way).
-    dry_run=True builds a plan-only worker (item 42). Returns
+    dry_run=True builds a plan-only worker (item 42). lm_correct=True builds
+    a worker with the LM post-correction stage on (roadmap 62). Returns
     (worker, logs, calls, out_dir, pdf).
     """
     app()
@@ -51,7 +53,8 @@ def _worker_env(monkeypatch, tmp_path, settings_extra=None, fake_epubs=True, dry
     if fake_epubs:
         no_gui_epubs(gui, monkeypatch)
 
-    worker = gui.ConversionWorker([pdf], out_dir, settings, dry_run=dry_run)
+    worker = gui.ConversionWorker([pdf], out_dir, settings, dry_run=dry_run,
+                                  lm_correct=lm_correct)
     logs = []
     worker.log.connect(logs.append)
     return worker, logs, calls, out_dir, pdf
@@ -456,6 +459,71 @@ def test_worker_dry_run_plans_without_converting(monkeypatch, tmp_path):
     assert finished == [(1, 0, 0)]
     assert calls == []                                # OCR never ran
     assert not (out_dir / ".progress.json").exists()  # nothing written
+
+
+def test_worker_lm_correction_backend_absent_warns(monkeypatch, tmp_path):
+    """Roadmap 62: with the checkbox on and no mlx-lm backend, the worker
+    warns in the log exactly as the CLI does and the queue stays untouched —
+    never a failure."""
+    import pdfs_to_epub.lm_correction as lm_mod
+
+    monkeypatch.setattr(lm_mod, "make_mlx_generate", lambda: None)
+    ran = []
+    monkeypatch.setattr(lm_mod, "run_lm_correction",
+                        lambda *a, **k: ran.append((a, k)))
+    worker, logs, _calls, _out, _pdf = _worker_env(monkeypatch, tmp_path,
+                                                  lm_correct=True)
+    worker.run()
+    joined = "\n".join(logs)
+    assert "mlx-lm backend not installed" in joined
+    assert ran == []                                  # the stage was skipped
+
+
+def test_worker_lm_correction_runs_stage_with_calibre_gating(monkeypatch, tmp_path):
+    """Roadmap 62: with a backend present, the worker runs the item-48 pass
+    over the queue — emit seam feeds the log, the Calibre push is gated on
+    the settings' calibre flag (roadmap 61's convention), and dry runs skip
+    the stage entirely."""
+    import pdfs_to_epub.lm_correction as lm_mod
+
+    monkeypatch.setattr(lm_mod, "make_mlx_generate", lambda: (lambda p: p))
+    calls: list[tuple] = []
+
+    def fake_run(output_dir, generate, **kwargs):
+        calls.append((output_dir, generate, kwargs))
+        return {"corrected": 0}
+
+    monkeypatch.setattr(lm_mod, "run_lm_correction", fake_run)
+
+    # calibre off → no push seam (CLI parity). Phase-isolated directories:
+    # _worker_env mkdirs its src/out, so each phase gets its own (pre-created)
+    # tmp subfolder.
+    (tmp_path / "phase-off").mkdir()
+    worker, _logs, _calls, out_dir, _pdf = _worker_env(
+        monkeypatch, tmp_path / "phase-off", lm_correct=True)
+    worker.run()
+    assert len(calls) == 1
+    assert calls[0][0] == out_dir
+    assert calls[0][2]["push_calibre"] is None
+    assert callable(calls[0][2]["emit"])              # the GUI log seam
+
+    # calibre on → push seam present
+    calls.clear()
+    (tmp_path / "phase-on").mkdir()
+    worker2, _logs2, _calls2, _out2, _pdf2 = _worker_env(
+        monkeypatch, tmp_path / "phase-on", settings_extra={"calibre": True},
+        lm_correct=True)
+    worker2.run()
+    assert len(calls) == 1
+    assert callable(calls[0][2]["push_calibre"])
+
+    # dry run → the stage never fires
+    calls.clear()
+    (tmp_path / "phase-dry").mkdir()
+    worker3, _logs3, _calls3, _out3, _pdf3 = _worker_env(
+        monkeypatch, tmp_path / "phase-dry", dry_run=True, lm_correct=True)
+    worker3.run()
+    assert calls == []
 
 
 def test_worker_dry_run_already_done_skips(monkeypatch, tmp_path):

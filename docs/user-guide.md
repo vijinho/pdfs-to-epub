@@ -483,6 +483,16 @@ nothing is converted — no Markdown, no EPUBs, no progress writes, no
 benchmark row. Transient state: the box starts unticked on every launch (it
 is not a settings.yml key). The CLI equivalent is `--dry-run`.
 
+**LM post-correction checkbox** (next to Dry run) — tick it before pressing
+Convert to run the quality-gated LM post-correction stage after the EPUB
+stage: books flagged in the reprocessing queue are repaired by a small local
+LM (item 48), self-verified, and rebuilt to EPUB when verification passes;
+rebuilt EPUBs are pushed back into the Calibre library when the `calibre`
+setting is on (item 61). The `mlx-lm` backend is optional — absent means the
+log warns and the queue stays untouched (never a failure). Transient state:
+the box starts unticked on every launch (it is not a settings.yml key). The
+CLI equivalent is `--lm-correct`.
+
 **Inbox watcher pane** — press the **📥 Inbox** header button to open the
 watched-folder pane (the GUI surface of the CLI's `--inbox` mode; drain-aligned,
 no resident process):

@@ -252,6 +252,16 @@ class MainWindow(QMainWindow):
         self.chk_dry_run = QCheckBox("Dry run")
         self.chk_dry_run.setToolTip("Plan-only pass — show what would happen per file without converting anything")
         btn_row.addWidget(self.chk_dry_run)
+        # LM post-correction checkbox (roadmap 62 — the GUI surface for the
+        # CLI's --lm-correct) — transient per-run state, NOT persisted in
+        # settings.yml (same precedent as the dry-run checkbox above: a
+        # per-run action). Checked → after the EPUB stage, the flagged
+        # reprocessing queue is repaired by a small local LM (item 48); the
+        # mlx-lm backend is optional — absent means a log warning and an
+        # untouched queue, never a failure. Read once at worker construction.
+        self.chk_lm_correct = QCheckBox("LM post-correction")
+        self.chk_lm_correct.setToolTip("After conversion, repair flagged books with a small local LM (optional mlx-lm backend; absent backend warns and skips)")
+        btn_row.addWidget(self.chk_lm_correct)
         # Convert button — styled green; toggles pause/resume while running
         self.btn_convert = QPushButton("▶ Convert")
         self.btn_convert.setObjectName("convertButton")
@@ -555,6 +565,9 @@ class MainWindow(QMainWindow):
             "• Press Convert to OCR each PDF and build an EPUB\n"
             "• Dry run checkbox: plan-only pass — the log shows what would happen\n"
             "  per file without converting anything (nothing is written)\n"
+            "• LM post-correction checkbox: after conversion, flagged books are\n"
+            "  repaired by a small local LM (optional mlx-lm backend — absent\n"
+            "  backend warns and skips, the queue stays untouched)\n"
             "• The ETA label shows a pre-run estimate while idle (this machine's benchmark\n"
             "  history, or hardware defaults) and the rolling average during a run\n"
             "• EPUBs are saved next to the source PDF (or into an explicit output folder)\n"
@@ -868,7 +881,8 @@ class MainWindow(QMainWindow):
         self._generated_markdowns: list[Path] = []
         self._log_file_path = self._compute_log_file_path()
         self.worker = ConversionWorker(self.pdfs, out, self.settings, self,
-                                       dry_run=self.chk_dry_run.isChecked())
+                                       dry_run=self.chk_dry_run.isChecked(),
+                                       lm_correct=self.chk_lm_correct.isChecked())
         self.worker.log.connect(self._log)
         self.worker.file_started.connect(self._on_file_started)
         self.worker.file_done.connect(self._on_file_done)

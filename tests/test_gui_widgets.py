@@ -135,14 +135,19 @@ def test_settings_dialog_on_complete_roundtrip(gui, qtbot):
 
 
 def test_dry_run_checkbox_defaults_unchecked(gui, qtbot):
-    """Item 42: the Dry run checkbox sits next to Convert and starts unchecked.
+    """Item 42 + roadmap 62: the Dry run and LM post-correction checkboxes
+    sit next to Convert and start unchecked.
 
-    Transient per-run state — it is not a settings.yml key (the decision
+    Both are transient per-run state — not settings.yml keys (the decision
     record in docs/roadmap.md item 42 explains why).
     """
     module, win = gui
     assert win.chk_dry_run.text() == "Dry run"
     assert win.chk_dry_run.isChecked() is False
+    # Roadmap 62: the LM post-correction checkbox sits next to it and starts
+    # unchecked — same transient per-run state (not a settings.yml key).
+    assert win.chk_lm_correct.text() == "LM post-correction"
+    assert win.chk_lm_correct.isChecked() is False
 
 
 def test_settings_dialog_values_roundtrip(gui, qtbot):
