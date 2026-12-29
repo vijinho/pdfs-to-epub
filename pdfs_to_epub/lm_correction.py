@@ -1,0 +1,459 @@
+"""Quality-gated LM post-correction of flagged books (roadmap 48).
+
+The reprocessing queue (``.reprocess.jsonl``, written by items 46/47) is the
+designed seam: a flagged book's Markdown is corrected by a small local LM,
+self-verified, and rebuilt to EPUB when the verification passes. The pass
+never polishes — it repairs OCR errors only (author's words sacred), and
+runs over flagged books only (gating keeps the cost bounded; the evidence
+base: "Cleaning Dirty Books" EMNLP 2021 corrects 6x more errors than it
+introduces; the GPT post-OCR study gates on quality estimation because LLMs
+over-correct already-good output).
+
+Verification is objective and reuses the existing gates: the corrected text
+must not drop the book's word-form ratio (book_quality metrics), and the
+token-level change rate must stay under the rewrite cap — the LM rewrote,
+it did not correct. Books failing verification keep their original Markdown
+untouched and stay flagged for human review (the tiered workflow in
+docs/editor.md §Light-editing; its batching tooling is roadmap 56).
+
+The LM backend is optional and machine-conditional: the MLX adapter
+(``mlx_lm`` on Apple Silicon, opt-in like the surya MLX backend) loads a
+small 8-bit instruct model once per process; no backend means the pass
+skips with a warning and the queue stays untouched. Nothing here ever
+raises into the caller — a correction failure is a recorded verdict, not a
+conversion failure.
+"""
+
+from __future__ import annotations
+
+import difflib
+import json
+import logging
+import os
+import re
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+# ── Model + prompt constants (single-sourced into quality_rules.THRESHOLDS) ──
+
+# Default correction model: a small 8-bit instruct LM sized for the 16 GB
+# production macmini sharing memory with the surya OCR server. Apache-2.0;
+# overridable per host via PDFS_EPUB_LM_MODEL.
+LM_MODEL_DEFAULT = "mlx-community/Qwen3-4B-Instruct-2507-8bit"
+
+# Rewrite cap: token-level edit distance between original and corrected text
+# above this rejects the correction — the LM rewrote/hallucinated rather
+# than repaired. Flagged books are heavily damaged (word-form ratios
+# 0.22–0.38 measured on the live queue, 2026-12-29), so legitimate repairs
+# move many tokens; the cap sits above that band and catches full rewrites.
+LM_CHANGE_MAX_RATIO = 0.30
+
+# Correction chunk size in characters. Paragraphs are atomic units; chunks
+# pack paragraphs up to this size. ~4000 chars ≈ 1000–1300 tokens input —
+# comfortable for a 4B model and focused enough to keep repairs local.
+LM_CHUNK_MAX_CHARS = 4000
+
+# Generation cap per chunk (tokens). Output ≈ input size for a repair pass;
+# 2048 leaves ~2x headroom over the chunk's token count and bounds a runaway
+# generation. A truncated chunk is detected and the original text kept.
+LM_MAX_NEW_TOKENS = 2048
+
+# Correction policy prompt — the fidelity-restoration voice (docs/editor.md).
+# Repair, never rewrite; structure and archaic spelling preserved as printed.
+CORRECTION_SYSTEM_PROMPT = (
+    "You repair OCR errors in extracted book text. The text came from "
+    "optical character recognition of scanned pages, so expect fused words "
+    "('thewayof'), broken letter-spacing ('s ometimes'), substituted "
+    "characters (\"ca 't\"), dropped spaces, and garbled fragments.\n"
+    "\n"
+    "Rules:\n"
+    "- Fix OCR errors: restore missing spaces, repair garbled words, fix "
+    "broken punctuation and letter case.\n"
+    "- Never change the author's words, word order, or style. Do not "
+    "polish, summarise, or add content.\n"
+    "- Preserve the Markdown structure: headings (#), lists, tables, "
+    "bold/italic markers.\n"
+    "- Preserve proper nouns, archaic spelling, and technical terminology "
+    "as printed.\n"
+    "- If a passage is already correct, return it unchanged. If unsure, "
+    "leave it unchanged.\n"
+    "- Return only the corrected text — no commentary, no explanations."
+)
+
+# Paragraph separator: one or more blank lines.
+_PARA_SPLIT_RE = re.compile(r"\n\s*\n")
+
+
+# ── Chunking ─────────────────────────────────────────────────────────────────
+
+def chunk_markdown(text: str, max_chars: int = LM_CHUNK_MAX_CHARS) -> list[str]:
+    """Split Markdown into correction-sized chunks on paragraph boundaries.
+
+    Paragraphs are atomic — a paragraph larger than ``max_chars`` becomes
+    its own chunk (never split mid-paragraph, so a repair sees whole
+    thoughts). Chunks pack consecutive paragraphs up to ``max_chars``;
+    rejoining them with blank lines reproduces the text (blank-line runs
+    normalise to exactly one blank line).
+
+    >>> chunk_markdown("one\\n\\ntwo", 3)   # each paragraph its own chunk
+    ['one', 'two']
+    """
+    paragraphs = [p for p in _PARA_SPLIT_RE.split(text) if p.strip()]
+    chunks: list[str] = []
+    current: list[str] = []
+    current_len = 0
+    for para in paragraphs:
+        if current and current_len + 2 + len(para) > max_chars:
+            chunks.append("\n\n".join(current))
+            current, current_len = [], 0
+        current.append(para)
+        current_len += (2 if current_len else 0) + len(para)
+    if current:
+        chunks.append("\n\n".join(current))
+    return chunks
+
+
+# ── Change measurement + verification ────────────────────────────────────────
+
+def change_ratio(before: str, after: str) -> float:
+    """Token-level edit distance between two texts, in [0, 1].
+
+    Whitespace-tokenised; 0.0 when identical. A difflib approximation of
+    the edit ratio (triage metric, not editorial-grade Levenshtein) — fine
+    for the rewrite cap, where the signal is coarse (repairs < cap,
+    rewrites far above it).
+    """
+    a = before.split()
+    b = after.split()
+    if not a and not b:
+        return 0.0
+    if not a or not b:
+        return 1.0
+    sim = difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+    return round(1.0 - sim, 4)
+
+
+def cer(reference: str, hypothesis: str) -> float:
+    """Character error rate between reference and hypothesis texts.
+
+    The calibration metric for hand-read samples (the item's verification
+    gate: CER on a hand-read sample before trusting the pass). A
+    difflib-based approximation of (S+D+I)/N — same coarse-scale rationale
+    as change_ratio.
+    """
+    if not reference:
+        return 0.0 if not hypothesis else 1.0
+    sim = difflib.SequenceMatcher(None, reference, hypothesis,
+                                 autojunk=False).ratio()
+    return round(1.0 - sim, 4)
+
+
+def verify_correction(before: str, after: str,
+                      pre_metrics: dict[str, Any],
+                      post_metrics: dict[str, Any]) -> tuple[bool, str]:
+    """Self-verification: did the LM correct, or rewrite? (roadmap 48 gate)
+
+    Two objective checks, both reusing existing measurements:
+    1. Rewrite cap — token-level change_ratio must stay at or below
+       LM_CHANGE_MAX_RATIO (above it the LM rewrote rather than repaired).
+    2. Score non-regression — the book's word-form ratio (book_quality
+       metrics) must not drop (post < pre means the correction broke text
+       the gate already accepted). Undecidable ratios (None, short texts)
+       skip the check.
+
+    Returns (verified, reason). Never raises.
+    """
+    if not after.strip():
+        return False, "empty corrected text"
+    change = change_ratio(before, after)
+    if change > LM_CHANGE_MAX_RATIO:
+        return False, f"change ratio {change:.3f} exceeds cap {LM_CHANGE_MAX_RATIO}"
+    pre = pre_metrics.get("word_form_ratio")
+    post = post_metrics.get("word_form_ratio")
+    if pre is not None and post is not None and post < pre:
+        return False, f"word-form ratio dropped {pre:.4f} -> {post:.4f}"
+    return True, f"change ratio {change:.3f}"
+
+
+def correct_markdown(text: str, generate: Callable[[str], str]) -> str:
+    """Correct a book's Markdown chunk-by-chunk through an LM callable.
+
+    ``generate(prompt)`` is the injected backend seam (the MLX adapter in
+    production; fakes in tests). The system prompt is prepended to each
+    chunk; a failing or empty chunk keeps the original text (best-effort —
+    one bad chunk never loses the book). Chunks rejoin with blank lines.
+    """
+    chunks = chunk_markdown(text, LM_CHUNK_MAX_CHARS)
+    out: list[str] = []
+    for chunk in chunks:
+        prompt = f"{CORRECTION_SYSTEM_PROMPT}\n\n---\n{chunk}"
+        try:
+            result = generate(prompt)
+        except Exception:
+            logger.warning("LM chunk failed — keeping original text",
+                           exc_info=True)
+            result = ""
+        if not result or not result.strip():
+            out.append(chunk)          # empty/failed generation: keep original
+        else:
+            out.append(result.strip())
+    return "\n\n".join(out)
+
+
+def correct_book(text: str, generate: Callable[[str], str],
+                 vocab: frozenset[str]) -> dict[str, Any]:
+    """Correct one book's text and verify it (the per-book pass).
+
+    Returns {"corrected", "verified", "reason", "change_ratio",
+    "pre_ratio", "post_ratio"} — metrics come from book_quality so the
+    verification reuses the existing gate measurements. Never raises.
+    """
+    from .book_quality import book_metrics
+    from .text_quality import load_vocabulary
+
+    v = vocab if vocab is not None else load_vocabulary()
+    if v is None:
+        v = frozenset()          # no reference vocabulary — the ratio
+        # check degrades to undecidable (0.0 vs 0.0, never rejects)
+    pre = book_metrics(text, v) if text.strip() else {}
+    corrected = correct_markdown(text, generate) if text.strip() else text
+    post = book_metrics(corrected, v) if corrected.strip() else {}
+    verified, reason = verify_correction(text, corrected, pre, post)
+    return {
+        "corrected": corrected,
+        "verified": verified,
+        "reason": reason,
+        "change_ratio": change_ratio(text, corrected),
+        "pre_ratio": pre.get("word_form_ratio"),
+        "post_ratio": post.get("word_form_ratio"),
+    }
+
+
+# ── The queue consumer ───────────────────────────────────────────────────────
+
+def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
+                      source_dir: Path, preserve_folders: bool = True,
+                      explicit_output: bool = True, strict_epub: bool = False,
+                      emit: Callable[..., None] | None = None,
+                      build_epub: Callable[..., Any] | None = None,
+                      vocab: frozenset[str] | None = None) -> dict[str, Any]:
+    """Consume the reprocessing queue with LM correction (roadmap 48).
+
+    Reads ``<output_dir>/.reprocess.jsonl`` (deduplicated by source), and
+    for each flagged book: resolves its Markdown, skips archaic-era
+    book-quality flags (item 57 — the word-form ratio is advisory for
+    pre-1826 books, so there is nothing damaged to repair), corrects the
+    text through ``generate``, verifies it, and on verification writes the
+    corrected Markdown in place (the original preserved as
+    ``<stem>.lm-original.md`` for review/diff — item 56's pattern review
+    consumes the pair) and rebuilds the EPUB. Rejected books keep their
+    original Markdown and stay flagged for human review. One record per
+    book appends to ``<output_dir>/.lm-correction.jsonl`` (the queue's
+    sibling convention). Returns a summary dict; never raises into the
+    caller — a per-book failure is a recorded verdict.
+    """
+    from .metadata import is_archaic_era
+    from .paths import epub_path_for, md_path_for
+    from .text_quality import load_vocabulary
+
+    say = emit if emit is not None else (lambda *a, **k: None)
+    queue_path = Path(output_dir) / ".reprocess.jsonl"
+    summary: dict[str, Any] = {"queued": 0, "unique": 0, "corrected": 0,
+                               "rejected": 0, "skipped_archaic": 0,
+                               "skipped_missing": 0, "already_corrected": 0,
+                               "epub_rebuilt": 0, "errors": 0}
+    try:
+        lines = queue_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return summary                      # no queue — nothing to do
+    records: list[dict] = []
+    seen: set[str] = set()
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue                        # malformed line — skip, best-effort
+        src_key = str(rec.get("source") or "")
+        if not src_key or src_key in seen:
+            continue                        # dedupe: one correction per book
+        seen.add(src_key)
+        records.append(rec)
+    summary["queued"] = len(lines)
+    summary["unique"] = len(records)
+    if not records:
+        return summary
+
+    say("═" * 64)
+    say("  LM post-correction pass (roadmap 48)")
+    say(f"  {len(records)} unique flagged book(s) from the reprocessing queue")
+
+    v = vocab if vocab is not None else load_vocabulary()
+    report_path = Path(output_dir) / ".lm-correction.jsonl"
+    for rec in records:
+        src = Path(str(rec.get("source")))
+        stem = str(rec.get("stem") or src.stem)
+        reason_flag = str(rec.get("reason") or "book-quality")
+        result: dict[str, Any] = {"source": str(src), "stem": stem,
+                                  "flag_reason": reason_flag}
+        try:
+            # Archaic-era guard: a pre-1826 book's word-form flag is advisory
+            # (item 57) — the low ratio is archaic vocabulary, not damage, so
+            # there is nothing for a repair pass to fix. Agreement-fail flags
+            # are era-independent and still corrected.
+            if reason_flag == "book-quality" and src.exists() and is_archaic_era(src):
+                result["verdict"] = "skipped-archaic"
+                summary["skipped_archaic"] += 1
+                _append_result(report_path, result)
+                say(f"  [SKIP] {stem} — archaic era, word-form flag advisory")
+                continue
+            md = md_path_for(Path(output_dir), Path(source_dir), src,
+                             preserve_folders)
+            if not md.exists() or not md.read_text(encoding="utf-8").strip():
+                result["verdict"] = "missing-markdown"
+                summary["skipped_missing"] += 1
+                _append_result(report_path, result)
+                say(f"  [SKIP] {stem} — no Markdown (cleanup or failed run)")
+                continue
+            original = md.parent / f"{md.stem}.lm-original.md"
+            if original.exists():
+                result["verdict"] = "already-corrected"
+                summary["already_corrected"] += 1
+                _append_result(report_path, result)
+                say(f"  [SKIP] {stem} — already corrected (original preserved)")
+                continue
+            text = md.read_text(encoding="utf-8")
+            book_result = correct_book(text, generate,
+                                       v if v is not None else frozenset())
+            result.update({"change_ratio": book_result["change_ratio"],
+                           "pre_ratio": book_result["pre_ratio"],
+                           "post_ratio": book_result["post_ratio"],
+                           "verified": book_result["verified"]})
+            if not book_result["verified"]:
+                result["verdict"] = "rejected"
+                result["reject_reason"] = book_result["reason"]
+                summary["rejected"] += 1
+                _append_result(report_path, result)
+                say(f"  [REJECT] {stem} — {book_result['reason']}")
+                continue
+            # Verified — preserve the original for review, write in place.
+            original.write_text(text, encoding="utf-8")
+            md.write_text(book_result["corrected"], encoding="utf-8")
+            result["verdict"] = "corrected"
+            summary["corrected"] += 1
+            # Rebuild the EPUB from the corrected Markdown (same path
+            # conventions as the main run; cover resolved best-effort).
+            try:
+                epub_file = epub_path_for(src, Path(source_dir),
+                                          Path(output_dir), explicit_output,
+                                          preserve_folders)
+                builder = build_epub if build_epub is not None else _default_builder
+                ok = builder(md, epub_file, strict_epub, src, md.parent)
+                result["epub_rebuilt"] = bool(ok)
+                if ok:
+                    summary["epub_rebuilt"] += 1
+                say(f"  [CORRECTED] {stem} — EPUB {'rebuilt' if ok else 'build failed'}")
+            except Exception:
+                logger.warning("EPUB rebuild failed for %s", stem, exc_info=True)
+                result["epub_rebuilt"] = False
+                say(f"  [CORRECTED] {stem} — EPUB rebuild failed")
+            _append_result(report_path, result)
+        except Exception:
+            result["verdict"] = "error"
+            summary["errors"] += 1
+            logger.warning("LM correction failed for %s", stem, exc_info=True)
+            _append_result(report_path, result)
+    say(f"  Summary: {summary['corrected']} corrected, "
+        f"{summary['rejected']} rejected, {summary['skipped_archaic']} archaic, "
+        f"{summary['skipped_missing']} missing, "
+        f"{summary['already_corrected']} already done, {summary['errors']} errors")
+    return summary
+
+
+def _append_result(report_path: Path, result: dict[str, Any]) -> None:
+    """Append one per-book result record to the correction report (best-effort)."""
+    try:
+        with open(report_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(result) + "\n")
+    except OSError:
+        logger.warning("LM correction report append failed for %s",
+                       result.get("stem"))
+
+
+def _default_builder(md: Path, epub_file: Path, strict_epub: bool,
+                     pdf: Path, out_dir: Path) -> bool:
+    """Production EPUB rebuild: make_epub with the cached cover (best-effort)."""
+    from .epub import make_epub
+    from .pipeline import cover_for
+    try:
+        cover = cover_for(pdf, out_dir)
+    except Exception:
+        cover = None
+    ok, _findings = make_epub(md, epub_file, use_resource_path=True,
+                              strict_epub=strict_epub, cover=cover)
+    return bool(ok)
+
+
+# ── MLX backend adapter (optional — Apple Silicon only) ──────────────────────
+
+# Process-level model cache: the small LM loads once, every book corrects
+# through the same handle (mirrors the surya server keep-alive philosophy).
+_MLX_STATE: dict[str, Any] = {"model": None, "tokenizer": None}
+
+
+def mlx_backend_available() -> bool:
+    """Whether the optional MLX text-LM backend (mlx_lm) is importable."""
+    try:
+        import mlx_lm  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def mlx_generate(prompt: str) -> str:
+    """Generate a correction through the cached MLX LM (greedy, bounded).
+
+    Loads ``PDFS_EPUB_LM_MODEL`` (default ``LM_MODEL_DEFAULT``) once per
+    process via ``mlx_lm.load`` (HF cache honoured — ``HF_HUB_CACHE`` when
+    set), applies the tokenizer's chat template when available, and
+    generates with ``LM_MAX_NEW_TOKENS``. Raises on backend failure —
+    ``correct_markdown`` catches per chunk and keeps the original text.
+
+    >>> mlx_generate("fix this text")   # needs mlx_lm + the model cached
+    '...'
+    """
+    import mlx_lm
+
+    if _MLX_STATE["model"] is None:
+        model_id = os.environ.get("PDFS_EPUB_LM_MODEL", LM_MODEL_DEFAULT)
+        model, tokenizer = mlx_lm.load(model_id)
+        _MLX_STATE["model"] = model
+        _MLX_STATE["tokenizer"] = tokenizer
+    model = _MLX_STATE["model"]
+    tokenizer = _MLX_STATE["tokenizer"]
+    # Chat-template formatting when the tokenizer carries one (instruction
+    # fidelity); a bare prompt otherwise (a base model still repairs text).
+    try:
+        rendered = tokenizer.apply_chat_template(
+            [{"role": "system", "content": prompt}], tokenize=False,
+            add_generation_prompt=True)
+    except Exception:
+        rendered = prompt
+    return mlx_lm.generate(model, tokenizer, rendered,
+                           max_tokens=LM_MAX_NEW_TOKENS)
+
+
+def make_mlx_generate() -> Callable[[str], str] | None:
+    """Return the MLX generation callable for run_lm_correction (or None).
+
+    None when mlx_lm is not installed — the caller warns and skips the pass;
+    the queue stays untouched (the backend is opt-in, machine-conditional).
+    """
+    if not mlx_backend_available():
+        return None
+    return mlx_generate

@@ -1,0 +1,479 @@
+"""Hermetic tests for the quality-gated LM post-correction (roadmap 48).
+
+No GPU, no real LM — the correction pass injects a ``generate`` callable
+(the same seam the MLX adapter fills in production). Pins:
+
+- chunk_markdown: paragraph packing under the cap, oversized paragraphs
+  atomic, empty input,
+- change_ratio / cer: identical zero, repair low, rewrite high, empty edges,
+- verify_correction: rewrite-cap rejection, word-form non-regression
+  rejection, empty-output rejection, undecidable-ratio pass-through,
+- correct_markdown / correct_book: prompt shape, failed-chunk fallback,
+  verified and rejected end-to-end outcomes,
+- run_lm_correction: queue consumption + dedupe, archaic-era skip (item 57
+  advisory flag), agreement-fail corrected regardless of era, missing-markdown
+  skip, already-corrected skip, original backup + in-place corrected write,
+  EPUB rebuild call + failure recording, report JSONL shape, malformed lines,
+  empty queue no-op,
+- the MLX adapter: availability probe, make_mlx_generate None without the
+  backend, cached load + chat-template rendering with a fake mlx_lm.
+"""
+
+import json
+from pathlib import Path
+
+from helpers import touch_pdf, write_md
+
+import pdfs_to_epub.lm_correction as lm_correction
+import pdfs_to_epub.text_quality as text_quality
+from pdfs_to_epub.lm_correction import (
+    LM_CHANGE_MAX_RATIO,
+    cer,
+    change_ratio,
+    chunk_markdown,
+    correct_book,
+    correct_markdown,
+    make_mlx_generate,
+    mlx_backend_available,
+    mlx_generate,
+    run_lm_correction,
+    verify_correction,
+)
+
+# Real bundled-vocabulary words — ratio decidable when the text uses them.
+_VOCAB = text_quality.load_vocabulary()
+_REAL_WORDS = sorted(w for w in (_VOCAB or set()) if len(w) >= 4)
+assert len(_REAL_WORDS) >= 150
+
+
+def _book_text(n_words: int = 120) -> str:
+    """A decidable book fixture: n distinct real words, one per paragraph."""
+    return "\n\n".join(_REAL_WORDS[i] + " " + _REAL_WORDS[(i + 1) % len(_REAL_WORDS)]
+                       for i in range(n_words))
+
+
+# ── chunk_markdown ───────────────────────────────────────────────────────────
+
+def test_chunk_markdown_paragraphs_are_atomic():
+    """Each oversized paragraph becomes its own chunk — never split mid-paragraph."""
+    chunks = chunk_markdown("one\n\ntwo", 3)
+    assert chunks == ["one", "two"]
+
+
+def test_chunk_markdown_packs_under_cap():
+    """Consecutive small paragraphs pack into one chunk under the cap."""
+    text = "\n\n".join(["aaaa", "bbbb", "cccc"])
+    chunks = chunk_markdown(text, 10)
+    assert len(chunks) == 2                 # "aaaa\n\nbbbb" (9) then "cccc"
+    assert chunks[0] == "aaaa\n\nbbbb"
+    assert all(len(c) <= 10 for c in chunks)
+
+
+def test_chunk_markdown_preserves_text():
+    """Rejoining chunks with blank lines reproduces the text (up to blank-line normalisation)."""
+    text = "para one text.\n\npara two text.\n\n\npara three text."
+    chunks = chunk_markdown(text, 15)
+    assert "\n\n".join(chunks) == "para one text.\n\npara two text.\n\npara three text."
+
+
+def test_chunk_markdown_empty():
+    """Empty/whitespace text yields no chunks."""
+    assert chunk_markdown("") == []
+    assert chunk_markdown("   \n  ") == []
+
+
+# ── change_ratio / cer ───────────────────────────────────────────────────────
+
+def test_change_ratio_identical_and_edges():
+    """Identical text measures zero; empty-side cases bound to 0.0/1.0."""
+    assert change_ratio("a b c", "a b c") == 0.0
+    assert change_ratio("", "") == 0.0
+    assert change_ratio("a b", "") == 1.0
+    assert change_ratio("", "a b") == 1.0
+
+
+def test_change_ratio_repair_low_rewrite_high():
+    """A one-token repair stays far below the cap; a rewrite exceeds it."""
+    before = "the quick brown fox jumps over the lazy dog again and again"
+    repair = before.replace("fox", "fax")
+    rewrite = "zz alpha beta gamma delta epsilon zeta eta theta iota kappa"
+    # A single token in a 12-token line moves the difflib ratio ~0.08 —
+    # fine at book scale (a 1000-token chunk moves ~0.001 per token).
+    assert change_ratio(before, repair) < 0.10
+    assert change_ratio(before, rewrite) > LM_CHANGE_MAX_RATIO
+
+
+def test_cer_basics():
+    """CER is zero for identical text and positive for substitutions."""
+    assert cer("hello world", "hello world") == 0.0
+    assert cer("hello world", "hello werld") > 0.0
+    assert cer("", "") == 0.0
+    assert cer("", "x") == 1.0
+
+
+# ── verify_correction ────────────────────────────────────────────────────────
+
+def test_verify_pass_within_cap_and_ratio():
+    """A small repair with a non-decreasing word-form ratio verifies."""
+    ok, reason = verify_correction(
+        "alpha beta gamma delta", "alpha beta gamma deltax",
+        {"word_form_ratio": 0.4}, {"word_form_ratio": 0.5})
+    assert ok
+    assert "change ratio" in reason
+
+
+def test_verify_rejects_rewrite():
+    """Change above the cap rejects — the LM rewrote, not repaired."""
+    ok, reason = verify_correction(
+        "alpha beta gamma delta epsilon", "zeta eta theta iota kappa lambda mu",
+        {"word_form_ratio": 0.4}, {"word_form_ratio": 0.4})
+    assert not ok
+    assert "exceeds cap" in reason
+
+
+def test_verify_rejects_ratio_drop():
+    """A word-form ratio drop rejects even under the change cap."""
+    ok, reason = verify_correction(
+        "alpha beta gamma delta", "alpha beta gamma zzzz",
+        {"word_form_ratio": 0.5}, {"word_form_ratio": 0.2})
+    assert not ok
+    assert "dropped" in reason
+
+
+def test_verify_rejects_empty_output():
+    """An empty corrected text rejects outright."""
+    ok, reason = verify_correction("alpha beta", "  ", {}, {})
+    assert not ok
+    assert "empty" in reason
+
+
+def test_verify_undecidable_ratio_skips_check():
+    """None ratios (short text / no vocabulary) skip the non-regression check."""
+    ok, _ = verify_correction("alpha beta gamma delta", "alpha beta gamma deltaz",
+                              {"word_form_ratio": None}, {"word_form_ratio": None})
+    assert ok
+
+
+# ── correct_markdown / correct_book ──────────────────────────────────────────
+
+def test_correct_markdown_prompt_shape_and_join(monkeypatch):
+    """The system prompt precedes each chunk; chunk results rejoin with blank lines."""
+    monkeypatch.setattr(lm_correction, "LM_CHUNK_MAX_CHARS", 10)
+    prompts: list[str] = []
+
+    def fake_generate(prompt: str) -> str:
+        prompts.append(prompt)
+        return prompt.split("---\n", 1)[1].upper()
+
+    out = correct_markdown("para one\n\npara two", fake_generate)
+    assert len(prompts) == 2
+    assert all(lm_correction.CORRECTION_SYSTEM_PROMPT in p for p in prompts)
+    assert out == "PARA ONE\n\nPARA TWO"
+
+
+def test_correct_markdown_failed_chunk_keeps_original(monkeypatch):
+    """A raising or empty generation keeps that chunk's original text."""
+    monkeypatch.setattr(lm_correction, "LM_CHUNK_MAX_CHARS", 10)
+
+    def flaky(prompt: str) -> str:
+        if "para one" in prompt:
+            raise RuntimeError("backend down")
+        return "REPLACED"
+
+    out = correct_markdown("para one\n\npara two", flaky)
+    assert out == "para one\n\nREPLACED"
+
+    def empty_gen(prompt: str) -> str:
+        return "   "
+
+    assert correct_markdown("only para", empty_gen) == "only para"
+
+
+def test_correct_book_verified_and_rejected():
+    """End-to-end: unchanged text verifies; a full rewrite rejects."""
+    text = _book_text()
+    result = correct_book(text, lambda p: p.split("---\n", 1)[1], _VOCAB)
+    assert result["verified"]
+    assert result["corrected"] == text
+    assert result["change_ratio"] == 0.0
+
+    def rewrite(prompt: str) -> str:
+        return "zorz blort grint walf fleem" * 20
+
+    bad = correct_book(text, rewrite, _VOCAB)
+    assert not bad["verified"]
+    assert "exceeds cap" in bad["reason"]
+
+
+# ── run_lm_correction (the queue consumer) ───────────────────────────────────
+
+def _setup_book(tmp_path, stem, text, *, source_dir=None, preserve=False):
+    """Write a flagged book fixture; return (source_pdf, md_path)."""
+    src_dir = Path(source_dir) if source_dir else tmp_path / "src"
+    src_dir.mkdir(parents=True, exist_ok=True)
+    pdf = src_dir / f"{stem}.pdf"
+    touch_pdf(pdf)
+    md = write_md(tmp_path / "out", stem, text)
+    return pdf, md, src_dir
+
+
+def test_run_lm_correction_corrects_and_rebuilds(tmp_path):
+    """A verified queued book: original backed up, corrected md in place, EPUB rebuilt, report written."""
+    pdf, md, src_dir = _setup_book(tmp_path, "goodbook", _book_text())
+    out = tmp_path / "out"
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(pdf), "stem": "goodbook",
+                    "reason": "book-quality", "word_form_ratio": 0.32}) + "\n",
+        encoding="utf-8")
+    rebuilds: list[tuple] = []
+
+    def fake_build(md_path, epub_path, strict, pdf_path, out_dir):
+        rebuilds.append((md_path, epub_path, strict, pdf_path))
+        return True
+
+    summary = run_lm_correction(
+        out, lambda p: p.split("---\n", 1)[1], source_dir=src_dir,
+        preserve_folders=False, explicit_output=True, strict_epub=True,
+        build_epub=fake_build, vocab=_VOCAB, emit=lambda *a: None)
+    assert summary["corrected"] == 1
+    assert summary["epub_rebuilt"] == 1
+    assert (md.parent / "goodbook.lm-original.md").exists()   # original preserved
+    assert md.read_text(encoding="utf-8") == _book_text()     # corrected in place
+    assert len(rebuilds) == 1
+    assert rebuilds[0][1] == out / "goodbook" / "goodbook.epub"
+    report = (out / ".lm-correction.jsonl").read_text(encoding="utf-8")
+    rec = json.loads(report)
+    assert rec["verdict"] == "corrected"
+    assert rec["stem"] == "goodbook"
+
+
+def test_run_lm_correction_rejected_keeps_original(tmp_path):
+    """A rejected book keeps its untouched Markdown and records the reject reason."""
+    pdf, md, src_dir = _setup_book(tmp_path, "badbook", _book_text())
+    out = tmp_path / "out"
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(pdf), "stem": "badbook", "reason": "book-quality"}) + "\n",
+        encoding="utf-8")
+    summary = run_lm_correction(
+        out, lambda p: "zorz blort grint walf fleem" * 30, source_dir=src_dir,
+        preserve_folders=False, explicit_output=True, build_epub=lambda *a: True,
+        vocab=_VOCAB, emit=lambda *a: None)
+    assert summary["rejected"] == 1
+    assert md.read_text(encoding="utf-8") == _book_text()     # untouched
+    assert not (md.parent / "badbook.lm-original.md").exists()
+    rec = json.loads((out / ".lm-correction.jsonl").read_text(encoding="utf-8"))
+    assert rec["verdict"] == "rejected"
+    assert "exceeds cap" in rec["reject_reason"]
+
+
+def test_run_lm_correction_dedupes_by_source(tmp_path):
+    """Duplicate queue records correct the book once."""
+    pdf, md, src_dir = _setup_book(tmp_path, "dupbook", _book_text())
+    out = tmp_path / "out"
+    line = json.dumps({"source": str(pdf), "stem": "dupbook", "reason": "book-quality"})
+    (out / ".reprocess.jsonl").write_text(line + "\n" + line + "\n", encoding="utf-8")
+    summary = run_lm_correction(
+        out, lambda p: p.split("---\n", 1)[1], source_dir=src_dir,
+        preserve_folders=False, explicit_output=True,
+        build_epub=lambda *a: True, vocab=_VOCAB, emit=lambda *a: None)
+    assert summary["queued"] == 2
+    assert summary["unique"] == 1
+    assert summary["corrected"] == 1
+
+
+def test_run_lm_correction_skips_archaic_book_quality(tmp_path, monkeypatch):
+    """An archaic-era book-quality flag is advisory (item 57) — skipped, not corrected."""
+    pdf, md, src_dir = _setup_book(tmp_path, "oldbook", _book_text())
+    out = tmp_path / "out"
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(pdf), "stem": "oldbook", "reason": "book-quality"}) + "\n",
+        encoding="utf-8")
+    monkeypatch.setattr("pdfs_to_epub.metadata.is_archaic_era", lambda p: True)
+    summary = run_lm_correction(
+        out, lambda p: p, source_dir=src_dir, preserve_folders=False,
+        explicit_output=True, build_epub=lambda *a: True, vocab=_VOCAB,
+        emit=lambda *a: None)
+    assert summary["skipped_archaic"] == 1
+    assert summary["corrected"] == 0
+    rec = json.loads((out / ".lm-correction.jsonl").read_text(encoding="utf-8"))
+    assert rec["verdict"] == "skipped-archaic"
+
+
+def test_run_lm_correction_agreement_fail_corrected_when_archaic(tmp_path, monkeypatch):
+    """Agreement-fail flags are era-independent — an archaic book still corrects."""
+    pdf, md, src_dir = _setup_book(tmp_path, "oldscan", _book_text())
+    out = tmp_path / "out"
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(pdf), "stem": "oldscan",
+                    "reason": "agreement-fail", "agreement": 0.5}) + "\n",
+        encoding="utf-8")
+    monkeypatch.setattr("pdfs_to_epub.metadata.is_archaic_era", lambda p: True)
+    summary = run_lm_correction(
+        out, lambda p: p.split("---\n", 1)[1], source_dir=src_dir,
+        preserve_folders=False, explicit_output=True,
+        build_epub=lambda *a: True, vocab=_VOCAB, emit=lambda *a: None)
+    assert summary["corrected"] == 1
+
+
+def test_run_lm_correction_missing_markdown_skipped(tmp_path):
+    """A queued book without Markdown (cleanup/failed run) is skipped, never fatal."""
+    pdf, md, src_dir = _setup_book(tmp_path, "gonebook", _book_text())
+    md.unlink()
+    out = tmp_path / "out"
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(pdf), "stem": "gonebook", "reason": "book-quality"}) + "\n",
+        encoding="utf-8")
+    summary = run_lm_correction(
+        out, lambda p: p, source_dir=src_dir, preserve_folders=False,
+        explicit_output=True, build_epub=lambda *a: True, vocab=_VOCAB,
+        emit=lambda *a: None)
+    assert summary["skipped_missing"] == 1
+    rec = json.loads((out / ".lm-correction.jsonl").read_text(encoding="utf-8"))
+    assert rec["verdict"] == "missing-markdown"
+
+
+def test_run_lm_correction_already_corrected_skipped(tmp_path):
+    """A book with an existing original backup is not re-corrected (idempotent re-runs)."""
+    pdf, md, src_dir = _setup_book(tmp_path, "donebook", _book_text())
+    (md.parent / "donebook.lm-original.md").write_text("original", encoding="utf-8")
+    out = tmp_path / "out"
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(pdf), "stem": "donebook", "reason": "book-quality"}) + "\n",
+        encoding="utf-8")
+    calls: list[str] = []
+    summary = run_lm_correction(
+        out, lambda p: calls.append(p) or p, source_dir=src_dir,
+        preserve_folders=False, explicit_output=True,
+        build_epub=lambda *a: True, vocab=_VOCAB, emit=lambda *a: None)
+    assert summary["already_corrected"] == 1
+    assert calls == []                      # the LM never ran for it
+
+
+def test_run_lm_correction_epub_failure_recorded(tmp_path):
+    """A corrected book whose EPUB rebuild fails still records the correction."""
+    pdf, md, src_dir = _setup_book(tmp_path, "epubfail", _book_text())
+    out = tmp_path / "out"
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(pdf), "stem": "epubfail", "reason": "book-quality"}) + "\n",
+        encoding="utf-8")
+    summary = run_lm_correction(
+        out, lambda p: p.split("---\n", 1)[1], source_dir=src_dir,
+        preserve_folders=False, explicit_output=True,
+        build_epub=lambda *a: False, vocab=_VOCAB, emit=lambda *a: None)
+    assert summary["corrected"] == 1
+    assert summary["epub_rebuilt"] == 0
+    rec = json.loads((out / ".lm-correction.jsonl").read_text(encoding="utf-8"))
+    assert rec["epub_rebuilt"] is False
+
+
+def test_run_lm_correction_empty_queue_noop(tmp_path):
+    """No queue file (or empty) is a silent no-op with a zeroed summary."""
+    out = tmp_path / "out"
+    out.mkdir()
+    summary = run_lm_correction(
+        out, lambda p: p, source_dir=tmp_path / "src", preserve_folders=False,
+        explicit_output=True, build_epub=lambda *a: True, vocab=_VOCAB,
+        emit=lambda *a: None)
+    assert summary["queued"] == 0 and summary["unique"] == 0
+    assert not (out / ".lm-correction.jsonl").exists()
+
+
+def test_run_lm_correction_malformed_lines_skipped(tmp_path):
+    """Malformed queue lines are skipped best-effort; good lines still process."""
+    pdf, md, src_dir = _setup_book(tmp_path, "mixed", _book_text())
+    out = tmp_path / "out"
+    good = json.dumps({"source": str(pdf), "stem": "mixed", "reason": "book-quality"})
+    (out / ".reprocess.jsonl").write_text("{not json}\n\n" + good + "\n",
+                                          encoding="utf-8")
+    summary = run_lm_correction(
+        out, lambda p: p.split("---\n", 1)[1], source_dir=src_dir,
+        preserve_folders=False, explicit_output=True,
+        build_epub=lambda *a: True, vocab=_VOCAB, emit=lambda *a: None)
+    assert summary["unique"] == 1
+    assert summary["corrected"] == 1
+
+
+# ── MLX adapter (hermetic — fake mlx_lm module) ──────────────────────────────
+
+def test_mlx_backend_unavailable_without_package(monkeypatch):
+    """Without mlx_lm installed the probe is False and the pass skips (None)."""
+    monkeypatch.setitem(__import__("sys").modules, "mlx_lm", None)
+    assert mlx_backend_available() is False
+    assert make_mlx_generate() is None
+
+
+def test_mlx_generate_loads_once_and_renders_chat(monkeypatch):
+    """The model loads once per process; the chat template wraps the prompt."""
+    import sys
+    import types
+
+    calls: list[str] = []
+
+    fake_mlx_lm = types.ModuleType("mlx_lm")
+
+    def fake_load(model_id):
+        calls.append("load:" + model_id)
+        return ("model", FakeTokenizer())
+
+    def fake_generate(model, tokenizer, prompt, max_tokens=None):
+        calls.append(f"generate:{max_tokens}")
+        return "corrected text"
+
+    fake_mlx_lm.load = fake_load
+    fake_mlx_lm.generate = fake_generate
+    monkeypatch.setitem(sys.modules, "mlx_lm", fake_mlx_lm)
+    lm_correction._MLX_STATE["model"] = None
+    lm_correction._MLX_STATE["tokenizer"] = None
+
+    assert mlx_backend_available() is True
+    assert make_mlx_generate() is mlx_generate
+    out = mlx_generate("fix this")
+    assert out == "corrected text"
+    # Second call: no reload (process-level cache).
+    mlx_generate("fix again")
+    assert calls.count("load:mlx-community/Qwen3-4B-Instruct-2507-8bit") == 1
+    assert sum(1 for c in calls if c.startswith("generate")) == 2
+    assert lm_correction._MLX_STATE["model"] == "model"
+
+
+class FakeTokenizer:
+    """Minimal tokenizer stand-in: chat template + no template fallback path."""
+
+    def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=False):
+        assert messages[0]["role"] == "system"
+        return f"<chat>{messages[0]['content']}</chat>"
+
+
+def test_mlx_generate_env_override(monkeypatch):
+    """PDFS_EPUB_LM_MODEL overrides the default model id."""
+    import sys
+    import types
+
+    seen: list[str] = []
+    fake_mlx_lm = types.ModuleType("mlx_lm")
+
+    def fake_load(model_id):
+        seen.append(model_id)
+        return ("m", FakeTokenizer())
+
+    fake_mlx_lm.load = fake_load
+    fake_mlx_lm.generate = lambda m, t, p, max_tokens=None: "ok"
+    monkeypatch.setitem(sys.modules, "mlx_lm", fake_mlx_lm)
+    monkeypatch.setenv("PDFS_EPUB_LM_MODEL", "test/model-4bit")
+    lm_correction._MLX_STATE["model"] = None
+    lm_correction._MLX_STATE["tokenizer"] = None
+    mlx_generate("x")
+    assert seen == ["test/model-4bit"]
+
+
+# ── Threshold registration ───────────────────────────────────────────────────
+
+def test_thresholds_single_sourced():
+    """The four LM constants register in THRESHOLDS referencing the module."""
+    from pdfs_to_epub import quality_rules
+    reg = quality_rules.THRESHOLDS
+    assert reg["lm_change_max_ratio"]["value"] == lm_correction.LM_CHANGE_MAX_RATIO
+    assert reg["lm_chunk_max_chars"]["value"] == lm_correction.LM_CHUNK_MAX_CHARS
+    assert reg["lm_change_max_ratio"]["owner"] == "lm_correction"
+    assert reg["lm_max_new_tokens"]["value"] == lm_correction.LM_MAX_NEW_TOKENS
+    assert reg["lm_model_default"]["value"] == lm_correction.LM_MODEL_DEFAULT

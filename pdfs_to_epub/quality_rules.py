@@ -29,7 +29,16 @@ import logging
 from dataclasses import asdict, dataclass
 from typing import Any, Protocol, runtime_checkable
 
-from . import agreement, book_quality, metadata, ocr_preprocess, structure, text_quality, textlayer
+from . import (
+    agreement,
+    book_quality,
+    lm_correction,
+    metadata,
+    ocr_preprocess,
+    structure,
+    text_quality,
+    textlayer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -303,6 +312,27 @@ def _threshold_registry() -> dict[str, dict[str, Any]]:
             "value": 0.80,
             "owner": "surya_worker.quality_report",
             "purpose": "mean block confidence below which a page is re-transcribed",
+        },
+        # lm_correction — quality-gated LM post-correction (roadmap 48).
+        "lm_change_max_ratio": {
+            "value": lm_correction.LM_CHANGE_MAX_RATIO,
+            "owner": "lm_correction",
+            "purpose": "token change above this rejects the correction as a rewrite",
+        },
+        "lm_chunk_max_chars": {
+            "value": lm_correction.LM_CHUNK_MAX_CHARS,
+            "owner": "lm_correction",
+            "purpose": "correction chunk size in characters (paragraphs atomic)",
+        },
+        "lm_max_new_tokens": {
+            "value": lm_correction.LM_MAX_NEW_TOKENS,
+            "owner": "lm_correction",
+            "purpose": "generation cap per chunk (bounds a runaway repair)",
+        },
+        "lm_model_default": {
+            "value": lm_correction.LM_MODEL_DEFAULT,
+            "owner": "lm_correction",
+            "purpose": "default correction model (env PDFS_EPUB_LM_MODEL overrides)",
         },
     }
 

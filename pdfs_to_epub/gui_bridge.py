@@ -41,7 +41,8 @@ WINDOW_SETTINGS: dict[str, dict[str, int | bool]] = {
 # CLI flags that have no settings.yml counterpart (the GUI never sees them):
 # reported once on stderr and ignored. Kept as argparse dests.
 CLI_ONLY_FLAGS = (
-    "jobs", "pages", "force_ocr", "files_from", "consensus", "layout", "benchmark", "bench_report",
+    "jobs", "pages", "force_ocr", "files_from", "consensus", "layout", "lm_correct",
+    "benchmark", "bench_report",
     "corpus_verify", "json", "verbose", "version", "dry_run", "setup", "info", "list_backends",
     "watch", "check", "cleanup", "cleanup_dry_run", "snapshot", "verify",
     "verify_restore", "lock", "gui",
@@ -81,6 +82,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--files-from", default=None)
     parser.add_argument("--consensus", action="store_true")
     parser.add_argument("--layout", action="store_true")
+    parser.add_argument("--lm-correct", action="store_true")
     parser.add_argument("--setup", action="store_true")
     parser.add_argument("--info", action="store_true")
     parser.add_argument("--list-backends", action="store_true")
