@@ -166,7 +166,10 @@ def test_settings_dialog_values_roundtrip(gui, qtbot):
 def test_empty_list_conversion_warns(gui, monkeypatch, qtbot):
     module, win = gui
     calls = []
-    module.QMessageBox.warning = lambda *a, **k: calls.append(a) or 0
+    # B51: monkeypatch, not a bare assignment — the plain assignment mutated
+    # the shared PySide6 class and leaked across the session.
+    monkeypatch.setattr(module.QMessageBox, "warning",
+                        lambda *a, **k: calls.append(a) or 0)
     win._on_convert_clicked()
     assert calls  # warning shown, no crash
 
