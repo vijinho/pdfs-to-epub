@@ -30,6 +30,7 @@ from typing import Any  # untyped result type for the injectable seam
 
 from .constants import EPUBCHECK_TIMEOUT, PANDOC_TIMEOUT_S
 from .epub_text import paragraphize  # line-structured md -> paragraph form (roadmap 52)
+from .paths import sibling_epub  # shared "EPUB beside the source" rule (cohesion pass step 18)
 from .subprocess_utils import run_text  # B43 decode contract (cohesion pass step 7)
 from .text_utils import FRONT_MATTER_RE, clean_text  # front-matter owner + OCR markup strip
 from .toc import chapterize  # demotes non-chapter headings so --split-level works
@@ -769,11 +770,12 @@ if __name__ == "__main__":
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(2)  # CLI usage error exit code
 
-    # Default output: same folder as the input, .epub extension
+    # Default output: same folder as the input, .epub extension — the shared
+    # paths.sibling_epub owner (cohesion pass step 18 / A12).
     epub_file = (
         args.output.resolve()
         if args.output
-        else (md_file.parent / f"{md_file.stem}.epub")
+        else sibling_epub(md_file)
     )
 
     success, messages = make_epub(md_file, epub_file, use_resource_path=True, strict_epub=args.strict_epub, cover=args.cover)

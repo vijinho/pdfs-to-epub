@@ -26,7 +26,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 | A9 | `metadata.py:283-295`, `extract_pdf_meta.py:17-29` | Identical CLI preamble (usage/expanduser/is_file/exit 2) | `metadata.py` owns a `parse_pdf_arg` helper; `extract_pdf_meta` delegates | done (step 16) |
 | A10 | `setup.sh:61-81` vs `scripts/lib/env.sh:121-160` | setup.sh re-implements env_auto_fix inline + hardcodes the env name instead of `$CONDA_ENV` | done (step 10): `env.sh` gains `env_setup` (documents the explicit-setup contract, delegates to `env_auto_fix`); setup.sh steps 2+3 collapse into one `env_setup` call — the hardcoded names die, the CONDA_PREFIX fallback comes with the owner, steps renumber (verify → Step 3, GPU → Step 3b) | done (step 10) |
 | A11 | `surya_worker.py:411`, `benchlog.py:228` | Two pypdfium2 page-count open idioms | shared `pdf_page_count(pdf) -> int \| None` (low priority — semantics differ) | planned |
-| A12 | `paths.py:150`, `epub.py:759` | Default "EPUB beside source" stem-joining rule twice | route `epub.py`'s fallback through `paths` (minor) | planned |
+| A12 | `paths.py:150`, `epub.py:759` | Default "EPUB beside source" stem-joining rule twice | route `epub.py`'s fallback through `paths` (minor) | done (step 18: `paths.sibling_epub` owner) |
 | A13 | `pattern_review.py:185/188` vs `paths.py:151-153` (`flat_md_path`) | Inline `<output>/<stem>/<stem>.md` construction instead of the shared helper | `find_markdown` calls `flat_md_path` | done (step 17) |
 | A14 | owner `window_hours.py:45-52`; copies `gui/app.py:811-816`, `settings.py:140-141`, `settings_panel.py:43/51` | Running-hours defaults (0/8) restated on four surfaces; GUI re-derives `settings_bounds` | done (step 11): `settings_bounds` is the bounds owner and reads its missing-key fallbacks from `settings.DEFAULTS` (the schema home — annotated `dict[str, Any]`); `gui/app.py` calls `settings_bounds` instead of re-deriving; `settings_panel.py` display defaults read `DEFAULTS`. Robustness normalisation: bounds values are int-coerced (a None-valued key no longer reaches `in_window`) | done (step 11) |
 | A15 | `cli.py:75-76` (`.git` marker), `benchlog.py:154-165` (walk for `pyproject.toml`) | Two repo-root/checkout-detection algorithms that can disagree | one owner (extend `find_repo_root`; `_version` already moved to `version.py` — align its probe) | planned |
@@ -193,6 +193,11 @@ its own branch — its findings live in `BUGS.md`, not here.
   inlining the `<output>/<stem>/<stem>.md` construction. Nested-fallback search
   and the literal-stem comparison are unchanged. Gates green: 911 tests, ruff,
   mypy. Findings A13 synced.
+- **Step 18 — sibling-EPUB rule (2026-12-30):** `paths.sibling_epub` owns the
+  shared "EPUB beside the source" rule; `paths.epub_path_for`'s default branch
+  and the `epub.py` CLI's --output fallback route through it (behaviour
+  identical: same folder, same stem, .epub). New focused test pins the rule.
+  Gates green: 912 tests, ruff, mypy. Findings A12 synced.
 
 ## F. Execution order (remaining)
 
@@ -207,7 +212,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 9. ~~**A10** — setup.sh → env.sh~~ done (step 10: `env_setup` owner; setup.sh steps 2+3 collapse, hardcoded names die). Next: **D2/D3/D4/D5/D7** — the GUI cohesion set.
 10. ~~**D7** — GUI window-bounds reading~~ done (step 11: `gui/app.py` calls `settings_bounds`; defaults single-sourced into `settings.DEFAULTS`). Remaining: **D2/D3/D4/D5** — EPUB-launch owner, benchmark-row collector, interrupt primitive, `resolve_context` use.
 11. ~~**D5** — GUI uses `resolve_context` wholesale~~ done (step 12). ~~**D3** — benchmark-row collector~~ done (step 13). ~~**D2** — EPUB-launch~~ done (step 14, worker-side). ~~**D4** — interrupt primitive~~ evaluated (step 15, no action — false friend; A16 with it). The GUI cohesion set is complete.
-12. ~~**A9** — metadata CLI preamble~~ done (step 16). ~~**A13** — flat-md-path owner~~ done (step 17). Remaining: **A11/A12/A15/A18/A19** — minor consolidations (A14 done, step 11).
+12. ~~**A9** — metadata CLI preamble~~ done (step 16). ~~**A13** — flat-md-path owner~~ done (step 17). ~~**A12** — sibling-EPUB rule~~ done (step 18). Remaining: **A11/A15/A18/A19** — minor consolidations (A14 done, step 11).
 13. **C** — dead-code removals after re-verification (ProgressStore, pipeline.main).
 
 Ordering rule: owner-exists-and-is-ignored first (A6/A5), then constant

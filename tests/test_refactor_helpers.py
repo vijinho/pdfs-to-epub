@@ -288,6 +288,13 @@ def test_flat_md_path_shape(tmp_path):
     assert flat_md_path(tmp_path, "book") == tmp_path / "book" / "book.md"
 
 
+def test_sibling_epub_beside_source(tmp_path):
+    """The shared rule: the EPUB goes beside the source — same stem, .epub."""
+    from pdfs_to_epub.paths import sibling_epub
+    assert sibling_epub(tmp_path / "book.md") == tmp_path / "book.epub"
+    assert sibling_epub(tmp_path / "sub" / "book.pdf") == tmp_path / "sub" / "book.epub"
+
+
 # ── inject_metadata_for ───────────────────────────────────────────────────────
 
 def test_inject_metadata_for_wires_extract_and_inject(tmp_path, monkeypatch):

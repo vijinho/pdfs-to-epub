@@ -153,7 +153,20 @@ def epub_path_for(pdf: Path, source_dir: Path, output_dir: Path, explicit_output
             path = Path(output_dir) / pdf.stem / f"{pdf.stem}.epub"
         return _check_inside(path, output_dir, "epub path")
     # Default: EPUB next to the source PDF.
-    return pdf.parent / f"{pdf.stem}.epub"
+    return sibling_epub(pdf)
+
+
+def sibling_epub(source: Path) -> Path:
+    """Return the EPUB path beside *source*: same folder, same stem, .epub.
+
+    The shared "EPUB beside the source" rule (cohesion pass step 18 / A12):
+    the default branch of epub_path_for and the epub CLI's --output fallback
+    both place the EPUB beside their input file.
+    """
+    source = Path(source)
+    return source.parent / f"{source.stem}.epub"
+
+
 def flat_md_path(output_dir: Path, stem: str) -> Path:
     """Return the flat <output>/<stem>/<stem>.md path (no source layout)."""
     return Path(output_dir) / stem / f"{stem}.md"
