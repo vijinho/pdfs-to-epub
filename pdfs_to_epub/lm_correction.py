@@ -321,13 +321,21 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
                 say(f"  [SKIP] {stem} — no Markdown (cleanup or failed run)")
                 continue
             original = md.parent / f"{md.stem}.lm-original.md"
-            if original.exists():
-                result["verdict"] = "already-corrected"
-                summary["already_corrected"] += 1
-                _append_result(report_path, result)
-                say(f"  [SKIP] {stem} — already corrected (original preserved)")
-                continue
             text = md.read_text(encoding="utf-8")
+            if original.exists():
+                # Idempotent skip — but only when the correction was actually
+                # applied: a backup identical to the Markdown means the previous
+                # pass died between the backup write and the in-place write, so
+                # re-correct instead of skipping forever. (A verified no-op
+                # correction is byte-identical too; that rare retry is the cost
+                # of never silently losing a queued book.)
+                if original.read_text(encoding="utf-8") != text:
+                    result["verdict"] = "already-corrected"
+                    summary["already_corrected"] += 1
+                    _append_result(report_path, result)
+                    say(f"  [SKIP] {stem} — already corrected (original preserved)")
+                    continue
+                say(f"  [RETRY] {stem} — backup present but correction never applied")
             book_result = correct_book(text, generate,
                                        v if v is not None else frozenset())
             result.update({"change_ratio": book_result["change_ratio"],

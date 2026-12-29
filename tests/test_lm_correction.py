@@ -12,7 +12,8 @@ No GPU, no real LM — the correction pass injects a ``generate`` callable
   verified and rejected end-to-end outcomes,
 - run_lm_correction: queue consumption + dedupe, archaic-era skip (item 57
   advisory flag), agreement-fail corrected regardless of era, missing-markdown
-  skip, already-corrected skip, original backup + in-place corrected write,
+  skip, already-corrected skip, crash-recovery retry (backup identical to the
+  Markdown), original backup + in-place corrected write,
   EPUB rebuild call + failure recording, report JSONL shape, malformed lines,
   empty queue no-op,
 - the MLX adapter: availability probe, make_mlx_generate None without the
@@ -347,6 +348,26 @@ def test_run_lm_correction_already_corrected_skipped(tmp_path):
         build_epub=lambda *a: True, vocab=_VOCAB, emit=lambda *a: None)
     assert summary["already_corrected"] == 1
     assert calls == []                      # the LM never ran for it
+
+
+def test_run_lm_correction_crash_recovery_retries(tmp_path):
+    """A backup identical to the Markdown means the previous pass died between
+    the backup write and the in-place write — re-correct, never skip forever."""
+    pdf, md, src_dir = _setup_book(tmp_path, "crashbook", _book_text())
+    out = tmp_path / "out"
+    # Simulate the crash state: the backup landed, the in-place write never did.
+    (md.parent / "crashbook.lm-original.md").write_text(_book_text(), encoding="utf-8")
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(pdf), "stem": "crashbook", "reason": "book-quality"}) + "\n",
+        encoding="utf-8")
+    summary = run_lm_correction(
+        out, lambda p: p.split("---\n", 1)[1], source_dir=src_dir,
+        preserve_folders=False, explicit_output=True,
+        build_epub=lambda *a: True, vocab=_VOCAB, emit=lambda *a: None)
+    assert summary["corrected"] == 1
+    assert summary["already_corrected"] == 0
+    rec = json.loads((out / ".lm-correction.jsonl").read_text(encoding="utf-8"))
+    assert rec["verdict"] == "corrected"
 
 
 def test_run_lm_correction_epub_failure_recorded(tmp_path):
