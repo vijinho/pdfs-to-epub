@@ -13,6 +13,8 @@ is preserved, only the prose lines are re-flowed.
 
 import re
 
+from .text_utils import split_front_matter
+
 # Sentence-terminal punctuation (optionally followed by closing quotes/brackets).
 _SENTENCE_END = re.compile(r"[.!?][\"')\]]*$")
 # Clause punctuation — a paragraph split after one of these across a page
@@ -79,13 +81,10 @@ def paragraphize(text: str) -> str:
     fences pass through verbatim; structural lines are never re-flowed.
     """
     # Front matter: pass the YAML block through verbatim, process the rest.
-    front = ""
-    body = text
-    if text.startswith("---\n"):
-        end = text.find("\n---\n", 4)
-        if end != -1:
-            front = text[:end + len("\n---\n")]
-            body = text[end + len("\n---\n"):]
+    # The block shape is the shared FRONT_MATTER_RE owner (text_utils,
+    # cohesion pass step 9) — same span as the previous startswith/find
+    # pair on well-formed input.
+    front, body = split_front_matter(text)
 
     lines = body.split("\n")
     out: list[str] = []

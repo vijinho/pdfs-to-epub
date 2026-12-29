@@ -35,6 +35,7 @@ import yaml
 
 from .text_utils import HEADING_RE as _HEADING_RE_SHARED
 from .text_utils import clean_text as _clean_text
+from .text_utils import has_front_matter
 from .validation import clean_lang as _clean_lang
 
 logger = logging.getLogger(__name__)
@@ -261,7 +262,7 @@ def inject_metadata(md_file: Path, metadata: dict, lang: str = "en") -> None:
     header = "---\n" + yaml.safe_dump(front_matter, allow_unicode=True) + "---\n\n"
 
     existing = md_file.read_text(encoding="utf-8", errors="replace") if md_file.exists() else ""
-    if existing.lstrip().startswith("---"):
+    if has_front_matter(existing):
         # Front matter already present — leave content untouched; do not
         # refresh the sidecar either (it may belong to a hand-edited file).
         return

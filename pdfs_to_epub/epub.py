@@ -31,7 +31,7 @@ from typing import Any  # untyped result type for the injectable seam
 from .constants import EPUBCHECK_TIMEOUT, PANDOC_TIMEOUT_S
 from .epub_text import paragraphize  # line-structured md -> paragraph form (roadmap 52)
 from .subprocess_utils import run_text  # B43 decode contract (cohesion pass step 7)
-from .text_utils import clean_text  # strips OCR markup from metadata values
+from .text_utils import FRONT_MATTER_RE, clean_text  # front-matter owner + OCR markup strip
 from .toc import chapterize  # demotes non-chapter headings so --split-level works
 
 logger = logging.getLogger(__name__)
@@ -287,7 +287,9 @@ def sanitize_markdown(md_file: Path) -> bool:
     # Drop empty scalar keys and strip OCR markup from the title — a raw
     # HTML span or markdown link inside the title is rendered by pandoc as
     # an empty span in nav.xhtml and as a duplicate page-anchor id (RSC-005).
-    text = re.sub(r'\A(---\n)(.*?)(---\n)', _clean_fm, text, flags=re.DOTALL)
+    # The block shape is the shared FRONT_MATTER_RE (text_utils, cohesion
+    # pass step 9); _clean_fm keeps its header/body/footer group indices.
+    text = FRONT_MATTER_RE.sub(_clean_fm, text)
 
     # Raw <math> tags (OCR output wraps LaTeX in them): pandoc passes them
     # through unnamed and epubcheck rejects the element (RSC-005 + OPF-015).
@@ -301,7 +303,7 @@ def sanitize_markdown(md_file: Path) -> bool:
 
     # Front matter is YAML — pandoc takes metadata values raw, so the
     # backslash escapes below would show literally in the title. Exclude it.
-    fm = re.match(r"\A---\n.*?\n---\n", text, flags=re.DOTALL)
+    fm = FRONT_MATTER_RE.match(text)
     fm_text = fm.group(0) if fm else ""
     body = text[fm.end():] if fm else text
 

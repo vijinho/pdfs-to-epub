@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from .json_utils import append_jsonl
+from .text_utils import FRONT_MATTER_RE
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +110,8 @@ _PARA_SPLIT_RE = re.compile(r"\n\s*\n")
 # pandoc reads for dc:title/author/date). The 2026-12-29 macmini validation
 # found the LM dropping it under the repair prompt — the EPUB build then lost
 # dc:title. Protected deterministically: split off before chunking, reattach.
-_FRONT_MATTER_RE = re.compile(r"\A---\n(?:[^\n]*\n)*?---\n")
+# The block shape is the shared FRONT_MATTER_RE (text_utils, cohesion pass
+# step 9) — same line-based pattern as before, single owner now.
 
 # Raw HTML table blocks. The same validation found the LM reflowing a
 # single-line <table> into many lines, after which pandoc emitted an empty
@@ -220,7 +222,7 @@ def verify_correction(before: str, after: str,
     change = change_ratio(before, after)
     if change > LM_CHANGE_MAX_RATIO:
         return False, f"change ratio {change:.3f} exceeds cap {LM_CHANGE_MAX_RATIO}"
-    fm = _FRONT_MATTER_RE.match(before)
+    fm = FRONT_MATTER_RE.match(before)
     if fm and not after.startswith(fm.group(0)):
         return False, "front matter block not preserved"
     for tag in _STRUCTURAL_TAGS:
@@ -260,7 +262,7 @@ def correct_markdown(text: str, generate: Callable[[str], str],
     block are split off before chunking and reattached byte-identical; only
     the prose between them is corrected.
     """
-    fm = _FRONT_MATTER_RE.match(text)
+    fm = FRONT_MATTER_RE.match(text)
     if fm:
         return fm.group(0) + _correct_segments(text[fm.end():], generate, progress)
     return _correct_segments(text, generate, progress)
