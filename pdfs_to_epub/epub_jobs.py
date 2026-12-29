@@ -25,6 +25,8 @@ import sys
 import time
 from pathlib import Path
 
+from .paths import epub_exists_nonempty
+
 
 def _kill_proc(proc: subprocess.Popen | None) -> None:
     """Best-effort kill of a background job (tolerate already-exited processes)."""
@@ -43,7 +45,7 @@ def launch_epub_job(md_file: Path, epub_file: Path, strict_epub: bool = False,
     Returns (Popen, "launched") or (None, "skipped"). Callers that need to
     distinguish "already built" from "spawned" use the status directly.
     """
-    if Path(epub_file).exists() and Path(epub_file).stat().st_size > 0:
+    if epub_exists_nonempty(epub_file):
         return None, "skipped"
     proc = make_epub_job(md_file, epub_file, strict_epub, cover=cover)
     return proc, "launched"

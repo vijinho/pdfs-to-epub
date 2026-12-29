@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from .epub_jobs import EpubJobTracker
-from .paths import md_exists_nonempty, md_path_for
+from .paths import epub_exists_nonempty, md_exists_nonempty, md_path_for
 from .pipeline import cover_for
 from .progress import load_progress, resolve_resume, save_progress, set_status
 
@@ -183,7 +183,7 @@ class RunState:
         if status == "skipped":
             epub_file_path = Path(epub_file)
             md_ok_skip = md_exists_nonempty(md_path_for(cfg.output, cfg.source, pdf, cfg.preserve_folders))
-            epub_ok_skip = epub_file_path.exists() and epub_file_path.stat().st_size > 0 and md_ok_skip
+            epub_ok_skip = epub_exists_nonempty(epub_file_path) and md_ok_skip
             if epub_ok_skip:
                 # Fully done — count as skipped and record EPUB for the Calibre pass.
                 self.skipped += 1

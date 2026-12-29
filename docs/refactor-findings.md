@@ -19,7 +19,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 | A2 | `benchlog.py:196/204`, `book_quality.py:158`, `pattern_review.py:288/195`, `lm_correction.py:582`, `corpus_verify.py:305` + 4 read loops | JSONL append/read loops; `record_decision` ≈ `_append_line` in the same file | `jsonl_utils.py` (or `json_utils.py`): `append_jsonl`/`load_jsonl`; collapse the pattern_review pair | planned |
 | A3 | `calibre.py:105`, `consensus.py:218`, `corpus_verify.py:238`, `epub.py:650/700`, `epub_jobs.py:322` | B43 `subprocess.run` decode/timeout pattern, 5 files | new `subprocess_utils.py`: `run_text(cmd, timeout)` baking the B43 flags | planned |
 | A4 | `epub.py:696-714`, `corpus_verify.py:226-252` | epubcheck invocation + `\b(ERROR\|FATAL)\b` scan; timeout 60 named in one file, literal in the other | done (step 3): `run_epubcheck` owner in `epub.py` with an injectable `run` seam — the corpus audit passes its own `subprocess.run`, keeping its test-patchable module reference (no test edits); `EPUBCHECK_TIMEOUT` → `constants.py`; corpus_verify's now-unused `shutil` import dropped | done (step 3) |
-| A5 | `paths.py:97/106` (byte-identical bodies), `epub_jobs.py:46`, `run_state.py:185-186` | exists-and-non-empty check inlined instead of calling `paths.epub_exists_nonempty` | collapse onto one private `_exists_nonempty`; the two inline sites call `epub_exists_nonempty` | planned |
+| A5 | `paths.py:97/106` (byte-identical bodies), `epub_jobs.py:46`, `run_state.py:185-186` | exists-and-non-empty check inlined instead of calling `paths.epub_exists_nonempty` | done (step 4): private `_exists_nonempty` owner in `paths.py`, both public names are thin wrappers; `epub_jobs.launch_epub_job` + `run_state` skipped-branch call `epub_exists_nonempty` | done (step 4) |
 | A6 | owner `progress.py:305-338` (`resolve_resume`); copies `gui/worker.py:220-228/234/240` | GUI re-implements the done-skip/EPUB-rebuild conditions verbatim (3 copies incl. dry-run mirror) although the owner's docstring claims CLI+GUI share it | condition-level sharing done (step 2): `fresh_deliverables` + `epub_rebuild_due` in `progress.py`, used by `resolve_resume` + the worker's 4 sites. Full `resolve_resume` adoption rejected on behavior grounds: the worker's path policy has a lone-pdf flat fallback the owner doesn't model (`md_path_for` raises outside the source dir), and the worker's skip rule deliberately omits the done-status gate (worker.py:217-219) | done (step 2) |
 | A7 | `cli.py:54-59` (`WINDOWS`), `gui_bridge.py:31-39` (`WINDOW_SETTINGS`) | Window map facts restated; changing `cli.WINDOWS` won't move the GUI | one `WINDOWS` map (`window_hours.py` or `constants.py`); `gui_bridge` derives | planned |
 | A8 | `metadata.py:264`, `epub.py:287/301`, `lm_correction.py:106-110`, `epub_text.py:81-88` | Four front-matter (`---\n…---\n`) detection/split variants, subtly different regexes | `text_utils.py`: one `FRONT_MATTER_RE` + `split_front_matter` | planned |
@@ -59,7 +59,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 - **D3** Benchmark-row collector duplicated between CLI and GUI worker → one collector.
 - **D4** Interrupt primitives unfied: CLI signal-flag vs GUI `threading.Event` pause/cancel; a shared interrupt primitive would also settle A16.
 - **D5** `gui/app.py:826-834` discards `resolve_context`, keeps only `output_dir`, then re-derives the rest → use the context wholesale.
-- **D6** CLI ignores `paths.epub_exists_nonempty` (= A5 inline sites).
+- **D6** CLI ignores `paths.epub_exists_nonempty` — done (step 4; both inline sites now call the owner).
 - **D7** GUI re-implements window-bounds reading (= A14).
 
 ## E. Completed steps
@@ -85,12 +85,18 @@ its own branch — its findings live in `BUGS.md`, not here.
   own `subprocess.run` as the injectable seam so its test-patchable module
   reference is unchanged — no test edits; the now-unused `shutil` import drops.
   Gates green. Findings A4 + B synced.
+- **Step 4 — exists-non-empty consolidation (2026-12-30):** private
+  `_exists_nonempty` in `paths.py` owns the check; `md_exists_nonempty` /
+  `epub_exists_nonempty` are thin wrappers (their byte-identical bodies gone).
+  `epub_jobs.launch_epub_job` and the `run_state` skipped branch call
+  `epub_exists_nonempty` instead of inlining the stat check. Gates green.
+  Findings A5/D6 synced.
 
 ## F. Execution order (remaining)
 
 1. ~~**A6/D1** — GUI calls `progress.resolve_resume`~~ done (step 2, condition-level sharing). Next: **A4** — epubcheck owner + timeout constant.
 2. ~~**A4** — epubcheck owner + timeout constant~~ done (step 3). Next: **A5/D6** — exists-non-empty consolidation.
-3. **A5/D6** — exists-non-empty consolidation; inline sites call the owner.
+3. ~~**A5/D6** — exists-non-empty consolidation~~ done (step 4). Next: **A1** — atomic-write family.
 4. **A1** — atomic-write family (`save_yaml` + route four sites).
 5. **A2** — JSONL family; collapse `record_decision`/`_append_line`.
 6. **A3** — B43 subprocess wrapper.

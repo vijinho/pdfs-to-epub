@@ -94,22 +94,28 @@ def common_ancestor(paths: list) -> Path:
     return root
 
 
-def md_exists_nonempty(path: Path) -> bool:
-    """True when the Markdown file exists and is non-empty."""
+def _exists_nonempty(path: Path) -> bool:
+    """True when the file exists and is non-empty; an OSError read is False.
+
+    Private owner of the exists-and-non-empty check — the md/epub public names
+    below are thin wrappers (the two bodies used to be byte-identical copies;
+    cohesion pass step 4).
+    """
     path = Path(path)
     try:
         return path.exists() and path.stat().st_size > 0
     except OSError:
         return False
+
+
+def md_exists_nonempty(path: Path) -> bool:
+    """True when the Markdown file exists and is non-empty."""
+    return _exists_nonempty(path)
 
 
 def epub_exists_nonempty(path: Path) -> bool:
     """True when the EPUB file exists and is non-empty."""
-    path = Path(path)
-    try:
-        return path.exists() and path.stat().st_size > 0
-    except OSError:
-        return False
+    return _exists_nonempty(path)
 
 
 def md_path_for(output_dir: Path, source_dir: Path, pdf: Path,
