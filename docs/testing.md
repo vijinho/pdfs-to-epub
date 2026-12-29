@@ -88,7 +88,9 @@ Notes:
 - Mac mini's brew-cask conda layout is only reachable via `conda info --base`
   (see `docs/setup-macos.md`).
 - `samples/` is gitignored and local-only — fresh checkouts need the ONKYO
-  sample copied in (see `docs/conda-env-setup.md` troubleshooting).
+  sample copied in, and the recommended larger archive sample (*Science and
+  Invention* 1920-08, the §13 workload — `ia`/`curl` commands) is documented
+  in the same place (see `docs/conda-env-setup.md` troubleshooting).
 
 ## Verified test results (2026-12-28, re-verified with all five machines)
 

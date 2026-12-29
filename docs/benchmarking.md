@@ -54,7 +54,7 @@ time ./pdfs-to-epub.sh samples/ONKYO_A-9030_datasheet_EN.pdf /tmp/bench/surya --
 ./pdfs-to-epub.sh --bench-report /tmp/bench/history.jsonl # explicit file
 ```
 
-Pure formatting over the JSONL (no re-running, no file writes): per machine — the latest run's identity and outcome (backend, source, pages, wall time, converted/failed), the wall-time mean/min/max across that machine's rows, and the mean s/page throughput over rows with a known page count. Exit 2 when no history file exists at the resolved location; an empty history prints a message and exits 0.
+Pure formatting over the JSONL (no re-running, no file writes): per machine — the latest run's identity and outcome (backend, source, pages, wall time, converted/failed), the wall-time mean/min/max across that machine's rows, the mean s/page throughput over rows with a known page count, and — over rows that measured power (item 43) — the mean energy in Wh and pages/kWh. Exit 2 when no history file exists at the resolved location; an empty history prints a message and exits 0.
 
 **Row schema** (written by both `--benchmark` and `bench.py` — one shape, `pdfs_to_epub/benchlog.py`):
 
@@ -74,6 +74,7 @@ Pure formatting over the JSONL (no re-running, no file writes): per machine — 
 | `failures` | `[{pdf, error}]` from the run |
 | `hw` | hardware fingerprint via `hardware.py` (os, cores, cpu, ram_mb, vram_mb, gpu, gpu_vendor, npu, mlx — the last two report-only accelerator state; docs/design.md §Hardware auto-detection) |
 | `iteration` | 1-based iteration number — `bench.py` only; None for single CLI runs |
+| `power` | item 43 — CPU+GPU package-power measurements and derived energy: `{cpu_w, gpu_w, total_w, seconds, source, energy_wh, pages_per_kwh}`; None when the run measured no power (unmeasured or no readable probe). `seconds` is the net measurement window (window sleeps subtracted); `pages_per_kwh` only when `page_count` is known. §13 covers the methodology. |
 
 ## 5. Repeat runs — `bench.py`
 
@@ -226,3 +227,116 @@ the M1 Pro 32 GB (docs/surya.md §7). **The M6 + MLX combination (17.5 s/file) l
 in the dedicated-GPU-PC league** — within ~25% of the clean k12 RTX 5060 Ti (14.0),
 and faster than the contended ryzen RX 7900 XTX (41.0), on half the memory (the
 workload peaks at 4.3–4.8 GB).
+
+## 13. Energy and cost — pages per kWh (2026-12-28)
+
+Electricity is billed per kWh, and Apple Silicon's popularity is partly its
+power draw — so benchmark rows measure energy (item 43), not just time. The
+`--benchmark` run wraps conversion in `pdfs_to_epub/power.py`'s `PowerSampler`:
+CPU+GPU **package** power, sampled per second, integrated over the net
+measurement window (window sleeps subtracted — the energy figure reflects
+conversion work, not idle pause time). Rows carry `power.{cpu_w, gpu_w,
+total_w, seconds, energy_wh, pages_per_kwh}`; the run summary prints an
+energy line; `--bench-report` averages it (§4).
+
+**Probe availability (best-effort, never blocks a run):**
+
+| Platform | CPU power | GPU power | sudo needed |
+|---|---|---|---|
+| Linux | RAPL energy counter (`/sys/class/powercap`) | `nvidia-smi power.draw` / AMD hwmon `power1_average` (µW/mW unit rule) | no |
+| macOS | `powermetrics --samplers cpu_power,gpu_power` | same | yes — scoped sudoers entry, docs/setup-macos.md; without it rows record `source: "unavailable"` |
+
+**Realistic archive workload.** The comparison set (§10–12) uses 2–8-page
+datasheets/manuals; the energy figures below use a genuine archive item —
+*Science and Invention*, August 1920 (archive.org, `science-and-invention-1920-08`,
+116 pages, 300-dpi colour scan, public domain; obtain per
+docs/conda-env-setup.md §Troubleshooting — `ia`/`curl` commands there) — the
+kind of old magazine scan that fills a real archive. 25 pages evenly spread
+across the issue
+(`--pages 3,7,12,16,21,25,30,34,39,43,48,52,57,61,66,70,75,79,84,88,93,97,102,106,111`),
+`--force-ocr` (the power-relevant path; the scan carries a text layer, so the
+default fast path would skip OCR), `--window off`, fresh output folder,
+`--benchmark` to an explicit path. One run per machine, 2026-12-28.
+
+**Fleet results — 25-page spread, `--force-ocr`:**
+
+| Machine | Per-file | Wall | CPU W | GPU W | Total W | Energy Wh | pages/kWh |
+|---|---|---|---|---|---|---|---|
+| ryzen | 219.9 | 222.9 | 75.67 | 244.38 | 320.1 | 19.82 | 1261.6 |
+| k12 | 149.4 | 152.8 | 18.1 | 95.53 | 113.6 | 4.82 | 5183.5 |
+| m1 | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
+| m1pro | 269.8 | 275.3 | 1.51 | 10.29 | 11.8 | 0.9 | 27691.4 |
+| macmini | 355.2 | 359.8 | 2.08 | 4.67 | 6.8 | 0.67 | 37067.9 |
+
+**Cost and the window option (Economy 7).** Energy cost = `energy_wh / 1000 ×
+tariff`. UK Economy 7 (and similar overnight tariffs) run at roughly 1/3 of
+the day rate — the window option (`--window` / running hours) schedules
+conversion into exactly those hours (docs/user-guide.md §Window), so an
+unattended overnight run converts at the cheap tariff. The sampler excludes
+the window pause from the energy figure, so the Wh number stays the
+conversion cost regardless of how long the pause was.
+
+**Caveats.**
+- CPU+GPU **package** power only — fans, disks, and VRM losses are not
+  measured (a roughly fixed ~10–20% undercount, consistent across machines,
+  so comparisons hold). No wall-meter figures are claimed anywhere.
+- macOS reports CPU+GPU power; the Neural Engine (ANE) is excluded — it is
+  ~0 W on the GPU-backed OCR path.
+- Fast-path (born-digital) runs are CPU/pandoc-bound and draw little — the
+  energy figures here are the OCR path, where power actually matters.
+- The m1 cold-start rule (§7 checklist) applies: the recorded run is warm.
+
+
+## 14. Then vs now — the original marker_single script vs v3.8.0 (2026-12-29)
+
+The project began (2026-12-22, commit `787c945`) as a monolithic Bash script
+driving `marker_single` (marker 1.x + surya-ocr) serially at DPI 96 in the
+`markerpdf` conda env. This section records the measured gap — same machine
+(ryzen), same input, same day. One-off history, not a maintained feature.
+
+**Workload:** a 4-page slice (pages 3–6) of *Science and Invention* 1920-08
+(the §13 archive item — pure scan carrying the archive.org OCR layer), both
+sides forced re-OCR (now: `--force-ocr`; then: the script's
+`--strip_existing_ocr`). Full pipeline on both sides (metadata injection +
+Pandoc EPUB). Slice: `qpdf <pdf> --pages <pdf> 3-6 -- slice.pdf`.
+
+**Reproduce the then-side:** `git worktree add /tmp/first-version 787c945`;
+recreate the engine — `conda create -n markerpdf -y python=3.12 && conda run
+-n markerpdf pip install marker-pdf==1.10.2 six pypdfium2`. 1.10.2 is the
+last 1.x: the script's `--strip_existing_ocr`/`--output_dir` flags and the
+SURYA_* env-var design belong to that era (2.x drops them); `six` is an
+unpinned transitive dependency 1.10.2 needs at import. Then run the
+worktree's `pdfs-to-epub.sh --window off <src-dir> <out-dir>`. Marker runs
+on CPU here (PyPI torch is CUDA-only; no NVIDIA GPU on this machine) — the
+honest "then" state for this box. The recorded run is warm (models cached).
+
+**Results (ryzen, 2026-12-29):**
+
+| Side | Engine | 4-page slice wall | per-page |
+|---|---|---|---|
+| then — v1.0.2 (2026-12-22) | marker 1.10.2 + surya-ocr 0.17.1, CPU | 796.5 s | 199.1 s |
+| now — v3.8.0 | surya 2.5 VLM served by llama-server, GPU (ROCm/ggml-hip) | 37.0 s | 9.3 s |
+
+**Reading: ~21.5× faster** (796.5 s → 37.0 s wall) on identical input. The gap
+is engine + acceleration, not cleverness: marker 1.x runs a multi-model
+pipeline (detection → recognition → table models) serially on CPU here — PyPI
+torch is CUDA-only and this machine has no NVIDIA GPU, so the honest "then"
+state for this box is CPU inference — while surya 2.5 is a single VLM resident
+on the GPU (ROCm), with the born-digital fast path and layout mode layered on
+top. The recorded now-side run is solo (§7 checklist): an earlier run overlapped
+the marker warm-up on CPU and measured 113.5 s — 3× inflated; the 37.0 s figure
+is the clean one.
+
+**Energy** is measured on the now side only (the original script predates the
+item-43 sampler): 3.53 Wh for the same 4 pages (CPU 79.9 W + GPU 263.4 W avg,
+~1133 pages/kWh). The then side has no measurement — a pure-CPU marker run
+would draw roughly 90–120 W of CPU package (estimate, unmeasured), i.e. ~20–27
+Wh, roughly 6–7× the now side's energy for the same pages.
+
+**Quality on the same page** is comparable roughness — both engines struggle
+with century-old print: marker's column flow read slightly cleaner on this
+page ("A Direct Route to BIGGER / MONEY DOWN"), surya picked up the masthead
+title ("Science and Invention for August, 1920") but garbled the headline
+("A Direct Route toBICER PAY"). The 21.5× arrives without a quality collapse,
+but on dense antique scans neither output is clean — the fast path and
+`--layout`/`--consensus` remain the quality tools for real archives.

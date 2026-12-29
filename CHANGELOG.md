@@ -21,6 +21,24 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+### Added
+- Power/energy tracking for benchmark runs (roadmap 43): new
+  `pdfs_to_epub/power.py` `PowerSampler` — platform-dispatched CPU+GPU package
+  power (Linux: RAPL energy-counter deltas + nvidia-smi/amdgpu-hwmon reads, no
+  sudo; macOS: per-second `sudo -n powermetrics` calls that never prompt —
+  rows record `source: "unavailable"` without the scoped sudoers entry in
+  docs/setup-macos.md). `--benchmark` rows (CLI + GUI) gain a `power` section
+  (cpu_w/gpu_w/total_w/seconds/energy_wh/pages_per_kwh; window sleeps
+  subtracted so the figure is conversion cost only); the run summary prints an
+  energy line; `--bench-report` gains an energy line. benchmarking.md §13
+  documents the methodology, the realistic archive workload (*Science and
+  Invention* 1920-08, 25-page spread — obtain per
+  docs/conda-env-setup.md §Troubleshooting via `ia`/`curl`) and the Economy 7
+  cost note; §14 records the then-vs-now comparison (the original
+  marker_single script 796.5 s vs v3.8.0 37.0 s on a 4-page archive slice —
+  ~21.5×, with a reproduction procedure); user-guide.md §Window gains the
+  tariff-scheduling note. 20 new tests (650 total).
+
 ### Docs
 - docs/history.md added — an informal narrative history of the project
   from the first commit to the present: the day-zero sprint (v0.1.0–v1.0.2,

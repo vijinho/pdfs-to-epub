@@ -83,6 +83,8 @@ Named windows always start at midnight. A settings-based window (`--window off` 
 
 **The window is time-based, not quota-based.** `--window` / the running-hours setting caps *runtime hours* (the CLI only runs inside the window), not *files per window* — nothing limits how many files are processed per window. If you need a per-window file cap that does not exist today; use the `--jobs`/concurrency settings instead.
 
+**Scheduling for cheap tariffs (Economy 7).** UK Economy 7 (and similar overnight tariffs) run at roughly 1/3 of the day rate — set the window to the cheap hours (e.g. running hours 0–6) and unattended conversions land on the cheap tariff. `--benchmark` runs measure CPU+GPU package power (docs/benchmarking.md §13), and the energy figure excludes the window pause — the Wh number is the conversion cost regardless of the pause length; cost = Wh / 1000 × tariff.
+
 ## CLI examples — learn by running
 
 Every option group below shows a real command and its **real captured output**

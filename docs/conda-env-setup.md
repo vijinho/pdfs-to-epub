@@ -156,7 +156,17 @@ The OCR backend is chosen at runtime by surya. Failures fall into a few buckets:
   `pdfs_to_epub/pipeline.py`.
 - **Fresh checkout has no `samples/`.** `samples/` is gitignored and local-only.
   Copy a PDF in (e.g. `ONKYO_A-9030_datasheet_EN.pdf`) before trying a real
-  conversion — tests do not need it, real conversions do.
+  conversion — tests do not need it, real conversions do. For a larger,
+  realistic scan (the kind of old magazine that fills a real archive — and the
+  workload behind docs/benchmarking.md §13), the recommended item is
+  *Science and Invention*, August 1920 (116 pages, 300-dpi colour scan, public
+  domain — https://archive.org/details/science-and-invention-1920-08). With
+  the Internet Archive CLI (`ia` — command verified on fleet versions 5.0.5
+  and 5.13.0; `--destdir` needs 5.13+, so the portable form is):
+  `cd samples/ && ia download science-and-invention-1920-08 Science_and_Invention_1920-08.pdf`
+  (`--dry-run` previews the URL). Without `ia`:
+  `curl -L -o samples/Science_and_Invention_1920-08.pdf https://archive.org/download/science-and-invention-1920-08/Science_and_Invention_1920-08.pdf`
+  (432 MB — the item's full 567 MB collection is not needed).
 - **`env_resolve_python` returns an empty `ENV_PY`.** It reads `CONDA_BASE`, which
   only `env_find_conda` sets — call `env_find_conda` first, or use the launcher
   entry point `env_ensure check` (exit 0 = healthy; `scripts/ensure-env.sh --check`
