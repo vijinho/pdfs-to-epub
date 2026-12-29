@@ -42,7 +42,7 @@ WINDOW_SETTINGS: dict[str, dict[str, int | bool]] = {
 # reported once on stderr and ignored. Kept as argparse dests.
 CLI_ONLY_FLAGS = (
     "jobs", "pages", "force_ocr", "files_from", "consensus", "layout", "benchmark", "bench_report",
-    "json", "verbose", "version", "dry_run", "setup", "info", "list_backends",
+    "corpus_verify", "json", "verbose", "version", "dry_run", "setup", "info", "list_backends",
     "watch", "check", "cleanup", "cleanup_dry_run", "snapshot", "verify",
     "verify_restore", "lock", "gui",
 )
@@ -89,6 +89,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--cleanup", action="store_true")
     parser.add_argument("--cleanup-dry-run", action="store_true")
+    parser.add_argument("--corpus-verify", nargs="?", const="", default=None)
     parser.add_argument("--snapshot", action="store_true")
     parser.add_argument("--verify", action="store_true")
     parser.add_argument("--verify-restore", action="store_true")
@@ -157,8 +158,11 @@ def map_cli_args(argv: list[str]) -> tuple[dict, str | None, list[str]]:
         overrides["output_dir"] = str(Path(ns.output_dir).expanduser().resolve())
 
     # Known-but-unmappable CLI flags and anything unknown → warn once.
+    # `value == ""` catches the optional-value flags passed bare (nargs="?"
+    # const="": e.g. --corpus-verify / --bench-report) — falsy but present.
     for dest in CLI_ONLY_FLAGS:
-        if getattr(ns, dest, None):
+        value = getattr(ns, dest, None)
+        if value or value == "":
             ignored.append(f"--{dest.replace('_', '-')}")
     ignored.extend(unknown)
     return overrides, ns.settings, ignored

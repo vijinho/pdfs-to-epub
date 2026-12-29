@@ -488,14 +488,31 @@ def _make_epub_bg(md_file: Path, epub_file: Path, strict_epub: bool = False,
     return proc
 
 
+def _print_corpus_report(summary: dict) -> None:
+    """Print the corpus-verifier summary (human-readable, roadmap 58).
+
+    Lists up to 20 flagged books (name + finding count) for immediate triage;
+    the full per-book detail lives in the aggregate JSONL.
+    """
+    print(f"Corpus audit: {summary['audited']} EPUB(s) under {summary['root']} — "
+          f"{summary['clean']} clean, {summary['with_findings']} with findings "
+          f"({summary['findings_total']} finding(s))")
+    for row in summary["flagged"][:20]:
+        print(f"  [{row['findings']}] {row['book']}")
+    if len(summary["flagged"]) > 20:
+        print(f"  ... and {len(summary['flagged']) - 20} more — see the JSONL")
+    print(f"Aggregate JSONL: {summary['jsonl']}")
+
+
 def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int | None:
     """Run the early-exit report modes; None when none matched.
 
     Every mode here is pure reporting that exits before the conversion work:
     --setup (environment doctor), --list-backends, --cleanup/--cleanup-dry-run,
-    --info, --bench-report, --check, the lockfile tools (--snapshot/--verify/
-    --verify-restore), and --watch (live tail of .progress.json). Returning
-    None tells the caller (main) to continue with the conversion path.
+    --corpus-verify (post-run EPUB QA audit), --info, --bench-report, --check,
+    the lockfile tools (--snapshot/--verify/--verify-restore), and --watch
+    (live tail of .progress.json). Returning None tells the caller (main) to
+    continue with the conversion path.
     """
     if args.setup:
         # Environment doctor: JSON for machines, human report otherwise.
@@ -556,6 +573,44 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
             print(f"{verb}: {s_}")
         print(f"{verb} {len(swept)} orphan file(s) under {root}")
         return 0
+
+    if args.corpus_verify is not None:
+        # Post-run QA audit over converted EPUBs (roadmap 58) — read-only,
+        # exits before any conversion work. Root resolution mirrors
+        # epub_path_for: an explicit DIR wins, else the output dir (EPUBs
+        # beside the Markdown), else the source dir (EPUBs beside the source
+        # PDFs), else the working directory.
+        from .corpus_verify import EXIT_FINDINGS, audit_corpus
+
+        if args.corpus_verify:
+            root = Path(args.corpus_verify)
+        elif args.output_dir is not None:
+            root = Path(args.output_dir)
+        elif args.source_dir is not None:
+            root = Path(args.source_dir)
+            if root.is_file():
+                root = root.parent
+        else:
+            root = Path.cwd()
+        if not root.is_dir():
+            print(f"Error: --corpus-verify '{root}' is not a directory.", file=sys.stderr)
+            return 2
+        try:
+            summary = audit_corpus(root)
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 2
+        if args.json:
+            from .json_utils import emit_json
+            emit_json(summary)
+        else:
+            _print_corpus_report(summary)
+        if summary["audited"] == 0:
+            # An empty corpus is a usage error — the operator pointed the
+            # audit at the wrong place (exit 2, never a silent 0).
+            print(f"No EPUBs found under {root}.")
+            return 2
+        return 0 if summary["findings_total"] == 0 else EXIT_FINDINGS
 
     if args.info:
         from .json_utils import emit_json
@@ -760,6 +815,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="Sweep orphan .tmp/.lock/.progress.json files older than 24h under the given dir (never touches .run.lock) and exit")
     parser.add_argument("--cleanup-dry-run", action="store_true",
                         help="Report what --cleanup would remove without deleting (implies --cleanup)")
+    parser.add_argument("--corpus-verify", nargs="?", const="", default=None, metavar="DIR",
+                        help="Read-only QA audit over converted EPUBs under DIR (default: the "
+                             "output dir, else the source dir, else the working directory): "
+                             "epubcheck strict, title-page date vs curated date, literal-"
+                             "asterisk residue, U+FFFD/page-span/malformed-tag artifacts, "
+                             "image references vs files in the EPUB; writes .corpus-verify.jsonl; "
+                             "exit 0 clean / 1 findings / 2 error")
     parser.add_argument("--snapshot", action="store_true",
                         help="Record the current environment into the lockfile and exit")
     parser.add_argument("--verify", action="store_true",

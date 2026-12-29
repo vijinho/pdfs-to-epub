@@ -458,10 +458,10 @@ is the only channel that reaches it):
   launches.
 - **CLI-only flags warn once and are ignored:** `--jobs`, `--pages`,
   `--force-ocr`, `--files-from`, `--consensus`, `--layout`, `--benchmark`,
-  `--bench-report`, `--json`, `--verbose`, `--version`, `--dry-run`, `--setup`,
-  `--info`, `--list-backends`, `--watch`, `--check`, `--cleanup`,
-  `--cleanup-dry-run`, `--snapshot`, `--verify`, `--verify-restore`, `--lock`,
-  `--gui`.
+  `--bench-report`, `--corpus-verify`, `--json`, `--verbose`, `--version`,
+  `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,
+  `--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`,
+  `--verify-restore`, `--lock`, `--gui`.
 
 Schema detail: [docs/settings.md](settings.md) §CLI-args → GUI bridge.
 
