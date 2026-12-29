@@ -30,6 +30,7 @@ from .hardware import (
     default_dpi,
     parallel_default,
 )
+from .json_utils import atomic_replace
 
 logger = logging.getLogger(__name__)
 
@@ -428,13 +429,16 @@ def _read_raw(path: Path) -> dict:
 
 
 def _write_raw(path: Path, raw: dict) -> None:
-    """Atomically write raw YAML (tmp + rename); never raises."""
+    """Atomically write raw YAML (tmp + rename); never raises.
+
+    Delegates the tmp+rename mechanics to json_utils.atomic_replace; this site
+    keeps its with_suffix(suffix+".tmp") convention, its default_flow_style
+    payload, and its swallow policy.
+    """
     import yaml
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(yaml.safe_dump(raw, default_flow_style=False), encoding="utf-8")
-        tmp.replace(path)
+        atomic_replace(path.with_suffix(path.suffix + ".tmp"), path,
+                       yaml.safe_dump(raw, default_flow_style=False), mkdir=True)
     except Exception:
         logger.debug("settings write failed", exc_info=True)
 

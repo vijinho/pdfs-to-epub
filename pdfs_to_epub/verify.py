@@ -25,6 +25,7 @@ from pathlib import Path
 
 import yaml
 
+from .json_utils import atomic_replace
 from .platform import detect_platform
 
 LOCKFILE_NAME = "environment.lock"
@@ -156,11 +157,17 @@ def load_lock(path: Path) -> dict:
 
 
 def write_lock(path: Path, data: dict) -> None:
-    """Atomically write the lockfile (temp file + rename)."""
+    """Atomically write the lockfile (temp file + rename).
+
+    Delegates the tmp+rename mechanics to json_utils.atomic_replace; this site
+    keeps its with_suffix(suffix+".tmp") convention, its sort_keys=False
+    payload, and its raise-on-failure policy. The shared helper writes UTF-8
+    (the previous locale-default encoding normalises — YAML lock content is
+    ASCII either way).
+    """
     path = Path(path)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(yaml.safe_dump(data, sort_keys=False))
-    tmp.replace(path)
+    atomic_replace(path.with_suffix(path.suffix + ".tmp"), path,
+                   yaml.safe_dump(data, sort_keys=False))
 
 
 def _get_tool(data: dict, key: str) -> dict:

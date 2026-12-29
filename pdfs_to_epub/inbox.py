@@ -30,6 +30,8 @@ import threading
 import time
 from pathlib import Path
 
+from .json_utils import atomic_replace
+
 logger = logging.getLogger(__name__)
 
 # Quarantine layout inside the watched folder (roadmap 38).
@@ -116,13 +118,16 @@ def load_record(qdir: Path) -> dict:
 
 
 def save_record(qdir: Path, record: dict) -> None:
-    """Save the quarantine record atomically (temp + rename, same folder)."""
+    """Save the quarantine record atomically (temp + rename, same folder).
+
+    Delegates the tmp+rename mechanics to json_utils.atomic_replace; this site
+    keeps its with_suffix(".tmp") convention, its sorted indent=1 payload, and
+    its raise-on-failure policy (no swallow — the caller handles errors).
+    """
     qdir = Path(qdir)
-    qdir.mkdir(parents=True, exist_ok=True)
     path = qdir / QUARANTINE_RECORD
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(record, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    atomic_replace(path.with_suffix(".tmp"), path,
+                   json.dumps(record, indent=1, sort_keys=True) + "\n", mkdir=True)
 
 
 def content_changed(pdf: Path, rec: dict) -> bool:
