@@ -20,7 +20,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 | A3 | `calibre.py:105`, `consensus.py:218`, `corpus_verify.py:238`, `epub.py:650/700`, `epub_jobs.py:322` | B43 `subprocess.run` decode/timeout pattern, 5 files | new `subprocess_utils.py`: `run_text(cmd, timeout)` baking the B43 flags | planned |
 | A4 | `epub.py:696-714`, `corpus_verify.py:226-252` | epubcheck invocation + `\b(ERROR\|FATAL)\b` scan; timeout 60 named in one file, literal in the other | one `run_epubcheck` owner in `epub.py`; `EPUBCHECK_TIMEOUT` → `constants.py` | planned |
 | A5 | `paths.py:97/106` (byte-identical bodies), `epub_jobs.py:46`, `run_state.py:185-186` | exists-and-non-empty check inlined instead of calling `paths.epub_exists_nonempty` | collapse onto one private `_exists_nonempty`; the two inline sites call `epub_exists_nonempty` | planned |
-| A6 | owner `progress.py:305-338` (`resolve_resume`); copies `gui/worker.py:220-228/234/240` | GUI re-implements the done-skip/EPUB-rebuild conditions verbatim (3 copies incl. dry-run mirror) although the owner's docstring claims CLI+GUI share it | `gui/worker.py` calls `resolve_resume` — strongest convention violation | planned (first) |
+| A6 | owner `progress.py:305-338` (`resolve_resume`); copies `gui/worker.py:220-228/234/240` | GUI re-implements the done-skip/EPUB-rebuild conditions verbatim (3 copies incl. dry-run mirror) although the owner's docstring claims CLI+GUI share it | condition-level sharing done (step 2): `fresh_deliverables` + `epub_rebuild_due` in `progress.py`, used by `resolve_resume` + the worker's 4 sites. Full `resolve_resume` adoption rejected on behavior grounds: the worker's path policy has a lone-pdf flat fallback the owner doesn't model (`md_path_for` raises outside the source dir), and the worker's skip rule deliberately omits the done-status gate (worker.py:217-219) | done (step 2) |
 | A7 | `cli.py:54-59` (`WINDOWS`), `gui_bridge.py:31-39` (`WINDOW_SETTINGS`) | Window map facts restated; changing `cli.WINDOWS` won't move the GUI | one `WINDOWS` map (`window_hours.py` or `constants.py`); `gui_bridge` derives | planned |
 | A8 | `metadata.py:264`, `epub.py:287/301`, `lm_correction.py:106-110`, `epub_text.py:81-88` | Four front-matter (`---\n…---\n`) detection/split variants, subtly different regexes | `text_utils.py`: one `FRONT_MATTER_RE` + `split_front_matter` | planned |
 | A9 | `metadata.py:283-295`, `extract_pdf_meta.py:17-29` | Identical CLI preamble (usage/expanduser/is_file/exit 2) | `metadata.py` owns a `parse_pdf_arg` helper; `extract_pdf_meta` delegates | planned |
@@ -54,7 +54,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 
 ## D. CLI↔GUI duplication (cohesion inventory)
 
-- **D1** GUI worker re-implements `resolve_resume` (= A6, first step).
+- **D1** GUI worker re-implements `resolve_resume` — done (step 2, condition-level sharing; see A6 for why full adoption is rejected).
 - **D2** EPUB-launch logic triplicated: `cli._make_epub_bg` + `worker._make_epub` + `worker._relaunch` → one launch owner.
 - **D3** Benchmark-row collector duplicated between CLI and GUI worker → one collector.
 - **D4** Interrupt primitives unfied: CLI signal-flag vs GUI `threading.Event` pause/cancel; a shared interrupt primitive would also settle A16.
@@ -71,10 +71,17 @@ its own branch — its findings live in `BUGS.md`, not here.
   no test edits. `gui/worker.py` and `bench.py` import `version()` directly
   instead of the whole CLI module. Gates green (908 tests, ruff, mypy). design.md
   §Implementation-notes synced.
+- **Step 2 — resume-condition predicates (2026-12-30):** `progress.fresh_deliverables`
+  + `progress.epub_rebuild_due` now own the done-skip/EPUB-rebuild conditions;
+  `resolve_resume` composes them and the GUI worker's four inline copies (two
+  dry-run mirror, two real loop) call the shared predicates. Pure logic
+  extraction — paths, existence checks, and every emitted line unchanged. Gates
+  green. Findings A6/D1 synced; full `resolve_resume` adoption rejected on
+  behavior grounds (see A6 row).
 
 ## F. Execution order (remaining)
 
-1. **A6/D1** — GUI calls `progress.resolve_resume` (strongest violation; owner exists).
+1. ~~**A6/D1** — GUI calls `progress.resolve_resume`~~ done (step 2, condition-level sharing). Next: **A4** — epubcheck owner + timeout constant.
 2. **A4** — epubcheck owner + timeout constant.
 3. **A5/D6** — exists-non-empty consolidation; inline sites call the owner.
 4. **A1** — atomic-write family (`save_yaml` + route four sites).

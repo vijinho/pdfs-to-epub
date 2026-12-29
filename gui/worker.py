@@ -130,6 +130,8 @@ class ConversionWorker(QThread):
         from pdfs_to_epub.ocr import get_backend, resolve_backend_name
         from pdfs_to_epub.pipeline import run_single_pdf
         from pdfs_to_epub.progress import (
+            epub_rebuild_due,
+            fresh_deliverables,
             init_resume,
             set_epub_done,
             set_status,
@@ -217,10 +219,10 @@ class ConversionWorker(QThread):
                     # resume semantics differ subtly from the CLI's (a fully-done
                     # file skips entirely here), so the plan mirrors the GUI's
                     # branches, not the CLI's run_state wording.
-                    if md_exists and epub_ok and epub_done_val is not False:
+                    if fresh_deliverables(md_exists, epub_ok, epub_done_val):
                         skipped += 1
                         self.log.emit(f"  [DRY-RUN] would skip (already done): {pdf.name}")
-                    elif md_exists and (not epub_ok or epub_done_val is False) and status in ("done", None):
+                    elif epub_rebuild_due(md_exists, epub_ok, epub_done_val, status):
                         converted += 1
                         self.log.emit(f"  [DRY-RUN] would rebuild EPUB only: {pdf.name} (OCR skipped — md exists)")
                     else:
@@ -231,13 +233,13 @@ class ConversionWorker(QThread):
                     self.overall_progress.emit(idx, total)
                     continue
 
-                if md_exists and epub_ok and epub_done_val is not False:
+                if fresh_deliverables(md_exists, epub_ok, epub_done_val):
                     # Both deliverables present — skip entirely
                     skipped += 1
                     self.log.emit(f"  [SKIP] {pdf.name} (already done)")
                     self.overall_progress.emit(idx, total)
                     continue
-                if md_exists and (not epub_ok or epub_done_val is False) and status in ("done", None):
+                if epub_rebuild_due(md_exists, epub_ok, epub_done_val, status):
                     # Markdown exists but EPUB is missing/stale — do NOT re-run OCR;
                     # only rebuild the EPUB. status None = untracked but md exists.
                     set_status(self.output_dir, key, "pending")

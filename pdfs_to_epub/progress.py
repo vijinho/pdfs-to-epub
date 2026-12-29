@@ -302,6 +302,30 @@ def load_resume_progress(output_dir: Path) -> tuple[dict, list[str]]:
     return progress, sorted(stale)
 
 
+def fresh_deliverables(md_exists: bool, epub_ok: bool, epub_done: bool | None) -> bool:
+    """True when both deliverables are present and the recorded EPUB outcome is not a failure.
+
+    epub_done=False means the last EPUB build failed — the pair is not fresh
+    even when both files exist. epub_done=None (missing marker, e.g. from a
+    pre-v3 writer) falls back to the existence check only. Shared by
+    resolve_resume (which composes it with the done-status gate) and the GUI
+    worker's resume branches — the condition used to be inlined at every site
+    (cohesion pass step 2).
+    """
+    return md_exists and epub_ok and epub_done is not False
+
+
+def epub_rebuild_due(md_exists: bool, epub_ok: bool,
+                     epub_done: bool | None, status: str | None) -> bool:
+    """True when Markdown exists but the EPUB is missing/stale and the file is done/untracked.
+
+    status None = untracked but md exists. Shared by resolve_resume and the
+    GUI worker's resume branches — the condition used to be inlined at every
+    site (cohesion pass step 2).
+    """
+    return md_exists and (not epub_ok or epub_done is False) and status in ("done", None)
+
+
 def resolve_resume(output_dir: Path, source_dir: Path, pdf: Path,
                    explicit_output: bool = False, status: str | None = None,
                    epub_done: bool | None = None,
@@ -321,11 +345,11 @@ def resolve_resume(output_dir: Path, source_dir: Path, pdf: Path,
     epub_file = epub_path_for(pdf, source_dir, output_dir, explicit_output, preserve_folders)
     md_exists = md_exists_nonempty(md_file)
     epub_ok = epub_exists_nonempty(epub_file)
-    # epub_done=False: the recorded EPUB outcome was a failure — do not skip.
-    # epub_done=None (missing marker, e.g. from a pre-v3 writer): fall back to
-    # the md+epub existence check only.
-    done_skip = status == "done" and md_exists and epub_ok and epub_done is not False
-    rebuild = md_exists and (not epub_ok or epub_done is False) and status in ("done", None)
+    # The epub_done semantics live in the predicates: False = the recorded EPUB
+    # outcome was a failure (do not skip); None (missing marker, e.g. from a
+    # pre-v3 writer) falls back to the md+epub existence check only.
+    done_skip = status == "done" and fresh_deliverables(md_exists, epub_ok, epub_done)
+    rebuild = epub_rebuild_due(md_exists, epub_ok, epub_done, status)
     return {
         "md_file": md_file,
         "epub_file": epub_file,
