@@ -238,9 +238,12 @@ def test_archaic_book_quality_gate_not_flagged(tmp_path, monkeypatch, pypdfium2_
     assert bq[0]["score"] < BOOK_FORM_RATIO_MIN     # the ratio still records low
     # no reprocessing queue entry for this book (the gate did not flag it)
     queue_path = out / ".reprocess.jsonl"
-    if queue_path.exists():
-        queue = [json.loads(line) for line in queue_path.read_text(encoding="utf-8").splitlines()]
-        assert not any(r["stem"] == "archaic" for r in queue)
+    # B64: assert the absence unconditionally — the old `if queue_path.exists():`
+    # guard skipped the assertion entirely when the queue was absent (the
+    # expected state), so the test ran zero assertions in that case.
+    queue = ([json.loads(line) for line in queue_path.read_text(encoding="utf-8").splitlines()]
+             if queue_path.exists() else [])
+    assert not any(r["stem"] == "archaic" for r in queue)
 
 
 def test_book_gate_passes_clean_output(tmp_path, monkeypatch, pypdfium2_available):
