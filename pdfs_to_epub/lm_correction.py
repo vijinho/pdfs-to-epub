@@ -373,7 +373,8 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
                       explicit_output: bool = True, strict_epub: bool = False,
                       emit: Callable[..., None] | None = None,
                       build_epub: Callable[..., Any] | None = None,
-                      vocab: frozenset[str] | None = None) -> dict[str, Any]:
+                      vocab: frozenset[str] | None = None,
+                      push_calibre: Callable[[Path], bool] | None = None) -> dict[str, Any]:
     """Consume the reprocessing queue with LM correction (roadmap 48).
 
     Reads ``<output_dir>/.reprocess.jsonl`` (deduplicated by source), and
@@ -390,6 +391,9 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
     caller — a per-book failure is a recorded verdict. Per-chunk progress
     lines (roadmap 59 — chunk n/m, elapsed, rolling rate, ETA) report
     through the same ``emit`` seam while a book is being corrected.
+    ``push_calibre(epub_path)`` (optional, roadmap 61 — the CLI gates it on
+    its calibre setting) pushes each rebuilt EPUB back into the Calibre
+    library; best-effort, a failed push is recorded never fatal.
     """
     from .metadata import is_archaic_era
     from .paths import epub_path_for, md_path_for
@@ -400,7 +404,8 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
     summary: dict[str, Any] = {"queued": 0, "unique": 0, "corrected": 0,
                                "rejected": 0, "skipped_archaic": 0,
                                "skipped_missing": 0, "already_corrected": 0,
-                               "epub_rebuilt": 0, "errors": 0}
+                               "epub_rebuilt": 0, "calibre_pushed": 0,
+                               "errors": 0}
     try:
         lines = queue_path.read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -532,7 +537,26 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
                 result["epub_rebuilt"] = bool(ok)
                 if ok:
                     summary["epub_rebuilt"] += 1
-                say(f"  [CORRECTED] {stem} — EPUB {'rebuilt' if ok else 'build failed'}")
+                    # Roadmap 61: the run's Calibre push (C3) happens before
+                    # this stage, so a detached pass's rebuilt EPUB would
+                    # otherwise leave a stale library copy. Push the rebuilt
+                    # EPUB back through the injected seam (the CLI gates it
+                    # on its calibre setting) — best-effort: a failed or
+                    # raising push is recorded, never fatal.
+                    if push_calibre is not None:
+                        try:
+                            result["calibre_pushed"] = bool(push_calibre(epub_file))
+                        except Exception:
+                            logger.warning("Calibre push failed for %s",
+                                           stem, exc_info=True)
+                            result["calibre_pushed"] = False
+                        if result["calibre_pushed"]:
+                            summary["calibre_pushed"] += 1
+                    say(f"  [CORRECTED] {stem} — EPUB rebuilt"
+                        + (" + pushed to Calibre"
+                           if result.get("calibre_pushed") else ""))
+                else:
+                    say(f"  [CORRECTED] {stem} — EPUB build failed")
             except Exception:
                 logger.warning("EPUB rebuild failed for %s", stem, exc_info=True)
                 result["epub_rebuilt"] = False
