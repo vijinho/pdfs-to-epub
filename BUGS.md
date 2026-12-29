@@ -46,11 +46,11 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## B. High
 
-(empty)
+- [ ] B42 (2/10). CLI pipeline bypasses the Calibre OPF merge — `MetadataStage` (pipeline.py) calls `extract_pdf_meta` + `inject_metadata` directly, so v3.10.0's `metadata.opf` merge (in `inject_metadata_for`) never fires on the CLI path; `front_matter_for`'s re-check looks beside the Markdown (output folder), not the source PDF, so explicit-output runs get PDF-only metadata (GUI already routes through `inject_metadata_for`). Repro: convert a Calibre book with an explicit output folder. Expected vs actual: OPF title/author/date win vs the PDF's stringified-list author and scan date. Decision (2026-12-29): route `MetadataStage` through `inject_metadata_for` (the shared pipeline path).
 
 ## C. Medium
 
-(empty)
+- [ ] B43 (2/10). Strict UTF-8 decode of tesseract output kills the consensus pass — `consensus.py` `_transcribe_page` uses `subprocess.run(text=True)` (strict); one invalid byte (e.g. `0x89`) raises `UnicodeDecodeError` and the whole page loses its consensus check (observed overnight: 22 pages across two real books). Same latent class on book-content outputs: `epub.py` (pandoc, epubcheck), `epub_jobs.py` (completion hook), `calibre.py` (calibredb). Repro: tesseract stdout containing an invalid UTF-8 byte. Expected vs actual: page consensus compared vs page silently skipped. Decision (2026-12-29): `encoding="utf-8", errors="replace"` on the tesseract call and the same-class book-content sites.
 
 
 ## D. Low
