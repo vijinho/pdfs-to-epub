@@ -342,13 +342,15 @@ def test_worker_epub_retry_exhausted_marks_failed(monkeypatch, tmp_path):
     assert key not in load_epub_done(out_dir)
 
 
-def _benchmark_setup(monkeypatch, tmp_path, settings_extra=None):
+def _benchmark_setup(monkeypatch, tmp_path, settings_extra=None, dry_run=False):
     """Shared setup for the benchmark-row tests (item 26).
 
     Fake OCR + fake EPUBs and a redirected history path so tests never touch
     the repo's benchmarks/history.jsonl. Returns (worker, logs, hist).
+    dry_run=True builds a plan-only worker (item 42).
     """
-    worker, logs, _calls, _out_dir, _pdf = _worker_env(monkeypatch, tmp_path, settings_extra)
+    worker, logs, _calls, _out_dir, _pdf = _worker_env(monkeypatch, tmp_path,
+                                                      settings_extra, dry_run=dry_run)
 
     import pdfs_to_epub.benchlog as benchlog_mod
     hist = tmp_path / "history.jsonl"
@@ -572,11 +574,13 @@ def test_worker_dry_run_epub_rebuild_plan(monkeypatch, tmp_path):
 def test_worker_dry_run_skips_benchmark_row(monkeypatch, tmp_path):
     """Item 42: a dry run appends no benchmark history row (CLI parity: --dry-run skips it)."""
     app()
-    worker, logs, calls, out_dir, pdf = _worker_env(
-        monkeypatch, tmp_path, settings_extra={"benchmark": True}, dry_run=True)
-    rows = []
-    monkeypatch.setattr(worker, "_append_benchmark_row", lambda *a, **k: rows.append(a))
+    # B62: assert the effect (no history file), not a mocked call — the old
+    # test mocked _append_benchmark_row and asserted rows == [], which passes
+    # when the method is never called AND misses writes through other paths.
+    # Same pattern as test_worker_no_benchmark_row_by_default.
+    worker, logs, hist = _benchmark_setup(monkeypatch, tmp_path, {"benchmark": True},
+                                          dry_run=True)
 
     worker.run()
 
-    assert rows == []
+    assert not hist.exists()

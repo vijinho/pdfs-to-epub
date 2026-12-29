@@ -56,7 +56,6 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## C. Medium
 
-- [ ] B62 (1/10). Asserts on the mock, not the effect — `tests/test_gui_worker.py:572` checks the `_append_benchmark_row` call, not its result. Repro: mock called, no file written — test passes. Expected vs actual: expected the effect asserted; actual the call recorded. Decision (2026-12-30): assert `not hist.exists()` (cf. `:415`).
 - [ ] B63 (1/10). Docstring claims a drain the test never checks — `tests/test_run_state.py:226` no progress `done`/`make_calls` assertion. Repro: read — drain effect unasserted. Expected vs actual: expected the drain pinned; actual side effects unchecked. Decision (2026-12-30): assert the drain effect.
 - [ ] B64 (1/10). Inverted guard leaves the expected state unchecked — `tests/test_book_quality.py:240` `if queue_path.exists():` skips the assertion when the queue is absent (the expected state). Repro: queue absent — no assertion runs. Expected vs actual: expected absence asserted unconditionally; actual only the present branch checks. Decision (2026-12-30): assert absence unconditionally.
 - [ ] B65 (1/10). 2-value rc window + guard — `tests/test_setup_scripts.py:39/48/70/76` `rc in (0,1)` accepts either outcome; `if rc==1:` skips the MISSING check (`:57-64`). Repro: either rc passes; MISSING branch conditional. Expected vs actual: expected the exact rc per stubbed host; actual a 2-value window. Decision (2026-12-30): assert the exact rc per stubbed host.
