@@ -19,7 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v3.10.1 — tagged v3.10.1 (main) (2026-12-29)
 
 ### Fixed
 - **B43** — subprocess output carrying book content now decodes with `encoding="utf-8", errors="replace"` instead of the strict locale decode: one invalid byte (observed: `0x89` from tesseract on 22 real-book pages overnight) raised `UnicodeDecodeError` and silently dropped the page's consensus check. Hardened at all five book-content call sites — `consensus.py` (tesseract, the confirmed defect, pinned by `tests/test_consensus.py::test_tesseract_transcribe_replaces_invalid_bytes`), `epub.py` (pandoc + epubcheck), `epub_jobs.py` (completion hook), `calibre.py` (calibredb). Best-effort gates degrade to replacement chars, never exceptions.
