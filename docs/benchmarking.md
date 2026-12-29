@@ -525,3 +525,37 @@ page-paginated):**
 **Limitation / next step:** document-level agreement, not per-page; per-page
 word-agreement / box-IoU needs surya run per page — fold into item 46's
 implementation, using these thresholds as the starting calibration.
+
+**Calibration set — old books are the stress cases (maintainer, 2026-12-29):**
+books 100+ years old are prime side-by-side candidates — dense old-style
+typography, faded ink, and inconsistent historic print quality stress both the
+existing layer and fresh OCR, so they are where the trust/re-OCR boundary is
+most likely to be crossed. The item-46 calibration set must include old books
+alongside modern scans (and the §17 Death Object case) so the thresholds are
+set on the hard tail, not just the easy middle. Measured on the live library
+(2026-12-29, `dc:date` scan of 5,801 dated OPFs): **985 books pre-1926
+(100+ years), 479 pre-1900** — a substantial stress-test pool; the
+calibration set draws from it.
+
+## 18. m1pro role — QA / editor host, not a converter (decision 2026-12-29)
+
+m1pro (M1 Pro 32 GB, macOS 27.3.1) is measured as the **slowest converter** in
+the fleet (§12): llama.cpp 41.8 s/file (p4) vs macmini MLX 17.5 s/file (p8) and
+k12 CUDA 14.0 s/file (p6) — and on m1pro the MLX backend (49.4 s/file) is
+*slower* than llama.cpp, the reverse of the macmini's MLX win. So m1pro does
+**not** join the conversion split. Maintainer decision 2026-12-29: m1pro is the
+**interactive QA / editor host** —
+
+- **Per-book editorial / readability review** against the readability standard
+  (docs/editor.md) — the human side of the light-editing workflow.
+- **Verification cross-checks** — layer-vs-OCR agreement spot-checks, hand-read
+  samples for the item-46/48 threshold calibration, and audit of auto-shipped
+  books (the feedback loop in docs/editor.md §Light-editing workflow).
+- **Review-queue host** for roadmap 56 (batched pattern review) with the
+  side-by-side source view; it auto-mounts the macmini library at
+  `/Users/vijay/mnt/macmini` (macfuse/rclone), so it can open both the source
+  PDF and the converted EPUB without staging.
+
+m1pro is pulled to the released code and passes `verify-fleet.sh` (0 failures;
+non-gated drift noted: active conda env `base` though the `pdfs-to-epub` env
+exists). It stays interactive — no long conversion job is scheduled on it.
