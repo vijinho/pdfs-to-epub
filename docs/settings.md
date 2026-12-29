@@ -15,14 +15,14 @@ any manual edit.
 | `output_dir` | string | `""` (unset) | Explicit output root; unset → `<source>/output` |
 | `save_logs` | bool | `false` | GUI: keep timestamped log file |
 | `log_file` | string | `""` | GUI: log file path |
-| `keep_markdown` | bool | `true` | Keep intermediate Markdown after EPUB build |
+| `keep_markdown` | bool | `true` | Keep intermediate [Markdown](https://daringfireball.net/projects/markdown/) after EPUB build |
 | `lang` | BCP-47 | `"en"` | EPUB language tag |
-| `calibre` | bool | `false` | Push finished EPUBs into Calibre |
+| `[calibre](https://calibre-ebook.com)` | bool | `false` | Push finished EPUBs into Calibre |
 | `on_complete` | string | `""` (disabled) | User script path run after each EPUB build completes — receives the EPUB/Markdown/source paths as arguments (argv-list, no shell); warn-only on failure (item 41) |
-| `strict_epub` | bool | `false` | Fail EPUB job if epubcheck reports ERROR/FATAL |
+| `strict_epub` | bool | `false` | Fail EPUB job if [epubcheck](https://github.com/w3c/epubcheck) reports ERROR/FATAL |
 | `preserve_folders` | bool | `true` | Preserve source-relative layout in the output tree |
 | `benchmark` | bool | `false` | GUI: append one benchmark history row when the run completes (mirrors the CLI's `--benchmark`) |
-| `ocr_backend` | enum | `"surya"` | One of `available_backends()` (`--list-backends`) |
+| `ocr_backend` | enum | `"[surya](https://github.com/datalab-to/surya)"` | One of `available_backends()` (`--list-backends`) |
 | `theme` | enum | `"dark"` | GUI only: `"dark"` or `"light"` |
 | `font_sans` | string | `""` (default) | GUI only: sans-serif family |
 | `font_mono` | string | `""` (default) | GUI only: monospace family |
@@ -42,16 +42,21 @@ missing keys fall back to the defaults above.
 
 The GUI ignores argv, so `settings.yml` is the only channel that reaches it.
 `launch-gui.sh` (and `pdfs-to-epub.sh --gui`, which delegates to it) accepts
-CLI arguments: the mappable ones (`--dpi`, `--parallel`, `--ocr-backend`/
-`--backend`, `--lang`, `--calibre`, `--on-complete`, `--strict-epub`, `--window` → the
-running-hours keys, and an output-dir positional) are merge-written into this
-file by `pdfs_to_epub/gui_bridge.py` before the GUI launches — only the passed
-keys are written, fonts/theme and every other key survive. The write is
-persistent: the values also apply to later plain GUI launches. Unmappable
-CLI-only flags (`--jobs`, `--pages`, `--force-ocr`, `--consensus`, `--layout`,
-`--benchmark`, `--bench-report`, `--json`, `--verbose`, `--version`,
-`--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,
-`--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`, `--verify-restore`,
-`--lock`, `--gui`), unknown flags, and invalid values warn
-once and are ignored.
+CLI arguments and merges them into this file via `pdfs_to_epub/gui_bridge.py`
+before the GUI launches. How it behaves:
+
+- **Mappable flags are written** — `--dpi`, `--parallel`,
+  `--ocr-backend`/`--backend`, `--lang`, `--calibre`, `--on-complete`,
+  `--strict-epub`, `--window` (→ the running-hours keys), and an output-dir
+  positional. Only the passed keys are written; fonts/theme and every other
+  key survive.
+- **The write is persistent** — the values also apply to later plain GUI
+  launches.
+- **Unmappable CLI-only flags warn once and are ignored** — `--jobs`,
+  `--pages`, `--force-ocr`, `--consensus`, `--layout`, `--benchmark`,
+  `--bench-report`, `--json`, `--verbose`, `--version`, `--dry-run`,
+  `--setup`, `--info`, `--list-backends`, `--watch`, `--check`, `--cleanup`,
+  `--cleanup-dry-run`, `--snapshot`, `--verify`, `--verify-restore`,
+  `--lock`, `--gui` — plus unknown flags and invalid values.
+
 User-facing walkthrough: docs/user-guide.md §Desktop GUI.

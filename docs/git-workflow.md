@@ -96,7 +96,7 @@ actually landed and whether CI is happy before the work counts as done:
    `epub-conformance` run sat unnoticed for a day because the local gate did
    not cover it).
 
-Local gates (ruff + mypy + pytest) do not cover CI-only jobs — the
+Local gates ([ruff](https://docs.astral.sh/ruff/) + [mypy](https://mypy-lang.org/) + [pytest](https://docs.pytest.org/)) do not cover CI-only jobs — the
 `epub-conformance` toolchain surface fails only in CI, so this check is the
 only place that drift surfaces.
 

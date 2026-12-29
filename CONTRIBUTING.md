@@ -15,7 +15,7 @@ python -m venv .venv
 .venv/bin/pip install -e '.[dev,gui,metadata]'
 ```
 
-Run the hermetic test suite (no GPU, no conda env needed):
+Run the hermetic test suite (no GPU, no [conda](https://docs.conda.io) env needed):
 
 ```bash
 .venv/bin/python -m pytest tests/
@@ -36,14 +36,14 @@ Open an issue before starting large changes so the approach can be agreed. Inclu
 5. Verify before submitting:
 
    ```bash
-   ruff check .
-   mypy .
-   pytest tests/
+   [ruff](https://docs.astral.sh/ruff/) check .
+   [mypy](https://mypy-lang.org/) .
+   [pytest](https://docs.pytest.org/) tests/
    bash -n pdfs-to-epub.sh
    python3 -m py_compile pdfs-to-epub-gui.py pdfs_to_epub/extract_pdf_meta.py
    ```
 
-   `pytest tests/` includes the pytest-qt GUI widget tests (marker `gui`), which
+   `pytest tests/` includes the pytest-qt GUI widget tests ([marker](https://github.com/datalab-to/marker) `gui`), which
    run offscreen and need no display or GPU.
 
    plus a successful conversion run (`[EPUB ✓]`).

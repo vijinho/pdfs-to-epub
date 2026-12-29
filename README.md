@@ -2,42 +2,47 @@
 
 [toc]
 
-**Turn a library of scanned PDFs into readable EPUBs and LLM-ready Markdown — entirely on your own hardware.**
+**Turn a library of scanned PDFs into readable EPUBs and LLM-ready [Markdown](https://daringfireball.net/projects/markdown/) — entirely on your own hardware.**
 
-Scanned PDFs are where books go to die: perfectly good pages, locked inside a format built for printing. A scanned manual cannot be read on a tablet, searched as a whole, or fed to a language model one chapter at a time. pdfs-to-epub opens that lock. Drop in a folder of PDFs, walk away, and return to a shelf of navigable EPUB3 books and clean, metadata-carrying Markdown — OCR'd by the Surya 2.5 vision model, on your own GPU.
+Scanned PDFs are where books go to die: perfectly good pages, locked inside a format built for printing. A scanned manual cannot be read on a tablet, searched as a whole, or fed to a language model one chapter at a time. pdfs-to-epub opens that lock. Drop in a folder of PDFs, walk away, and return to a shelf of navigable [EPUB3](https://www.w3.org/publishing/epub3/) books and clean, metadata-carrying Markdown — OCR'd by the [Surya](https://github.com/datalab-to/surya) 2.5 vision model, on your own GPU.
 
 It is built for real libraries — hundreds of books, where OCR quality matters more than speed, and where the output is meant to slot straight into an AI workflow.
 
-**Quick start:** `./pdfs-to-epub.sh <source_dir>` (or the desktop GUI: `./launch-gui.sh`, or `./pdfs-to-epub.sh --gui`) — from a repo checkout, with the `pdfs-to-epub` conda env.
+**Quick start:** `./pdfs-to-epub.sh <source_dir>` (or the desktop GUI: `./launch-gui.sh`, or `./pdfs-to-epub.sh --gui`) — from a repo checkout, with the `pdfs-to-epub` [conda](https://docs.conda.io) env.
 
 **Why you will enjoy using it:**
 
-- **AMD GPUs are first-class** — native ROCm support for the RX 7000/7900 series; no CUDA required. NVIDIA works too; Apple Silicon is verified (experimental path).
-- **Quiet, low-power Mac conversion** — with the opt-in MLX backend, a Mac mini M6 ran a live 5,465-book library (~660k pages) at a measured 0.87 s/page on real books: about a week at ~2–3 kWh — wall time comparable to the NVIDIA/AMD boxes at ~3% of the energy ([docs/benchmarking.md](docs/benchmarking.md) §15; full case study: [docs/large-library-guide.md](docs/large-library-guide.md)).
+- **AMD GPUs are first-class** — native [ROCm](https://rocm.docs.amd.com) support for the RX 7000/7900 series; no CUDA required. NVIDIA works too; Apple Silicon is verified (experimental path).
+- **Quiet, low-power Mac conversion** — with the opt-in [MLX](https://github.com/ml-explore/mlx) backend, a Mac mini M6 ran a live 5,465-book library (~660k pages) at a measured 0.87 s/page on real books: about a week at ~2–3 kWh — wall time comparable to the NVIDIA/AMD boxes at ~3% of the energy ([docs/benchmarking.md](docs/benchmarking.md) §15; full case study: [docs/large-library-guide.md](docs/large-library-guide.md)).
 - **State-of-the-art OCR** — the Surya 2.5 VLM produces 62% fewer output tokens than its predecessor, with native table recognition (HTML with colspan/rowspan), inline LaTeX math, and a 0.1% failure rate in our runs.
 - **Batch-first by design** — crash-resume, parallel processing, and overnight processing windows: queue a library in the evening and let the GPU work while you sleep.
 - **Two deliverables, one pass** — every conversion yields both an EPUB3 and Markdown, so a single run serves your reading and your models alike.
 
-Under the hood, the Bash launcher (`pdfs-to-epub.sh`) and the PySide6 GUI share one pipeline: Surya 2.5 OCR → metadata injection (PyPDFium2, plus Calibre `metadata.opf` where present) → EPUB3 via Pandoc.
+Under the hood, the Bash launcher (`pdfs-to-epub.sh`) and the [PySide6](https://www.riverbankcomputing.com/software/pyside/) GUI share one pipeline: Surya 2.5 OCR → metadata injection ([PyPDFium2](https://pypdfium2.readthedocs.io), plus [Calibre](https://calibre-ebook.com) `metadata.opf` where present) → EPUB3 via [Pandoc](https://pandoc.org).
 
 ## Comparison with similar tools
 
 **Where this project stands** (facts verified 2026-12-28 against each project's
-README/docs and the GitHub API): the only tool combining **Surya 2.5 + AMD ROCm /
+README/docs and the [GitHub](https://github.com) API): the only tool combining **Surya 2.5 + AMD ROCm /
 NVIDIA CUDA / Apple Metal GPU acceleration + a batch-first workflow with
-crash-resume + dual Markdown/EPUB3 output**. `epubOCR` is the closest in spirit —
-fidelity-first, confidence-aware, pluggable engines, GPU-fleet fan-out — but it
-is a per-book CLI and ships no license file. `pdf-craft` (v2.0.0, ~7.0k★, MIT)
-is the most feature-rich: a full PDF/EPUB translation toolkit that writes
-translations back onto pages; local OCR needs CUDA NVIDIA or a vendor API.
-`pdf2epub3` (AGPL) is the best layout-aware converter for born-digital PDFs —
-columns, tables, footnotes, equations, EPUB3 footnote asides — with folder batch
-but no resume; scans fall back to Tesseract/RapidOCR.
+crash-resume + dual Markdown/EPUB3 output**.
+
+The closest alternatives, and where each falls short:
+
+- **`epubOCR`** — closest in spirit: fidelity-first, confidence-aware,
+  pluggable engines, GPU-fleet fan-out. But it is a per-book CLI and ships no
+  license file.
+- **`pdf-craft`** (v2.0.0, ~7.0k★, MIT) — the most feature-rich: a full
+  PDF/EPUB translation toolkit that writes translations back onto pages.
+  Local OCR needs CUDA NVIDIA or a vendor API.
+- **`pdf2epub3`** (AGPL) — the best layout-aware converter for born-digital
+  PDFs: columns, tables, footnotes, equations, EPUB3 footnote asides. Folder
+  batch but no resume; scans fall back to Tesseract/RapidOCR.
 
 | | **pdfs-to-epub** | [epubOCR](https://github.com/rivaborn/epubOCR) | [pdf-craft](https://github.com/oomol-lab/pdf-craft) | [pdf2epub3](https://github.com/girisandeep/pdf2epub) |
 |---|---|---|---|---|
-| **OCR engine** | Surya 2.5 VLM (`surya_ocr` via llama-server) | Pluggable: Surya 2 (default, served VLM), Surya 0.17 (local), Qwen2.5-VL, Tesseract, PaddleOCR | DeepSeek OCR / OCR 2, Unlimited OCR, MiniCPM-OCR — local or vendor API | PDF text layer first; scans → Tesseract or RapidOCR |
-| **GPU** | AMD ROCm + NVIDIA CUDA + Apple Metal | NVIDIA (vLLM) or llama.cpp (CUDA/Metal/CPU) | CUDA NVIDIA (local) or remote API | Apple MPS/CPU (Docling layout ~1 s/page; formula model CPU/CUDA) |
+| **OCR engine** | Surya 2.5 VLM (`surya_ocr` via llama-server) | Pluggable: Surya 2 (default, served VLM), Surya 0.17 (local), Qwen2.5-VL, [Tesseract](https://github.com/tesseract-ocr/tesseract), PaddleOCR | DeepSeek OCR / OCR 2, Unlimited OCR, MiniCPM-OCR — local or vendor API | PDF text layer first; scans → Tesseract or [RapidOCR](https://github.com/RapidAI/RapidOCR) |
+| **GPU** | AMD ROCm + NVIDIA CUDA + Apple Metal | NVIDIA ([vLLM](https://github.com/vllm-project/vllm)) or [llama.cpp](https://github.com/ggml-org/llama.cpp) (CUDA/Metal/CPU) | CUDA NVIDIA (local) or remote API | Apple MPS/CPU ([Docling](https://github.com/docling-project/docling) layout ~1 s/page; formula model CPU/CUDA) |
 | **Born-digital path** | ✅ per-page text-layer vs OCR decision | ✅ preserves born-digital text (PDF input) | ⚠️ page-render OCR (scanned-book focus) | ✅ text layer primary |
 | **Batch + resume** | ✅ folders + `.progress.json` crash-resume (CLI + GUI) | ❌ per-book (GPU-fleet fan-out within a book) | ❌ no resume (concurrent OCR executor) | ⚠️ folder batch (`--report`), no resume |
 | **Outputs** | Markdown + EPUB3 (Pandoc) | EPUB3 (adaptive reflow/facsimile, page-list nav) | Markdown, EPUB, translated/bilingual EPUB, translated PDF | EPUB3 + self-contained HTML (no Markdown) |
@@ -47,26 +52,29 @@ but no resume; scans fall back to Tesseract/RapidOCR.
 | **License / maturity** | MIT · v3.10.1 | none · 0★ · 25 commits | MIT · ~7.0k★ · active | AGPL-3.0 · PyPI 1.1.0 · 2★ |
 
 Also notable: [pdf2epub](https://github.com/jfensign/pdf2epub) (MIT — inbox
-watcher, docling + OCRmyPDF, EPUBCheck gate with quarantine reports);
+watcher, docling + [OCRmyPDF](https://ocrmypdf.readthedocs.io), [EPUBCheck](https://github.com/w3c/epubcheck) gate with quarantine reports);
 [codicology](https://github.com/bennettftomlin/codicology) (Surya 2 + Tesseract;
 EPUB from PDFs, page photos, or page-turn video);
-[sahaf](https://github.com/arikusi/sahaf) (local Marker + Surya → Markdown).
-Marker, Docling, and pymupdf4llm are Markdown-first engines — no EPUB packaging.
+[sahaf](https://github.com/arikusi/sahaf) (local [Marker](https://github.com/datalab-to/marker) + Surya → Markdown).
+Marker, Docling, and [pymupdf4llm](https://pymupdf.readthedocs.io/pymupdf4llm/) are Markdown-first engines — no EPUB packaging.
 
 **Why no translation?** Translation is a separate workload (model choice, API
 keys/quota, output policy) and belongs in a dedicated tool — translate the
 finished EPUB/Markdown (e.g. pdf-craft). The ❌ is intentional.
 
-**Performance history — the marker → Surya switch.** The project began
-(v1.0.x, 2026-12-22) as a Bash pipeline driving `marker_single` (marker 1.x +
-surya-ocr, serial). v2.0.0 (2026-12-25) replaced that dependency with a native
-Surya 2.5 backend (`surya_worker.py`, served via llama-server on the GPU).
-Measured on the same machine and input — a 4-page archive-scan slice, both
-sides forced re-OCR — the original took 796.5 s against 37.0 s today:
-**~21.5× faster** (docs/benchmarking.md §14: measurement, reproduction
-procedure, quality note). The gap is engine + acceleration — a single VLM on
-the GPU instead of a serial multi-model pipeline — compounded by the
-born-digital fast path and the pipeline work since.
+**Performance history — the marker → Surya switch.**
+
+- **v1.0.x (2026-12-22):** the project began as a Bash pipeline driving
+  `marker_single` (marker 1.x + surya-ocr, serial).
+- **v2.0.0 (2026-12-25):** replaced that dependency with a native Surya 2.5
+  backend (`surya_worker.py`, served via llama-server on the GPU).
+- **Measured** on the same machine and input — a 4-page archive-scan slice,
+  both sides forced re-OCR — the original took 796.5 s against 37.0 s today:
+  **~21.5× faster** ([docs/benchmarking.md](docs/benchmarking.md) §14:
+  measurement, reproduction procedure, quality note).
+- **Why the gap:** engine + acceleration — a single VLM on the GPU instead of
+  a serial multi-model pipeline — compounded by the born-digital fast path and
+  the pipeline work since.
 
 ## What you get
 
@@ -111,7 +119,7 @@ The default engine is **surya** (Surya 2.5 VLM). The backend seam is designed fo
 | VRAM | 4 GB | 8–16 GB+ | Workers auto-detect from VRAM: 4–8 GB → 2, 8–12 GB → 4, 12–20 GB → 6, ≥ 20 GB → 8 (`auto_parallel()`; full threshold table: [docs/design.md](docs/design.md) §Hardware auto-detection) |
 | RAM | 4 GB | 16 GB+ | CPU-only: min(cores, 4), reduced to 1 below 2 GB and 2 below 8 GB |
 | CPU cores | 2 | 8+ | Caps parallel workers |
-| Disk | several GB | — | miniconda env + Surya 2.5 model weights + llama.cpp ROCm build + pandoc + output space |
+| Disk | several GB | — | [miniconda](https://docs.conda.io/en/latest/miniconda.html) env + Surya 2.5 model weights + llama.cpp ROCm build + pandoc + output space |
 | OS | Linux (Ubuntu 22.04+) | Linux | macOS verified (see Platform support); Windows not supported (see roadmap) |
 
 - **AMD (ROCm)** — the primary path: `rocm-smi`/`amdsmi` probes, `llama-server` ROCm build in the `pdfs-to-epub` env. An RX 6700 XT / 7700 XT / 7900XTX (≥ 8 GB VRAM) is a sensible sweet spot.
@@ -153,8 +161,8 @@ The launchers (`launch-gui.sh`, `pdfs-to-epub.sh`, `setup.sh`) create and popula
 
 > **Python packaging notes**
 > - `requirements.in` (and its lockfile `requirements-lock.txt`) pins the
->   *runtime* deps only: `PyYAML`, `pypdfium2`, `PySide6`. Dev tools
->   (`pytest`, `pytest-qt`, `ruff`, `mypy`) live in the `dev` extra — install with
+>   *runtime* deps only: `[PyYAML](https://pyyaml.org)`, `pypdfium2`, `PySide6`. Dev tools
+>   (`[pytest](https://docs.pytest.org/)`, `pytest-qt`, `[ruff](https://docs.astral.sh/ruff/)`, `[mypy](https://mypy-lang.org/)`) live in the `dev` extra — install with
 >   `pip install -e '.[dev]'` (used by CI). The full hermetic test suite also
 >   exercises the GUI and the pypdfium2 page-count probes, so a contributor venv
 >   needs those runtime deps too: `pip install -e '.[dev,gui,metadata]'`.
@@ -173,7 +181,7 @@ The launchers (`launch-gui.sh`, `pdfs-to-epub.sh`, `setup.sh`) create and popula
 
 ### Package managers
 
-- **macOS (all Macs): Homebrew is preferred.** Use `brew install` for `pandoc`,
+- **macOS (all Macs): [Homebrew](https://brew.sh) is preferred.** Use `brew install` for `pandoc`,
   `llama.cpp` (Metal build), `epubcheck`, and `brew install --cask miniconda` for
   conda itself. One consistent, reproducible baseline across the Macs; avoid
   mixing vendor installers.
@@ -237,11 +245,15 @@ exit non-zero if anything is missing) and `./launch-gui.sh --no-install`
 Equivalent entry point: `./pdfs-to-epub.sh --gui` — the CLI shim delegates to
 `launch-gui.sh` (same flags, same behaviour, same exit codes); `--gui` may
 appear anywhere and the remaining args are forwarded verbatim. CLI flags passed
-alongside it (`--dpi`, `--parallel`, `--ocr-backend`, `--lang`, `--calibre`,
-`--on-complete`, `--strict-epub`, `--window`, output dir) are merged into `settings.yml` before
-the GUI launches — the GUI ignores argv, so settings.yml is the only channel;
-CLI-only flags warn once and are ignored ([docs/user-guide.md](docs/user-guide.md)
-§Desktop GUI).
+alongside it are handled like this:
+
+- **Merged into `settings.yml` before the GUI launches** — `--dpi`,
+  `--parallel`, `--ocr-backend`, `--lang`, `--calibre`, `--on-complete`,
+  `--strict-epub`, `--window`, output dir. The GUI ignores argv, so
+  settings.yml is the only channel.
+- **CLI-only flags warn once and are ignored.**
+
+Full detail: [docs/user-guide.md](docs/user-guide.md) §Desktop GUI.
 
 Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…), press Convert, and watch progress bars and a log console (hidden by default — click "Show Log"). The **Dry run** checkbox next to Convert previews a run without converting anything (plan-only pass). EPUBs are saved next to the source PDFs (explicit output folder: inside it).
 

@@ -5,8 +5,8 @@ reading order, formatting, and the artifacts OCR/extraction leave behind.
 
 ## Context
 
-The pipeline converts PDFs to Markdown then EPUB3: a born-digital fast path
-takes the embedded text layer; scans go through OCR (surya backend), optionally
+The pipeline converts PDFs to [Markdown](https://daringfireball.net/projects/markdown/) then EPUB3: a born-digital fast path
+takes the embedded text layer; scans go through OCR ([surya](https://github.com/datalab-to/surya) backend), optionally
 with layout-aware structure and a consensus gate (docs/design.md §Born-digital
 fast path, §Layout-aware mode for scans). The deliverable is the EPUB; the
 Markdown is the intermediate. Two audits (20 random books + a 101-file artifact
@@ -99,7 +99,7 @@ Detect each class, record an example, and name the pipeline owner. Severity:
 
 - **Reading order.** Text must flow top-to-bottom, column-first on multi-column
   pages (head → left column → right column → lines spanning below → foot —
-  EbookAutomation EB-387). Margin notes must not interleave into body lines.
+  [EbookAutomation](https://www.ebookautomation.com) EB-387). Margin notes must not interleave into body lines.
 - **Columns.** Detect two horizontally adjacent blocks overlapping ≥50%
   vertically whose widths sum to ≥40% of the page (MDPI heuristic); if found,
   apply column-first ordering or demote the page to OCR (Surya's layout engine
@@ -125,7 +125,7 @@ Run this against a converted book before calling it done:
    joining artifact rates (roadmap 45). Below threshold → demote to OCR.
 3. **Boilerplate.** Folio lines, bracketed markers, fused page numbers, running
    headers all stripped? (roadmap 49.) Keep chapter-title first lines — blind
-   first/last-line removal loses body text (Guiprep caution).
+   first/last-line removal loses body text ([Guiprep](https://github.com/DistributedProofreaders/guiprep) caution).
 4. **Structure.** Headings, lists, tables, reading order intact? Columns and
    margin notes in the right place? (roadmap 35/51.)
 5. **Paragraphs & hyphenation.** Wrapped lines joined into paragraphs; line-end

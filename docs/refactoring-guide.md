@@ -3,13 +3,13 @@ You are a senior Python engineer refactoring the pdfs-to-epub project.
 ## Context
 
 The project has two entry points — a CLI (console script `pdfs-to-epub` =
-`pdfs_to_epub.cli:main`; `pdfs-to-epub.sh` is a thin Bash shim for conda
-activation) and a PySide6 GUI (the `gui/` package; `pdfs-to-epub-gui.py` is a
+`pdfs_to_epub.cli:main`; `pdfs-to-epub.sh` is a thin Bash shim for [conda](https://docs.conda.io)
+activation) and a [PySide6](https://www.riverbankcomputing.com/software/pyside/) GUI (the `gui/` package; `pdfs-to-epub-gui.py` is a
 thin entry re-exporting the same public names) — that share the same pipeline:
-OCR (surya backend via the `ocr` registry) → metadata injection → EPUB3 via
-Pandoc. The shared logic lives in the `pdfs_to_epub/` package (pipeline, cli,
+OCR ([surya](https://github.com/datalab-to/surya) backend via the `ocr` registry) → metadata injection → [EPUB3](https://www.w3.org/publishing/epub3/) via
+[Pandoc](https://pandoc.org). The shared logic lives in the `pdfs_to_epub/` package (pipeline, cli,
 surya_worker, epub, epub_jobs, ocr, platform, settings, metadata, hardware,
-progress, paths, calibre, cleanup, verify, and supporting modules) and in
+progress, paths, [calibre](https://calibre-ebook.com), cleanup, verify, and supporting modules) and in
 `gui/` (app, worker, widgets, settings_panel, themes, fonts). Much of the
 historic CLI/GUI duplication has already been extracted into shared helpers
 (see `tests/test_refactor_helpers.py`); the guide remains the protocol for
@@ -62,8 +62,8 @@ modules, and improve module cohesion. Do NOT change observable behavior.
 2. Work on a `refactor/` branch off `main` (docs/git-workflow.md); squash-merge
    into `main` when done, then delete the branch.
 3. Then apply **one refactoring per turn**. After each:
-   - Run `.venv/bin/python -m pytest tests/` (hermetic, no GPU)
-   - Run `.venv/bin/python -m ruff check .` and `.venv/bin/python -m mypy .`
+   - Run `.venv/bin/python -m [pytest](https://docs.pytest.org/) tests/` (hermetic, no GPU)
+   - Run `.venv/bin/python -m [ruff](https://docs.astral.sh/ruff/) check .` and `.venv/bin/python -m [mypy](https://mypy-lang.org/) .`
    - If anything fails, revert and explain.
 4. Do not stop after each step and wait for my approval before continuing.
 

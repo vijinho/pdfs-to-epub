@@ -22,8 +22,8 @@ recovery notes.
 
 The project was born in a single afternoon, and it shows — the way a maypole
 shows. Within hours of the first commit there was a working pipeline —
-`pdfs-to-epub.sh`, a Bash script driving `marker_single` (the marker 1.x OCR
-stack) — PDF in, Markdown out, pandoc to EPUB. Then came a governance sprint
+`pdfs-to-epub.sh`, a Bash script driving `marker_single` (the [marker](https://github.com/datalab-to/marker) 1.x OCR
+stack) — PDF in, [Markdown](https://daringfireball.net/projects/markdown/) out, [pandoc](https://pandoc.org) to EPUB. Then came a governance sprint
 that reads like speed-running bureaucracy, or a Victorian parliament deciding
 what's for lunch, except the lunch was branch strategy:
 
@@ -44,7 +44,7 @@ what's for lunch, except the lunch was branch strategy:
 - **v0.7.0**: `CHANGES.md` appears — changelog discipline installed on day
   one, which would later prove prescient. And, as Chapter 6 reveals, it would
   later prove in need of a loft clear-out.
-- **v1.0.0**: the PySide6 GUI (drag & drop, settings dialog, progress bar),
+- **v1.0.0**: the [PySide6](https://www.riverbankcomputing.com/software/pyside/) GUI (drag & drop, settings dialog, progress bar),
   the design docs, and the `stable` branch declaring the project
   "known-good". Same day as v0.1.0. From zero to GUI-to-stable in one
   afternoon is either great momentum or a very long afternoon — possibly
@@ -71,16 +71,16 @@ that remembers what was already converted, so re-running a folder never redoes
 work. The project invented its own memory and then never forgot anything
 again.
 
-The OCR engine stayed `marker_single` in the `markerpdf` conda env the whole
+The OCR engine stayed `marker_single` in the `markerpdf` [conda](https://docs.conda.io) env the whole
 time — and yet, as Chapter 6 reveals, the changelog entries written later
-would describe this era with *surya* names that would not exist for another
+would describe this era with *[surya](https://github.com/datalab-to/surya)* names that would not exist for another
 week. Retrocausal bug fixes. An Adam and Eve situation — you've simply got to
 believe.
 
 Highlights of the era: an OCR-backend abstraction (`ocr.py` registry — built
 for a future the project would test immediately, like packing a parachute in
-the ground-floor hallway and then jumping), ruff and CI appear, a golden-EPUB
-CI gate (epubcheck on a fixture, sha256-pinned — the project's first
+the ground-floor hallway and then jumping), [ruff](https://docs.astral.sh/ruff/) and CI appear, a golden-EPUB
+CI gate ([epubcheck](https://github.com/w3c/epubcheck) on a fixture, sha256-pinned — the project's first
 "the book must come out exactly right" rule), shared orchestration
 (`window_hours.py`, `epub_jobs.py` — the overnight-processing machinery, i.e.
 the project learning to work while it sleeps), an environment lockfile with
@@ -141,7 +141,7 @@ little sign on it saying "we tried, the numbers don't lie".
 
 v3.0.0 itself was a monster: **75 commits** between v2.2.2 and the tag —
 roadmap items 4–15 in one sweep, the GUI split into the `gui/` package, the
-mypy gate wired in (38 pre-existing type errors fixed — the project finding
+[mypy](https://mypy-lang.org/) gate wired in (38 pre-existing type errors fixed — the project finding
 out, all at once, how many loose ends it had been tying), Docker, `--watch`
 TUI, parallel OCR, pytest-qt widget tests. The project's middle-age crisis,
 compressed into one release, and somehow it came out the other side fit.
@@ -160,7 +160,7 @@ the truth is whatever all five agree on:
   symlink to `/private/etc` (path containment had to resolve per call — like
   checking your coat for tickets and finding the coat inside your other
   coat); stock bash 3.2 treats empty arrays as unbound under `set -u` (ancient
-  as the hills and twice as dangerous); brew-cask miniconda installs
+  as the hills and twice as dangerous); brew-cask [miniconda](https://docs.conda.io/en/latest/miniconda.html) installs
   somewhere prefix-scanning never looks (the map is right, the town is
   elsewhere); and a bare `~/.conda` directory full of ToS tokens can shadow
   the real install (a decoy — the nastiest kind, because it looks like the

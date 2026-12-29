@@ -14,7 +14,7 @@ library across a home fleet, see [large-library-guide.md](large-library-guide.md
 | Git state | Yes | Everything is pushed; `main` on the remote is the source of truth |
 | Conversion progress | Yes | `.progress.json` is written atomically (tmp + rename under an exclusive lock) — a torn write leaves the previous good state |
 | Converted books / EPUBs | Yes | On disk (output tree; EPUBs beside their source files) |
-| Models, conda envs, caches | Yes | Persist on disk — no re-download after a cut |
+| Models, [conda](https://docs.conda.io) envs, caches | Yes | Persist on disk — no re-download after a cut |
 | Benchmark history | Yes | Append-per-run files (`.jsonl`) — finished rows survive |
 | Screen sessions, CLI, in-flight OCR | **No** | Processes die; the one in-flight book redoes from scratch on resume |
 

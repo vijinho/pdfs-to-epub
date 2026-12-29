@@ -9,8 +9,8 @@ it moves.
 
 ## Environment locking
 
-The pipeline depends on several external tools (surya_ocr, pandoc, python3,
-pypdfium2, epubcheck, conda) that live *outside* the Python environment —
+The pipeline depends on several external tools (surya_ocr, [pandoc](https://pandoc.org), python3,
+[pypdfium2](https://pypdfium2.readthedocs.io), [epubcheck](https://github.com/w3c/epubcheck), [conda](https://docs.conda.io)) that live *outside* the Python environment —
 on PATH, in a conda env, or in a system package manager. A `requirements.txt`
 can't capture all of that.
 
@@ -146,7 +146,7 @@ deliberately, never by accident.
 ### Survey before you bump
 
 Run the survey script first — it reads the current pins (`requirements.in` +
-`environment.lock`), queries PyPI and the GitHub releases API, and reports
+`environment.lock`), queries PyPI and the [GitHub](https://github.com) releases API, and reports
 which groups actually need a bump:
 
 ```bash
@@ -176,18 +176,18 @@ system tool is current.
 Bump in dependency order, one group at a time, testing between groups:
 
 1. **surya-ocr + llama-server (conda env `pdfs-to-epub`)** — OCR is the upstream stage;
-   everything downstream (markdown → EPUB) depends on its output schema.
+   everything downstream ([markdown](https://daringfireball.net/projects/markdown/) → EPUB) depends on its output schema.
    Bump this first and alone, and treat llama-server as part of the same group
-   (Surya 2.5 drives it).
+   ([Surya](https://github.com/datalab-to/surya) 2.5 drives it).
 2. **pypdfium2** — page rendering / metadata extraction. Independent of surya,
    but pypdfium2 5.x changed render defaults; bump separately.
-3. **PySide6** — GUI only; bump last (the pytest-qt widget tests run headless, so the gate covers GUI API drift).
+3. **[PySide6](https://www.riverbankcomputing.com/software/pyside/)** — GUI only; bump last (the pytest-qt widget tests run headless, so the gate covers GUI API drift).
 4. **pandoc / epubcheck** (system binaries, not pip) — bump only after the
    Python side is green, since they consume the markdown+front-matter the
    Python stages emit. When the distro package lags upstream, install the
    official release tarball into `~/.local/bin` (it shadows the system binary
    on PATH) and re-snapshot `environment.lock` from the updated machine.
-5. **PyYAML** — trivial; fold into any group other than a surya bump.
+5. **[PyYAML](https://pyyaml.org)** — trivial; fold into any group other than a surya bump.
 
 One group per commit. If a bump fails the gate, revert and go down the list —
 don't stack changes to diagnose the real culprit.
@@ -205,7 +205,7 @@ look at BUGS.md — separates "the bump broke it" from "it was already broken".
 | pypdfium2 | Render/metadata API drift | Cover extraction, `extract_pdf_meta` → metadata front matter missing or wrong |
 | pandoc | Front-matter parser changes (YAML scalars, `--from markdown` defaults) | EPUB builds but metadata/TOC is wrong; `epub.py` front-matter cleaning misses new phrasing |
 | epubcheck | Stricter validation | `epubcheck` fails on an EPUB that built fine — usually a real markup bug the old checker let through |
-| PySide6 | GUI API/behavior drift (Qt6.x) | GUI launch/worker stalls; run the pytest-qt widget tests (`pytest tests/test_gui_widgets.py`) |
+| PySide6 | GUI API/behavior drift (Qt6.x) | GUI launch/worker stalls; run the pytest-qt widget tests (`[pytest](https://docs.pytest.org/) tests/test_gui_widgets.py`) |
 
 ### Verification gate (run after every group, not just the final one)
 

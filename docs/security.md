@@ -16,7 +16,7 @@ row names the source, the sink, and the control that keeps them apart:
 | `settings.yml` | settings resolution | `settings.py` explicit validate/coerce — typed, ranged; `_parse_backend` checks `available_backends()` |
 | GUI fields | settings + conversion worker | persisted through the shared `settings.py` path (same validation as the file) |
 | PDF filenames + embedded metadata | front matter, EPUB | `metadata.py`: `_clean_text` strips markup; `yaml.safe_dump` serialises the front matter (no YAML injection); title fallback chain |
-| OCR Markdown (raw HTML from the VLM) | pandoc → EPUB | `sanitize_markdown` (best-effort — see "Untrusted content"); `metadata.py` strips XML-invalid control characters before writing |
+| OCR [Markdown](https://daringfireball.net/projects/markdown/) (raw HTML from the VLM) | [pandoc](https://pandoc.org) → EPUB | `sanitize_markdown` (best-effort — see "Untrusted content"); `metadata.py` strips XML-invalid control characters before writing |
 | Environment variables | runtime config | `int()`-guarded parsing — an unparsable value warns and falls back, never crashes |
 | User-supplied output folder | every write | `paths._check_inside` — resolve + `is_relative_to` containment guard on md/epub paths |
 | Watched inbox folder (`--inbox`, roadmap 38) | conversion source, quarantine moves | `inbox.py`: discovery via `find_pdfs` (os.walk — filenames never reach a shell); quarantine destination containment (`is_relative_to` under `<inbox>/quarantine`); partial-file guard (size stability across two polls); rclone remote delivery keeps credentials in its own config (never read/printed/committed — §Secrets) |
@@ -31,7 +31,7 @@ without the control named above.
   before use: CLI args via argparse `type=`/`choices`; settings via the explicit
   coerce functions in `settings.py` (the project has no pydantic dependency —
   validation is explicit checks, not a schema library).
-- `mypy .` runs in CI (the `ci.yml` test job) and in the release gate
+- `[mypy](https://mypy-lang.org/) .` runs in CI (the `ci.yml` test job) and in the release gate
   (`scripts/release.sh`) — keep the codebase type-clean; new code carries type
   hints.
 - Correct types end-to-end: settings values are coerced once at load; do not
@@ -46,7 +46,7 @@ without the control named above.
   (verified: zero `shell=True` in `pdfs_to_epub/` and `gui/` —
   `tests/test_security.py` pins this).
 - Explicit timeouts on every external tool call: pandoc (`PANDOC_TIMEOUT_S`),
-  epubcheck (60 s), calibre (300 s), conda (30/60 s), surya OCR (1 h cap with
+  [epubcheck](https://github.com/w3c/epubcheck) (60 s), [calibre](https://calibre-ebook.com) (300 s), [conda](https://docs.conda.io) (30/60 s), [surya](https://github.com/datalab-to/surya) OCR (1 h cap with
   process-group kill), hardware smi probes (`_PROBE_TIMEOUT_S` — a hung probe
   falls through to the next probe / CPU-only result). A hung tool must never
   stall the pipeline.
@@ -126,7 +126,7 @@ without the control named above.
    written or deleted outside the output root.
 4. No secrets in code, docs, or logs; `.env*` stays ignored.
 5. Dependencies pinned; no new dependency without asking.
-6. `ruff check .` + `mypy .` + `pytest tests/` green — and `pytest -m
+6. `[ruff](https://docs.astral.sh/ruff/) check .` + `mypy .` + `[pytest](https://docs.pytest.org/) tests/` green — and `pytest -m
    integration` when the EPUB/pandoc surface changes.
 7. Docs match the change (README flags, design.md keys, GUI help, this file —
    `tests/test_docs_sync.py` pins the mechanical surfaces).

@@ -2,7 +2,7 @@
 
 [toc]
 
-This is a how-to written from a real project: a **5,465-book Calibre library
+This is a how-to written from a real project: a **5,465-book [Calibre](https://calibre-ebook.com) library
 (~660,000 pages, mixed born-digital PDFs and scans)** converted to EPUBs
 across a home network of ordinary machines — a quiet Mac mini as the
 production converter, a Linux NVIDIA box, a laptop as the QA host, and a
@@ -81,7 +81,7 @@ it is the one thing the automation cannot decide for you.
 
 | Role | Machine class in the real project | What it does |
 |------|-----------------------------------|--------------|
-| **Production box** | Quiet Mac mini, MLX backend | Runs the whole library conversion, overnight, for days |
+| **Production box** | Quiet Mac mini, [MLX](https://github.com/ml-explore/mlx) backend | Runs the whole library conversion, overnight, for days |
 | **GPU box** | Linux + NVIDIA GPU | Bake-off + the OCR-heavy subset of the library |
 | **QA box** | Laptop (slowest converter) | Editorial/readability review, verification, spot-checks |
 | **Dev box** | Linux workstation | Repository, CI, monitoring automation, fleet coordination |
@@ -165,8 +165,8 @@ to measure):
 
 - [miniconda](https://docs.conda.io/en/latest/miniconda.html) — the project
   creates its own `pdfs-to-epub` environment automatically.
-- `pandoc` (system package) — Markdown → EPUB.
-- Optional: `epubcheck` (quality gate), `tesseract` (consensus gate).
+- `[pandoc](https://pandoc.org)` (system package) — [Markdown](https://daringfireball.net/projects/markdown/) → EPUB.
+- Optional: `[epubcheck](https://github.com/w3c/epubcheck)` (quality gate), `[tesseract](https://github.com/tesseract-ocr/tesseract)` (consensus gate).
 - SSH access between the machines (keys, not passwords).
 - An AI assistant if you want to delegate (this guide's second track).
 
@@ -195,7 +195,7 @@ cd pdfs-to-epub
 ```
 
 Repeat per machine. On macOS follow [setup-macos.md](setup-macos.md); the
-GPU box additionally needs its GPU backend (NVIDIA: CUDA build of llama.cpp;
+GPU box additionally needs its GPU backend (NVIDIA: CUDA build of [llama.cpp](https://github.com/ggml-org/llama.cpp);
 Apple Silicon: the opt-in MLX backend per [surya.md](surya.md) §7).
 
 **Delegate:**
@@ -565,26 +565,26 @@ expanded in §1; the measured evidence is in
 ## 14. External software tools
 
 Everything the project leans on that is *not* part of it — what each tool
-does and where to find it. Runtime dependencies installed into the conda
+does and where to find it. Runtime dependencies installed into the [conda](https://docs.conda.io)
 env are marked **(dep)**; the rest are system packages, optional gates, or
 workflow tools.
 
 | Tool | What it does here | Homepage |
 |------|-------------------|----------|
 | **Calibre** | The source library in this case study — an e-book manager; its `metadata.opf` supplies titles/authors when present | [calibre-ebook.com](https://calibre-ebook.com) |
-| **pypdfium2** (dep) | Renders PDF pages and reads embedded text layers — the born-digital probe and the quality-gate input | [pypdfium2.readthedocs.io](https://pypdfium2.readthedocs.io) |
-| **PyYAML** (dep) | Reads and writes `settings.yml` | [pyyaml.org](https://pyyaml.org) |
-| **PySide6** (dep) | Qt for Python — the desktop GUI toolkit | [riverbankcomputing.com/software/pyside](https://www.riverbankcomputing.com/software/pyside/) |
-| **Surya / `surya-ocr`** (dep) | The default OCR engine: a 689M-parameter document vision-language model (OCR, layout, reading order, 90+ languages); a lightweight client that talks to an inference server | [github.com/datalab-to/surya](https://github.com/datalab-to/surya) · [docs.datalab.to](https://docs.datalab.to/) |
+| **[pypdfium2](https://pypdfium2.readthedocs.io)** (dep) | Renders PDF pages and reads embedded text layers — the born-digital probe and the quality-gate input | [pypdfium2.readthedocs.io](https://pypdfium2.readthedocs.io) |
+| **[PyYAML](https://pyyaml.org)** (dep) | Reads and writes `settings.yml` | [pyyaml.org](https://pyyaml.org) |
+| **[PySide6](https://www.riverbankcomputing.com/software/pyside/)** (dep) | Qt for Python — the desktop GUI toolkit | [riverbankcomputing.com/software/pyside](https://www.riverbankcomputing.com/software/pyside/) |
+| **[Surya](https://github.com/datalab-to/surya) / `surya-ocr`** (dep) | The default OCR engine: a 689M-parameter document vision-language model (OCR, layout, reading order, 90+ languages); a lightweight client that talks to an inference server | [github.com/datalab-to/surya](https://github.com/datalab-to/surya) · [docs.datalab.to](https://docs.datalab.to/) |
 | **llama.cpp** | The `llama-server` inference backend that runs the Surya model (CUDA/ROCm/Metal builds) | [github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) |
 | **MLX / mlx-lm** | Apple's array framework for Apple Silicon; the opt-in MLX backend runs the Surya model on the Apple GPU | [github.com/ml-explore/mlx](https://github.com/ml-explore/mlx) · [mlx-lm](https://github.com/ml-explore/mlx-lm) |
 | **Tesseract OCR** | The second OCR engine — the consensus/agreement gate re-reads sample pages with it | [github.com/tesseract-ocr/tesseract](https://github.com/tesseract-ocr/tesseract) |
-| **Pandoc** | Markdown → EPUB3 conversion (the output stage) | [pandoc.org](https://pandoc.org) |
+| **Pandoc** | Markdown → [EPUB3](https://www.w3.org/publishing/epub3/) conversion (the output stage) | [pandoc.org](https://pandoc.org) |
 | **epubcheck** | Optional EPUB validation gate | [github.com/w3c/epubcheck](https://github.com/w3c/epubcheck) |
-| **miniconda** | Python environment manager — `setup.sh` creates the `pdfs-to-epub` conda env | [docs.conda.io/miniconda](https://docs.conda.io/en/latest/miniconda.html) |
-| **OCRmyPDF** | Not required at runtime — used in the layer calibration pilot (scan → PDF with an invisible text layer); the typical source of pre-OCR'd layers | [ocrmypdf.readthedocs.io](https://ocrmypdf.readthedocs.io) |
-| **GNU screen** | Detached conversion sessions that outlive your SSH session | [gnu.org/software/screen](https://www.gnu.org/software/screen/) |
-| **GitHub CLI (`gh`)** | CI checks and fleet operations in the workflow — not part of conversion | [cli.github.com](https://cli.github.com) |
+| **[miniconda](https://docs.conda.io/en/latest/miniconda.html)** | Python environment manager — `setup.sh` creates the `pdfs-to-epub` conda env | [docs.conda.io/miniconda](https://docs.conda.io/en/latest/miniconda.html) |
+| **[OCRmyPDF](https://ocrmypdf.readthedocs.io)** | Not required at runtime — used in the layer calibration pilot (scan → PDF with an invisible text layer); the typical source of pre-OCR'd layers | [ocrmypdf.readthedocs.io](https://ocrmypdf.readthedocs.io) |
+| **[GNU screen](https://www.gnu.org/software/screen/)** | Detached conversion sessions that outlive your SSH session | [gnu.org/software/screen](https://www.gnu.org/software/screen/) |
+| **[GitHub CLI](https://cli.github.com) (`gh`)** | CI checks and fleet operations in the workflow — not part of conversion | [cli.github.com](https://cli.github.com) |
 
 Notes:
 
@@ -630,7 +630,7 @@ needed):
   token; "active parameters" is that part. "Quantization" compresses the model
   (e.g. to ~3-bit) so it runs on smaller hardware, at a small accuracy cost.
 - **CI** — continuous integration: the server that automatically tests every
-  change before it is accepted (GitHub Actions here).
+  change before it is accepted ([GitHub](https://github.com) Actions here).
 - **Symlink** — a shortcut file pointing at another folder; used to split the
   library without copying it (§6).
 - **mDNS** — a way for machines to find each other by name on a local network,

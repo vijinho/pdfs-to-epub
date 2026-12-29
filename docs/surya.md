@@ -2,7 +2,7 @@
 
 ## Overview
 
-This paper covers practical guidance for running Surya OCR 2.5 on shared-GPU desktop workstations and Apple Silicon machines, with a focus on VRAM budgeting, concurrency tuning, and coexistence with other AI/LLM services.
+This paper covers practical guidance for running [Surya](https://github.com/datalab-to/surya) OCR 2.5 on shared-GPU desktop workstations and Apple Silicon machines, with a focus on VRAM budgeting, concurrency tuning, and coexistence with other AI/LLM services.
 
 ---
 
@@ -10,7 +10,7 @@ This paper covers practical guidance for running Surya OCR 2.5 on shared-GPU des
 
 Two numbers people watch — VRAM and GPU % — measure different things:
 
-- **VRAM** is a static ceiling. Surya ships vLLM with `VLLM_GPU_MEMORY_UTILIZATION=0.85` by default, reserving 85% of the card as a KV-cache pool at startup regardless of actual need. The model's bf16 weights are only ~1.4–1.5 GB.
+- **VRAM** is a static ceiling. Surya ships [vLLM](https://github.com/vllm-project/vllm) with `VLLM_GPU_MEMORY_UTILIZATION=0.85` by default, reserving 85% of the card as a KV-cache pool at startup regardless of actual need. The model's bf16 weights are only ~1.4–1.5 GB.
 - **GPU % (compute)** spikes during the **prefill phase** (reading the full page image) where the GPU is pegged at 100% for a short burst, then idles during token-by-token decode.
 
 Surya 2.5 writes ~1,514 output tokens per page vs ~3,917 for Surya 2, so its KV cache and activations stay smaller. Peak VRAM: **4.3 GB (Q8)** or **4.8 GB (bf16)** vs ~5.9 GB for Surya 2.
@@ -68,7 +68,7 @@ SURYA_INFERENCE_PARALLEL=4
 
 Light desktop use (browsing, office work) barely touches the GPU and won't matter.
 
-**Resident-LLM VRAM budget (llama.cpp / amd-engine).** When a local LLM server is
+**Resident-LLM VRAM budget ([llama.cpp](https://github.com/ggml-org/llama.cpp) / amd-engine).** When a local LLM server is
 *already loaded* on the card — the common always-on-assistant case — it competes
 with surya for the same VRAM, and OCR slows down. Budget rule for a 24 GB card:
 
@@ -184,7 +184,7 @@ Can bump to 8 parallel if the machine is idle otherwise.
 |---------|---------|-------------------|----------|-----|-------|
 | RX 7900 XTX 24 GB | vLLM (Docker) | 24 GB VRAM | 4–8 | 192 | Cap `--gpu-memory-utilization 0.25` |
 | Mini PC (RTX 5060 Ti 16 GB) | vLLM (Docker) | 16 GB VRAM | 4–6 | 192 | `--gpu-memory-utilization 0.30` |
-| Mac Mini M6 16 GB | llama.cpp / MLX | ~10.6 GB | 2–4 | 96–128 | Fits comfortably |
+| Mac Mini M6 16 GB | llama.cpp / [MLX](https://github.com/ml-explore/mlx) | ~10.6 GB | 2–4 | 96–128 | Fits comfortably |
 | MacBook Air M1 16 GB | llama.cpp (Metal) | ~10.6 GB | 1–2 | 96 | Fanless — thermal throttle risk |
 | MacBook Pro M1 Pro 32 GB | llama.cpp (Metal) | ~21 GB | 4–6 | 192 | Closest to desktop experience |
 

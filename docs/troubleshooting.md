@@ -9,7 +9,7 @@ run log (GUI: `<output>/pdfs-to-epub-<timestamp>.log`).
 
 ## Installation & environment
 
-**"surya_ocr not found / OCR will likely fail"** — activate the conda env
+**"surya_ocr not found / OCR will likely fail"** — activate the [conda](https://docs.conda.io) env
 (`conda activate pdfs-to-epub`) or install `surya-ocr`. The CLI activates the
 env automatically when it can find it; if activation fails it warns and
 continues. Details: [conda-env-setup.md](conda-env-setup.md).
@@ -23,7 +23,7 @@ continues. Details: [conda-env-setup.md](conda-env-setup.md).
 hook is in `~/.bash_profile` but your shell reads `~/.bashrc`; move the hook
 block ([setup-macos.md](setup-macos.md) §Shell activation trap).
 
-**EPUB builds fail / pandoc missing** — `command -v pandoc`, then install it
+**EPUB builds fail / [pandoc](https://pandoc.org) missing** — `command -v pandoc`, then install it
 (`brew install pandoc` / `apt install pandoc`). Failed builds are tolerated:
 the pipeline continues and reports the failure, retried up to 3 times.
 
@@ -33,10 +33,10 @@ Copy a PDF in before a real conversion (tests don't need it).
 ## Conversion & OCR
 
 **"GPU … detected but not enabled for this project"** — the CLI found a GPU but
-the matching llama.cpp ggml backend library (ROCm/CUDA/Metal) is missing, so
+the matching [llama.cpp](https://github.com/ggml-org/llama.cpp) ggml backend library (ROCm/CUDA/Metal) is missing, so
 inference falls back to CPU (warn, never blocks). Check the ggml backend lib
 and GPU drivers; `--info` prints the full detection table. On Apple Silicon an
-installed MLX stack is an opt-in GPU path even when the ggml lib is missing
+installed [MLX](https://github.com/ml-explore/mlx) stack is an opt-in GPU path even when the ggml lib is missing
 ([surya.md](surya.md) §7).
 
 **"NOTE: MLX is installed but not active"** — on Apple Silicon the MLX backend
@@ -46,7 +46,7 @@ opt in with `SURYA_INFERENCE_BACKEND=mlx` + `SURYA_MLX_MODEL`
 ([surya.md](surya.md) §7). Warn-only, never blocks.
 
 **"WARNING: SURYA_INFERENCE_BACKEND=mlx is set but SURYA_MLX_MODEL is not"** —
-the MLX opt-in is half-complete: surya's MLX backend refuses to start without
+the MLX opt-in is half-complete: [surya](https://github.com/datalab-to/surya)'s MLX backend refuses to start without
 the model variable, so every file fails with a raw `SpawnError` traceback
 (warn-only, never blocks). Complete the opt-in per the [surya.md](surya.md) §7
 recipe: `export SURYA_MLX_MODEL=kltng/surya-ocr-2.5-mlx-8bit` and
@@ -89,12 +89,12 @@ warns — adjust running-hours in the GUI settings or pass `--window`.
 **No EPUB produced / `[EPUB ✗]`** — check pandoc (`pandoc --version`). The
 build is tolerated: the pipeline continues and reports the failure; retries up
 to 3 times with backoff (`[EPUB-RETRY]`, 10s/20s/40s). With `--strict-epub`
-the job fails loudly when epubcheck reports ERROR/FATAL.
+the job fails loudly when [epubcheck](https://github.com/w3c/epubcheck) reports ERROR/FATAL.
 
 **epubcheck warnings** — optional and non-fatal: findings are logged as
 warnings, never raised as failures, unless `--strict-epub` is set.
 
-**Markdown deleted after a run** — intermediary Markdown is deleted when
+**[Markdown](https://daringfireball.net/projects/markdown/) deleted after a run** — intermediary Markdown is deleted when
 `keep_markdown` is false. Already-converted files are never touched and only
 `.md` files are removed — EPUBs/covers in the same `<stem>` folder survive.
 Set `keep_markdown: true` to keep them.
@@ -143,7 +143,7 @@ concurrently. Details: [design.md](design.md) §Running multiple instances.
 GUI progress pane + log file. Details: [user-guide.md](user-guide.md).
 
 **How do I get machine-readable results?** `--json` prints a JSON summary to
-stdout (stdout stays clean for `jq`). Details: [benchmarking.md](benchmarking.md).
+stdout (stdout stays clean for `[jq](https://jqlang.org)`). Details: [benchmarking.md](benchmarking.md).
 
 **Is Windows supported?** Not yet — the pipeline is POSIX-only; the GUI
 launcher prints an experimental banner ([README.md](../README.md) §Platform

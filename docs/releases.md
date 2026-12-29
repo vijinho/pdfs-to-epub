@@ -61,11 +61,11 @@ scripts/release.sh <major|minor|patch> [--dry-run]
 The script does the whole flow, no manual steps: preflight (on `main`, no uncommitted
 tracked changes, `## Unreleased` section present and non-empty, tag absent) → bump
 `pyproject.toml` → rename `## Unreleased` in `CHANGELOG.md` to the new version
-section → gates: ruff + mypy + pytest + the integration suite (the real
-pandoc → EPUB → epubcheck conformance surface; skipped with a warning when
+section → gates: [ruff](https://docs.astral.sh/ruff/) + [mypy](https://mypy-lang.org/) + [pytest](https://docs.pytest.org/) + the integration suite (the real
+[pandoc](https://pandoc.org) → EPUB → [epubcheck](https://github.com/w3c/epubcheck) conformance surface; skipped with a warning when
 pandoc is absent) → commit → push `main` → **watch the release commit's
 `ci.yml` run green (test + epub-conformance) before tagging** → `git tag vX.Y.Z`
-→ push tag (triggers `release.yml`) → `gh run watch` → PyPI 200 check → GitHub
+→ push tag (triggers `release.yml`) → `gh run watch` → PyPI 200 check → [GitHub](https://github.com)
 release object (best-effort, skipped when `gh` is missing). `--dry-run` prints
 the plan and exits before any mutation.
 

@@ -2,8 +2,8 @@
 
 macOS-specific notes for pdfs-to-epub, verified on the M1 Pro MacBook Pro and a fresh arm64 macmini (2026-12-27).
 
-**Homebrew is the preferred package manager on every Mac** — `brew install` for `pandoc`,
-`llama.cpp` (Metal build), `epubcheck`, and `brew install --cask miniconda` for conda. Recommended
+**[Homebrew](https://brew.sh) is the preferred package manager on every Mac** — `brew install` for `[pandoc](https://pandoc.org)`,
+`[llama.cpp](https://github.com/ggml-org/llama.cpp)` (Metal build), `[epubcheck](https://github.com/w3c/epubcheck)`, and `brew install --cask [miniconda](https://docs.conda.io/en/latest/miniconda.html)` for [conda](https://docs.conda.io). Recommended
 for the same reason on x86 PCs (Linux/Windows): one consistent, reproducible package set instead of
 per-distro dependency divergence, and fresh machines reproducible from a single brew list.
 Distro package managers remain supported where brew is impractical.
@@ -16,9 +16,9 @@ only the deltas and traps that are macOS-specific.
 
 - **Conda env:** the working env is `~/miniconda3/envs/pdfs-to-epub` (python 3.12)
   via Miniconda. The launchers resolve it via `scripts/lib/env.sh` and create it
-  (with the required packages) when missing — there is no `surya`-env fallback on
+  (with the required packages) when missing — there is no `[surya](https://github.com/datalab-to/surya)`-env fallback on
   macOS; a working repo `.venv` is only a `launch-gui.sh` last resort.
-- **GUI backend:** PySide6 (not PyQt6/PySide2). The GUI is the `gui/` package
+- **GUI backend:** [PySide6](https://www.riverbankcomputing.com/software/pyside/) (not PyQt6/PySide2). The GUI is the `gui/` package
   (entry point `pdfs-to-epub-gui.py`).
 - **OCR engine:** `surya_ocr` binary in the env (`envs/pdfs-to-epub/bin/surya_ocr`); the
   Python module `surya_ocr` is absent. The CLI/GUI invoke the binary.
@@ -67,9 +67,9 @@ only the deltas and traps that are macOS-specific.
   llama-server with -ngl 99; the Homebrew llama.cpp/ggml builds are Metal-enabled.
   Observed ~30 tok/s (m1) and ~71-77 tok/s (m1pro, 4 slots). Verified 2026-12-27 on the
   M1 Pro, macmini, and the fresh m1 MacBook Air. There is no Neural Engine path in this
-  stack (llama.cpp/Metal and MLX both target the GPU, not the ANE).
+  stack (llama.cpp/Metal and [MLX](https://github.com/ml-explore/mlx) both target the GPU, not the ANE).
 - **`requirements-minimal.txt` (untracked, Mac-local):** the minimal pin set used to
-  seed the pdfs-to-epub env (PySide6, pypdfium2, opencv, etc.). Needed for fresh installs.
+  seed the pdfs-to-epub env (PySide6, [pypdfium2](https://pypdfium2.readthedocs.io), [opencv](https://opencv.org), etc.). Needed for fresh installs.
   The corrupt `requirements.txt` that used to sit beside it (bogus
   `tesseract-same-as-python3` line + an embedded paste) was removed on 2026-12-28 —
   do not recreate it.

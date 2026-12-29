@@ -2,7 +2,7 @@
 
 [toc]
 
-Convert a folder of PDFs into metadata-carrying EPUB3 books, fully automated.
+Convert a folder of PDFs into metadata-carrying [EPUB3](https://www.w3.org/publishing/epub3/) books, fully automated.
 
 ## Quick start
 
@@ -10,11 +10,11 @@ Convert a folder of PDFs into metadata-carrying EPUB3 books, fully automated.
 pdfs-to-epub /path/to/pdfs
 ```
 
-This converts every PDF (sorted, recursive): pages with a usable embedded text layer take the text layer instead of OCR, the rest go through OCR ([docs/design.md](design.md) §Born-digital fast path); metadata is injected as YAML front matter and an EPUB is built. In a Calibre library the curated `metadata.opf` beside the PDF supplies the title, author, and publication date (it outranks the PDF's embedded dict; [docs/design.md](design.md) §Metadata injection). Markdown is the intermediate; the EPUB is the deliverable.
+This converts every PDF (sorted, recursive): pages with a usable embedded text layer take the text layer instead of OCR, the rest go through OCR ([docs/design.md](design.md) §Born-digital fast path); metadata is injected as YAML front matter and an EPUB is built. In a [Calibre](https://calibre-ebook.com) library the curated `metadata.opf` beside the PDF supplies the title, author, and publication date (it outranks the PDF's embedded dict; [docs/design.md](design.md) §Metadata injection). [Markdown](https://daringfireball.net/projects/markdown/) is the intermediate; the EPUB is the deliverable.
 
 - With an explicit output folder: `pdfs-to-epub /path/to/pdfs ./output`
 - A single PDF: `pdfs-to-epub book.pdf`
-- Machine-readable summary: `pdfs-to-epub --json /path/to/pdfs | jq .`
+- Machine-readable summary: `pdfs-to-epub --json /path/to/pdfs | [jq](https://jqlang.org) .`
 - Preview without side effects: `pdfs-to-epub --dry-run /path/to/pdfs`
 
 ## Batch conversion (CLI)
@@ -42,12 +42,12 @@ The full option reference is README.md §Usage (canonical). The most common:
 | `--jobs N` | cross-PDF thread count (default 1 = serial) |
 | `--json` | machine-readable summary to stdout |
 | `--dry-run` | print planned actions, no changes |
-| `--strict-epub` | fail the EPUB job if epubcheck reports ERROR/FATAL |
+| `--strict-epub` | fail the EPUB job if [epubcheck](https://github.com/w3c/epubcheck) reports ERROR/FATAL |
 | `--on-complete SCRIPT` | run a user script after each EPUB build completes — receives the EPUB/Markdown/source paths as arguments; warn-only on failure (also a GUI setting / `on_complete` in settings.yml) |
 | `--pages 1-50,83` | 1-indexed inclusive page range to OCR (default: all pages) |
 | `--watch <output_dir>` | live-tail `.progress.json` in the output folder (TUI, Ctrl-C to exit) — the positional arg is the output dir, not a source folder |
 | `--inbox DIR` | inbox watcher mode: convert everything present in DIR in one shot (cron-friendly); failures are quarantined to `<DIR>/quarantine`; a re-dropped name converts again only if its content changed |
-| `--inbox-wait SECONDS` | with `--inbox`: observe for up to SECONDS before draining (arrival detection via watchdog); default `0` = pure one-shot |
+| `--inbox-wait SECONDS` | with `--inbox`: observe for up to SECONDS before draining (arrival detection via [watchdog](https://pypi.org/project/watchdog/)); default `0` = pure one-shot |
 
 **Completion hook** (`--on-complete`) — your script runs after each EPUB build
 completes and receives the output file paths as arguments (`"$1"` EPUB, `"$2"`
@@ -88,7 +88,7 @@ Named windows always start at midnight. A settings-based window (`--window off` 
 ## CLI examples — learn by running
 
 Every option group below shows a real command and its **real captured output**
-(fleet k12 mini-PC — RTX 5060 Ti 16 GB, Linux, surya backend; captures used
+(fleet k12 mini-PC — RTX 5060 Ti 16 GB, Linux, [surya](https://github.com/datalab-to/surya) backend; captures used
 `samples/ONKYO_A-9030_datasheet_EN.pdf`). The canonical flag/default table is
 README.md §Usage — this section is the worked-example walkthrough.
 
@@ -302,7 +302,7 @@ Tool            Status    Hint
 
 | Flag | Effect | What you see |
 |---|---|---|
-| `--consensus` | opt-in Tesseract re-transcription of low-confidence/degenerate pages; disagreements flagged in `quality.json` | without tesseract on PATH: `--consensus requested but tesseract is not on PATH — skipping the consensus gate` |
+| `--consensus` | opt-in [Tesseract](https://github.com/tesseract-ocr/tesseract) re-transcription of low-confidence/degenerate pages; disagreements flagged in `quality.json` | without tesseract on PATH: `--consensus requested but tesseract is not on PATH — skipping the consensus gate` |
 | `--layout` | layout-aware structure pass over OCR'd pages (opt-in; for scans) | structure applied during the OCR phase; no extra banner line |
 | `--ocr-backend NAME` | select an engine from `--list-backends` | the banner's `OCR:` line; unknown names exit 2 |
 
@@ -429,7 +429,7 @@ Drop `--cleanup-dry-run` to remove them for real.
 
 | Backend | Needs | Notes |
 |---------|-------|-------|
-| `surya` (default) | `pdfs-to-epub` conda env + `llama-server` | AMD ROCm / NVIDIA; best quality; conda env auto-activated by CLI |
+| `surya` (default) | `pdfs-to-epub` [conda](https://docs.conda.io) env + `llama-server` | AMD [ROCm](https://rocm.docs.amd.com) / NVIDIA; best quality; conda env auto-activated by CLI |
 
 Adding another engine later: write a `SuryaBackend`-style class in a `<name>_backend.py` module and register it via `register_backend` in `pdfs_to_epub/ocr.py` — settings validation is automatic (`_parse_backend` checks `available_backends()`); pipeline/CLI/GUI code stays unchanged.
 
@@ -446,18 +446,23 @@ Prefer one env over a `.venv`? A single `pdfs-to-epub` conda env with surya-ocr 
 Equivalent: `./pdfs-to-epub.sh --gui` — the CLI shim delegates to `launch-gui.sh`
 (same flags, same behaviour, same exit codes).
 
-**Passing CLI flags to the GUI.** `./pdfs-to-epub.sh --gui --dpi 300 --window default`
-also works: the launcher merges the mappable CLI flags — `--dpi`, `--parallel`,
-`--ocr-backend`/`--backend`, `--lang`, `--calibre`, `--strict-epub`, `--window`,
-and an output-directory positional — into `settings.yml` before the GUI launches
-(the GUI ignores argv, so settings.yml is the only channel that reaches it).
-The write is persistent: the values also apply to later plain GUI launches.
-CLI-only flags (`--jobs`, `--pages`, `--force-ocr`, `--consensus`, `--layout`,
-`--benchmark`, `--bench-report`, `--json`, `--verbose`, `--version`,
-`--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,
-`--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`, `--verify-restore`,
-`--lock`, `--gui`) warn once and are ignored. Schema detail:
-[docs/settings.md](settings.md) §CLI-args → GUI bridge.
+**Passing CLI flags to the GUI.** `./pdfs-to-epub.sh --gui --dpi 300 --window
+default` also works. The launcher merges the mappable CLI flags into
+`settings.yml` before the GUI launches (the GUI ignores argv, so settings.yml
+is the only channel that reaches it):
+
+- **Merged flags:** `--dpi`, `--parallel`, `--ocr-backend`/`--backend`,
+  `--lang`, `--calibre`, `--strict-epub`, `--window`, and an
+  output-directory positional.
+- **The write is persistent:** the values also apply to later plain GUI
+  launches.
+- **CLI-only flags warn once and are ignored:** `--jobs`, `--pages`,
+  `--force-ocr`, `--consensus`, `--layout`, `--benchmark`, `--bench-report`,
+  `--json`, `--verbose`, `--version`, `--dry-run`, `--setup`, `--info`,
+  `--list-backends`, `--watch`, `--check`, `--cleanup`, `--cleanup-dry-run`,
+  `--snapshot`, `--verify`, `--verify-restore`, `--lock`, `--gui`.
+
+Schema detail: [docs/settings.md](settings.md) §CLI-args → GUI bridge.
 
 1. Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…).
 2. Press **Convert** — toggles ▶ Convert / Processing… / ▶ Resume / Cancel. Pause is between files only; Cancel stops immediately.
@@ -520,7 +525,7 @@ resume, EPUB & output, performance — plus a short FAQ:
   the CLI activates it automatically when it can find it.
 - **"GPU … detected but not enabled"** → the ggml backend lib is missing;
   inference falls back to CPU (warn, never blocks). `--info` shows the table.
-- **No EPUB produced** → check pandoc; failed builds are retried up to 3 times.
+- **No EPUB produced** → check [pandoc](https://pandoc.org); failed builds are retried up to 3 times.
 - **Crashed mid-run** → re-run the same command; `.progress.json` resumes.
 
 ## Logs

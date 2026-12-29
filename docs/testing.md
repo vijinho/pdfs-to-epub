@@ -26,11 +26,11 @@ How the test suite is laid out, how to run it, and what the gate is.
 .venv/bin/python -m pytest -m gui
 ```
 
-There is no pytest config beyond `testpaths = ["tests"]` and two markers
+There is no [pytest](https://docs.pytest.org/) config beyond `testpaths = ["tests"]` and two markers
 (`integration` and `gui`, registered in `pyproject.toml`). `gui` marks the
 pytest-qt widget tests (`tests/test_gui_widgets.py`), which run offscreen under the
 bundled `QT_QPA_PLATFORM=offscreen` and need no display or GPU. The suite is hermetic by
-default: nothing in a plain `pytest tests/` run touches the GPU, conda env,
+default: nothing in a plain `pytest tests/` run touches the GPU, [conda](https://docs.conda.io) env,
 `surya_ocr`, or the network. Hermetic also means host-independent — tests never
 read the real `$HOME` settings, isolate cgroup//proc probes, and pin shapes
 rather than host identities (the 2026-12-28 audit found one test reading the
@@ -39,7 +39,7 @@ one hardcoding a machine name).
 
 ## The gate
 
-- **CI:** `ruff check .` then `pytest tests/` (with the coverage floor). The `test`
+- **CI:** `[ruff](https://docs.astral.sh/ruff/) check .` then `pytest tests/` (with the coverage floor). The `test`
   job runs the hermetic suite on a Python matrix — 3.10 (declared minimum,
   `requires-python >=3.10`), 3.12, 3.15 (newest stable) — so stdlib removals fail
   CI instead of a later audit (roadmap 28; the py3.12 `find_module`/`load_module`
@@ -48,7 +48,7 @@ one hardcoding a machine name).
 - **Before any commit**: `ruff check .` + the full suite (all files, not just the
   touched one). `tests/` failing is never a merge.
 - **`integration` is intentionally opt-in** — `pytest -m integration` runs only the
-  real-subprocess golden test; it needs pandoc + a real fixture. Real OCR is never
+  real-subprocess golden test; it needs [pandoc](https://pandoc.org) + a real fixture. Real OCR is never
   automated.
 - **CI-only surface:** the `epub-conformance` job runs `pytest -m integration`
   against the toolchain pinned in `environment.lock` — toolchain drift fails only
@@ -76,7 +76,7 @@ machine-local wall time for the full `pytest -q` run (GUI tests included,
 
 | Machine | OS | CPU | RAM | GPU | OCR backend | Env |
 |---------|----|-----|------|-----|-------------|------|
-| ryzen | CachyOS Linux 7.4.0 | Ryzen 9 7900X (12C) | 62 GiB | Radeon RX 7900 XTX (24 GB) | llamacpp / ROCm 10.2 (libggml-hip) | `~/miniconda3/envs/pdfs-to-epub` (py 3.12) |
+| ryzen | CachyOS Linux 7.4.0 | Ryzen 9 7900X (12C) | 62 GiB | Radeon RX 7900 XTX (24 GB) | llamacpp / [ROCm](https://rocm.docs.amd.com) 10.2 (libggml-hip) | `~/miniconda3/envs/pdfs-to-epub` (py 3.12) |
 | k12 | CachyOS Linux 7.4.0 | Ryzen 7 H 255 (8C) | 14 GiB | GeForce RTX 5060 Ti (16 GB) | llamacpp / CUDA (libggml-cuda) | `~/miniconda3/envs/pdfs-to-epub` (py 3.14) |
 | m1 | macOS 27.3.1 (MacBook Air 10,1) | Apple M1 (8C) | 16 GiB | Apple M1 (7-core GPU) | llamacpp / Metal | `~/miniconda3/envs/pdfs-to-epub` (py 3.12) |
 | m1pro | macOS 27.3.0 (MacBook Pro 18,1) | Apple M1 Pro (10C) | 32 GiB | Apple M1 Pro (16-core GPU) | llamacpp / Metal | `~/miniconda3/envs/pdfs-to-epub` (py 3.12) |
@@ -123,8 +123,8 @@ fixed in `096e9b7` / `e3f2e26` / `9ac66bd` — see troubleshooting below.
 
 OCR-backend note: the conversion column above is the born-digital fast path (the
 embedded text layer serves both pages, so no OCR runs) — it is backend-independent,
-and the MLX backend does not affect it. For OCR throughput, the macmini M6 with the
-MLX backend measured ~2.4× faster than llama.cpp (17.5 vs 41.5 s/file on the A-9050
+and the [MLX](https://github.com/ml-explore/mlx) backend does not affect it. For OCR throughput, the macmini M6 with the
+MLX backend measured ~2.4× faster than [llama.cpp](https://github.com/ggml-org/llama.cpp) (17.5 vs 41.5 s/file on the A-9050
 pages 1-8 `--force-ocr` workload); the m1pro M1 Pro is at parity with MLX. See
 docs/benchmarking.md §12 and docs/surya.md §7.
 
@@ -144,23 +144,27 @@ in the same commit (m1 rejoined 2026-12-28: script + this section updated
 together).
 
 Per ssh alias (`k12`, `m1`, `m1pro`, `macmini`; checkouts at `~/src/pdfs-to-epub`)
-it: pulls `--ff-only` with machine-record conflict handling (stash/restore
-`environment.lock` / `benchmarks/history.jsonl` — the committed lock is the
-canonical snapshot, docs/maintenance.md §Machine records), runs the
-gates (pytest offscreen, ruff/mypy where `.venv` has them, `--verify`
-informational — machine-record drift is expected on non-snapshot machines),
-CLI smoke (`--version`/`--check`/`--list-backends`), GUI smoke (`--check` plus
-an offscreen live-probe with orphan check), one e2e conversion
-(`--pages 1-2 --json`, rc + converted/failed/epub_failures + EPUB existence),
-and scratch-dir cleanup. Exit 0 only if every step on every machine passed.
-The manual steps below remain the fallback for a machine the script cannot
-reach:
+the script runs, in order:
+
+1. **Pull** `--ff-only`, with machine-record conflict handling — stash/restore
+   `environment.lock` / `benchmarks/history.jsonl` (the committed lock is the
+   canonical snapshot; docs/maintenance.md §Machine records).
+2. **Gates** — pytest offscreen; ruff/mypy where `.venv` has them; `--verify`
+   informational (machine-record drift is expected on non-snapshot machines).
+3. **CLI smoke** — `--version`, `--check`, `--list-backends`.
+4. **GUI smoke** — `--check` plus an offscreen live-probe with orphan check.
+5. **End-to-end conversion** — one sample PDF with `--pages 1-2 --json`; checks
+   rc, converted/failed/epub_failures, and EPUB existence.
+6. **Cleanup** — remove the scratch dir.
+
+It exits 0 only if every step on every machine passed. The manual steps below
+remain the fallback for a machine the script cannot reach:
 
 1. `git pull --ff-only` — if `environment.lock` shows locally modified, the
    committed file is the canonical snapshot: `git checkout -- environment.lock`
    before pulling, then re-record on the machine if its own facts matter
    (docs/maintenance.md §Machine records).
-2. Gates: `pytest tests/ -q` (plus `ruff`/`mypy` where `.venv` has them).
+2. Gates: `pytest tests/ -q` (plus `ruff`/`[mypy](https://mypy-lang.org/)` where `.venv` has them).
 3. CLI smoke: `./pdfs-to-epub.sh --version`, `--check`, `--list-backends`.
 4. GUI smoke: `./launch-gui.sh --check`; start the GUI, confirm it stays alive,
    kill it, confirm no orphan.
@@ -186,7 +190,7 @@ Repeated test-side boilerplate lives in `tests/helpers.py` — import it with
 | `write_md(out, stem, text)` | write `<out>/<stem>/<stem>.md` (the OCR write shape) and return it |
 | `settings_file(tmp_path, content)` | write `tmp_path/settings.yml` → path |
 | `fake_hw(**overrides)` | the full `hardware_json()` dict the end-to-end tests inject |
-| `fake_backend(record)` | OCR-backend fake that writes the Markdown and records the call — `.calls` holds one **dict per call keyed by argument name** (`calls[0]["force_ocr"]`, `calls[0]["pdf_path"]`, …): never index positionally, so appending a backend kwarg never shifts existing assertions |
+| `fake_backend(record)` | OCR-backend fake that writes the [Markdown](https://daringfireball.net/projects/markdown/) and records the call — `.calls` holds one **dict per call keyed by argument name** (`calls[0]["force_ocr"]`, `calls[0]["pdf_path"]`, …): never index positionally, so appending a backend kwarg never shifts existing assertions |
 | `no_conda(monkeypatch)` / `no_epubs(monkeypatch)` | silence CLI conda activation / background EPUB spawn |
 | `no_gui_epubs(gui, monkeypatch)` | silence pandoc spawning in the GUI worker |
 | `load_gui_module()` + `qapp()` | offscreen `pdfs-to-epub-gui.py` loader + singleton QApplication |
@@ -245,56 +249,73 @@ filesystem, real progress file. `tmp_path` everywhere.
 |------|--------|
 | `test_book_quality.py` | Book-level quality gate (roadmap 47) — book metrics (case/punctuation/digit normalisation, distinct-form counting, undecidable guard, artifact fields single-sourced from text_quality.page_metrics), BookQualityRule protocol conformance + pass/flag at BOOK_FORM_RATIO_MIN + undecidable inputs (empty/no-vocab/few-forms) + finding detail, append_reprocess_queue JSONL + failure not fatal, run_surya_single integration (low-quality OCR output flags and queues; clean book passes without queue); hermetic via make_pdf + injected vocabulary |
 | `test_cli_integration.py` | CLI `main()` — dry-run JSON, converted/failed/skipped, keep-markdown, progress bookkeeping |
-| `test_consensus.py` | Cross-engine consensus gate (roadmap 37) — confidence-floor/degeneracy selection, Tesseract comparison + block flagging, quality.json merge, default path untouched, pipeline/CLI wiring; hermetic via injected transcriber |
+| `test_consensus.py` | Cross-engine consensus gate (roadmap 37) — confidence-floor/degeneracy selection, [Tesseract](https://github.com/tesseract-ocr/tesseract) comparison + block flagging, quality.json merge, default path untouched, pipeline/CLI wiring; hermetic via injected transcriber |
 | `test_epub_text.py` | EPUB paragraphisation heuristics (roadmap 52) — wrapped-line joining, paragraph boundaries at sentence end, line-end hyphen repair (lowercase joins / uppercase keeps the compound), drop-cap rejoin ("I" exempt), page-break merge after a clause, whitespace collapse, front-matter/code-fence/structural pass-through, make_epub scratch-copy wiring; hermetic, no pandoc |
 | `test_gui_worker.py` | GUI `ConversionWorker` — skip/done/failed loop, signals, resume |
-| `test_inbox.py` | Inbox watcher mode (roadmap 38) — size-stability guard, quarantine record + containment, re-drop policy, report shape, observation window (watchdog + polling fallback); CLI `--inbox` end-to-end (quarantine on failure, unchanged re-drop skip, validation exits, `--json` quarantined field) |
-| `test_layout.py` | Layout-aware structure pass over OCR'd pages (roadmap 35) — boilerplate stripping, heading-level preservation, list rendering, table/TOC pass-through, image parity, footnote/code role refinement via bbox coordinate conversion, annotation cache with fingerprint invalidation, run_surya_single integration (quality.json `layout` record + flag-off base path unchanged), CLI/GUI-bridge flag wiring; hermetic via injected `layout_fn` (Docling never required) |
+| `test_inbox.py` | Inbox watcher mode (roadmap 38) — size-stability guard, quarantine record + containment, re-drop policy, report shape, observation window ([watchdog](https://pypi.org/project/watchdog/) + polling fallback); CLI `--inbox` end-to-end (quarantine on failure, unchanged re-drop skip, validation exits, `--json` quarantined field) |
+| `test_layout.py` | Layout-aware structure pass over OCR'd pages (roadmap 35) — boilerplate stripping, heading-level preservation, list rendering, table/TOC pass-through, image parity, footnote/code role refinement via bbox coordinate conversion, annotation cache with fingerprint invalidation, run_surya_single integration (quality.json `layout` record + flag-off base path unchanged), CLI/GUI-bridge flag wiring; hermetic via injected `layout_fn` ([Docling](https://github.com/docling-project/docling) never required) |
 | `test_ocr_preprocess.py` | OCR-path preprocessing (roadmap 53) — bitmap→gray/gray→BGR conversion, Otsu threshold (bimodal + single-class) + binarise, Sauvola adaptive thresholding under an illumination gradient, deskew angle estimation (sign recovery + blank-page guard) + needs_deskew gate, TSV mean confidence + noise-line drop (malformed rows skipped, all-noise empty), tesseract_transcribe integration (low-confidence Otsu retries with Sauvola and keeps the better result; high-confidence single pass; noise lines dropped; subprocess failure and missing binary degrade to None); hermetic via monkeypatched tesseract + make_pdf |
 | `test_ocr_timeout.py` | Page-count-scaled OCR timeout (B45) — ocr_timeout_seconds floor/per-page arithmetic (boundary 360 pages; 682/1088-page calibrations), run_surya_single passes the scaled timeout for a 400-page plan, unprobeable PDF degrades to the 1 h floor; hermetic via injected page plan + fake OCR subprocess |
 | `test_pipeline_run.py` | `pipeline.run_pipeline` — counting, early-skip |
 | `test_quality_rules.py` | Quality-rules harness (roadmap 55) — Finding shape, QualityRule protocol conformance, evaluate ordering + raising-rule skip + empty rules, merge_findings rules key + empty untouched, threshold registry completeness + single-sourced values |
 | `test_run_state.py` | Extracted CLI conversion-loop orchestrator (roadmap 27) — converted/failed/dry-run/early-EPUB-rebuild/done-skip branches, window interrupt + drain, counters + progress bookkeeping; hermetic via injected callables (no monkeypatching) |
-| `test_structure.py` | Structure-aware born-digital extraction (roadmap 34) — heading tiers, list markers, boilerplate stripping (page numbers + repeated headers/footers), paragraph joining, table detection, pymupdf4llm enhancement + page-mismatch fallback, flat-text fallback, run_surya_single integration; hand-written PDFs via make_pdf's lines |
+| `test_structure.py` | Structure-aware born-digital extraction (roadmap 34) — heading tiers, list markers, boilerplate stripping (page numbers + repeated headers/footers), paragraph joining, table detection, [pymupdf4llm](https://pymupdf.readthedocs.io/pymupdf4llm/) enhancement + page-mismatch fallback, flat-text fallback, run_surya_single integration; hand-written PDFs via make_pdf's lines |
 | `test_text_quality.py` | Text-layer quality gate (roadmap 45) — page metrics (U+FFFD ratio, dictionary hit rate decidable/undecidable/no-vocab, short/long token shares, alphabetic ratio), verdict gates (garbled + lexical implausibility demote; suspect U+FFFD + artifacts flag; clean passes), TextLayerRule protocol conformance + per-page score recording + book-level Finding + empty pages, bundled vocabulary load + missing-file fallback, run_surya_single integration (damaged layer demoted to OCR + quality.json rules/text_scores; clean layer passes and skips OCR); hermetic via make_pdf + injected vocabulary |
 
-**3. GUI widget tests (pytest-qt, marker `gui`)** — `test_gui_widgets.py` (20 tests).
-Drives the real `MainWindow`/`SettingsDialog` offscreen via the `qtbot` fixture and
-`QTest` clicks; widgets are located by `objectName`. Covers: construction, objectName
-findability, empty-list Convert disabled, add/clear list state, theme toggle, log
-toggle, settings dialog running-hours/save-logs toggles, values round-trip,
-repopulate-failed honours `preserve_folders` (B30), empty-list warning, the
-pre-run ETA label (roadmap 39 — estimate on file-list change, reset on clear),
-and the inbox watcher pane (roadmap 40 — hidden-by-default toggle, folder-choose
-scan populating the queue with the quarantine folder excluded, partial-file skip,
-dialog-driven folder pick, Quarantine Failed moving + fingerprint record + queue
-pruning, Retry Failed re-queue + drain start, action-button gating). Skips
-nothing; never starts OCR or pandoc.
+**3. GUI widget tests (pytest-qt, [marker](https://github.com/datalab-to/marker) `gui`)** — `test_gui_widgets.py` (20
+tests). Drives the real `MainWindow`/`SettingsDialog` offscreen via the
+`qtbot` fixture and `QTest` clicks; widgets are located by `objectName`.
+Covers:
+
+- construction and objectName findability;
+- empty-list Convert disabled; add/clear list state; theme toggle; log toggle;
+- settings dialog running-hours/save-logs toggles; values round-trip;
+- repopulate-failed honours `preserve_folders` (B30); empty-list warning;
+- the pre-run ETA label (roadmap 39 — estimate on file-list change, reset on clear);
+- the inbox watcher pane (roadmap 40 — hidden-by-default toggle, folder-choose
+  scan populating the queue with the quarantine folder excluded, partial-file
+  skip, dialog-driven folder pick, Quarantine Failed moving + fingerprint
+  record + queue pruning, Retry Failed re-queue + drain start, action-button
+  gating).
+
+Skips nothing; never starts OCR or pandoc.
 
 **4. Integration-gated golden test** — real subprocess, opt-in:
 `test_epub_integration.py` (4 tests, `@pytest.mark.integration`, needs pandoc):
-sanitize→epub golden, golden-fixture epubcheck, cover embedded in EPUB, EPUB 3.3
-accessibility metadata.
 
-**Script tests** — `test_setup_scripts.py` (12) + `test_setup_scripts_isolated.py` (24) exercise `setup.sh` / `launch-gui.sh` / `pdfs-to-epub.sh` / `scripts/ensure-env.sh` / `scripts/lib/env.sh` / `scripts/verify-fleet.sh` via subprocess (never creates envs, never installs). The isolated file also drives `env_nvidia_backend_fallback` and `env_all_env_python` hermetically (device-node check pointed at fake paths).
+- sanitize→epub golden;
+- golden-fixture [epubcheck](https://github.com/w3c/epubcheck);
+- cover embedded in EPUB;
+- EPUB 3.3 accessibility metadata.
 
-**Other focused tests** — `test_benchlog.py` (benchmark row schema + `bench.py`
-wiring), `test_born_digital.py` (born-digital text-layer fast path),
-`test_cli_list_backends.py` (`--list-backends` inventory),
-`test_epub_retry.py` (`retry_failed_epubs` bounded retry + backoff + cancel),
-`test_gpu_warning.py` (GPU-detected-but-disabled warning),
-`test_gui_bridge.py` (CLI-args → settings.yml bridge),
-`test_imports.py` (CLI imports on a bare install — no optional extras),
-`test_info.py` (`--info` hardware report),
-`test_on_complete.py` (post-conversion completion hook — item 41: shared
-runner + settings key + CLI wiring), `test_pages.py` (`--pages` range
-parsing), `test_power.py` (power sampler platform backends + µW/mW unit
-rules — item 43), `test_refactor_helpers.py` (refactor-helper public
-surface),
-`test_security.py` (docs/security.md mechanical rules),
-`test_settings_warning.py` (stale `parallel` pin nudge — settings.yml vs
-hardware), `test_static_assets.py` (GUI/docker static assets exist),
-`test_summary.py` (run-summary format), `test_viewer.py` (progress TUI).
+**Script tests** — `test_setup_scripts.py` (12) +
+`test_setup_scripts_isolated.py` (24) exercise `setup.sh` / `launch-gui.sh` /
+`pdfs-to-epub.sh` / `scripts/ensure-env.sh` / `scripts/lib/env.sh` /
+`scripts/verify-fleet.sh` via subprocess (never creates envs, never
+installs). The isolated file also drives `env_nvidia_backend_fallback` and
+`env_all_env_python` hermetically (device-node check pointed at fake paths).
+
+**Other focused tests:**
+
+| Test file | Covers |
+|---|---|
+| `test_benchlog.py` | benchmark row schema + `bench.py` wiring |
+| `test_born_digital.py` | born-digital text-layer fast path |
+| `test_cli_list_backends.py` | `--list-backends` inventory |
+| `test_epub_retry.py` | `retry_failed_epubs` bounded retry + backoff + cancel |
+| `test_gpu_warning.py` | GPU-detected-but-disabled warning |
+| `test_gui_bridge.py` | CLI-args → settings.yml bridge |
+| `test_imports.py` | CLI imports on a bare install — no optional extras |
+| `test_info.py` | `--info` hardware report |
+| `test_on_complete.py` | post-conversion completion hook — item 41: shared runner + settings key + CLI wiring |
+| `test_pages.py` | `--pages` range parsing |
+| `test_power.py` | power sampler platform backends + µW/mW unit rules — item 43 |
+| `test_refactor_helpers.py` | refactor-helper public surface |
+| `test_security.py` | docs/security.md mechanical rules |
+| `test_settings_warning.py` | stale `parallel` pin nudge — settings.yml vs hardware |
+| `test_static_assets.py` | GUI/docker static assets exist |
+| `test_summary.py` | run-summary format |
+| `test_viewer.py` | progress TUI |
 `tests/test_docs_sync.py` pins that every `tests/test_*.py` file is named in
 this section and that every name listed exists.
 
@@ -310,7 +331,7 @@ Current snapshot: see `pytest tests/` for the current counts (CI floor 75%; see 
   `x == y or <always-true>` disjunctions, substring checks against
   always-present text, and loose count checks like `"2" in out and "1" in out`
   (the 2026-12-28 audit found three such tests).
-- Optional dependencies (pypdfium2, PySide6, surya) enter via
+- Optional dependencies ([pypdfium2](https://pypdfium2.readthedocs.io), [PySide6](https://www.riverbankcomputing.com/software/pyside/), [surya](https://github.com/datalab-to/surya)) enter via
   `pytest.importorskip` inside the test or helper — never a bare module-level
   import, which fails collection for the whole file when the extra is absent.
 - When simulating a missing module, raise `ModuleNotFoundError`, not a bare
@@ -385,7 +406,7 @@ A real OCR run needs a GPU; the rest of this checklist does not.
 
 For each item, every step is a clickable checkbox — tick one as you take it — and
 "Expected Result" describes what the user should see in the interface. Note: `- [ ]`
-checkboxes render as interactive checkboxes in GitHub issues/PRs, not in Markdown files
+checkboxes render as interactive checkboxes in [GitHub](https://github.com) issues/PRs, not in Markdown files
 rendered in the repo; copy this checklist into an issue/PR body if you want live ticking. Nothing here should crash the window — if
 any step causes a traceback or a silent freeze, that is a bug.
 

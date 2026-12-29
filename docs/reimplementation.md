@@ -11,9 +11,9 @@ design.md; the settings schema lives in [settings.md](settings.md).
 **Pipeline contract (per PDF):**
 1. Scan source folder recursively for `*.pdf` (case-insensitive, sorted, skip symlinked directories).
 2. For each PDF: compute `base` (filename stem), `rel` (source-relative parent subfolder), `md_file = <output>/<rel>/<base>/<base>.md`, `epub_file` = next to source PDF (default) or `<output>/<rel>/<base>/<base>.epub` (explicit output folder). Full examples: [Output layout](design.md#output-layout).
-3. If non-empty Markdown already exists: skip OCR. CLI still builds the EPUB in the background; the GUI skips the file entirely.
+3. If non-empty [Markdown](https://daringfireball.net/projects/markdown/) already exists: skip OCR. CLI still builds the EPUB in the background; the GUI skips the file entirely.
 4. Otherwise run the OCR backend (external tool) → Markdown appears in output folder.
-5. If Markdown appeared: inject metadata (YAML front matter) and launch a background EPUB job (pandoc).
+5. If Markdown appeared: inject metadata (YAML front matter) and launch a background EPUB job ([pandoc](https://pandoc.org)).
 6. Record status in `.progress.json` (`pending` / `done` / `failed` + reasons map + `timestamps` section: `created_at` on first pending, `finished_at` on done/failed, cleared on re-pending). Stale-but-done detection: a `done` status without `finished_at` is treated as untracked (no `stat` calls needed).
 
 **Facade contract (`run_full_pipeline`):** returns `{success, md_file, epub_file, metadata_error?, epub_error?}`. `success` is False when EPUB generation fails (surfaced as `epub_error`); metadata injection failure is tolerated and surfaces as `metadata_error` only. CLI path unaffected (background jobs tracked separately).
@@ -30,10 +30,10 @@ design.md; the settings schema lives in [settings.md](settings.md).
 - `settings.yml` — `~/.config/pdfs-to-epub/settings.yml` (repo checkout = dev fallback).
 
 **External tool contracts:**
-- OCR (`surya_ocr`): `surya_ocr <pdf> --output_dir <output>` (plus `SURYA_INFERENCE_PARALLEL`, `IMAGE_DPI_HIGHRES` envs; `--keep_server` when the conda server should stay alive). Produces `<output>/<base>/<base>.md` + results.json. Bounded by a 1 h timeout.
-- `pandoc`: Markdown → EPUB3 with toc (depth 2), one chapter per top-level heading (after `toc.py` chapterization — see [Per-PDF processing](design.md#per-pdf-processing)). Bounded retries: 3 attempts, backoff 5 s → 10 s → 20 s on transient failure only.
-- `epubcheck` (optional): log findings as warnings; only `--strict-epub` turns ERROR/FATAL into a failure.
-- `calibredb` (optional, final stage): `calibredb add <epub>` pushes the finished EPUB into a Calibre library; fire-and-forget (see [Per-PDF processing](design.md#per-pdf-processing)).
+- OCR (`surya_ocr`): `surya_ocr <pdf> --output_dir <output>` (plus `SURYA_INFERENCE_PARALLEL`, `IMAGE_DPI_HIGHRES` envs; `--keep_server` when the [conda](https://docs.conda.io) server should stay alive). Produces `<output>/<base>/<base>.md` + results.json. Bounded by a 1 h timeout.
+- `pandoc`: Markdown → [EPUB3](https://www.w3.org/publishing/epub3/) with toc (depth 2), one chapter per top-level heading (after `toc.py` chapterization — see [Per-PDF processing](design.md#per-pdf-processing)). Bounded retries: 3 attempts, backoff 5 s → 10 s → 20 s on transient failure only.
+- `[epubcheck](https://github.com/w3c/epubcheck)` (optional): log findings as warnings; only `--strict-epub` turns ERROR/FATAL into a failure.
+- `calibredb` (optional, final stage): `calibredb add <epub>` pushes the finished EPUB into a [Calibre](https://calibre-ebook.com) library; fire-and-forget (see [Per-PDF processing](design.md#per-pdf-processing)).
 
 **Exit codes:** 0 = success (including tolerated failures); 2 = usage error / unknown option; 1 = unexpected errors.
 

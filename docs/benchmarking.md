@@ -2,7 +2,7 @@
 
 [toc]
 
-How to time the default backend (`surya`) on the command line: same input, same bounded work, same output discipline. The CLI records timing itself — every run carries per-file durations (`--json` → `per_pdf[].seconds`, plus a human-readable per-file list), `--benchmark` appends one history row per run, and `--bench-report` trends the history. `bench.py` is the deliberate N-iteration harness reusing the same row schema. A fair run = same sample + same page range + fresh output folder + `--window off`.
+How to time the default backend (`[surya](https://github.com/datalab-to/surya)`) on the command line: same input, same bounded work, same output discipline. The CLI records timing itself — every run carries per-file durations (`--json` → `per_pdf[].seconds`, plus a human-readable per-file list), `--benchmark` appends one history row per run, and `--bench-report` trends the history. `bench.py` is the deliberate N-iteration harness reusing the same row schema. A fair run = same sample + same page range + fresh output folder + `--window off`.
 
 What the comparison is for: which settings/workloads are worth using for a given sample (quality vs speed vs hardware). It is not a regression harness — treat numbers as a sanity check, not a benchmark suite.
 
@@ -12,7 +12,7 @@ What the comparison is for: which settings/workloads are worth using for a given
 ./pdfs-to-epub.sh --list-backends
 ```
 
-`surya` should report `available`. If not, fix the env first — a benchmark of an unavailable backend measures the availability check, not OCR. The launcher prefers the `pdfs-to-epub` conda env (`docs/conda-env-setup.md`) over the `.venv` — always invoke the launcher, not the console script directly.
+`surya` should report `available`. If not, fix the env first — a benchmark of an unavailable backend measures the availability check, not OCR. The launcher prefers the `pdfs-to-epub` [conda](https://docs.conda.io) env (`docs/conda-env-setup.md`) over the `.venv` — always invoke the launcher, not the console script directly.
 
 ## 2. Pick a bound workload
 
@@ -66,13 +66,13 @@ Pure formatting over the JSONL (no re-running, no file writes): per machine — 
 | `backend` | OCR backend name used |
 | `source` / `output` | source tree and output dir |
 | `pages` | requested page spec (`all` or the raw range string) |
-| `page_count` | best-effort total targeted pages (None when pypdfium2 is unavailable) |
+| `page_count` | best-effort total targeted pages (None when [pypdfium2](https://pypdfium2.readthedocs.io) is unavailable) |
 | `pdfs` | number of PDFs in the source tree |
 | `durations` | per-file wall-clock seconds keyed by relative PDF path |
 | `wall_seconds` | whole-run wall time |
 | `total`/`converted`/`skipped`/`failed` | run counts |
 | `failures` | `[{pdf, error}]` from the run |
-| `hw` | hardware fingerprint via `hardware.py` (os, cores, cpu, ram_mb, vram_mb, gpu, gpu_vendor, npu, mlx — the last two report-only accelerator state; docs/design.md §Hardware auto-detection) |
+| `hw` | hardware fingerprint via `hardware.py` (os, cores, cpu, ram_mb, vram_mb, gpu, gpu_vendor, npu, [mlx](https://github.com/ml-explore/mlx) — the last two report-only accelerator state; docs/design.md §Hardware auto-detection) |
 | `iteration` | 1-based iteration number — `bench.py` only; None for single CLI runs |
 | `power` | item 43 — CPU+GPU package-power measurements and derived energy: `{cpu_w, gpu_w, total_w, seconds, source, energy_wh, pages_per_kwh}`; None when the run measured no power (unmeasured or no readable probe). `seconds` is the net measurement window (window sleeps subtracted); `pages_per_kwh` only when `page_count` is known. §13 covers the methodology. |
 
@@ -201,7 +201,7 @@ fresh output folder, no `settings.yml`), warm (inference servers stay alive betw
 runs), per-file seconds. Validates the auto-detection parallel tiers
 (docs/surya.md §5.1) and the MLX backend axis (docs/surya.md §7).
 
-**Default backend (llama.cpp) — throughput vs parallel (per-file seconds):**
+**Default backend ([llama.cpp](https://github.com/ggml-org/llama.cpp)) — throughput vs parallel (per-file seconds):**
 
 | Machine (auto tier) | p1 | p2 | p4 | p6 | p8 |
 |---|---|---|---|---|---|
@@ -293,7 +293,7 @@ conversion cost regardless of how long the pause was.
 ## 14. Then vs now — the original marker_single script vs v3.8.0 (2026-12-29)
 
 The project began (2026-12-22, commit `787c945`) as a monolithic Bash script
-driving `marker_single` (marker 1.x + surya-ocr) serially at DPI 96 in the
+driving `marker_single` ([marker](https://github.com/datalab-to/marker) 1.x + surya-ocr) serially at DPI 96 in the
 `markerpdf` conda env. This section records the measured gap — same machine
 (ryzen), same input, same day. One-off history, not a maintained feature.
 
@@ -301,7 +301,7 @@ driving `marker_single` (marker 1.x + surya-ocr) serially at DPI 96 in the
 (the §13 archive item — pure scan carrying the archive.org OCR layer), both
 sides forced re-OCR (now: `--force-ocr`; then: the script's
 `--strip_existing_ocr`). Full pipeline on both sides (metadata injection +
-Pandoc EPUB). Slice: `qpdf <pdf> --pages <pdf> 3-6 -- slice.pdf`.
+[Pandoc](https://pandoc.org) EPUB). Slice: `qpdf <pdf> --pages <pdf> 3-6 -- slice.pdf`.
 
 **Reproduce the then-side:** `git worktree add /tmp/first-version 787c945`;
 recreate the engine — `conda create -n markerpdf -y python=3.12 && conda run
@@ -325,7 +325,7 @@ is engine + acceleration, not cleverness: marker 1.x runs a multi-model
 pipeline (detection → recognition → table models) serially on CPU here — PyPI
 torch is CUDA-only and this machine has no NVIDIA GPU, so the honest "then"
 state for this box is CPU inference — while surya 2.5 is a single VLM resident
-on the GPU (ROCm), with the born-digital fast path and layout mode layered on
+on the GPU ([ROCm](https://rocm.docs.amd.com)), with the born-digital fast path and layout mode layered on
 top. The recorded now-side run is solo (§7 checklist): an earlier run overlapped
 the marker warm-up on CPU and measured 113.5 s — 3× inflated; the 37.0 s figure
 is the clean one.
@@ -351,7 +351,7 @@ answers the question a large-library user actually asks — "my library is N
 files / M pages: how long, and how much energy?" — by calibrating on real
 files and scaling. Method first, then the numbers, then the lessons.
 
-**Scenario.** A personal Calibre library: 5,465 PDFs, ≈660k pages, ≈61.5 GB.
+**Scenario.** A personal [Calibre](https://calibre-ebook.com) library: 5,465 PDFs, ≈660k pages, ≈61.5 GB.
 A 50-file sample: median 38 pages, mean 120.7, max 564 (heavy tail); 46/50
 files carry a text layer, ≈86% of pages.
 
@@ -480,7 +480,7 @@ fleet for this job. Maintainer decisions recorded 2026-12-29:
 ## 17. Item-46 pilot — layer vs full-OCR agreement (Death Object, 2026-12-29)
 
 Side-by-side quality analysis validating the "trust the text layer vs re-OCR"
-decision on a real scan — Death Object (228 pp; an OCRmyPDF 17.1 / Tesseract
+decision on a real scan — Death Object (228 pp; an [OCRmyPDF](https://ocrmypdf.readthedocs.io) 17.1 / [Tesseract](https://github.com/tesseract-ocr/tesseract)
 5.5.3 **invisible** overlay). Version A = the existing layer via the structure
 baseline (item-50 gap reconstruction — the "improved EPUB" text, i.e. what the
 fast path *would* emit if it trusted the layer); version B = fresh surya full
@@ -498,7 +498,7 @@ B short 23.4% / joined 0.2% / 0 U+FFFD — **comparable**. Item 50 brings the
 layer's cleanliness down to fresh-OCR level overall (the ~23% short rate is
 genuine function words, present in both).
 
-**Aligned page samples (distinctive-phrase search; the surya markdown is not
+**Aligned page samples (distinctive-phrase search; the surya [markdown](https://daringfireball.net/projects/markdown/) is not
 page-paginated):**
 - p81: A ≈ B, both *"…or so kilotons that (by report) actually resulted. So it
   ca 't be that he feared it as a superweapon."* — the shared **"ca 't"** is a

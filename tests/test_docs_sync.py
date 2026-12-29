@@ -133,15 +133,18 @@ def test_cli_only_flags_lists_match_bridge():
     The lists are exhaustive by design (no "…" excerpts): adding a CLI-only
     flag without updating both docs fails here instead of waiting for a later
     audit — --layout needed a three-file manual update on 2026-12-28.
+    The docs present the list as a bullet run of backticked flags
+    (formatting pass 2026-12-29); this extracts that run.
     """
     from pdfs_to_epub import gui_bridge
 
     expected = {f"--{name.replace('_', '-')}" for name in gui_bridge.CLI_ONLY_FLAGS}
     for doc in ("docs/settings.md", "docs/user-guide.md"):
-        lists = re.findall(r"CLI-only flags \(([^)]*)\)", _read(doc))
-        assert lists, f"{doc}: no CLI-only flag list found"
-        for listed in lists:
-            found = set(re.findall(r"--[\w-]+", listed))
+        text = _read(doc)
+        runs = re.findall(r"CLI-only flags[^`\n]*((?:`--[\w-]+`,?\s*)+)", text)
+        assert runs, f"{doc}: no CLI-only flag list found"
+        for run in runs:
+            found = set(re.findall(r"--[\w-]+", run))
             assert found == expected, \
                 f"{doc}: CLI-only list drift — missing {sorted(expected - found)}, " \
                 f"extra {sorted(found - expected)}"

@@ -1,14 +1,14 @@
 # Conda env setup — `pdfs-to-epub`
 
-This guide sets up a self-contained conda env called `pdfs-to-epub` with the
-default OCR backend (`surya`) working in one environment. It exists so you
+This guide sets up a self-contained [conda](https://docs.conda.io) env called `pdfs-to-epub` with the
+default OCR backend (`[surya](https://github.com/datalab-to/surya)`) working in one environment. It exists so you
 don't need a separate `.venv` and a separate `surya` conda env — one env holds it.
 
 > The project launchers (`launch-gui.sh`, `pdfs-to-epub.sh`) prefer this env when it exists — it is resolved by scanning the usual conda bases and used for the default backend (surya included). A working `.venv` is a last resort in `launch-gui.sh` only; there is no legacy `surya`-env fallback — if the `pdfs-to-epub` env is missing, the launchers create and populate it automatically (`scripts/lib/env.sh` auto-fix).
 
 ## macOS
 
-On macOS the `pdfs-to-epub` env is the working env (`~/miniconda3/envs/pdfs-to-epub`, python 3.12, PySide6 GUI) — the same env name used on Linux. `launch-gui.command` delegates to `launch-gui.sh`, which resolves the env via `scripts/lib/env.sh` (`CONDA_ENV=pdfs-to-epub`); there is no legacy `surya` env fallback. A local `.venv` may be broken (dangling symlink) — `launch-gui.sh` only uses a `.venv` that actually works, as a last resort. macOS-specific layout, traps and verification: [setup-macos.md](setup-macos.md).
+On macOS the `pdfs-to-epub` env is the working env (`~/miniconda3/envs/pdfs-to-epub`, python 3.12, [PySide6](https://www.riverbankcomputing.com/software/pyside/) GUI) — the same env name used on Linux. `launch-gui.command` delegates to `launch-gui.sh`, which resolves the env via `scripts/lib/env.sh` (`CONDA_ENV=pdfs-to-epub`); there is no legacy `surya` env fallback. A local `.venv` may be broken (dangling symlink) — `launch-gui.sh` only uses a `.venv` that actually works, as a last resort. macOS-specific layout, traps and verification: [setup-macos.md](setup-macos.md).
 
 ## 1. Create the env
 
@@ -45,7 +45,7 @@ conda run -n pdfs-to-epub surya_ocr --help >/dev/null && echo surya_ocr ok
 `conda init` writes the activation hook to `~/.bash_profile`, but interactive
 terminals read `~/.bashrc` — a fresh `conda init` leaves `conda activate` broken in
 interactive shells. Keep the hook block in `~/.bashrc` (`.bash_profile` may source
-`.bashrc`). Verified on macOS (brew-cask miniconda): interactive bash activates `surya`.
+`.bashrc`). Verified on macOS (brew-cask [miniconda](https://docs.conda.io/en/latest/miniconda.html)): interactive bash activates `surya`.
 
 ## 4. Run
 
@@ -63,13 +63,13 @@ conda run -n pdfs-to-epub python -m pdfs_to_epub.cli /path/to/pdfs
 ## GPU acceleration (llamacpp backend)
 
 surya drives `llama-server`; whether it uses the GPU is decided by the ggml
-backend lib that ships with the llama.cpp build — not by surya, and not by
+backend lib that ships with the [llama.cpp](https://github.com/ggml-org/llama.cpp) build — not by surya, and not by
 the conda env. Verified working combos:
 
-- **macOS (Apple Silicon):** Homebrew llama.cpp — loads `libggml-metal.so`
+- **macOS (Apple Silicon):** [Homebrew](https://brew.sh) llama.cpp — loads `libggml-metal.so`
   (Metal, no Neural Engine path in this stack). `brew install llama.cpp`.
 - **NVIDIA (Linux):** `ggml-cuda` + `llama-cpp` (e.g. pacman/apt).
-- **AMD ROCm (Linux):** `ggml-hip` + `llama-cpp`.
+- **AMD [ROCm](https://rocm.docs.amd.com) (Linux):** `ggml-hip` + `llama-cpp`.
 
 `./setup.sh` prints an advisory GPU line per host (`GPU: ROCm/HIP (<path>)`);
 it never hard-fails on GPU state. To check manually:
@@ -97,7 +97,7 @@ cannot open shared object file` — that is the missing distro package.
 
 The OCR backend is chosen at runtime by surya. Failures fall into a few buckets:
 
-- **vllm (docker) backend dies within ~2 minutes.** Symptoms: `vllm server failed
+- **[vllm](https://github.com/vllm-project/vllm) (docker) backend dies within ~2 minutes.** Symptoms: `vllm server failed
   to become healthy ... within 600.0s`, and `docker ps -a` shows no `surya-vllm-*`
   container anymore (it exited and was removed, logs lost). Check `docker ps -a`
   and `docker logs <container>` first; if the image just won't start on your
@@ -145,7 +145,7 @@ The OCR backend is chosen at runtime by surya. Failures fall into a few buckets:
 
 - **GUI tests fail with `fixture 'qtbot' not found`.** `pytest-qt` is not installed
   in the env. `pip install pytest-qt` inside the conda env, then run with
-  `QT_QPA_PLATFORM=offscreen` (the marker `gui` needs no display).
+  `QT_QPA_PLATFORM=offscreen` (the [marker](https://github.com/datalab-to/marker) `gui` needs no display).
 - **GUI tests hang / crash on a machine with no display.** Set
   `QT_QPA_PLATFORM=offscreen`; the suite is written for offscreen.
 - **macOS system-path refusals misbehave** (e.g. `/etc/...` not refused, or
@@ -156,22 +156,25 @@ The OCR backend is chosen at runtime by surya. Failures fall into a few buckets:
   `pdfs_to_epub/pipeline.py`.
 - **Fresh checkout has no `samples/`.** `samples/` is gitignored and local-only.
   Copy a PDF in (e.g. `ONKYO_A-9030_datasheet_EN.pdf`) before trying a real
-  conversion — tests do not need it, real conversions do. For a larger,
-  realistic scan (the kind of old magazine that fills a real archive — and the
-  workload behind docs/benchmarking.md §13), the recommended item is
-  *Science and Invention*, August 1920 (116 pages, 300-dpi colour scan, public
-  domain — https://archive.org/details/science-and-invention-1920-08). With
-  the Internet Archive CLI (`ia` — command verified on fleet versions 5.0.5
-  and 5.13.0; `--destdir` needs 5.13+, so the portable form is):
-  `cd samples/ && ia download science-and-invention-1920-08 Science_and_Invention_1920-08.pdf`
-  (`--dry-run` previews the URL). Without `ia`:
-  `curl -L -o samples/Science_and_Invention_1920-08.pdf https://archive.org/download/science-and-invention-1920-08/Science_and_Invention_1920-08.pdf`
-  (432 MB — the item's full 567 MB collection is not needed).
+  conversion — tests do not need it, real conversions do.
+  - For a larger, realistic scan (the kind of old magazine that fills a real
+    archive — and the workload behind docs/benchmarking.md §13), the
+    recommended item is *Science and Invention*, August 1920: 116 pages,
+    300-dpi colour scan, public domain —
+    [archive.org item page](https://archive.org/details/science-and-invention-1920-08).
+  - **With the [Internet Archive](https://archive.org) CLI (`ia`)** — command verified on fleet
+    versions 5.0.5 and 5.13.0; `--destdir` needs 5.13+, so the portable form
+    is: `cd samples/ && ia download science-and-invention-1920-08
+    Science_and_Invention_1920-08.pdf` (`--dry-run` previews the URL).
+  - **Without `ia`:** `curl -L -o
+    samples/Science_and_Invention_1920-08.pdf
+    https://archive.org/download/science-and-invention-1920-08/Science_and_Invention_1920-08.pdf`
+    (432 MB — the item's full 567 MB collection is not needed).
 - **`env_resolve_python` returns an empty `ENV_PY`.** It reads `CONDA_BASE`, which
   only `env_find_conda` sets — call `env_find_conda` first, or use the launcher
   entry point `env_ensure check` (exit 0 = healthy; `scripts/ensure-env.sh --check`
   is the same thing).
-- **`pytest` runs red on macOS for 8 platform-assertion tests.** Pre-existing
+- **`[pytest](https://docs.pytest.org/)` runs red on macOS for 8 platform-assertion tests.** Pre-existing
   Linux-host assumptions (e.g. `test_detect_platform_linux_is_host_fact`,
   bare-`python3` subprocess calls in `test_version`). Fixed in 2026-12-27
   (`e3f2e26`) — pull.
