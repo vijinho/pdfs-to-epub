@@ -61,7 +61,9 @@ def test_cli_epub_rebuild_when_md_exists_epub_missing(monkeypatch, tmp_path, cap
     assert data["converted"] == 1  # EPUB rebuilt
     assert data["per_pdf"][0]["status"] == "epub-rebuilt"
     # Per-file epub outcome present for rebuild files too.
-    assert data["per_pdf"][0]["epub"] in ("built", "failed", "skipped", "pending")
+    # B60: the fake EPUB job reports rc=0, so the outcome is deterministically
+    # "built" — the old 4-way membership accepted any outcome.
+    assert data["per_pdf"][0]["epub"] == "built"
 
 
 def test_gui_flat_layout_namespaces_by_parent(monkeypatch, tmp_path):
