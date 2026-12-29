@@ -1,0 +1,93 @@
+# Refactor pass — findings table
+
+Status: **in progress** (2026-12-29). One refactoring per step on
+`refactor/cohesion-pass`, gates between each (`.venv/bin/python -m pytest tests/`
++ `ruff check .` + `mypy .`), squash-merge into `main` when done (protocol:
+[refactoring-guide.md](refactoring-guide.md)). No behavior change; tests are
+never edited for the refactor; confirmed defects go to `BUGS.md`.
+
+Sources: three read-only scans — (1) repeated-blocks/dead-code scan across
+`pdfs_to_epub/`, `gui/`, shell scripts; (2) CLI↔GUI duplication scan; (3) module
+cohesion inventory. The test-bug audit (908 tests) is a separate workstream on
+its own branch — its findings live in `BUGS.md`, not here.
+
+## A. Repeated code blocks
+
+| ID | Files | Duplicated logic | Shared home / fix | Status |
+|----|-------|------------------|-------------------|--------|
+| A1 | `json_utils.py:32`, `layout.py:334`, `inbox.py:118`, `settings.py:430`, `verify.py:158` | Atomic tmp+rename writes, 5 implementations (JSON + YAML flavours) | `json_utils.py`: add `save_yaml`; route the four sites through the family | planned |
+| A2 | `benchlog.py:196/204`, `book_quality.py:158`, `pattern_review.py:288/195`, `lm_correction.py:582`, `corpus_verify.py:305` + 4 read loops | JSONL append/read loops; `record_decision` ≈ `_append_line` in the same file | `jsonl_utils.py` (or `json_utils.py`): `append_jsonl`/`load_jsonl`; collapse the pattern_review pair | planned |
+| A3 | `calibre.py:105`, `consensus.py:218`, `corpus_verify.py:238`, `epub.py:650/700`, `epub_jobs.py:322` | B43 `subprocess.run` decode/timeout pattern, 5 files | new `subprocess_utils.py`: `run_text(cmd, timeout)` baking the B43 flags | planned |
+| A4 | `epub.py:696-714`, `corpus_verify.py:226-252` | epubcheck invocation + `\b(ERROR\|FATAL)\b` scan; timeout 60 named in one file, literal in the other | one `run_epubcheck` owner in `epub.py`; `EPUBCHECK_TIMEOUT` → `constants.py` | planned |
+| A5 | `paths.py:97/106` (byte-identical bodies), `epub_jobs.py:46`, `run_state.py:185-186` | exists-and-non-empty check inlined instead of calling `paths.epub_exists_nonempty` | collapse onto one private `_exists_nonempty`; the two inline sites call `epub_exists_nonempty` | planned |
+| A6 | owner `progress.py:305-338` (`resolve_resume`); copies `gui/worker.py:220-228/234/240` | GUI re-implements the done-skip/EPUB-rebuild conditions verbatim (3 copies incl. dry-run mirror) although the owner's docstring claims CLI+GUI share it | `gui/worker.py` calls `resolve_resume` — strongest convention violation | planned (first) |
+| A7 | `cli.py:54-59` (`WINDOWS`), `gui_bridge.py:31-39` (`WINDOW_SETTINGS`) | Window map facts restated; changing `cli.WINDOWS` won't move the GUI | one `WINDOWS` map (`window_hours.py` or `constants.py`); `gui_bridge` derives | planned |
+| A8 | `metadata.py:264`, `epub.py:287/301`, `lm_correction.py:106-110`, `epub_text.py:81-88` | Four front-matter (`---\n…---\n`) detection/split variants, subtly different regexes | `text_utils.py`: one `FRONT_MATTER_RE` + `split_front_matter` | planned |
+| A9 | `metadata.py:283-295`, `extract_pdf_meta.py:17-29` | Identical CLI preamble (usage/expanduser/is_file/exit 2) | `metadata.py` owns a `parse_pdf_arg` helper; `extract_pdf_meta` delegates | planned |
+| A10 | `setup.sh:61-81` vs `scripts/lib/env.sh:121-160` | setup.sh re-implements env_auto_fix inline + hardcodes the env name instead of `$CONDA_ENV` | `env.sh` gains an `env_setup`; setup.sh calls it | planned |
+| A11 | `surya_worker.py:411`, `benchlog.py:228` | Two pypdfium2 page-count open idioms | shared `pdf_page_count(pdf) -> int \| None` (low priority — semantics differ) | planned |
+| A12 | `paths.py:150`, `epub.py:759` | Default "EPUB beside source" stem-joining rule twice | route `epub.py`'s fallback through `paths` (minor) | planned |
+| A13 | `pattern_review.py:185/188` vs `paths.py:151-153` (`flat_md_path`) | Inline `<output>/<stem>/<stem>.md` construction instead of the shared helper | `find_markdown` calls `flat_md_path` | planned |
+| A14 | owner `window_hours.py:45-52`; copies `gui/app.py:811-816`, `settings.py:140-141`, `settings_panel.py:43/51` | Running-hours defaults (0/8) restated on four surfaces; GUI re-derives `settings_bounds` | GUI calls `settings_bounds` | planned |
+| A15 | `cli.py:75-76` (`.git` marker), `benchlog.py:154-165` (walk for `pyproject.toml`) | Two repo-root/checkout-detection algorithms that can disagree | one owner (extend `find_repo_root`; `_version` already moved to `version.py` — align its probe) | planned |
+| A16 | `cli.py:459-477`, `epub_jobs.py:187-197` | Cancellable sleep — SIGINT-flag vs `threading.Event` | weak candidate; unify only if a shared primitive emerges (D4) | optional |
+| A17 | `epub.py:641-669`, `epub_jobs.py:183-280`, `lm_correction.py:74-325` | Retry/backoff loop shape ×3, genuinely different policies | optional generic `retry_with_backoff`; do not force | optional |
+| A18 | `hardware.py:43-411` (8 blocks) | Eight near-identical probe `check_output` blocks in one file | private `_probe(argv) -> str \| None` reusing `_PROBE_TIMEOUT_S` | planned |
+| A19 | `gui_bridge.py:119-133` | Three identical try/except override blocks | loop over `((dest, checker), …)` (minor) | planned |
+
+## B. Constants defined in more than one place
+
+| Constant | Occurrences | Fix |
+|----------|-------------|-----|
+| Conda env name `pdfs-to-epub` | `constants.py:3` (canonical) + `constants.py:4` (same literal, second definition); unpinned duplicate: `setup.sh:67/69` (see A10) | drop the `constants.py` duplicate; setup.sh uses `$CONDA_ENV` |
+| epubcheck timeout 60 | `corpus_verify.py:59` (named) vs `epub.py:706` (literal) | → `constants.py` (see A4) |
+| Pandoc retry 3×/5 s | `epub.py:641-642` inline locals vs named-constant style elsewhere | → `constants.py` (aligns with `PANDOC_TIMEOUT_S` home) |
+| Running-hours defaults 0/8 | four surfaces (see A14) | via `settings_bounds` |
+| `WINDOWS` map | `cli.py` vs `gui_bridge.py` (see A7) | single owner |
+
+## C. Dead-code candidates
+
+- **`ProgressStore` (`progress.py:224-283`)** — no production constructor; only `tests/test_progress.py:132/152`. Its own docstring calls the free functions "backwards-compatible wrappers". Removal candidate (check docs/testing.md keep-rules first).
+- **`pipeline.main()` (`pipeline.py:452`, 73 lines)** — earlier scan confirmed no callers/tests/docs (`cli_main` at L733 is the real `__main__` entry). Removal candidate; re-verify before deleting.
+- **`extract_pdf_meta.main()`** — never imported; documented standalone entry (README/CONTRIBUTING). Keep, but fold its preamble into A9.
+- **`viewer.main()`** — documented entry, reachable via `-m`. Keep (noted only).
+
+## D. CLI↔GUI duplication (cohesion inventory)
+
+- **D1** GUI worker re-implements `resolve_resume` (= A6, first step).
+- **D2** EPUB-launch logic triplicated: `cli._make_epub_bg` + `worker._make_epub` + `worker._relaunch` → one launch owner.
+- **D3** Benchmark-row collector duplicated between CLI and GUI worker → one collector.
+- **D4** Interrupt primitives unfied: CLI signal-flag vs GUI `threading.Event` pause/cancel; a shared interrupt primitive would also settle A16.
+- **D5** `gui/app.py:826-834` discards `resolve_context`, keeps only `output_dir`, then re-derives the rest → use the context wholesale.
+- **D6** CLI ignores `paths.epub_exists_nonempty` (= A5 inline sites).
+- **D7** GUI re-implements window-bounds reading (= A14).
+
+## E. Completed steps
+
+- **Step 1 — `_version` extraction (2026-12-29):** canonical owner moved to
+  `pdfs_to_epub/version.py`; `cli._version()` delegates, passing cli's own
+  repo-root and `subprocess.check_output` seams so the version tests' existing
+  patches (`cli.__file__`, `cli.subprocess`) drive the derivation unchanged —
+  no test edits. `gui/worker.py` and `bench.py` import `version()` directly
+  instead of the whole CLI module. Gates green (908 tests, ruff, mypy). design.md
+  §Implementation-notes synced.
+
+## F. Execution order (remaining)
+
+1. **A6/D1** — GUI calls `progress.resolve_resume` (strongest violation; owner exists).
+2. **A4** — epubcheck owner + timeout constant.
+3. **A5/D6** — exists-non-empty consolidation; inline sites call the owner.
+4. **A1** — atomic-write family (`save_yaml` + route four sites).
+5. **A2** — JSONL family; collapse `record_decision`/`_append_line`.
+6. **A3** — B43 subprocess wrapper.
+7. **A7/B** — `WINDOWS` single owner; `constants.py` duplicate env name.
+8. **A8** — front-matter single owner.
+9. **A10** — setup.sh → env.sh (hardcoded env name dies with it).
+10. **D2/D3/D4/D5/D7** — EPUB-launch owner, benchmark-row collector, interrupt
+    primitive, `resolve_context` use, `settings_bounds` in GUI.
+11. **A9/A11/A12/A13/A14/A15/A18/A19** — remaining minor consolidations.
+12. **C** — dead-code removals after re-verification (ProgressStore, pipeline.main).
+
+Ordering rule: owner-exists-and-is-ignored first (A6/A5), then constant
+consolidation, then family extractions, then the GUI cohesion set; dead-code
+removals last (they need keep-rule verification, not just a grep).
