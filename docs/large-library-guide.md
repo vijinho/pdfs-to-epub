@@ -17,6 +17,8 @@ roles (production box, GPU box, QA box, dev box) are used instead of personal
 names, because this repository is public (see [power-cut.md](power-cut.md)
 §What is safe to expose).
 
+Unfamiliar terms are defined in the glossary at the end of this guide.
+
 > **The one principle that governs everything: accuracy outranks speed.**
 > Every trade-off below — which machine converts, how quality is gated, when
 > to re-OCR — follows from it.
@@ -83,6 +85,21 @@ it is the one thing the automation cannot decide for you.
 | **GPU box** | Linux + NVIDIA GPU | Bake-off + the OCR-heavy subset of the library |
 | **QA box** | Laptop (slowest converter) | Editorial/readability review, verification, spot-checks |
 | **Dev box** | Linux workstation | Repository, CI, monitoring automation, fleet coordination |
+
+The fleet at a glance (roles, not names — all reachable over SSH):
+
+```
+  Dev box ──────────────► Production box (quiet Mac, MLX)
+  coordinates, CI,               runs the whole library
+  overnight monitoring           for days; library + outputs
+                                 on its own drive
+        │
+        ├──────────────► GPU box (Linux + NVIDIA)
+        │                bake-off + OCR-heavy subset (bursty work)
+        │
+        └──────────────► QA box (laptop)
+                         readability review of outputs (human judgment)
+```
 
 ### Why each machine got its role
 
@@ -203,7 +220,7 @@ in committed files — aliases or mDNS names only (public repository; see
 
 ```bash
 ssh-keygen -t ed25519            # if you have no key yet
-ssh-copy-key <user>@<production-box>
+ssh-copy-id <user>@<production-box>
 ssh <production-box> 'echo ok'   # must return ok without a password
 ```
 
@@ -542,6 +559,51 @@ Notes:
   method, not installed software.
 - This table is a reference snapshot; the canonical dependency list is the
   runtime-dependency note in README.md §Installation and `environment.lock`.
+
+---
+
+## Glossary — plain language
+
+Terms used in this guide, in plain language (no programming background
+needed):
+
+- **EPUB / EPUB3** — the e-book file format (the output of the conversion).
+  EPUB3 is the current standard; it reflows to fit the reader's device and
+  screen size.
+- **OCR** — optical character recognition: reading text off a scanned image.
+  "Re-OCR" means running it again, usually because the first pass was poor.
+- **Born-digital PDF** — a PDF created digitally rather than scanned; it
+  usually already contains selectable text.
+- **Text layer** — the hidden, selectable text inside a PDF. A *good* text
+  layer means the PDF already has clean text; an *invisible OCR overlay* is
+  text a previous tool added on top of a scan (sometimes good, sometimes not
+  — hence the checks in §8).
+- **CLI** — command-line interface: you type commands instead of clicking
+  buttons.
+- **conda / miniconda / environment** — tools that install and isolate Python
+  software. The project creates its own `pdfs-to-epub` environment so it does
+  not clash with other software on the machine.
+- **Backend** — the engine that does the OCR. MLX (Apple Silicon), CUDA
+  (NVIDIA GPU), and llama.cpp (CPU/other GPUs) are different backends; the
+  project picks one per machine (§5).
+- **VRAM** — a GPU's own memory. More VRAM lets the OCR run faster and on more
+  pages at once.
+- **MoE / active parameters / quantization** — ways of describing a language
+  model. "Mixture of experts" (MoE) activates only part of the model per
+  token; "active parameters" is that part. "Quantization" compresses the model
+  (e.g. to ~3-bit) so it runs on smaller hardware, at a small accuracy cost.
+- **CI** — continuous integration: the server that automatically tests every
+  change before it is accepted (GitHub Actions here).
+- **Symlink** — a shortcut file pointing at another folder; used to split the
+  library without copying it (§6).
+- **mDNS** — a way for machines to find each other by name on a local network,
+  so no IP addresses need to be written down (§4).
+- **`metadata.opf`** — the metadata file inside a Calibre book folder (title,
+  author); the project reads it to label the output (§2).
+- **ETA / kWh** — estimated time to finish / energy used (kilowatt-hours, a
+  unit of electricity cost) (§12).
+- **Accuracy-first** — the project's governing rule: prefer a slower, more
+  accurate result over a fast, lossy one. "Reads like the original" is the bar.
 
 ---
 
