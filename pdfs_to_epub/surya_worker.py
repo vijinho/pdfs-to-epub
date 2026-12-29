@@ -34,6 +34,7 @@ import sys  # sys.stderr/sys.exit in the CLI entry point
 import threading  # reader thread draining subprocess stdout to avoid pipe-buffer deadlock
 from pathlib import Path  # path handling for pdf/output_dir
 
+from .book_quality import BookQualityRule, append_reprocess_queue  # book-level gate (roadmap 47)
 from .conda import ensure_surya_env, find_env_bin  # conda env bootstrap + executable lookup
 from .consensus import consensus_check  # opt-in cross-engine consensus gate (roadmap 37)
 from .cover import _write_png, crop_bitmap_rows, rasterize_page
@@ -48,7 +49,11 @@ from .layout import (  # layout pass (roadmap 35)
     render_page,
 )
 from .paths import flat_md_path  # low-level PNG writer for block images
-from .quality_rules import evaluate, merge_findings  # quality-rules harness (roadmap 55)
+from .quality_rules import (  # quality-rules harness (roadmap 55)
+    VERDICT_FLAG,
+    evaluate,
+    merge_findings,
+)
 from .structure import extract_structured  # structure-aware text layer (roadmap 34)
 from .text_quality import TextLayerRule  # intrinsic text-layer scoring (roadmap 45)
 from .textlayer import classify_page, probe_pages  # born-digital fast path (item 18)
@@ -498,7 +503,10 @@ def run_surya_single(
     layer is trusted, each text page is scored with intrinsic checks (roadmap
     45 — text_quality.TextLayerRule): garbled or lexically implausible pages
     are demoted to OCR, and the finding + per-page scores are recorded in
-    quality.json ("rules" + "text_scores"). Hybrid
+    quality.json ("rules" + "text_scores"). The finished Markdown is scored
+    at book level (roadmap 47 — book_quality.BookQualityRule): books below
+    the threshold flag in quality.json and join the reprocessing queue
+    (.reprocess.jsonl). Hybrid
     PDFs are supported: text pages use the layer, image pages get OCR'd, and
     the merged Markdown is written in document order. The chosen mode per
     page is recorded in quality.json ("page_modes" + "mode_summary").
@@ -730,6 +738,19 @@ def run_surya_single(
             # the per-page score records.
             merge_findings(quality, text_findings)
             quality["text_scores"] = text_rule_payload["scores"]
+        # Roadmap 47: book-level quality score (OCRQA-style) — is this run's
+        # output acceptable? The finished Markdown is scored against the
+        # reference vocabulary; books below the threshold flag in quality.json
+        # and join the run's reprocessing queue (.reprocess.jsonl), which
+        # item 48 (LM correction) and full-OCR reprocessing consume.
+        book_payload: dict = {"text": md_file.read_text(encoding="utf-8")}
+        book_findings = evaluate([BookQualityRule()], book_payload)
+        merge_findings(quality, book_findings)
+        for bf in book_findings:
+            if bf.verdict == VERDICT_FLAG:
+                append_reprocess_queue(output_dir, pdf_path, book_payload["metrics"])
+                logger.warning("Book quality flag for %s: %s", pdf_path.name, bf.detail)
+                break
         if consensus_report is not None:
             # Roadmap 37: the consensus gate's findings ride in the same file.
             quality["consensus"] = consensus_report

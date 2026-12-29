@@ -29,7 +29,7 @@ import logging
 from dataclasses import asdict, dataclass
 from typing import Any, Protocol, runtime_checkable
 
-from . import structure, text_quality, textlayer
+from . import book_quality, structure, text_quality, textlayer
 
 logger = logging.getLogger(__name__)
 
@@ -94,13 +94,15 @@ def evaluate(rules: list[QualityRule], payload: Any) -> list[Finding]:
 def merge_findings(quality: dict, findings: list[Finding]) -> dict:
     """Record findings in the quality.json schema, in place.
 
-    Findings land under the `rules` key alongside the existing
-    `page_modes`/`mode_summary`/`consensus`/`layout` keys assembled in
-    surya_worker.py. An empty finding list leaves the dict untouched —
-    no empty `rules` key without rules to report.
+    Findings append to the `rules` list — multiple rules (the per-page
+    text-layer gate and the book-level gate) contribute in run order —
+    alongside the existing `page_modes`/`mode_summary`/`consensus`/`layout`
+    keys assembled in surya_worker.py. An empty finding list leaves the
+    dict untouched — no empty `rules` key without rules to report.
     """
     if findings:
-        quality["rules"] = [asdict(f) for f in findings]
+        quality.setdefault("rules", [])
+        quality["rules"].extend(asdict(f) for f in findings)
     return quality
 
 
@@ -209,6 +211,17 @@ def _threshold_registry() -> dict[str, dict[str, Any]]:
             "value": text_quality.ALPHA_RATIO_MIN,
             "owner": "text_quality",
             "purpose": "alphabetic share below which density flags (tables/indexes)",
+        },
+        # book_quality — book-level quality gate (roadmap 47).
+        "book_form_ratio_min": {
+            "value": book_quality.BOOK_FORM_RATIO_MIN,
+            "owner": "book_quality",
+            "purpose": "distinct-form ratio below which the book flags for reprocessing",
+        },
+        "min_book_forms": {
+            "value": book_quality.MIN_BOOK_FORMS,
+            "owner": "book_quality",
+            "purpose": "distinct word forms needed before the book score decides",
         },
         # surya_worker — consensus confidence floor (roadmap 37); a default
         # argument in quality_report, recorded here for documentation.

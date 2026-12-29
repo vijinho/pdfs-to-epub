@@ -109,6 +109,17 @@ def test_merge_findings_empty_leaves_schema_untouched():
     assert "rules" not in out
 
 
+def test_merge_findings_appends_across_rules():
+    """Two rules' findings append in order — the second merge never clobbers
+    the first (roadmap 47 adds a second rule to the same quality.json)."""
+    quality: dict = {}
+    f1 = Finding(name="a", score=1.0, verdict=VERDICT_PASS, detail="a")
+    f2 = Finding(name="b", score=0.4, verdict=VERDICT_FLAG, detail="b")
+    merge_findings(quality, [f1])
+    merge_findings(quality, [f2])
+    assert [r["name"] for r in quality["rules"]] == ["a", "b"]
+
+
 def test_thresholds_registry_complete_and_single_sourced():
     """Every entry documents value/owner/purpose; values reference the
     owning modules' constants (single-sourced, never copied)."""

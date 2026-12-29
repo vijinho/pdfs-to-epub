@@ -243,6 +243,7 @@ filesystem, real progress file. `tmp_path` everywhere.
 
 | File | Covers |
 |------|--------|
+| `test_book_quality.py` | Book-level quality gate (roadmap 47) — book metrics (case/punctuation/digit normalisation, distinct-form counting, undecidable guard, artifact fields single-sourced from text_quality.page_metrics), BookQualityRule protocol conformance + pass/flag at BOOK_FORM_RATIO_MIN + undecidable inputs (empty/no-vocab/few-forms) + finding detail, append_reprocess_queue JSONL + failure not fatal, run_surya_single integration (low-quality OCR output flags and queues; clean book passes without queue); hermetic via make_pdf + injected vocabulary |
 | `test_cli_integration.py` | CLI `main()` — dry-run JSON, converted/failed/skipped, keep-markdown, progress bookkeeping |
 | `test_consensus.py` | Cross-engine consensus gate (roadmap 37) — confidence-floor/degeneracy selection, Tesseract comparison + block flagging, quality.json merge, default path untouched, pipeline/CLI wiring; hermetic via injected transcriber |
 | `test_epub_text.py` | EPUB paragraphisation heuristics (roadmap 52) — wrapped-line joining, paragraph boundaries at sentence end, line-end hyphen repair (lowercase joins / uppercase keeps the compound), drop-cap rejoin ("I" exempt), page-break merge after a clause, whitespace collapse, front-matter/code-fence/structural pass-through, make_epub scratch-copy wiring; hermetic, no pandoc |
