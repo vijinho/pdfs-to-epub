@@ -29,7 +29,9 @@ def test_window_constructs_and_idle(gui):
     module, win = gui
     assert win.windowTitle() == "PDFs → EPUB Converter"
     assert win.status.currentMessage() == "Idle"
-    assert win.btn_convert.isEnabled() is False or win.btn_convert.text() == "▶ Convert"
+    # B61: the old disjunct (text() == "▶ Convert") was always true, so the
+    # assertion never failed; the idle-state contract is the disabled button.
+    assert win.btn_convert.isEnabled() is False
 
 
 def test_object_names_findable(gui):
