@@ -100,10 +100,13 @@ def test_amd_gpu_w_unit_rule(tmp_path):
     # ryzen reality: cap 315000000 µW = 315 W, average 71000000 µW = 71 W.
     _hwmon(root, "1", "71000000", "315000000")
     assert _amd_gpu_w(root) == 71.0
-    # mW-scale kernel convention: cap 180000 mW = 180 W, average 25000 mW = 25 W.
-    _hwmon(root, "0", "25000", "180000")
-    # card0 (cap 180 W) vs card1 (cap 315 W) — the higher-cap dGPU wins.
-    assert _amd_gpu_w(root) == 71.0
+    # B58: the mW card must WIN the selection to exercise the mW branch —
+    # selection compares raw cap ints, so a realistic mW cap (180000) can
+    # never beat a µW cap (315000000); the old fixture left the /1e3 branch
+    # unreachable. A synthetic higher cap makes card0 (mW scale: average
+    # 25000 < 1e6) win, so the mW conversion runs.
+    _hwmon(root, "0", "25000", "400000000")
+    assert _amd_gpu_w(root) == 25.0  # mW branch: 25000 / 1e3
 
 
 def test_amd_gpu_w_edge_cases(tmp_path):

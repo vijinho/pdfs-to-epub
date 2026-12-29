@@ -56,7 +56,6 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## C. Medium
 
-- [ ] B58 (1/10). Power test docstring/body mismatch — `tests/test_power.py:96` mW card added but the µW card still wins; the `raw / 1e3` branch never runs. Repro: run the test — mW card unreachable. Expected vs actual: expected the mW conversion branch exercised; actual the µW cap wins. Decision (2026-12-30): make the mW card the highest cap.
 - [ ] B59 (1/10). Self-derived expectation restates the dispatch — `tests/test_verify.py:153` builds `expected` from `detect_platform()` with an `if expected:` guard. Repro: read — expected mirrors the code under test. Expected vs actual: expected an independent expectation; actual the test restates the dispatch. Decision (2026-12-30): build `expected` from a fixed platform list.
 - [ ] B60 (1/10). 4-way membership covers every status — `tests/test_bug_fixes.py:64` `in ("built","failed","skipped","pending")` accepts any outcome. Repro: any status passes. Expected vs actual: expected the exact status; actual any of four. Decision (2026-12-30): assert the exact expected status.
 - [ ] B61 (1/10). Trivial disjunct — `tests/test_gui_widgets.py:32` `isEnabled() is False or text()=="▶ Convert"`: the second disjunct always true. Repro: read — the disjunct never fails. Expected vs actual: expected the disabled state pinned; actual one always-true side. Decision (2026-12-30): assert `isEnabled() is False` alone.
