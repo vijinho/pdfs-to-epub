@@ -22,6 +22,24 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Docs
+- CHANGELOG retrospective (2026-12-29): every release entry cross-checked against
+  the tagged commits and corrected/expanded. v1.x and v2.x entries rewritten in
+  grouped Added/Changed/Fixed/Docs form, with corrections: the v1.4.0–v1.6.0
+  entries carried anachronistic surya names (the tagged trees are marker-era —
+  `markerpdf` env, `marker.py`/`MarkerBackend`, default backend `marker` —
+  throughout, until v2.0.0); the v1.0.0 entry's launch-gui env corrected to
+  `markerpdf`; v2.2.2's entry had absorbed six post-tag commits (Docker,
+  parallel OCR, `--watch`, epub-conformance, coverage floor, pytest-qt) that now
+  sit under v3.0.0 where they actually landed; v2.2.1's gui-smoke CI claim
+  removed (it entered CI in the v3.0.0 era). v1.1.0's missing section added
+  (25 commits). The pre-release stable-branch era (v0.1.0–v1.0.2) recovered from
+  the first commit's CHANGES.md and appended — its commit SHAs are unrecoverable
+  (squashed into main). v3.x coverage gaps filled (18 substantive): the v3.0.0
+  easyocr/unlimited_ocr removal (BREAKING) + review-pass fixes + mypy-gate wiring,
+  the v3.1.0 macOS-setup/conda-resolution cluster + `--info` GPU table +
+  run-summary table + canonical env rename, the v3.2.0 hardware-derived DPI/
+  parallel tiers, and the decision/re-verification records for v3.3.0/v3.4.0/
+  v3.7.0/v3.8.0.
 - Workflow lessons recorded (2026-12-28 session): releases.md §Post-release
   convention gains the README comparison-matrix cell bump as a named step;
   §Release-readiness bug sweep gains the "fresh review of the code itself"
@@ -65,6 +83,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   via item 32's probe + `v3.7.0-2-g690a7c0`). The stale m1 machine-record
   commit (`2b6c5b2`, environment.lock only) was reset to origin/main on m1 —
   the committed lock stays canonical (environment-locking.md §Machine records).
+- docs/roadmap.md Section A: project-license decision recorded — keep MIT. The maintainer's other projects are GPLv3, so the switch question was raised and answered 2026-12-28: no technical pressure either way — every linked dependency is permissive (PyYAML/pypdfium2/watchdog MIT, PySide6 LGPLv3 dynamic linking), and the GPL tools (pandoc GPL-2+, Calibre GPL-3) are invoked as subprocesses only (mere aggregation, not linking); the maintainer is the sole copyright holder, so any future relicense is unilateral and applies from the next release forward (published PyPI versions keep their published licenses). Decision (2026-12-28): keep MIT (no action by design) — maximum permissiveness, the PyPI norm, already documented; a GPLv3-or-later switch stays a clean one-commit option.
+- README comparison matrix: maturity cell v3.4.0 → v3.7.0 — the matrix restates the released version; it drifted after the v3.5.0/v3.6.0/v3.7.0 releases without an update. Post-release doc-audit finding (release-readiness pass of the next cycle) — fixed directly per the doc-drift rule.
 
 ## v3.7.0 — tagged v3.7.0 (main) (2026-12-28)
 
@@ -112,6 +132,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   dev deep dives stay in conda-env-setup.md / setup-macos.md and are linked, not
   duplicated (canonical-home rule). README §Guides indexes the new doc; the
   design.md accelerator-state pointer is updated to the new home.
+- docs/testing.md verified-results table refreshed — 625 tests re-verified on the fleet (pre-v3.7.0 release-readiness pass): every machine pulled to `64e1c53`, full suite + one e2e ONKYO conversion re-measured — ryzen 20.7 s / k12 22.0 s / m1pro 26.2 s / macmini 21.0 s, 625 passed everywhere, 1 EPUB each (2.2–3.0 s). Suite state 598 → 625 (the suite grew with the completion-hook tests — item 41). m1 still unreachable (note kept).
+- docs/roadmap.md Section A: settings.yml auto-load decision recorded — opt-in-by-default rejected. The CLI auto-loads `~/.config/pdfs-to-epub/settings.yml` when present (the shared GUI↔CLI settings contract); hardware-derived keys are stripped on save so they track the machine and cannot go stale; stale explicit pins get the report-only nudge (`cli._stale_parallel_warning`). Opt-in would break the GUI↔CLI contract and add cron/inbox friction. Decision (2026-12-28): no action (by design) — status quo, rely on auto + the nudge.
 
 ## v3.6.0 — tagged v3.6.0 (main) (2026-12-28)
 
@@ -216,6 +238,9 @@ _Rationale: MINOR (v3.5.0) — new workflow surface (`scripts/check-latest-deps.
 - B28 (macOS bash 3.2 GUI launch abort): `launch-gui.sh`'s GUI execs used a bare `"${GUI_ARGS[@]}"` — bash < 4.4 under `set -u` treats an empty array as unbound, so any launch without `--` GUI args exited 1 with "unbound variable" under stock macOS bash (cron/LaunchAgent contexts included; the bare `./launch-gui.sh` launch was already affected before roadmap 23, and roadmap-23's CLI-args path makes the empty case common). Both exec sites now use the `${GUI_ARGS[@]+"${GUI_ARGS[@]}"}` empty-array-safe idiom already used for `BRIDGE_ARGS`/`FORWARD_ARGS`. Found during roadmap-23 verification on m1pro (its shell tests pin a constrained PATH → /usr/bin/bash 3.2); BUGS.md entry recorded and removed in the same pass.
 - B27 (macOS hardware probes returned unknown/0): `detect_cpu_model()` and `detect_ram_mb()` in `pdfs_to_epub/hardware.py` read `/proc/cpuinfo` and cgroup/`/proc/meminfo` — Linux-only — so macOS runs reported `unknown`/`0` in `--info`, the run summary, and benchmark `hw` fingerprints. Both probes are now platform-aware via `platform.detect_platform()`: macOS reads `sysctl machdep.cpu.brand_string` (CPU model) and `sysctl hw.memsize` (RAM, bytes → MB) through a new bounded `_sysctl()` helper (15 s timeout; degrades to `unknown`/`0` on failure); the Linux paths are unchanged. `platform.total_memory_mib()` now delegates on macOS too — its duplicated inline sysctl probe (unbounded) is gone; the probe lives in one place. Apple Silicon GPU reporting stays `unknown` (no sysctl key; outside the filed decision). Tests: hermetic sysctl/degradation/Linux-fallback tests in `tests/test_hardware.py`; macOS delegation tests in `tests/test_platform.py` updated. Docs: docs/design.md (hardware auto-detection + platform dispatch), docs/benchmarking.md §11 note. BUGS.md entry removed in the same commit.
 
+### Docs
+- Fleet table refresh (2026-12-28): verified-results + all-machine benchmark tables re-measured from the fleet (469 tests; k12 added to the tables); benchmark rows merged — docs/testing.md, docs/benchmarking.md, benchmarks/history.jsonl.
+
 ## v3.3.1 — tagged v3.3.1 (main) (2026-12-28)
 
 ### Changed
@@ -250,10 +275,14 @@ _Rationale: MINOR (v3.5.0) — new workflow surface (`scripts/check-latest-deps.
 - B25 — `docs/design.md` backend paragraph corrected: the `run` signature now includes `page_range` (matches the `OCRBackend` Protocol), and the "add-a-backend" step drops the obsolete "settings-validation entry" — validation is automatic via `_parse_backend`/`available_backends()` (consistent with the B18/B20 corrections).
 - B26 — CI `epub-conformance` job now actually pins pandoc: the apt install (Ubuntu resolute ships 3.7.0.2, whose EPUB writer lacks `<meta name="cover">`/cover-image properties and falls `xml:lang` back to the runner locale) is replaced by the official release tarball at the `environment.lock` version (parsed with awk; bin dir on `$GITHUB_PATH`). The job's "pinned to environment.lock" comment is now true; every push since the B15 integration test landed had failed `test_cover_embedded_in_epub`. Verified locally by simulating the install (release tarball on PATH → integration suite 4/4).
 
+### Docs
+- docs/roadmap.md: maintainer decisions recorded on items 18–20 (confirmed-by-maintainer Decision lines) — item 18 implements as recorded (hybrid PDFs: text pages use the layer, image pages OCR'd); item 19 verify-then-decide on the Dutch sample; item 20 option 1 recorded (per-file durations + `--benchmark` + `--bench-report`, `bench.py` kept as the N-iteration harness), tag bumped 3/10 → 5/10 on material scope change.
+
 ## v3.2.0 — tagged v3.2.0 (main) (2026-12-28)
 
 ### Changed
 - `save_settings()` omits auto-derived `parallel`/`dpi` keys when they equal the hardware-detected value — settings.yml never goes stale (roadmap 17).
+- Hardware-derived OCR tuning: `auto_parallel` GPU tiers 8/6/4/2/1 (≥20 GB/≥12 GB/≥8 GB/≥4 GB/<4 GB) and macOS unified-memory tiers 1/5/3 (M1 ≤9c / M1 Pro 10c / M6 ≥11c; Linux CPU-only unchanged); `auto_dpi` is 192 for ≥16 GB VRAM or macOS ≥24 GB RAM, else 96; the settings/pipeline/surya_worker default dpi is now hardware-derived (`--dpi` stays an explicit override) and the GUI dpi dropdown carries 192. docs/surya.md gains the concurrency/DPI tier table; design.md key list (`dpi` auto-detected 96/192), settings.md, settings.yml example, and GUI help text synced.
 
 ### Fixed
 - B12 — `IMAGE_DPI_HIGHRES` env var now honored in the CLI (previously documented but ignored).
@@ -263,9 +292,21 @@ _Rationale: MINOR (v3.5.0) — new workflow surface (`scripts/check-latest-deps.
 
 ### Added
 - `docs/benchmarking.md` §8: all-machine SN10HR1B Datasheet_EN.pdf test-run table (pages 1-3, window off, 2026-12-28) — ryzen 11.7 s, k12 12.8 s, m1 93.1 s, m1pro 19.7 s, macmini 27.8 s; hardware specs inline.
+- CLI run-summary table for benchmarking: a copy/paste-ready results table printed at the end of a completed run (machine, sample, pages, converted/failed/epub failures, wall time, backend, GPU, backend lib), and a matching `summary` key inside the `--json` payload; wall time is captured at the start of the processing path and reported in seconds (`_run_summary()` / `_markdown_summary()`). Dry-run prints the table; the summary is omitted on interrupted (exit-130) runs. Pinned by tests/test_summary.py.
+- `--info` hardware table + GPU-not-enabled warning: `--info` detects OS, architecture, CPU, RAM, GPU (vendor/name/VRAM) and whether the GPU backend lib is present — printed as the hardware-profiles table (or JSON with `--json`). New `hardware.py` probes (`detect_arch()`, `gpu_backend_lib()`/`gpu_enabled()`) with a depth-capped, vendor-matched ggml search (mirrors env.sh maxdepth 6) so a stray CUDA lib does not shadow the real ROCm/Metal backend. A stderr warning fires when a GPU is detected but unusable (missing vendor-matched ggml backend lib), noting that CPU will be used for inference. 22 new tests (tests/test_info.py + test_gpu_warning.py).
+- Advisory GPU acceleration check in `setup.sh`: `env_check_gpu` reports the ggml backend lib in use (Metal/CUDA/ROCm/HIP) and warns with install hints when the backend is missing or absent. Advisory only — setup never hard-fails on GPU state.
 
 ### Changed
 - `docs/testing.md`: verified test results refreshed to 2026-12-28 — full pytest suite + ONKYO sample conversion per machine (ryzen/k12 368 passed; m1/m1pro/macmini 367 passed, 1 skipped) — replacing the 2026-12-27 table.
+- Canonical conda env name `pdfs-to-epub`: all source, launchers, docs, and test fixtures now use `pdfs-to-epub` as the env name (was `surya`); the OCR backend name `surya` is unchanged.
+
+### Fixed
+- macOS symlinked system roots: `_is_system` now resolves SYSTEM_DIRS per call so `/etc → /private/etc`-style macOS symlinks are refused correctly (was Linux-only), and `Path.resolve()` on the inbound path makes the workspace exception match `/private/usr/local/src` as well as `/usr/local/src`; Linux-assuming tests (host-fact/platform/setup-json) and bare-`python3` shelling now behave on any host.
+- macOS setup + conda resolution: `setup.sh` detects darwin (brew pandoc hint, `launch-gui.command` next step, surya-env/.venv notes); `--check` no longer falls back to a broken `.venv` (dangling `bin/python` symlink); the launchers resolve the conda base via `conda info --base` (brew-cask miniconda installs to `/opt/homebrew/Caskroom/miniconda/base` — prefix scanning alone missed it and `--check` fell back to python3); bare `~/.conda` dirs (ToS tokens) that shadow real installs are ignored; the Metal ggml lib search covers `/opt/homebrew/Cellar`. Verified macOS setup 2026-12-27 on M1 Pro (README platform support); docs/setup-macos.md rewritten as the macOS-only delta.
+- vllm/docker GPU fallback in both launchers: availability now checks for `nvidia-ctk` before treating docker vllm as usable, and falls back to llamacpp when docker has no NVIDIA runtime.
+
+### Docs
+- Inference-backend troubleshooting (docs/conda-env-setup.md): vllm/docker death, CPU-only ggml, stale llama-server, VRAM contention, lock files. GPU-acceleration section for the llamacpp backend. macOS docs: conda activation trap, first-run OCR cold start, CLI output layout, macmini setup, bare `~/.conda` shadowing fix + Metal GPU path. README recommends Homebrew on Macs and x86 PCs (compatibility, reproducibility). docs/testing.md gains per-machine hardware profiles + verified results table (352/352 Linux, 351+1 skip Macs, conversion times) and conda-env-setup/setup-macos gain troubleshooting entries (pytest-qt/offscreen, macOS /private system-root refusals, missing samples/, crop-tolerance).
 
 ## v3.0.0 — tagged v3.0.0 (main) (2026-12-27)
 
@@ -288,11 +329,19 @@ _Rationale: MINOR (v3.5.0) — new workflow surface (`scripts/check-latest-deps.
 - `epub_jobs.wait_with_progress()` — shared EPUB wait loop (on_done callback, `kill_on_cancel` for the GUI Cancel path); CLI and GUI both use it.
 - `progress.resolve_resume()` — single resume-time deliverable-check owner (done_skip/rebuild) consumed by the CLI; `hardware.parallel_default()` — single hardware-derived worker-count entry point used by ocr/settings/pipeline; `epub_jobs.launch_epub_job()` — shared skip-on-exists EPUB spawn now used by the CLI (incl. retry path) and the GUI.
 - CLI `--list-backends` (list registered backends + availability + default; `--json` for machines) and `--ocr-backend NAME` (override the backend for a single run) — re-added for scriptability; both are read-only/selection knobs, not registry changes.
-- Unlimited OCR backend (`unlimited_ocr`): Baidu's `baidu/Unlimited-OCR` in the OCR stage — multi-page documents parsed in one `infer_multi` request (cross-page context), single pages via `infer`, per-page fallback when the model lacks `infer_multi`; GPU-only (torch + transformers, bf16), model cached per process, `UNLIMITED_OCR_MODEL` env var selects the model (e.g. `baidu/Unlimited-OCR-2`); serial inference (no `--parallel`). Registered in `ocr.py` defaults; shows up in the GUI backend dropdown and settings validation; 9 contract tests in tests/test_unlimited_ocr.py.
+- Unlimited OCR backend (`unlimited_ocr`): Baidu's `baidu/Unlimited-OCR` in the OCR stage — multi-page documents parsed in one `infer_multi` request (cross-page context), single pages via `infer`, per-page fallback when the model lacks `infer_multi`; GPU-only (torch + transformers, bf16), model cached per process, `UNLIMITED_OCR_MODEL` env var selects the model (e.g. `baidu/Unlimited-OCR-2`); serial inference (no `--parallel`). Registered in `ocr.py` defaults; shows up in the GUI backend dropdown and settings validation; 9 contract tests in tests/test_unlimited_ocr.py — added then removed in the same cycle (see Removed).
+- Docker distribution: Dockerfile + compose file for headless CLI runs.
+- Parallel OCR work queue bounded by `--parallel` — the CLI converts multiple PDFs concurrently.
+- `--watch` live-progress TUI for CLI runs.
+- CI epubcheck conformance job — validates the pandoc → EPUB → epubcheck surface in CI.
+- CI coverage floor enforced at 65% (the same-day reduction to 60 is recorded under v3.3.0's B23).
+- pytest-qt GUI widget tests: the real MainWindow/SettingsDialog driven offscreen via qtbot + QTest (objectName-tagged widgets).
 
 ### Changed
 - PySide6 pin bumped 6.6.3.1 → 6.12.1 (6.6.3.1 stubs incompatible with mypy 2.x); `requirements-lock.txt` regenerated.
 - GUI entry `pdfs-to-epub-gui.py` split into `gui/` package (internal refactor; entry file unchanged in behavior).
+- mypy wired into the gates: mypy config in `pyproject.toml` (strict-ish defaults, GUI attr-defined off) and 38 pre-existing type errors fixed across progress/verify/conda/surya_worker/settings/epub/run_lock/viewer/cli (Path|None narrowing, shadowing, float/int) plus GUI annotation fixes; PySide6 enum access silenced via per-module override; the monolith override extended to the `gui/` package.
+- Settings file renamed `settings.yaml` → `settings.yml` (user-visible filename change).
 
 ### Fixed
 - `verify.py`: dict-extractor `_tool_version` shadowed by the path-based one — `probe_environment()` crashed (TypeError) and `--snapshot`/`--verify` broke; renamed to `_extract_version`.
@@ -305,401 +354,333 @@ _Rationale: MINOR (v3.5.0) — new workflow surface (`scripts/check-latest-deps.
 - `.github/workflows/release.yml`: coverage floor aligned with CI (50 → 60).
 - `tests/helpers.py`: `fake_backend.run` now records `page_range` in the call tuple; `tests/test_pages.py`: removed vacuous `assert True`.
 - `epub_jobs.py`: timed-out EPUB jobs are now killed and reaped unconditionally (no `kill_on_timeout` flag) — no hung-job leak regardless of caller.
+- Review-pass fixes (2026-12-26): GUI Settings dialog defaulted `running_hours_enabled` to True (contradicting the shared DEFAULTS and README) — now defaults False; already-built EPUBs were recorded as failures (phantom "EPUB build failed" records, miscounted conversions) — skipped builds now count as done; `run_full_pipeline` raised an uncaught `ValueError` from `md_file.relative_to()` for out-of-tree layouts — now falls back to the absolute path; unclosed `pypdfium2.PdfDocument` on success paths (cover/easyocr_worker/surya_worker/cli page-count) — closed; `EpubJobTracker.wait_all` reported -1 for a job that exited 0 after the deadline — now reports the real exit code; easyocr left an empty output dir on reader-init failure — the dir is created after init.
 
 ### Removed
 - Dead `kill_on_timeout` parameter on `EpubJobTracker` (always kill+reap now); `tests/test_stubs.py` (23 vacuous skip-stubs).
+- `easyocr` and `unlimited_ocr` OCR backends removed (BREAKING): both are below the quality bar for the product. The backend-registry seam (`register_backend` / `get_backend` / `available_backends` / settings validation) stays so future engines can still be added, but surya is now the only registered built-in; stale `--ocr-backend`/settings names fail fast with a clear error instead of silently running a low-quality backend. Docs swept (README, design.md, user-guide, conda-env-setup, benchmarking, testing; docs/amd-gpu-rocm.md removed).
+
+### Docs
+- New guides: docs/environment-locking.md (environment snapshot/verify workflow) and docs/dependency-updates.md (dependency-refresh workflow).
 
 ## v2.2.2 — tagged v2.2.2 (main) (2026-12-26)
 
 ### Added
-- pytest-qt GUI widget tests (`tests/test_gui_widgets.py`, `gui` marker): drives the real MainWindow/SettingsDialog via `qtbot` + `QTest` — objectName-findable widgets, convert button state, theme toggle, log toggle, settings dialog toggles. GUI widgets tagged with `objectName` for reliable lookup.
-- Coverage gate: CI now enforces `--cov-fail-under=65` (measured floor ~67%) so the suite cannot silently degrade. Also added `tests/test_viewer.py` (viewer TUI, 0% → 89%).
-- EPUB validation harness: `epub-conformance` CI job (pandoc + epubcheck 5.4.0, pinned to environment.lock versions) runs the integration golden suite (`pytest -m integration -q`) so broken output fails early.
-- Progress viewer: `pdfs_to_epub/viewer.py` + `pdfs-to-epub --watch <output_dir>` TUI — live bar, done/pending/failed counts, failure reasons with timestamps, in-flight files.
-- Parallel OCR: CLI batch loop dispatches per-PDF OCR to a daemon-thread work queue bounded by `--parallel` (semaphore), drains results in dispatch order; main thread blocks on the semaphore so at most `parallel` surya subprocesses run at once.
-- Docker: `Dockerfile` + `docker-compose.yml` + `.dockerignore` and a README section — headless CLI container (surya-ocr + pandoc + torch).
-- `scripts/release.sh` — one command automated release: preflight (on main, clean tree, non-empty `## Unreleased`, tag absent) → bump pyproject → rename CHANGELOG section → ruff+pytest gate → commit/tag/push → `gh run watch` → PyPI 200 check → GitHub release object. `--dry-run` previews the plan without mutating.
+- `scripts/release.sh` — one-command automated release: preflight (on main, no uncommitted tracked changes, non-empty `## Unreleased`, tag `v<next>` absent) → bump `pyproject.toml` → rename the CHANGELOG section → ruff+pytest gate → commit/tag/push → `gh run watch` (gh optional, best-effort; the tag push is the hard trigger) → PyPI HTTP-200 check → GitHub release object. `--dry-run` runs every preflight/computation and prints the plan without mutating. `docs/releases.md` documents the flow; release is now one command instead of 4 manual steps.
 
-### Changed
-- `docs/releases.md`: release flow now one command (`scripts/release.sh <major|minor|patch>`), not 4 manual steps.
+### Fixed
+- `scripts/release.sh`: never prepend the Homebrew bin dir to PATH — `/home/linuxbrew/.linuxbrew/bin` shadows the system `python3` and broke the subprocess-based version test; `gh` is now invoked by absolute path. Gates now run on the clean tree before any mutation, so a failed gate no longer leaves `pyproject.toml`/`CHANGELOG.md` half-updated (the earlier run left both mutated).
 
 ## v2.2.1 — tagged v2.2.1 (main) (2026-12-26)
 
-### Added
-- CI: `scripts/gui-smoke.sh` now runs on push/PR (GUI imports, MainWindow instantiation) alongside ruff + pytest.
-- Bare `pip install pdfs-to-epub` (no extras) crashed at import time — `cover.py`/`metadata.py` imported pypdfium2 at module top level while pypdfium2 is an optional extra. Both now lazy-import inside the function that renders/extracts. Regression test in tests/test_imports.py.
+### Fixed
+- Bare `pip install pdfs-to-epub` (no extras) crashed at import time: `cover.py`/`metadata.py` imported pypdfium2 at module top level while pypdfium2 is an optional extra (`metadata`); the console script's import chain (cli → cover) required it, so a clean install failed immediately. Both now lazy-import inside the function that renders/extracts. Regression test in `tests/test_imports.py`.
 
 ## v2.2.0 — tagged v2.2.0 (main) (2026-12-26)
 
 ### Added
-
-- `--pages <range>` (1-indexed, inclusive, e.g. `1-50,83`) — restricts OCR to the given pages via surya_ocr's `--page_range`; results are re-mapped to original page numbers so images/quality/markdown stay correct.
-- Release workflow (`.github/workflows/release.yml`): pushing a `v*` tag runs the full suite (ruff + coverage floor), checks tag == `pyproject.toml` version, builds wheel/sdist, and publishes to PyPI via trusted publishing (OIDC, no stored token). `docs/releases.md` updated with the publish step, one-time trusted-publisher setup, and a manual fallback.
+- `--pages <range>` (1-indexed, inclusive, e.g. `1-50,83`) — restricts OCR to the given pages via surya_ocr's 0-indexed `--page_range`; validated against each PDF's page count; OCR results are re-mapped to original page numbers afterwards so images/quality report/Markdown stay correct. Threaded cli → pipeline → OCR-backend protocol → surya_worker (and easyocr_worker); new `tests/test_pages.py`; docs (design/user-guide/roadmap) updated.
+- Release workflow (`.github/workflows/release.yml`): pushing a `v*` tag runs the full suite (ruff + coverage floor, headless Qt), checks tag == `pyproject.toml` version, builds wheel+sdist (`twine check`), and publishes to PyPI via trusted publishing (OIDC `id-token: write`, no stored token). `docs/releases.md` updated with the publish step, one-time trusted-publisher setup, and a manual fallback.
 
 ### Changed
-- AGENTS.md: push-allowed rule (commits local by default; `gh`/`git push` permitted when user asks); `gh` path documented (`/home/linuxbrew/.linuxbrew/bin/gh`, not on PATH).
-- AGENTS.md refreshed: read-only gh rule, 'ready' definition, serial-PDF decision moved to Design reference.
-- docs/ brought up to date: testing.md snapshot (293 passed, 23 skipped, ~66% coverage; platform 31 tests; +bug_fixes/easyocr/setup_scripts rows), design.md (CI = lockfile+pip-audit, integration marker populated, easyocr backend registered), user-guide.md (--lang/--calibre/--setup/--verify rows; OCR backend in GUI settings).
-- CONTRIBUTING.md PR step aligned with the read-only `gh` rule in AGENTS.md: `gh` for read-only inspection (`gh pr view`/`gh issue view`/`gh run list`/`gh release list`), `gh pr create` as the one write, and agents don't open PRs.
-- CI restored the E3 lockfile flow: `pip-audit -r requirements-lock.txt` before install, then `pip install -r requirements-lock.txt && pip install -e . --no-deps` (was `pip install -e ".[dev,metadata,gui]"`).
-- README: Internals + Design reference sections merged away (Guides carries the link); llama-server step shows the llama.cpp build URL; CLI llama-server hint now points at llama.cpp docs (SURYA-UPGRADE.md was deleted).
-- README: Windows contradiction fixed (out of scope per roadmap, was "experimental, stubbed"); `llama-server` install line added; roadmap/bug/design/testing links in Guides; "What you get" trimmed to 5 differentiating points; "Running multiple instances" detail moved to docs/design.md (README keeps a pointer); dropped the Surya 2→2.5 changelog one-liner; quick-start note (repo checkout + surya env); tone asides trimmed.
-- `docs/roadmap.md` leaned down: round labels and empty sections dropped; format spec moved to AGENTS.md → Roadmap discipline. Section A now covers streaming OCR, Windows and DRM/protected PDFs as by-design; Section B reseeded (PyPI publish, Docker, `--pages` range); items already implemented (CI, cover extraction) removed.
-- `pyproject.toml`: SPDX license metadata (`license = "MIT"` + `license-files`), dropped the deprecated `License ::` classifier, `setuptools>=77` in build requires. Wheel builds clean.
+- Refactor: the page re-mapping inside `surya_worker.run_surya_single` extracted into `_remap_page_numbers` with its own tests; README gains a `--pages` row.
+- CI: restored the lockfile flow — `pip-audit -r requirements-lock.txt` before install, then `pip install -r requirements-lock.txt && pip install -e . --no-deps` (was `pip install -e ".[dev,metadata,gui]"`); stale gitignored SURYA-POST-UPGRADE.md dropped.
+- `pyproject.toml`: SPDX license metadata (`license = "MIT"` + `license-files`), dropped the deprecated `License ::` classifier, `setuptools>=77` in build requires — wheel builds clean. `docs/roadmap.md` leaned down (round labels/empty sections dropped, format spec moved to AGENTS.md, Section A gains streaming-OCR/Windows/DRM as by-design, Section B reseeded with PyPI/Docker/`--pages`, implemented items removed).
+- README: Internals + Design reference sections merged away (Guides carries the design.md link); llama-server step shows the llama.cpp build URL; CLI llama-server hint points at llama.cpp docs (SURYA-UPGRADE.md deleted). Windows contradiction fixed — unsupported per roadmap Section A (was "experimental, stubbed"); `llama-server` install line added; Guides links roadmap/BUGS/design/testing/user-guide; "What you get" trimmed to 5 differentiating points; "Running multiple instances" detail moved to docs/design.md; the Surya 2→2.5 one-liner dropped; quick-start note + tone asides trimmed. Comparison matrix gains five honest capability rows (EPUBCheck gate, watch/inbox mode, verification depth, excerpt/page-window, per-book report — ❌/⚠️ where alternatives score ✅) plus a Hardware requirements section (min/recommended GPU, VRAM tiers 8/4/2 workers, RAM floors, CPU cap, per-platform notes); the Translation ❌ is explained inline as a deliberate out-of-scope workload with the two-step pipeline.
+- AGENTS.md/CONTRIBUTING.md: `gh` preferred over `git` for GitHub remote work; read-only `gh` rule (`gh pr view`/`issue view`/`run list`/`release list`; `gh pr create` the one write; agents don't open PRs); push-allowed rule (commits local by default; `gh`/`git push` when asked) with the `gh` path documented (`/home/linuxbrew/.linuxbrew/bin/gh`, not on PATH); "ready" definition; serial-PDF decision moved to Design reference. docs/ brought up to date: testing.md snapshot (293 passed, 23 skipped, ~66% coverage; platform 31 tests; easyocr/bug_fixes/script-test rows), design.md (CI = lockfile+pip-audit, integration marker populated, easyocr backend registered), user-guide.md (`--lang`/`--calibre`/`--setup`/`--verify` rows; OCR backend in GUI settings).
+
+### Fixed (CI)
+- `actions/checkout` failed on every push ("couldn't find remote ref <sha>") — the repo is a SHA-256 object-format repo but the runner's fresh `git init` defaults to SHA-1; CI now sets `init.defaultObjectFormat=sha256` before checkout (verified locally with a fresh sha256 init + depth-1 SHA fetch).
+- Test collection failed with 26 `ModuleNotFoundError`s — CI installed only `[dev]` while tests import pypdfium2 (`metadata`) and PySide6 (`gui`); now installs `[dev,metadata,gui]`.
+- PySide6 import crashed headless runners (libEGL/libQt6 loaded at module import); CI installs the Qt runtime libs (libegl1, libgl1, libxkbcommon0, libxcb-cursor0, libxcb-xinerama0, libxcb-render-util0, libfontconfig1, libdbus-1-3) and runs with `QT_QPA_PLATFORM=offscreen`.
 
 ## v2.1.0 — tagged v2.1.0 (main) (2026-12-26)
 
-
 ### Added
-- PyPI publish (done, manual twine upload): `pdfs-to-epub` 2.1.0 uploaded to PyPI (wheel + sdist, twine check PASSED).
-- Per-output-dir run lock: `pdfs_to_epub/run_lock.py` — a non-blocking flock on `<output_dir>/.run.lock` held for the whole run. CLI fails fast (exit 1) and GUI aborts with a warning when another instance (CLI or GUI) is already converting into the folder; `--dry-run` is unaffected; different folders still run concurrently.
-- `.progress.json` v2: `timestamps` map (`created_at` on first pending, `finished_at` on done/failed, cleared on re-pending); `load_timestamps()` + `stale_done_keys()` helpers — CLI and GUI treat done-marked-without-`finished_at` as untracked (with a warning).
-- CI: GitHub Actions workflow (`pytest` + `ruff check .` + coverage floor 50% on push/PR).
-- `tests/test_easyocr.py` (8 tests: availability, missing-pdf, Reader init failure, happy path, low-confidence filter, progress callback) and `test_launcher_bat_and_command_reference_existing_gui`.
-- easyocr OCR backend wired behind the registry (`ocr_backend: easyocr`); surya remains the default. Optional dependency — `is_available()` is False and `run()` returns None when easyocr is not installed.
-- CLI: failed background EPUB jobs are requeued with exponential backoff (10s/20s/40s, max 3 attempts) instead of being left unbuilt.
-- GUI: compact settings.yml editor pane (✎ YAML button, collapsible pane with Save/Reload).
-- GUI `_first_heading`-style skip sanity: corrupt `.progress.json` is treated as untracked with a warning (CLI and GUI).
+- PyPI publish (event, not a commit — recorded post-hoc; the entry was moved from `## Unreleased` into this section by a71cdeb): `pdfs-to-epub` 2.1.0 uploaded manually via twine (wheel + sdist, twine check PASSED).
+- Per-output-dir run lock — new `pdfs_to_epub/run_lock.py`: a non-blocking flock on `<output_dir>/.run.lock` held for the whole run. Multiple CLI/GUI instances were racing on the same output folder (re-converting the same PDFs, double calibre-adding). CLI exits 1 with a clear message; GUI warns and aborts; `--dry-run` is not locked; different folders still run concurrently (cross-folder GPU/RAM contention documented as unguarded).
+- `.progress.json` v2 timestamps: `created_at` on first pending, `finished_at` on done/failed, cleared on re-pending; `load_timestamps()` + `stale_done_keys()` helpers — CLI and GUI treat done-marked-without-`finished_at` as untracked (with a warning), including corrupt progress files.
+- easyocr OCR backend — new `pdfs_to_epub/easyocr_worker.py` wired behind the OCR registry (`ocr_backend: easyocr`); surya remains the default. Optional dependency: `is_available()` is False and `run()` returns None when easyocr is not installed. `tests/test_easyocr.py` (8 tests: availability, missing-pdf, Reader init failure, happy path, low-confidence filter, progress callback) + launcher `.bat`/`.command` smoke test.
+- Entry validation — new `pdfs_to_epub/validation.py`: the CLI validates `check_dpi`/`parallel`/`lang`/`resolve_existing_file` at entry.
+- CI: GitHub Actions workflow — `ruff check .` + pytest with `--cov-fail-under=50` on push/PR.
+- CLI: failed background EPUB jobs are requeued with exponential backoff (10s/20s/40s, max 3 attempts, `[EPUB-RETRY]` logging) instead of being left unbuilt (B7).
+- GUI: compact settings editor pane (✎ YAML button; collapsible pane with Save/Reload; YAML validated before saving).
+- Roadmap C1–C8 landed: C1 lang note (docs: `lang` feeds the EPUB language tag only — surya ignores it, easyocr passes it to its Reader; GUI warns at conversion start on surya + non-English); C2 cleanup deletes `results.json`/`quality.json` sidecars alongside the `.md`; C3 GUI worker emits `epub_outcome` per file with green/red list items; C4 surya missing-`image_bbox` warning once per run (not per page); C5 Re-queue/Add/Clear disabled while converting; C6 `--json` per_pdf entries carry an `epub` field (built/skipped/failed/pending); C8 launcher smoke test asserts per-platform command + file existence.
 
 ### Changed
-- `run_full_pipeline` facade: `epub_error` surfaced in the result dict and `success` flips to False on EPUB failure (metadata injection failure stays tolerated, surfaced as `metadata_error`). Contract test updated.
-- GUI EPUB-REBUILD branch emits `file_started`/`file_done` (elapsed + idx) symmetrically with the re-run path; per-file ETA/bar now covers rebuild files.
+- `run_full_pipeline` facade: `epub_error` surfaced in the result dict and `success` flips to False on EPUB failure (metadata injection failure stays tolerated, surfaced as `metadata_error`); contract test updated.
+- Covers are namespaced per-stem (`cover-<stem>.png`) — same-stem sources never collide; user-guide notes the migration (stale `cover.png` ignored, manual cleanup).
+- `make_epub` skip gate also requires a non-empty input `.md`; stale/zero-byte EPUBs count as non-done and are rebuilt.
 - CLI `_per_pdf_with_epub`: explicit `epub-rebuilt` branch (same outcome mapping as converted files).
-- Covers are namespaced per-stem (`cover-<stem>.png`) — same-stem sources never collide.
-- `make_epub` skip gate also requires a non-empty input `.md` (not just a non-empty EPUB).
+- GUI EPUB-REBUILD branch emits `file_started`/`file_done` (elapsed + idx) symmetrically with the re-run path; per-file ETA/bar now covers rebuild files.
 - CLI window/display strings print exclusive-end semantics (`00:00–07:00`, not `00:00–06:59`).
-- `_first_heading` regex anchored — orphaned/markup-leading lines (hoisted `<span id="page-N-M">`) are skipped.
+- `_first_heading` regex anchored — orphaned/markup-leading lines (hoisted `<span id="page-N-M">`) are skipped, real headings only.
 - `toc.py` chapterize uses a position dict instead of O(n²) `order.index`.
-- bbox-scale fallback removed: missing `image_bbox` logs a warning and skips block-image render for that page (the `dpi/96.0` guess was unverified and wrong at non-96 DPI).
-
+- bbox-scale fallback removed: missing `image_bbox` logs a warning and skips block-image render for that page (the `dpi/96.0` guess was unverified and wrong at non-96 DPI; surya always emits `image_bbox`).
+- B1: GUI flat-mode layout namespaced by source-relative parent (`<output>/<rel>/<stem>/<stem>.md`, same as the CLI) — same-stem PDFs in different subfolders no longer collide; the `preserve_folders` checkbox and `_preserve_folders` no-op removed (layout always namespaced; settings key kept for backward compatibility).
+- B2: CLI and GUI regenerate the EPUB when the Markdown exists but the EPUB is missing/stale, keeping OCR skipped; skip only when md AND non-empty EPUB exist.
+- B3: cleanup deletes only md-owned `<stem>` folders and never rmdirs pre-existing empty parents.
+- Docs discipline restored: tick+remove in the same commit — ticked items removed from BUGS.md/roadmap.md (done history lives in CHANGELOG.md); roadmap keeps Section A + the single pending item; `[toc]` only in long markdown files (~60+ lines).
 
 ### Fixed
-- surya_worker: implement `_set_current_proc` / `kill_current_ocr` (+ `_current_proc` tracking) — the B2 contract was called in 5 places and imported by the GUI but never defined (B9).
 - ruff: 13 pre-existing lint errors fixed (import sorting across `cli.py`/`pdfs-to-epub-gui.py`/`progress.py`/tests, `cover.py` E402, `cli.py` B007 unused loop var).
-- Bug-hunt round 2:
-  - cli: Calibre push builds final outcomes from the post-retry `epub_status` map (rebuilt-via-retry EPUBs are pushed; was using initial rc which skipped them).
-  - cli: dry-run per_pdf entries report `epub: "pending"` (were false-positive "built").
-  - hardware: `detect_vram_mb` falls through to rocm/amdsmi when nvidia-smi is present-but-broken (was returning 0); `detect_gpu_vendor_and_name()` reports `("nvidia", "NVIDIA GPU")` for nvcc-only/name-probe-failure boxes instead of dropping to ("unknown","unknown").
-  - progress: `ProgressStore.save()` only overwrites keys actually mutated by the store (dirty set), so other writers' flips are no longer clobbered.
-  - epub: freshness skip requires the EPUB strictly newer than the Markdown; missing/empty Markdown now returns `(False, [msg])` instead of crashing.
-  - calibre: `calibre_available(library=...)` requires a real directory.
-  - surya_worker: tag-strip regex handles self-closing tags (`<br/>`, `<hr/>`); image embeds keyed by `(page, ordinal)` so same-reading_order blocks don't overwrite each other (first block's image no longer orphaned); test updated accordingly.
-  - epub_jobs: timed-out non-killed jobs get a bounded reap attempt.
-  - GUI: normal-branch launch failure decrements converted, increments failed, emits epub_outcome/failed, and sets status failed; outcomes loop emits `failed` to the UI for EPUB build failures (files reach the Failed list); Re-queue re-enables at run end via force flag; failed-list revalidation requires non-empty md+epub; ETA uses cumulative done count instead of the per-file index.
-- Roadmap C1 (lang note): docs/user-guide.md + docs/design.md document that `lang` feeds the EPUB language tag only; surya ignores it (no language flag), easyocr passes it to its Reader. GUI logs a warning at conversion start when surya + non-English lang.
-- Roadmap C2: cleanup deletes `results.json`/`quality.json` sidecars alongside the .md.
-- Roadmap C3: GUI worker emits `epub_outcome` per file; file list item colors green/red by per-file EPUB result.
-- Roadmap C4: surya missing-image_bbox warning now logs once per run, not once per page.
-- Roadmap C5: Re-queue/Add/Clear buttons disabled while a conversion is in flight.
-- Roadmap C6: `--json` per_pdf entries carry an `epub` field (built/skipped/failed/pending).
-- Roadmap C8: launcher smoke test asserts per-platform command + file existence.
-
-- Bug-hunt fixes:
-  - pipeline: nested-subfolder PDFs now pass the source-relative output dir to the OCR backend (was writing flat `<output>/<stem>/` while metadata/EPUB used the nested path — empty EPUBs for subfolder sources).
-  - pipeline: `_is_system()` no longer exempts any path with a `src` ancestor (e.g. `/etc/src/x`); the workspace exception now only applies under `~/src` or `/usr/local/src`.
-  - pipeline: `run_single_pdf`/`run_full_pipeline` catch any stage exception (not just `_OcrFailed`) and return a failure result instead of crashing the batch; EPUB parent mkdir failure is handled.
-  - cli: `--dry-run` no longer writes a `pending` status to .progress.json; `main()` resets `_stop_requested` at entry; Calibre push uses post-retry final outcomes (retried-from-failing EPUBs are pushed).
-  - epub: skip gate requires the EPUB to be not-older than the Markdown (stale EPUBs are rebuilt).
-  - cover: non-3-channel renders log a warning instead of silently returning None.
-  - epub_jobs: jobs killed on timeout are now reaped (no zombies).
-  - surya_worker: hoisted `bytes(bitmap.buffer)` out of the row loop; (page, reading_order) collisions get unique image filenames; timeout path no longer double-appends/drains stdout.
-  - easyocr_worker: honors the `lang` parameter; contiguous RGB view passed to readtext.
-  - toc: headings inside fenced code blocks are no longer rewritten.
-  - hardware: `detect_gpu_vendor_and_name()` reports `("nvidia", "NVIDIA GPU")` for nvcc-only boxes (was `("unknown", "unknown")`, breaking GPU-drift detection); `auto_parallel()` uses ram_mb for CPU-only systems.
-  - calibre: `calibre_available(library=...)` honors the library argument.
-  - platform: windows `launcher_command()` returns `./launch-gui.bat` like every other platform.
-  - progress: `ProgressStore.save()` merges into on-disk state under lock (no clobbering by other writers); `_atomic_save` logs failures at warning level.
-  - settings: verbatim `ocr_backend` overrides are alias-normalized (`marker` → `surya`).
-  - GUI: `_make_epub` reports launch success; `pending_done` only tracks launched jobs; failed EPUB builds no longer count as converted and set status `failed` (was silently marked `done`); failed list re-validates md+epub existence on repopulate; `_start_conversion` catches any exception from output-dir resolution; ETA label no longer no-ops on a prefix the format fn never emits.
-- B1 (flat-mode duplicate stems): GUI now namespaces the Markdown layout by source-relative parent (`<output>/<rel>/<stem>/<stem>.md`), same as the CLI — same-stem PDFs in different subfolders no longer collide. The `preserve_folders` checkbox and `_preserve_folders` no-op are gone (layout is always namespaced); the settings key is kept for backward compatibility.
-- B2 (md-existence skip defeated EPUB retry): both CLI and GUI now regenerate the EPUB when the Markdown exists but the EPUB is missing/stale, keeping OCR skipped; skip only when md AND non-empty EPUB exist.
-- B3 (cleanup rmdirs pre-existing empty parents): cleanup now deletes only md-owned `<stem>` folders and never rmdirs parents.
-
-- CLI `main()` now exits 1 when any OCR/EPUB step failed (was: always 0).
-- `run_full_pipeline`/`run_single_pdf` no longer force EPUB placement into the output folder: `explicit_output` now defaults to False (EPUB next to the source PDF, matching the CLI default contract); threaded through `run_pipeline` and `__main__`.
-- `pipeline.py` `__main__` no longer defaults `--output` to cwd (`Path(".")`); default is now `<source>/output` with `explicit_output=False`.
-- `run_full_pipeline` now propagates `metadata_error` in the result dict (was silently swallowed, unlike `process_pdf`).
-- `make_epub` skip gate now treats zero-byte/stale EPUBs as non-done and rebuilds.
-- `EpubJobTracker.wait_all()` returns outcomes in insertion order, not poll order.
-- `_classify` retry check now looks at stdout+stderr, not stderr only (stdout-only pandoc errors no longer waste 15s of retry backoff).
-- `inject_metadata` refreshes the `meta.json` sidecar even when front matter already exists (was: stale sidecar left next to a hand-edited file).
-- Calibre integration requires `calibredb` specifically (the `calibre` GUI launcher does not support `add` with a library path).
-- `no_epubs` test helper returns rc=0 poll semantics (was a bare MagicMock, which now fails the new exit-code assertion).
-
-### Added
-- docs/roadmap.md: improvements section (bbox-scale fallback verification, `_first_heading` span-anchoring, toc O(n²), window/display cosmetics, epub skip sanity, future OCR backends, GUI polish).
-- tests/test_bug_fixes.py: regression tests for the three tracked bugs (B1 layout namespacing, B2 EPUB-rebuild-on-missing, B3 parent-folder rmdir).
+- Bug-audit pass: `cli.main()` exits 1 when any OCR/EPUB step failed (was always 0); `explicit_output` defaults to False so GUI/`__main__` callers get EPUBs next to the source PDF instead of silently in the output folder (`pipeline.__main__` default resolved as `<source>/output`, no more cwd default); `run_full_pipeline` propagates `metadata_error` (was swallowed, unlike `process_pdf`); `EpubJobTracker.wait_all()` returns insertion order, not poll order; pandoc retry classifier reads stdout+stderr (stdout-only errors no longer waste 15s of backoff); `inject_metadata` refreshes the `meta.json` sidecar even when front matter already exists; Calibre integration requires `calibredb` specifically (the `calibre` GUI launcher doesn't support `add` with a library path); `no_epubs` test helper returns rc=0 poll semantics.
+- Bug-hunt round (CLI/library): Calibre push builds final outcomes from the post-retry `epub_status` map (rebuilt-via-retry EPUBs are pushed); dry-run per_pdf entries report `epub: "pending"` (were false-positive "built"); `--dry-run` no longer writes a `pending` status to `.progress.json`; `main()` resets `_stop_requested` at entry; nested-subfolder PDFs pass the source-relative output dir to the OCR backend (was writing flat `<output>/<stem>/` while metadata/EPUB used the nested path — empty EPUBs for subfolder sources); `_is_system()` no longer exempts any path with a `src` ancestor (workspace exception only under `~/src` or `/usr/local/src`); `run_single_pdf`/`run_full_pipeline` catch any stage exception (not just `_OcrFailed`) and return a failure result; EPUB parent mkdir failure handled; cover non-3-channel renders log a warning instead of silently returning None.
+- Bug-hunt round (hardware/epub_jobs/surya/easyocr/toc/hardware/calibre/platform/progress/settings): `detect_vram_mb` falls through to rocm/amdsmi when nvidia-smi is present-but-broken (was returning 0); `detect_gpu_vendor_and_name()` reports `("nvidia", "NVIDIA GPU")` for nvcc-only/name-probe-failure boxes (was `("unknown","unknown")`, breaking GPU-drift detection); `auto_parallel()` uses ram_mb for CPU-only systems; timed-out EPUB jobs are killed and reaped (no zombies); surya_worker hoists `bytes(bitmap.buffer)` out of the row loop, tags-strip regex handles self-closing tags (`<br/>`, `<hr/>`), image embeds keyed by `(page, ordinal)` so same-reading_order blocks don't overwrite each other, timeout path no longer double-appends/drains stdout; missing-`image_bbox` warning once per run; easyocr_worker honors the `lang` parameter and passes a contiguous RGB view to readtext; toc no longer rewrites headings inside fenced code blocks; `calibre_available(library=...)` requires a real directory and honors the argument; platform windows `launcher_command()` returns `./launch-gui.bat` like every other platform; `ProgressStore.save()` merges into on-disk state under lock and only overwrites keys actually mutated (dirty set) — other writers' flips are no longer clobbered; `_atomic_save` logs failures at warning level; settings alias-normalizes verbatim `ocr_backend` overrides (`marker` → `surya`).
+- Bug-hunt round (GUI): `_make_epub` reports launch success; `pending_done` only tracks launched jobs; failed EPUB builds no longer count as converted and set status `failed` (was silently marked `done`); the outcomes loop emits `failed` to the UI for EPUB build failures; Re-queue re-enables at run end via force flag; failed-list revalidation requires non-empty md+epub and re-checks existence on repopulate; `_start_conversion` catches any exception from output-dir resolution; normal-branch launch failure decrements converted, increments failed, emits epub_outcome/failed; ETA uses the cumulative done count (carried through the `file_done` signal) instead of the per-file index; the ETA label no-ops on a prefix the format fn never emits (fixed); GUI common-ancestor validation and symlink-safe folder add carried from the v2.0.0 pass.
+- Regression tests for B1/B2/B3 in `tests/test_bug_fixes.py`; roadmap items 7–9 (landed) removed.
 
 ## v2.0.0 — tagged v2.0.0 (main) (2026-12-25)
 
-### Removed
-- CLI `--output` flag (redundant with positional `output_dir`) and `--ocr-backend` flag (backend is chosen via `ocr_backend` in settings.yml; the OCRBackend registry and `register_backend()` remain for adding future backends).
-- Dead `detector_batch_size` parameter threading through `run_surya_single` / `SuryaBackend.run` / `process_batch` (Surya 2.5 has no detector batching).
-
-
-### Added
-- `launch-gui.sh` now auto-detects and auto-fixes the environment via
-  `scripts/ensure-env.sh`: creates the `surya` conda env (python 3.12) and
-  installs `PyYAML`, `pypdfium2`, `PySide6` and `surya-ocr` when missing.
-  Flags `--check` (report only) and `--no-install` (report + manual steps).
-- Added `setup.sh` — a plain-language one-time setup script for non-programmers
-  that walks through tool checks, env creation, package install and verification,
-  and calls the same shared library (`scripts/lib/env.sh`) as the launchers.
-  `pdfs-to-epub.sh` now also resolves the env via that shared library instead
-  of its own inline activation logic.
-
-### Added
-
-- post-upgrade improvements (confirmed scope, record decisions 2026-12-25)
-  - A1: table/math passthrough verified — `<table>`/`<math>` survive surya_worker → Markdown → EPUB (test added)
-  - A2: inline formatting — keep only `<b>`/`<i>`/`<sup>`/`<sub>`/`<em>`/`<strong>`; everything else stripped (parser + fallback)
-  - A3: reading-order regression test — new `tests/test_surya_parsing.py`
-  - B1: chapter/TOC — `toc.py` chapterize keeps N most frequent headings as chapters (rest demoted to sub-headings); wired into make_epub
-  - B2: quality report — per-block confidence aggregated; `<output>/<stem>/quality.json` (threshold 0.80, no CLI flag)
-  - B3: cover image — first page rendered via pypdfium2 (no PIL/numpy dep); EPUB cover via `cover` metadata; wired into EpubStage + CLI/GUI background jobs
-  - C1: multi-language — `--lang` CLI flag + settings `lang` key → front-matter `lang:` (EPUB `lang` metadata); GUI language field; surya_ocr has no language flag (backend-detected, documented no-op)
-  - C2: EPUB 3.3 accessibility — verified (pandoc 3.11 emits schema:accessMode/accessibilityFeature/accessibilityHazard + DC metadata in the OPF; integration test added)
-  - C3: Calibre integration — `--calibre` flag + settings key; `calibre.py` pushes finished EPUBs via calibredb/calibre CLI (no Calibre installed → graceful False)
-  - D4: Apple Silicon path — documented in README (brew miniconda, llama.cpp Metal, brew pandoc/epubcheck, platform dispatch); no `--platform` flag yet (docs-only first)
-
-- Surya 2.5 upgrade (Route A): `surya_worker.py` shells out to `surya_ocr` (one PDF in → results.json out); Markdown is generated from results.json blocks (reading_order walk, `clean_block_html` for text/headings, tables/math passed through verbatim, skipped/error blocks dropped); `surya_ocr_path()`/`ensure_surya_ocr()`/`run_surya_single()` kept as aliases. `ocr.py` interface unchanged (detector_batch_size gone from settings/pipeline/CLI/GUI; backend tolerates the no-op). `conda.py`/`verify.py` probe `surya_ocr`/`surya-ocr`. `auto_batch_size()` removed; `IMAGE_DPI_HIGHRES` replaces the `SURYA_*_DPI` trio; `DETECTOR_BATCH_SIZE`/`--detector-batch-size` removed. 222 passed, 23 skipped, ruff clean.
-
-- progress writes are single locked+atomic (flock + tmp rename) (A6)
-
-- launchers exec the env python explicitly (A10)
-
-- GUI flat-mode md_path_for routes through md_path_for (single-stem layout) (A1)
+The major release: the OCR engine switched from the marker_single dependency to a native Surya 2.5 backend (commit 26c7be6, a 76-file squash of the SURYA branch), plus the 2.0 breaking-CLI changes and a 22-bug fix pass (B1–B22, one commit each). 37 commits since v1.6.0; release state per the squash commit message: 276 passed, 23 skipped, ruff clean.
 
 ### Removed
-- `--window economy7` removed — redundant with `default` (both 00:00–06:59); `--window default` covers it.
+- Marker backend — `pdfs_to_epub/marker.py` (369 lines) deleted; `MarkerBackend` → `SuryaBackend` (registered name `surya`, now the default; legacy `marker` aliased via `_ALIASES` in `ocr.py` + settings validation, so existing settings.yaml keep working). `run_marker_single` → `run_surya_single`; `marker_single_path`/`ensure_marker_single` aliases removed (replaced by `surya_ocr_path`/`ensure_surya_ocr`). The `marker-pdf` dependency was never in requirements/pyproject (it lived only in the conda env), so there was nothing to remove from the manifests.
+- CLI `--output` flag (positional `output_dir` is the single source) and `--ocr-backend` flag (backend chosen via the `ocr_backend` settings key; the OCRBackend registry and `register_backend()` remain for future backends).
+- CLI `--window economy7` — removed as redundant with `--window default` per the commit message; note the code at removal had economy7 = 00:00–07:59 (8h) vs default 00:00–06:59 (7h), so "both 00:00–06:59" (old entry) was inaccurate. `off`/`none` and `default` remain.
+- Dead `detector_batch_size` threading through `run_surya_single`/`SuryaBackend.run`/`process_batch`, the `DETECTOR_BATCH_SIZE` env var, `--detector-batch-size`, and `auto_batch_size()` — Surya 2.5 has no detector batching.
+
+### Added
+- **Surya 2.5 native backend** — new `pdfs_to_epub/surya_worker.py` (508 lines). Before: `marker.py` shelled out to `marker_single` (marker-pdf stack) in the conda env `markerpdf` and took the Markdown marker produced. After: shells out to `surya_ocr` (Surya 2.5) with `--output_dir`, which lands `<output_dir>/<stem>/results.json`; the Markdown is generated in-process from results.json — blocks sorted by `reading_order`, text/headings cleaned via `_clean_block_html` (surya's own `surya.inference.parsers.clean_block_html` when importable, tag-strip fallback otherwise; inline tags filtered to `b`/`i`/`em`/`strong`/`sup`/`sub`, everything else stripped), tables/math passed through verbatim, skipped/error blocks dropped. Image blocks are cropped from page renders with pypdfium2 (no PIL/numpy) calibrated to the page's `image_bbox` and written as `images/p<page>_<order>.png`. The `ocr.py` backend interface is unchanged; `conda.py`/`verify.py` probe `surya_ocr`/`surya-ocr`.
+- Conda env rename `markerpdf` → `surya` (verified in the diff: `conda.py` `CONDA_ENV`, `ensure_marker_env` → `ensure_surya_env`); the env must be recreated (`conda create -y -n surya python=3.12 && pip install surya-ocr pypdfium2`); launchers, docs, README, `environment.lock`, and settings updated.
+- Post-upgrade improvements (recorded decisions 2026-12-25, in the squash): A1 table/math passthrough verified end-to-end (test added); A2 inline-formatting whitelist (parser + fallback); A3 reading-order regression tests (`tests/test_surya_parsing.py`); B1 chapter/TOC — `toc.py` chapterize keeps the N most frequent headings as chapters, demoting the rest to sub-headings, wired into `make_epub`; B2 quality report — per-block confidence aggregated to `<output>/<stem>/quality.json` (threshold 0.80, no CLI flag); B3 cover image — first page rendered via pypdfium2, EPUB cover via `cover` metadata, wired into EpubStage + CLI/GUI background jobs; C1 multi-language — `--lang` CLI flag + settings `lang` key → front-matter `lang:` (EPUB metadata) + GUI language field (surya_ocr has no language flag — backend-detected, documented no-op); C2 EPUB 3.3 accessibility verified — pandoc 3.11 emits schema:accessMode/accessibilityFeature/accessibilityHazard + DC metadata in the OPF (integration test added); C3 Calibre integration — `--calibre` flag + settings key; new `calibre.py` pushes finished EPUBs via calibredb/calibre CLI (no Calibre installed → graceful False); D4 Apple Silicon path documented in README (brew miniconda, llama.cpp Metal, brew pandoc/epubcheck, platform dispatch; docs-only, no `--platform` flag).
+- Environment auto-setup: `launch-gui.sh` auto-detects and auto-fixes via new `scripts/ensure-env.sh` + shared `scripts/lib/env.sh` — creates the `surya` conda env (python 3.12) and ensures PyYAML/pypdfium2/PySide6 + surya_ocr/pandoc when missing; `--check` (report only) and `--no-install` (report + manual steps) flags. New `setup.sh` — plain-language one-time setup for non-programmers (tool checks, env creation, package install, verification) calling the same shared library; `pdfs-to-epub.sh` resolves the env through it instead of inline activation logic.
+- `scripts/gui-smoke.sh` + GUI smoke test + setup-script tests (`tests/test_setup_scripts.py`, `tests/test_setup_scripts_isolated.py`).
+- Shared orchestration layer: `window_hours.py` (`in_window`/`seconds_until_open`/`settings_bounds`), `epub_jobs.py` (`make_epub_job` + `EpubJobTracker` — ordered `wait_all()`, timeout→-1), `conda.ensure_surya_env()` — CLI and GUI delegate to them; PySide6 shell untouched. 24 hermetic tests.
+- Progress writes are single locked+atomic (flock + tmp rename) (A6); launchers exec the env python explicitly (A10); GUI flat-mode md path routes through `md_path_for` (A1).
 
 ### Changed
-
-- Marker removed — `marker.py` renamed to `surya_worker.py`; `MarkerBackend` → `SuryaBackend` (registered name `surya`, legacy `marker` aliased); `run_marker_single` → `run_surya_single`, `surya_ocr_path`/`ensure_surya_ocr` kept; `conda.ensure_marker_env` → `conda.ensure_surya_env`; conda env `markerpdf` → `surya` (env must be recreated: `conda create -y -n surya python=3.12 && pip install surya-ocr pypdfium2`); launchers, docs, README, `environment.lock`, `settings.yml` updated; dependency `marker-pdf` was not present in requirements/pyproject (nothing to remove). `marker_single_path`/`ensure_marker_single` aliases removed. Legacy alias mapping (`marker` → `surya`) kept in settings validation + ocr factory for backwards compatibility. 245 passed, 23 skipped, ruff clean.
-
-- shared test scaffolding in `tests/helpers.py` (touch_pdf/layout/write_md/settings_file/fake_hw/no_conda/no_epubs/load_gui_module+qapp); tests import it instead of re-defining inline
-
-- shared `text_utils.clean_text()` in `metadata.py` + `epub.py` (was duplicated HTML-strip/link-strip)
-
-- settings `_parse_int`/`_parse_bool`/`_parse_str`/`_parse_backend` hoisted module-level (was nested per-function); `cli_settings_json` keeps its loose, no-range-check behavior
-
-- `cli._setup_report` reuses `hardware_json()` instead of re-probing cores/RAM/VRAM/GPU
-
-- shared `pipeline.common_ancestor()` for the GUI's source-root computation
+- CLI defaults: `--parallel 0` = auto via `hardware.auto_parallel()`; `IMAGE_DPI_HIGHRES` replaces the old `SURYA_*_DPI` trio (B8 routed auto-detection through the hardware helpers).
+- Refactor pass: shared test scaffolding in `tests/helpers.py` (`touch_pdf`/`layout`/`write_md`/`settings_file`/`fake_hw`/`no_conda`/`no_epubs`/`load_gui_module`+`qapp`) — tests import it instead of re-defining inline; shared `text_utils.clean_text()` in `metadata.py`+`epub.py` (was duplicated HTML/link-strip); settings `_parse_int`/`_parse_bool`/`_parse_str`/`_parse_backend` hoisted module-level (was nested per-function; `cli_settings_json` keeps its loose behavior); `cli._setup_report` reuses `hardware_json()`; shared `pipeline.common_ancestor()` for the GUI's source-root computation; docstrings on every previously-undocumented function (library + nested), with the rule added to AGENTS.md ("Every code block is documented").
 
 ### Fixed
+- B1–B22 bug-fix pass (one commit each, all verified in `git log v1.6.0..v2.0.0`): B1 pipeline skip-check + unconverted filter use `md_path_for`; B2 `_make_ctx` md_file doubled path → `output/base/stem.md` matching the worker's write path; B3 `extract_pdf_meta` keeps all keys (creationdate/moddate parse-able; `front_matter_for` filters); B4 `run_surya_single` + CLI entry resolve the OCR binary via `surya_ocr_path()` (PATH → conda-env fallback); B5 `process_batch` chunk math uses `math.ceil` + bounds-check so no PDFs are dropped; B6+B7 GUI done-status is rc-aware after the EPUB wait, and cancel kills outstanding EPUB jobs instead of blocking on them; B9 `inject_metadata` builds front matter via `front_matter_for` (one date path), sidecar only on real write; B10 `_make_ctx` epub_file derived from `epub_path_for`; B11 conda `check_output` probes bounded (30–60s), expiry treated as conda-not-found; B12 `int()` guarded on `SURYA_INFERENCE_PARALLEL`/`DETECTOR_BATCH_SIZE` env vars; B13 GUI log path computed once and cached, not re-timestamped per line; B14 OCR subprocess timeout kills the process group and drains stdout; B16 pipeline log numerator = unconverted count; B17 `--verify-restore` reads the `--settings` file; B18 pandoc retry classifies retryable vs deterministic, dedupes stderr, skips empties; B19 cancelled runs delete the intermediary markdowns they created; B20 GUI flat-mode EPUB path mirrors the CLI layout (source-relative parent preserved); B21 ETA computed from the done-count carried through the `file_done` signal; B22 `launch-gui.bat` resolves the script dir via `%~dp0` + env python. B15 (documented gap): GUI cancel-between-files documented in design.md.
+- Bug-fix pass across CLI/GUI/library (in the squash): converted branch records tracked EPUBs (Calibre push no longer skips converted EPUBs); skipped branch no longer launches a wasteful EPUB job/cover render; `save_settings` creates the config directory (saves no longer silently no-op); `cleanup.delete_intermediate_markdown` deletes only the `.md` files (never the whole `<stem>` folder — EPUBs/covers survive); `epub.make_epub` builds on a temp copy (sanitize + chapterize never rewrite the source `.md`); `run_pipeline` discovers PDFs recursively (`find_pdfs`, symlinks skipped) instead of top-level globs; the `mid_run_check` guard is live again (CLI/GUI set `pending` before OCR); surya_worker self-closing keep tags emit `<tag/>` (were unclosed); GUI common-ancestor output-dir validation (was `pdfs[0].parent`), symlink-safe folder add, orphaned EPUB jobs killed on exception/close; `EpubJobTracker.wait_all` is poll-based (shared 3h deadline, finished jobs return immediately) — tracker tests updated.
+- Single-PDF source input keeps only that PDF as the target (was: converting the whole parent folder).
+- Stale done-progress falls through to a re-run when the Markdown is missing.
+- Image extraction calibrated to the page's `image_bbox` (was double-scaled by dpi/72 → badly cropped images); the crop window is padded ~2% (clamped) so slightly-short bboxes never clip the frame.
+- GUI `_apply_fonts` walks the widget tree (was: only 4 widgets re-styled, so the configured sans font showed only on Convert + the drop area).
+- ruff clean (import sort, parens, unused vars).
 
-- bug-fix pass across CLI/GUI/library — converted branch records tracked EPUBs (Calibre push no longer skips converted EPUBs); skipped branch no longer launches a wasteful EPUB job/cover render; `save_settings` creates the config directory (saves no longer silently no-op); `cleanup.delete_intermediate_markdown` deletes only the `.md` files (never the whole `<stem>` folder — EPUBs/covers survive); `epub.make_epub` builds on a temp copy (sanitize + chapterize never rewrite the source `.md`); `run_pipeline` discovers PDFs recursively (`find_pdfs`, symlinks skipped) instead of top-level globs; `mid_run_check` guard is live again (CLI/GUI set `pending` before OCR); `surya_worker` self-closing keep tags emit `<tag/>` (was unclosed); GUI common-ancestor output-dir validation (was `pdfs[0].parent`), symlink-safe folder add, orphaned EPUB jobs killed on exception/close. `EpubJobTracker.wait_all` is now poll-based (shared 3h deadline, finished jobs return immediately) — tracker tests updated. 245 passed.
-
-- pipeline skip-check + unconverted filter now use md_path_for (B1)
-
-- _make_ctx md_file doubled path — now output/base/stem.md, matching the surya_worker write path (B2)
-
-- extract_pdf_meta keeps all keys (creationdate/moddate now parse-able; front_matter_for filters) (B3)
-
-- run_surya_single + CLI entry use surya_ocr_path() (PATH → conda env fallback) (B4)
-
-- process_batch chunk math uses math.ceil + bounds-check so no PDFs are dropped (B5)
-
-- GUI done-status now rc-aware after EPUB wait; cancel kills outstanding EPUB jobs instead of blocking on them (B6+B7)
-
-- pipeline/surya_worker auto-detect uses hardware.auto_parallel()/auto_batch_size(); CLI defaults 0=auto (B8)
-
-- inject_metadata builds front matter via front_matter_for (one date path); sidecar only on real write (B9)
-
-- _make_ctx epub_file derived from epub_path_for (B10)
-
-- conda check_output probes bounded (30-60s); expiry treated as conda-not-found (B11)
-
-- guard int() on SURYA_INFERENCE_PARALLEL/DETECTOR_BATCH_SIZE (B12)
-
-- GUI log path computed once and cached, not re-timestamped per line (B13)
-
-- surya_worker subprocess kill drains stdout + kills the process group (B14)
-
-- pipeline log uses unconverted count as numerator (B16)
-
-- --verify-restore reads the --settings file (B17)
-
-- pandoc retry classifies retryable vs deterministic, dedupes stderr, skips empties (B18)
-
-- cancelled runs delete intermediary markdowns (only the created ones) (B19)
-
-- GUI flat-mode EPUB path mirrors CLI layout (source-relative parent preserved) (B20)
-
-- ETA computed from done-count carried through file_done signal (B21)
-
-- launch-gui.bat resolves script dir via %~dp0 + env python (B22)
-
-- ruff check clean (import sort, parens, drop unused var)
-
-### Documentation
-
-- GUI cancel-between-files gap documented in design.md (B15)
-
-- trimmed markdown docs (design.md testing/integration sections -> pointer to docs/testing.md; README testing + structure tightened; AGENTS.md tests/structure tightened; CHANGELOG.md v1.6.0 condensed to bullets; BUGS.md prose tightened)
-
-- new docs/testing.md — how to run the suite + how tests are grouped (pure-logic / end-to-end / integration-gated / skip-stubs); README links it from Testing
-
-- design.md/README.md/user-guide.md reflect session changes (locked atomic progress writes, env-python launchers, flat-mode layout, rc-aware done status, cancel cleanup, pandoc retry classes, ETA done-count, conda timeouts, env-var int guards, surya_worker process-group kill); AGENTS.md push note (end-user owns push); launch-gui.bat experimental banner restored
-
-### Chore
-
-- docstrings on every previously-undocumented function (library + nested); rule added to AGENTS.md ("Every code block is documented") and AGENTS.md/testing.md (shared-code library rule)
-
-- ROADMAP A1–A13 all landed — removed from docs/roadmap.md (A6/A10/A1 via commits; A2–A5/A7–A9/A11–A13 via bug fixes)
+### Docs
+- BUGS.md introduced and tracked in git as the durable bug tracker — the code review filed B1–B22 and ROADMAP A1–A14, DESIGN.md reconciled; REFACTORING.md dropped, BUGS/ROADMAP pattern unified.
+- Markdown trimmed: design/README/AGENTS/BUGS/user-guide tightened; CHANGELOG v1.6.0 condensed to bullets; new `docs/testing.md` (suite layout, grouping, how to run; supersedes docs/TESTING.md); README/design/user-guide/testing rewritten for the Surya switch; screenshots refreshed; README positioning vs other tools; AGENTS.md push note (end-user owns push); launch-gui.bat experimental banner restored.
+- File renames: CHANGES.md → CHANGELOG.md (`## Unreleased` rolled into v2.0.0); docs/DESIGN.md → design.md, docs/ROADMAP.md → roadmap.md, docs/USER-GUIDE.md → user-guide.md; new docs/releases.md and CODE_OF_CONDUCT.md.
+- ROADMAP A1–A13 all landed — removed from docs/roadmap.md (A6/A10/A1 via commits; A2–A5/A7–A9/A11–A13 via the bug fixes); F1/F2 recorded out of scope.
+- `.coverage` gitignored.
 
 ## v1.6.0 — tagged v1.6.0 (stable branch) (2026-12-24)
 
-- Duplication consolidation: new `pdfs_to_epub/cleanup.py` (`delete_intermediate_markdown`: dedupe folders, rmdir empty parents) shared by CLI + GUI; `DEFAULTS` dict in `settings.py` as the single source of truth (`default_settings()` builds from it); `surya_ocr_path()`/`ensure_surya_ocr()` delegate to `conda.find_env_bin()`/`ensure_surya_env()`; `cli.py` `_window_bounds()` delegates to `window_hours.settings_bounds()` and the already-converted count to `md_path_for()`; `ProgressStore` loads via free `load_progress()`/`load_failures()`; stale untracked `build/` and `pdfs_to_epub.egg-info/` removed.
-- Test-suite audit: latent correctness fixes (stage-chain `_fake_metadata` injected `{}` via `list.append`; no-op `pytest.raises` in `test_verify.py`; dead `if False` in `test_cli_integration.py`); real sanitize/hardware-cgroup tests moved out of stub files; tautological `test_verify_restore_hint_key_mapping` → real `restore_commands(platform=…)` dispatch tests; 5 duplicated `hardware_json` monkeypatch blocks → one `ctx_env` fixture; 7 stub files merged into `tests/test_stubs.py`; 6 new `parse_pdf_date`/`front_matter_for` tests; style cleanup. Behavior-neutral, test-only.
-- Docs: README project-structure block fixed; AGENTS.md slimmed and split (release process moved to CONTRIBUTING.md → "Releases").
-- Shared orchestration layer (D3): `window_hours.py` (`in_window` / `seconds_until_open` / `settings_bounds`), `epub_jobs.py` (`make_epub_job` + `EpubJobTracker` — ordered `wait_all()`, timeout→-1, rc-or--1), `conda.ensure_surya_env()` — CLI and GUI delegate to them; PySide6 shell untouched. 24 hermetic tests; 217 passed.
-- Platform abstraction (D1): `pdfs_to_epub/platform.py` shim — `detect_platform()` (sys.platform → os.uname()), `locate_conda_sh` / `locate_tool` / `gpu_mib` / `total_memory_mib` / `launcher_name` / `launcher_command`; Windows/FreeBSD raise `UnsupportedPlatformError`. Launchers consolidated (`.command` + `.bat` added). 29 hermetic tests. Linux byte-identical.
-- Pipeline stage chain (D8): `pipeline.py` composes OCR → metadata → EPUB as `OcrStage` / `MetadataStage` / `EpubStage` (`StageContext`); `OCR_ONLY_CHAIN` for ocr-only. Byte-identical output; 8 stage-chain tests.
-- Environment verification (B4): committed `environment.lock` (YAML) pins the last known-good env (python, conda env, surya_ocr, pypdfium2, torch/CUDA, pandoc, epubcheck, GPU probe). CLI flags: `--snapshot` (atomic write), `--verify` (exits 0 match / 1 required drift / 2 optional-only drift), `--verify-restore` (reinstall hints; refuses while a conversion is pending). GPU probe recorded-but-warn. `--lock` overrides the lockfile path. 15 hermetic tests.
-- GUI subfolder preservation (B1): `preserve_folders` setting (default false); settings dialog checkbox; markdown placement/skip-exists/OCR out-dir route through the preserved layout (common-ancestor root; `md_path_for`/`epub_path_for` reused). Flat unchanged when off.
-- Shared option-resolution facade + parsed settings (D10/D11): `parse_settings()` (defaults ← yaml ← overrides; unknown keys ignored; `ocr_backend` kept verbatim so a bad name raises → exit 2) and `resolve_context()` in `settings.py` — one options dict with lazy imports; CLI `main()` is a thin consumer; GUI output resolution routes through it.
-- Golden EPUB + epubcheck in CI (C2): `tests/fixtures/golden.md` (+ committed PNG); CI installs pandoc + pinned EPUBCheck v5.4.0 (sha256-verified), builds + runs epubcheck — ERROR/FATAL fails the job. Integration-gated test via `pytest -m integration`.
-- Output path validation (E4): `resolve_output_dir` (expand `~`, resolve symlinks incl. not-yet-existing paths, refuse system/root dirs) shared by CLI + GUI; `find_pdfs` skips symlinked dirs; Markdown/EPUB paths containment-checked.
-- Dependency pinning/audit (E3): `requirements-lock.txt` (exact pins + sha256, via pip-compile); CI audits with pip-audit before installing; CI installs from the lockfile + `pip install -e . --no-deps`; `pip-audit>=2.0` in the `dev` extra.
+### Added
+- Shared orchestration layer (D3): new `pdfs_to_epub/window_hours.py` (`in_window` midnight-wrap predicate, `seconds_until_open`, `settings_bounds`) and `pdfs_to_epub/epub_jobs.py` (`make_epub_job` — `Popen([sys.executable, "-m", "pdfs_to_epub.epub", md, "--output", epub]` + `--strict-epub` passthrough, DEVNULL; `EpubJobTracker` — ordered `wait_all()`, timeout → -1 with kill-on-timeout, rc-or--1) plus a `conda.ensure_marker_env()` facade (skip when already active / `marker_single` on PATH, else activate). CLI (`_wait_for_window`/`_make_epub_bg`/`_activate_conda`) and GUI `ConversionWorker` (`_make_epub`/`_wait_for_epub_jobs`/running-hours/`_ensure_marker_in_path`) both delegate; each keeps its own policy (CLI sleeps via `_interruptible_sleep` and kills timed-out jobs; GUI warns and aborts, leaves timed-out jobs alone); PySide6 shell untouched. 24 hermetic tests (`tests/test_orchestration.py`); suite 217 passed; Linux output unchanged.
+- Platform abstraction shim (D1, 7/10): new `pdfs_to_epub/platform.py` — `detect_platform()` (sys.platform first, then `os.uname().sysname` for FreeBSD, else unknown), `locate_conda_sh()`/`activate_conda_cmd()` (delegates to conda.py), `locate_tool()`, `gpu_mib()`/`total_memory_mib()` (Linux delegates to hardware.py; macOS nvidia-smi/sysctl/system_profiler), `launcher_name()`/`launcher_command()` (.sh/.command/.bat). Windows/FreeBSD/unknown raise `UnsupportedPlatformError` — never silently mis-detected. Call sites (`cli.py --setup` report, `verify.py` restore hints) import from platform.py instead of reading `sys.platform`; verify maps macos→darwin, windows→win32 for the restore-hint key. Launchers consolidated: `launch-gui.command` (macOS, same bash flow) and `launch-gui.bat` (experimental banner) added; `launch-gui.sh` unchanged. Linux byte-identical; 29 hermetic tests (`tests/test_platform.py`); 193 passed.
+- Composable pipeline stage chain (D8): `pipeline.py` composes OCR → metadata → EPUB as `OcrStage`/`MetadataStage`/`EpubStage` callable classes threading one `StageContext` (pdf_path, output_dir, backend, progress_cb, md/epub paths); `OCR_ONLY_CHAIN = (OcrStage,)` and `FULL_CHAIN = (OcrStage, MetadataStage, EpubStage)` — `run_single_pdf`/`run_full_pipeline` compose the chain instead of inline `pipeline=="ocr-only"` branching; `_OcrFailed` control flow; chain SELECTION only (run_pipeline dispatch untouched). Byte-identical signatures, result shapes, markdown layout, placement, EPUB-failure swallowing; 8 stage-chain tests.
+- Environment lockfile + verify CLI (B4): committed `environment.lock` (YAML) pins the last known-good env — python, conda env, marker-pdf, pypdfium2, torch+CUDA, pandoc, epubcheck, GPU probe (vendor/name/vram); atomic writes. CLI flags: `--snapshot` records the live env; `--verify` diffs and exits 0 (match) / 1 (required drift) / 2 (optional-only drift); `--verify-restore` prints exact reinstall commands (pip pins, conda env, pandoc, epubcheck, GPU hints — never sudo) and refuses while a conversion is pending (settings output_dir + `.progress.json`); `--lock` overrides the lockfile path for hermetic tests. GPU probe is recorded-but-warn: vendor/name drift is optional-only, never required. 15 hermetic tests.
+- GUI subfolder preservation (B1, opt-in): `preserve_folders` bool setting (default false) in defaults/validation; settings-dialog checkbox next to keep-markdown; `ConversionWorker` routes markdown placement, skip-exists check, OCR out-dir, and EPUB path through the preserved common-ancestor source-root layout, reusing `pipeline.md_path_for`/`epub_path_for`; flat layout unchanged when off. Tests: settings default/validation + folder-drag worker preservation + flat-path regression.
+- Shared option-resolution facade + parsed settings (D10/D11, 5/10): `settings.py` gains `parse_settings()` (defaults ← settings.yaml ← CLI/GUI overrides; None skipped; unknown keys ignored; validated; `ocr_backend` preserved verbatim so `get_backend()` raises on unknown names → CLI exit 2) and `resolve_context()` (one facade returning a single context dict — settings, backend_name/backend, cores/ram_mb/vram_mb/gpu_name, parallel, dpi, detector_batch_size, keep_markdown, strict_epub, output_dir, explicit_output; lazy settings→ocr/pipeline imports). `cli.main()` is a thin consumer (flags/env → overrides → resolve_context; conda activation, backend-availability warning, `--setup`/`--version` unchanged); GUI `_start_conversion` routes output resolution through it (same E4 refusal → dialog); `pipeline.cli_main` unchanged; exports added to `__init__.py`. 11 tests (`tests/test_parse_settings_resolve_context.py`).
+- Golden-EPUB CI gate (C2): `tests/fixtures/golden.md` + committed PNG (`tests/fixtures/assets/golden.png`); new CI step installs pandoc, downloads EPUBCheck v5.4.0 (sha256-verified `33350c61…`), builds the golden EPUB via `python -m pdfs_to_epub.epub`, then runs `epubcheck.jar` — non-zero exit fails the job. Integration-gated test `tests/test_epub_integration.py` (pytest-marked).
+- Output-path validation (E4): `pipeline.resolve_output_dir()` — expanduser, symlink resolution on the deepest existing ancestor (`_resolve_real`), refusal of output inside absolute system directories (`_is_system`), containment checks (`_check_inside`) — shared by CLI and GUI; `find_pdfs` skips symlinked directories (logged); 156-line `tests/test_output_validation.py`.
+- Dependency pinning + audit (E3): `requirements.in` compiled to `requirements-lock.txt` (pip-compile `--generate-hashes` — exact pins + sha256 for the runtime+dev closure); CI runs `pip-audit -r requirements-lock.txt` (pinned 2.10.1) before installing, then installs from the lockfile + `pip install -e . --no-deps`; `dev` extra gains `pip-audit>=2.0`.
+
+### Changed
+- Duplication consolidation: new `pdfs_to_epub/cleanup.py` (`delete_intermediate_markdown` — dedupe folders, rmdir empty parents) shared by CLI + GUI; `settings.py` gains a single `DEFAULTS` source (`default_settings()` builds from it); `marker.py` `marker_single_path()`/`ensure_marker_single()` delegate to `conda.find_env_bin()`/`ensure_marker_env()`; `cli.py` `_window_bounds()` delegates to `window_hours.settings_bounds()` and the already-converted count to `md_path_for()`; `ProgressStore` loads via free `load_progress()`/`load_failures()`; stale untracked `build/` and `pdfs_to_epub.egg-info/` removed.
+- Test-suite audit + consolidation (behavior-neutral, test-only): latent correctness fixes — stage-chain `_fake_metadata` was injected via `list.append` (returns None), no-op `pytest.raises` in `test_verify.py`, dead `if False` in `test_cli_integration.py`; real sanitize/hardware-cgroup/version tests moved out of stub files (new `tests/test_epub.py`, `test_hardware.py` fixture); tautological restore-hint mapping test replaced with real `restore_commands(platform=…)` dispatch tests; 5 duplicated `hardware_json` monkeypatch blocks → one `ctx_env` fixture; 7 stub files merged into `tests/test_stubs.py`; 6 new `parse_pdf_date`/`front_matter_for` tests; style cleanup. 224 passed / 23 skipped.
+- CI pipeline fixes: actions pinned via SHA256 repo — `checkout@v7` + `setup-python@v7` (node24 runtimes); Qt runtime libs (`libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1`) installed so PySide6 test collection works headless; unused `SCRIPT_DIR` removed from `pdfs-to-epub.sh`; `epub.py` passes a default `--metadata lang:en` to pandoc (front-matter `lang:` overrides). Stable verification run refreshed.
+- Release process: `stable` branch merged into `main` (PR #1); the stable-branch workflow is dropped — releases are tagged on `main` from here on.
+
+### Docs
+- README project-structure block fixed — adds `platform`, `conda`, `verify`, `window_hours`, `epub_jobs`, `eta`, `ocr`, `json_utils`, `extract_pdf_meta`.
+- AGENTS.md slimmed 217 → 149 lines; release/versioning detail (version choice, pyproject as source of truth, pre-release checklist, tag/rollback) moved to CONTRIBUTING.md → "Releases"; project-structure block fixed; prefix table kept in AGENTS.md.
+- ROADMAP tidy-ups: completed items dropped (done history lives in CHANGES.md), ignored MCP item removed, re-triage decisions annotated; v1.5.0 items ticked and an AGENTS.md checkbox rule added.
+- GUI screenshot refreshed.
 
 ## v1.5.0 — tagged v1.5.0 (stable branch) (2026-12-24)
 
-- `--setup` flag: `pdfs-to-epub --setup` prints a per-tool environment report (python, conda env/surya_ocr, pandoc, epubcheck, pypdfium2, torch/GPU) with exit codes 0 (all required present) / 1 (required missing) / 2 (optional missing); `--json` emits the same report machine-readably.
-- `pdfs_to_epub/conda.py`: shared conda discovery + activation helper (find_conda_sh / find_env_bin / activate_conda_env) — replaces the copy-pasted lookup in cli.py, surya_worker.py, GUI. Activation uses `shlex.quote` for the source/activate command.
-- `pdfs_to_epub/progress.py` now exposes `ProgressStore` — one in-memory dict per output dir, one save() per status flip (was three read-modify-write cycles in set_status).
-- CLI `--json` output now includes `epub_failures` and appends EPUB failures to the `failures` list (was: stderr-only count).
-- CLI window pause is interruptible: short-sleep loop honoring SIGINT/SIGTERM; exits 130 on Ctrl-C.
-- CI: `pytest-cov` with a 50% floor (pure-logic modules well above; total 53%).
-- Silent `except Exception` sites now log at debug level (hardware/surya_worker/metadata/settings/pipeline/json_utils).
-- Docs: untrusted-input stance for OCR'd Markdown noted in README Limitations; release checklist gained a clean-git-status step.
+### Added
+- `--setup` flag: `pdfs-to-epub --setup` prints a per-tool environment report (`_setup_report` — platform, python version, hardware line from cached probes, and a ✓/✗ table for python3, marker_single, pandoc, epubcheck, conda, pypdfium2, torch with install hints) with exit codes 0 (all required present) / 1 (required missing) / 2 (optional missing); `--json` emits the same report machine-readably via `emit_json`.
+- `pdfs_to_epub/conda.py`: shared conda discovery + activation helpers (`find_conda_sh` / `find_env_bin` / `activate_conda_env`; activation runs `bash -c "source <shlex.quoted conda_sh> && conda activate <shlex.quoted env> && echo $CONDA_PREFIX"`) — replaces the copy-pasted conda lookup in `cli.py` and the GUI's `_ensure_marker_in_path` (which scanned `~/miniconda3|anaconda3|miniforge3|mambaforge` by hand).
+
+### Changed
+- `pdfs_to_epub/progress.py` now exposes `ProgressStore` — one in-memory status+failures dict per output dir, one `save()` per status flip (was three read-modify-write cycles in `set_status`); the free functions remain as backwards-compatible one-shot wrappers; CLI and GUI use the store.
+- CLI `--json` output now includes an `epub_failures` count and appends each failed EPUB (`{"pdf": <rel>, "error": "epub failed (exit <rc>)"`}) to the `failures` list (was: stderr-only count).
+- CLI window pause is interruptible: `_wait_for_window` sleeps via `_interruptible_sleep` (short-interval loop honoring SIGINT/SIGTERM through a `_stop_requested` module global); interrupted runs print "Interrupted — exiting." and exit 130. Follow-up fix: the SIGTERM handler now actually sets the module global so SIGTERM exits (was signal-registered but ineffective); behavior pinned in `tests/test_new_features.py`.
+- Silent `except Exception` sites now log at debug level with `exc_info` (hardware.py — 10 sites, json_utils.py, epub.py, marker.py, metadata.py, settings.py, cli.py setup probe).
+- CI: `pytest-cov` added — `--cov=pdfs_to_epub --cov-fail-under=50` (50% floor; total 53% per CHANGES.md at the tag — not verifiable from the diff).
+
+### Docs
+- README Limitations notes the untrusted-input stance for OCR'd Markdown; the release checklist gained a clean-git-status step (per CHANGES.md at the tag).
+- `tests/test_new_features.py` added (61 lines) pinning `--setup` report shape, `ProgressStore`, conda helpers, and interruptible-sleep behavior.
 
 ## v1.4.0 — tagged v1.4.0 (stable branch) (2026-12-24)
 
-- Docs: AGENTS.md streamlined further — merged branch/prefix tables, compacted structure/commands/GUI-headless/deps sections, fixed typo.
+### Added
+- OCR backend abstraction: new `pdfs_to_epub/ocr.py` — `OCRBackend` Protocol (`name`, `is_available()`, `run(pdf, output_dir, parallel, dpi, detector_batch_size, cpu_cores, keep_alive, progress_cb) → md path | None`), `_BACKENDS` registry, `register_backend`/`available_backends`/`get_backend` factory, `resolve_backend_name` (CLI flag > settings.yaml `ocr_backend` > default `"marker"`). `marker.py` gains `MarkerBackend` (env vars, command, progress parsing, output layout, timeout, conda-env lookup all owned there) wrapping `run_marker_single`, kept as a compatible alias; `pipeline.py` dispatches via `_backend(backend)` — no marker-specific imports outside the backend module. CLI gains `--ocr-backend` (backend-conditional conda activation + availability check; backend name in header/dry-run output; unknown name exits 2); GUI gains an OCR-backend dropdown in the settings dialog (worker passes the backend; `marker_single` path-prepend only for the marker backend); `settings.py` validates `ocr_backend` against registered names and `cli_settings_json` surfaces it; `__init__.py` exports the registry. `tests/test_ocr_backend.py` (147 lines: factory, dispatch via fake backend, CLI-flag precedence, settings round-trip).
+- Roadmap batch: GUI background EPUB jobs — the worker tracks `_epub_procs`, spawns `sys.executable -m pdfs_to_epub.epub <md> --output <epub>` per PDF (+ `--strict-epub` when the setting is on), waits for them after the loop and logs `[EPUB ✓]`/`[EPUB ✗]`; GUI per-file progress — the marker progress callback feeds a `file_progress` signal driving the per-file bar; CLI `--strict-epub` flag + `strict_epub` setting (epubcheck ERROR/FATAL fails the build); new `pdfs_to_epub/eta.py` (pure rolling-average ETA math + formatting) with `tests/test_eta.py` — the GUI imports it instead of inline math; `pipeline.py` main switched to argparse (was hand-rolled argv parsing); `metadata.py` is the single source of PDF metadata and `extract_pdf_meta.py` a thin shim; dead `figures.json` sidecar dropped; GUI EPUB output path reuses `pipeline.epub_path_for`; new `docs/USER-GUIDE.md` (117 lines — batch conversion, GUI usage, troubleshooting FAQ); pandoc-backed golden test `tests/test_epub_integration.py` (integration-gated, `sanitize_markdown` → `make_epub`).
+- Hardware detection honors cgroup limits: CPU cores and RAM read from the process cgroup — v2 `cpu.max`/`memory.max`, v1 `cpu.cfs_quota_us`/`cpu.cfs_period_us` + `memory.limit_in_bytes` — falling back to `os.cpu_count()`/`/proc/meminfo`; `PDFS_TO_EPUB_CGROUP_ROOT` overrides the cgroup root for testing; `tests/test_hardware_detect.py` extended.
+- Linting + CI: `ruff` configured in pyproject.toml (`target-version = "py310"`, `line-length = 100`; select E,F,I,UP,B,RUF,FURB; ignore E501 + ambiguous-unicode RUF001–RUF003; per-file-ignores for tests) and `dev` extra gains `ruff>=0.6`; new `.github/workflows/ci.yml` runs ruff + `shellcheck *.sh` + pytest. All ruff findings fixed across 32 files.
 
-- Docs: markdown docs tightened and consolidated — `design.md` and `roadmap.md` moved to `docs/`; README.md, docs/user-guide.md, AGENTS.md, CONTRIBUTING.md, docs/design.md made more concise and unambiguous; a single CLI-vs-GUI matrix in design.md; AGENTS.md gained a docs/*.md update rule and a BUGS.md/CHANGELOG.md bridge rule; ROADMAP items carry difficulty tags (x/10).
+### Changed
+- Docs consolidation: `DESIGN.md` and `ROADMAP.md` moved under `docs/`; README, AGENTS.md, CONTRIBUTING.md, docs/USER-GUIDE.md, docs/DESIGN.md, docs/ROADMAP.md made more concise and unambiguous; a single CLI-vs-GUI matrix in docs/DESIGN.md; AGENTS.md gains a `docs/*.md` update rule and a BUGS.md/CHANGELOG.md bridge rule; ROADMAP items carry difficulty tags (x/10).
+- AGENTS.md streamlined further (branch/prefix tables merged; structure/commands/GUI-headless/deps sections compacted; typo fixed).
+- Docs sync: docs/DESIGN.md updated for pandoc retry, the title fallback chain, and epubcheck wording; AGENTS.md gains a pre-commit docs-check rule; CONTRIBUTING verify step gains ruff/pytest; completed ROADMAP items dropped; the OCR-abstraction plan (E1) recorded in ROADMAP; README stale status line fixed and README/DESIGN tightened.
+- DESIGN.md rewritten as English pseudo-code; CLI design section refreshed to current behavior (settings-based window, recursive Markdown layout, dry-run, background EPUB jobs for already-converted files); AGENTS.md: design.md must stay pseudo-code, and CLI/GUI changes must update design.md in the same change.
 
-- OCR backend abstraction: `pdfs_to_epub/ocr.py` — `OCRBackend` interface + registry + factory. The pipeline, CLI and GUI resolve the backend once and dispatch through it, so surya_ocr is no longer hard-wired. `surya_worker.py` gained `SuryaBackend` (env vars, command, progress parsing, output layout, timeout, conda-env lookup all owned there); `run_surya_single` kept as a compatible alias. CLI gains `--ocr-backend` (default: settings.yml `ocr_backend`, else `surya`); GUI gains an OCR backend dropdown in the settings dialog. Unknown backend name fails fast (exit 2). `settings.yml` supports `ocr_backend` (validated against registered names). Tests: `tests/test_ocr_backend.py` (factory, dispatch via fake backend, settings round-trip).
-
-- Linting/formatting: `ruff` configured in pyproject.toml (E,F,I,UP,B,RUF,FURB; `E501` and ambiguous-unicode rules ignored), wired into a new CI workflow alongside shellcheck and pytest; `dev` extra now includes ruff. Ruff findings fixed, including a real bug in `front_matter_for` (`date` local shadowed `datetime.date`, causing UnboundLocalError when PDF metadata date was missing).
-
-- Hardware detection now honors cgroup limits — CPU cores and RAM are read from cgroup v2 (`cpu.max` / `memory.max`) or v1 (`cpu.cfs_quota_us` / `cpu.cfs_period_us`, `memory.limit_in_bytes`) when present, falling back to host `os.cpu_count()` / `/proc/meminfo`. The cgroup root is overridable via `PDFS_TO_EPUB_CGROUP_ROOT` for testing.
-
-- GUI: background EPUB jobs — the worker spawns `python3 -m pdfs_to_epub.epub` per PDF (like the CLI) and waits for them after the loop, logging each `[EPUB ✓]` / `[EPUB ✗]`. Strict EPUB failures are surfaced the same way.
-- GUI: per-file progress — `run_surya_single` streams surya_ocr's output; each page token parses to a 0..1 fraction emitted as a `file_progress` signal, driving the per-file bar.
-- CLI: `--strict-epub` flag (and `strict_epub` setting) — epubcheck ERROR/FATAL lines fail the EPUB job instead of being logged as warnings.
-- ETA: `pdfs_to_epub/eta.py` — rolling-average ETA + formatting, unit-tested; GUI uses it instead of the inline math.
-- `pdfs_to_epub/pipeline.py` main now uses argparse (was hand-rolled argv parsing).
-- `metadata.py` is the single source of PDF metadata extraction; `extract_pdf_meta.py` is a thin YAML-printing shim. Dead `figures.json` sidecar dropped.
-- GUI EPUB path uses the shared `epub_path_for` rule (explicit output → output folder; default → next to source PDF).
-- Tests: pandoc-backed golden test for sanitize_markdown → make_epub (integration-gated); real ETA tests.
-- Docs: `docs/user-guide.md` (batch conversion, GUI usage, troubleshooting FAQ).
-- Docs: design.md/README.md updated for all of the above.
-
-
-- Docs: design.md rewritten as English pseudo-code; CLI design section updated to current behavior (settings-based window, recursive Markdown layout, dry-run, background EPUB jobs for already-converted files). AGENTS.md: new rules — design.md must stay pseudo-code, and CLI/GUI changes must update design.md in the same change.
+### Fixed
+- `front_matter_for` UnboundLocalError — the ruff pass surfaced a real bug: a local `date` shadowed `datetime.date`, so front-matter building crashed when the PDF metadata date was missing.
+- Release commit: version bumped to 1.4.0 in pyproject.toml + README; tests pass at release.
 
 ## v1.3.0 — tagged v1.3.0 (stable branch) (2026-12-24)
 
-- EPUB: epubcheck errors are non-fatal — once pandoc generates the EPUB, any epubcheck ERROR/FATAL/WARNING is logged as warnings and ignored (never surfaced as a build failure).
+### Added
+- Crash-resume: a `.progress.json` in the output folder records each PDF's status (`pending`/`done`/`failed`, new `pdfs_to_epub/progress.py`); on resume, `done` PDFs are skipped entirely, `failed`/`pending` are retried, and PDFs with no recorded status fall back to the Markdown-existence check. Applies to both GUI and CLI.
+- CLI `--json` flag: machine-readable summary on stdout (`total`/`converted`/`skipped`/`failed`/`window_count` + per-PDF status + failures list); human-readable output suppressed, warnings go to stderr. New shared `pdfs_to_epub/json_utils.py` (`load_json`/`save_json`/`emit_json`) used by `progress.py`, `pipeline.py`, and `cli.py`.
+- GUI light/dark theme toggle: header button (`☀ Light` / `🌙 Dark`) flips between two themes built from a single color dict (THEMES + `build_qss()`) and persists `theme` to settings.yaml (default dark, validated); inline styles (info bar, drop zone, drop label, current-file label, log console) are registered as theme-aware widgets and re-applied on toggle.
+- GUI font selector: variable-width sans (Sora) and fixed-width mono (Intel One Mono) families; TTFs (Regular/Bold) bundled in `assets/fonts/` under SIL OFL 1.1 (`OFL.txt` + README attribution) and loaded via `QFontDatabase.addApplicationFont` at startup so they work regardless of system availability; Settings dialog gains sans/mono combos (sorted families, resolved default first) with live preview; `font_sans`/`font_mono` validated and persisted; silent fallback to Sans/Monospace when a family is unavailable.
+- `keep_markdown` setting replaces the GUI's end-of-run "Keep markdown files?" yes/no popup: Settings dialog checkbox (default on, validated bool); the GUI log reports keep/delete and `_apply_keep_markdown` acts on the stored setting; the CLI honors the same setting — intermediary Markdown created this run is deleted when it is off (only files created this run; never in dry-run); `cli_settings_json` exposes it.
+- GUI ETA + failed-files listing with re-queue: the worker timestamps each file (`file_done` signal with elapsed); the GUI keeps the last 5 durations and shows a rolling-average ETA next to the overall bar (`ETA: ~N min (~Xs/file)`); files are color-coded muted/amber/green/red in the queue list. The worker captures `run_single_pdf` errors and emits `failed(path, reason)`; `progress.py` records a `failures` map (path → reason) in `.progress.json`; the GUI shows a "Failed (n)" list with reasons plus a "Re-queue Failed" button (selected, or all) that returns files to the queue for retry. Tests: `tests/test_progress.py` (failures map round-trip), `tests/test_gui_worker.py` (elapsed timing, failed signal, exception capture).
+- Pytest suite: real tests for the pure-logic library modules — json_utils, progress, settings (validation/clamping/round-trip), hardware thresholds (`auto_parallel`/`auto_batch_size`), metadata injection (front matter, heading fallback, idempotence, sidecars), pipeline pure logic (`find_pdfs`, `md_path_for`/`epub_path_for`, `process_pdf` dry-run + already-converted), lazy package imports — plus explicit `pytest.skip` stubs with documented reasons for GPU/subprocess-bound functions (marker, epub, pipeline orchestration, cli, `extract_pdf_meta`, hardware machine probes). `pyproject.toml` gains `[tool.pytest.ini_options]` (`testpaths=["tests"]`); AGENTS.md gains a Tests rule (every library function needs at least a stub; suite green before commit); README Testing section.
+- Main-program integration tests: `tests/test_cli_integration.py` (real `main()` — dry-run `--json` summary, converted/failed/skipped paths, progress-file bookkeeping, keep_markdown deletion; conda activation + EPUB spawn stubbed), `tests/test_gui_worker.py` (real `ConversionWorker` QThread — converted/skip/failed, signals, resume from `.progress.json`; `run_single_pdf` monkeypatched), `tests/test_pipeline_run.py` (real `run_pipeline` — total/converted/skipped/failed counting, all-skipped early return, no-PDFs path, ocr-only route). The `integration` pytest marker is registered (real OCR is not automation-friendly — manual verification + offscreen GUI smoke test documented).
 
-- GUI: estimated time remaining — the worker timestamps each file (`file_done` signal); the GUI keeps the last 5 durations and shows a rolling-average ETA next to the overall bar (`ETA: ~N min (~Xs/file)`), plus muted/amber/green/red per-file color coding.
-- GUI: failed-files listing — worker captures errors from `run_single_pdf` and emits `failed(path, reason)`; `progress.py` records a `failures` map (path → reason) in `.progress.json`; the GUI shows a "Failed (n)" list with reasons and a "Re-queue Failed" button that resets selected (or all) failed files to pending for retry.
-- GUI: ETA/failed-files work wired to tests — `tests/test_progress.py` (failures map round-trip) and `tests/test_gui_worker.py` (elapsed timing, failed signal, exception capture).
+### Changed
+- CLI now honors `running_hours_enabled`/`start_hour`/`stop_hour` from settings.yaml (wrap-midnight aware) when `--window` is left at default; `cli_settings_json` exports the hours keys.
+- EPUB: epubcheck errors are non-fatal once pandoc generates the EPUB — ERROR/FATAL/WARNING lines are logged as warnings and ignored, never surfaced as a build failure or `[EPUB ⚠]` message; markup in injected-metadata title/values and in `sanitize_markdown` front-matter titles is cleaned (RSC-005), with tests (`tests/test_metadata.py`, `tests/test_stub_epub.py`).
 
-- Bugs: `inject_metadata` omits empty `author`/`subject`/`creator` front-matter keys (empty `dc:subject` made every OCR'd EPUB fail epubcheck RSC-005).
-- Bugs: `pipeline --pdf` now exits 1 when the per-PDF OCR fails (was always 0).
-- Bugs: `python3 -m pdfs_to_epub.metadata` no longer emits a RuntimeWarning — `metadata` import made lazy in `__init__.py`.
-- Bugs: `make_epub` now calls `sanitize_markdown` — collapses empty-src images (`![alt]()`) into italic alt text, moves empty page-anchor spans out of headings into standalone HTML blocks, strips empty `subject`/`author`/`creator` front-matter keys. Real OCR'd manual rebuilt: epubcheck 0 errors.
-- Bugs: installed package metadata was stale (1.2.0 vs pyproject 1.3.0) — reinstalled as editable, `--version` now reports 1.3.0.
-- CLI: now honors `running_hours_enabled`/`start_hour`/`stop_hour` from settings.yml (wrap-midnight aware) when `--window` is left at default; `cli_settings_json` exports the hours keys.
+### Fixed
+- `inject_metadata` omits empty `author`/`subject`/`creator` front-matter keys — an empty `dc:subject` made every OCR'd EPUB fail epubcheck RSC-005.
+- `pipeline --pdf` now exits 1 when the per-PDF OCR fails (was always 0).
+- `python3 -m pdfs_to_epub.metadata` no longer emits a RuntimeWarning — the `metadata` import is lazy in `__init__.py`.
+- `make_epub` now calls `sanitize_markdown`: collapses empty-src images (`![alt]()`) into italic alt text (RSC-007), moves empty page-anchor spans out of headings into standalone HTML blocks (RSC-005), strips empty `subject`/`author`/`creator` front-matter keys. Verified: a real OCR'd manual rebuilt with 0 epubcheck errors; 6 new sanitize tests; 76 passed / 23 skipped.
+- Installed package metadata was stale (1.2.0 vs pyproject 1.3.0) — reinstalled as editable; `--version` now reports 1.3.0 (environment action, per commit message).
 
-- Tests: main-program integration tests — CLI `main()` (dry-run JSON summary,
-  converted/failed/skipped, keep_markdown, progress file), GUI `ConversionWorker`
-  (skip/done/failed, signals, resume), `run_pipeline` counting — with the OCR
-  subprocess monkeypatched out. Real OCR stays manual; the `integration`
-  pytest marker is registered but intentionally empty.
-
-- Tests: real tests for the pure-logic library modules (settings,
-  json_utils, progress, hardware auto-detect thresholds, metadata injection,
-  pipeline path computation / dry-run / skip) plus explicit `pytest.skip`
-  stubs with documented reasons for the GPU/subprocess-bound functions
-  (`surya_worker`, `epub`, pipeline orchestration, CLI main, hardware probes,
-  `extract_pdf_meta`). Adds `[tool.pytest.ini_options]` and an AGENTS.md
-  "Tests" rule (every library function must have at least a stub).
-
-- GUI: font selector — variable-width sans (Sora) and fixed-width mono
-  (Intel One Mono) families, with fallback to the platform default when a
-  family is unavailable. Sora and Intel One Mono TTFs are bundled in
-  `assets/fonts/` under the SIL OFL 1.1 (`OFL.txt` included, attribution in
-  README); loaded via `QFontDatabase.addApplicationFont` at startup. Two
-  combos + live preview in the Settings dialog (default `Sora` / `Intel One
-  Mono`). `font_sans` / `font_mono` persist to `settings.yml`.
-
-- GUI: light/dark theme toggle — a header button (`☀ Light` / `🌙 Dark`)
-  flips between two themes immediately and persists `theme` to `settings.yml`
-  (default `dark`). Both themes are built from a single color dict; inline
-  styles (info bar, drop zone, drop label, current-file label, log console)
-  are re-applied on toggle.
-
-- CLI: new `--json` flag — emits a machine-readable JSON summary to stdout
-  (`total`/`converted`/`skipped`/`failed`/`window_count` + per-PDF status +
-  failures list) for scripting. Human-readable output is suppressed; warnings
-  go to stderr.
-- Shared JSON helpers in `pdfs_to_epub/json_utils.py` (`load_json` / `save_json` /
-  `emit_json`), used by `progress.py`, `pipeline.py`, and the CLI.
-- GUI: the "Keep markdown files?" yes/no end-of-run popup is replaced by a
-  "Keep intermediary markdown files" checkbox on the settings panel (default
-  keep). The CLI honors the same `keep_markdown` setting — intermediary
-  Markdown created this run is deleted when the checkbox is off.
-- Crash-resume: a `.progress.json` file in the output folder records each PDF's
-  status (`pending`/`done`/`failed`). On resume, PDFs marked `done` are skipped
-  entirely; PDFs marked `failed` or `pending` are retried; PDFs with no status
-  fall back to the Markdown-existence check. Applies to both GUI and CLI.
+### Docs
+- CHANGES.md gains an Unreleased section (renamed to v1.3.0 at release); AGENTS.md git-workflow section rewritten.
+- README synced with the current state; DESIGN.md synced with crash-resume, `--json`, keep_markdown, themes, and fonts.
+- ROADMAP: MCP support sketch + maintenance/robustness suggestions added.
 
 ## v1.2.0 — tagged v1.2.0 (stable branch) (2026-12-23)
 
-- Package: `lib/` renamed to `pdfs_to_epub/` and made installable via `pyproject.toml`
-  (`pip install .`). The CLI is now a console script (`pdfs-to-epub`) backed by
-  `pdfs_to_epub/cli.py` — conda activation, window-pausing, and background EPUB
-  jobs moved from bash into Python. `pdfs-to-epub.sh` is a thin Bash shim.
-  Version is read from package metadata (git fallback for dev).
-- Settings: default settings file is now `~/.config/pdfs-to-epub/settings.yml`
-  (repo checkout `settings.yml` is used as a dev fallback).
-- GUI: pause/resume for the active job — the Convert button toggles between
-  "▶ Convert" (idle, queue non-empty), "Processing…" (running; click pauses),
-  and "▶ Resume" (paused; click resumes). Pause is between files only; cancel
-  still works during pause. The button reverts to "Convert" when the queue is
-  ready and the job is not running.
-- Docs: added a "Stalled / looping agents" rule to `AGENTS.md` — when an agent is blocked by a repeating condition, it must stop, describe what was tried, suggest a fix, and prompt the user (cancel/undo, attempt fix, or do nothing further) instead of looping.
-- Docs: added a rule to `AGENTS.md` requiring GUI changes to be reflected in `design.md` in the same change.
+### Changed
+- Package: `lib/` renamed to `pdfs_to_epub/` and the project made installable via a new `pyproject.toml` (name `pdfs-to-epub` v1.2.0, setuptools packages, `py.typed`, `[project.scripts] pdfs-to-epub = pdfs_to_epub.cli:main`) — `pip install .` works; GUI imports re-pointed from `lib.*` to `pdfs_to_epub.*`.
+- New `pdfs_to_epub/cli.py` (327 lines): the console-script `main()` with argparse — conda activation, window-pausing, and background EPUB jobs moved from bash into Python; option precedence CLI > environment variable > settings.yaml > auto-detection. Version is read from package metadata (`importlib.metadata`), falling back to `git describe`, then a static fallback (`_version()`).
+- `pdfs-to-epub.sh` slimmed to a thin Bash shim (~483 lines removed): conda activation + console-script invocation only.
+- Settings: the default settings file is now `~/.config/pdfs-to-epub/settings.yaml` (`settings.py::_default_settings_file` prefers the user config dir, falls back to a repo-checkout `settings.yaml` for development); `--settings` help updated to match.
+- Docs: README/AGENTS.md/DESIGN.md/CHANGES.md updated for the packaging change.
 
-- CLI: new `--settings <path>` option — specify the settings.yml file to read
-  defaults from (default: `<repo>/settings.yml`).
-- Both CLI and GUI now use `settings.yml` for default values (parallel, DPI,
-  detector batch size, output folder). The file was renamed from
-  `pdfs-to-epub-gui-settings.yml` to `settings.yml`. CLI precedence:
-  CLI option > environment variable > `settings.yml` > auto-detection.
-- CLI: orchestration moved from bash into `lib/pipeline.py` (shared with the GUI).
-  `pdfs-to-epub.sh` is now a thin wrapper — conda activation, window-pausing, and
-  background EPUB jobs only. Hardware detection delegated to `lib/hardware.py`
-  (with fixes: VRAM parsing, CPU model, GPU vendor detection).
-- CLI: new options `--dry-run` (print planned actions without converting),
-  `--verbose` (extra debug output), and `--version` (print version and exit).
-- CLI: default processing window changed from `default` (00:00–06:59) to `off`
-  (no pause) — conversion begins immediately unless `--window` is explicitly
-  specified. `default` and `economy7` remain available via `--window`.
+## v1.1.0 — tagged v1.1.0 (stable branch) (2026-12-23)
+
+### Added
+- Shared `lib/` package: `lib/pipeline.py` (`run_pipeline`/`run_single_pdf`/`run_full_pipeline`), `lib/marker.py` (marker_single OCR orchestration), `lib/epub.py` (pandoc wrapper + epubcheck), `lib/metadata.py` (extraction + front-matter injection), `lib/hardware.py` (GPU/CPU/RAM detection + auto-parallel/auto-batch), `lib/extract_pdf_meta.py` (standalone CLI helper), `lib/__init__.py` (exports). The GUI is refactored to delegate conversion logic to `lib.pipeline.run_single_pdf` with cached hardware detection (`_HW_CACHE`); CLI `inject_metadata` strips XML-invalid control characters (fixes epubcheck RSC-016); `make_epub` notes RSC-012 warnings are non-fatal.
+- CLI orchestration moved from bash into `lib/pipeline.py` (shared with the GUI): `find_pdfs`, `md_path_for`, `epub_path_for`, `process_pdf`, `hardware_json`, `cli_main` (`--detect`/`--list`/`--pdf` modes); `pdfs-to-epub.sh` becomes a thin wrapper — conda activation, window-pausing (`wait_for_window`), and background EPUB jobs (`make_epub_bg`) only (~542 lines removed). Hardware detection delegated to `lib/hardware.py` with fixes: VRAM parsing (string/int bug), CPU-model parsing (tab before colon), GPU vendor detection (`amd-smi` vs `rocm-smi`). Generated sample output files gitignored.
+- Settings de-duplicated into `lib/settings.py` (defaults, validation/normalization, load/save, CLI JSON view) and `lib/hardware.py` gains `lru_cache` process-lifetime caching; the GUI (~203 lines of duplicated logic) and `lib/pipeline.py` delegate to them; `lib/__init__.py` imports pipeline/epub lazily so `python3 -m lib.pipeline`/`lib.epub` no longer emit a RuntimeWarning.
+- Shared `settings.yaml` between CLI and GUI: `pdfs-to-epub-gui-settings.yaml` renamed to `settings.yaml`; both read it for default values (parallel, DPI, detector batch size, output folder); CLI precedence: CLI option > environment variable > settings.yaml > auto-detection; `lib/pipeline.py` gains a `--settings` mode printing the defaults as JSON.
+- CLI `--settings <path>` option: choose the settings.yaml file (default `<repo>/settings.yaml`); `lib/pipeline.py` gains `--settings-file` so the bash wrapper passes the path through; the DPI_EXPLICIT check is fixed so settings.yaml DPI applies when `--dpi` is not passed.
+- CLI options `--dry-run` (print planned OCR/metadata/EPUB actions without converting or creating files), `--verbose` (resolved options, per-PDF paths, OCR env vars), `--version` (git describe, fallback v1.0.0; exits before conda activation).
+- GUI pause/resume for the active job: the Convert button toggles between "▶ Convert" (idle, queue non-empty), "Processing…" (running; click pauses), and "▶ Resume" (paused; click resumes). Pause happens between files only; cancel still works during pause; the button reverts to "Convert" when the queue is ready and the job is not running.
+- Title fallback chain: when the PDF has no title metadata, front-matter title falls back to the first heading in the OCR'd Markdown (usually the actual document title), then the filename stem, then "Untitled" (previously the main pipeline path always fell back to "Untitled" regardless of content).
+
+### Changed
+- Default processing window changed from `default` (00:00–06:59) to `off` (no pause) — conversion begins immediately unless `--window` is explicitly specified; `default` and `economy7` remain available via `--window`. Script header, `--help`, README options table, and DESIGN.md updated.
+- EPUB: pandoc is retried up to 3 attempts with exponential backoff (5s, 10s) on transient failures (disk full, temporary resource exhaustion); deterministic failures (timeout, pandoc missing) are not retried; marker_single is deliberately not retried (1h timeout, mostly-deterministic failure modes make a retry expensive and unlikely to help).
+- EPUB: epubcheck errors are surfaced in the message list — ERROR/FATAL lines are now matched from stderr against the actual output format (`ERROR(RSC-005): …`) and reported as `[EPUB ⚠] epubcheck error: …` (previously only `logger.warning`, stdout-only, so the GUI/CLI showed `[EPUB ✓]` despite errors); warnings remain debug-only.
+- CLI background EPUB jobs are robust to signals: `pdfs-to-epub.sh` tracks job PIDs and waits on each individually, reporting failures instead of swallowing them with `wait || true`; a SIGINT/SIGTERM trap kills the background jobs and exits 130, so Ctrl-C neither orphans nor half-kills pandoc/epub processes.
+- Dead `run_pipeline_parallel` removed (exported but never called, and serial in fact); the serial-by-design decision recorded (Surya parallelizes inference within a PDF; OCR is GPU-bound, so cross-PDF parallelism would oversubscribe the GPU).
+
+### Fixed
+- `lib/pipeline.py` imports `auto_parallel`/`auto_batch_size` at module level — the auto-parallel fallback in `cli_main`'s `--pdf` path raised NameError because only `detect_vram_mb`/`detect_cpu_cores` were imported.
+
+### Docs
+- Design docs consolidated: DESIGN-CLI.md + DESIGN-GUI.md merged into DESIGN.md; redundant DESIGN-COMMON.md removed; DESIGN.md restructured; README/AGENTS.md tightened; GUI screenshot updated.
+- AGENTS.md: rewritten (git workflow, conventions, bug handling, headless GUI testing, naming/best practices, project structure); requires commented code and adds missing GUI docstrings; docstring usage examples (`>>>`) rule for `lib/` functions; new "Stalled / looping agents" rule (stop, describe what was tried, suggest fixes, prompt the user instead of retrying); GUI changes must be reflected in DESIGN.md in the same change.
+- CHANGES.md notes the unreleased default-window change and the GUI pause/resume feature.
 
 ## v1.0.0 — tagged v1.0.0 (stable branch) (2026-12-22)
 
-**Initial release to GitHub:**
+Baseline release: the tag marks the project stable at the state of this commit
+(the tag commit itself only edits CHANGES.md/README; earlier v0.x/v1.0.1/v1.0.2
+stable-branch history is handled separately). The tree at `adf7054` contains:
 
-- `pdfs-to-epub.sh` — main Bash script (PDF → Markdown → EPUB pipeline)
-- `pdfs-to-epub-gui.py` — PySide6 desktop GUI (drag & drop, settings dialog, EPUB pipeline)
-- `launch-gui.sh` — launches the GUI with the `surya` conda env
+### Added
+- `pdfs-to-epub.sh` — Bash CLI implementing the full PDF → Markdown → EPUB pipeline: conda activation of the `markerpdf` env (so `marker_single` is on PATH), tool requirements check (required: marker_single, pandoc, python3; optional: pypdfium2, epubcheck, conda, torch), processing-window pausing (`--window default` 00:00–06:59 or `economy7` 00:00–07:59; conversion pauses outside the window), tuning flags (`--parallel` → SURYA_INFERENCE_PARALLEL, `--dpi` → SURYA OCR/layout/detector DPI, `--detector-batch-size`, `--output`), then per PDF: marker_single OCR → Markdown (default: an `output` subfolder inside the source folder), PDF-metadata → YAML front-matter injection (PyPDFium2), pandoc → EPUB3 (background per file), optional epubcheck validation. EPUBs land next to the source PDF by default.
+- `pdfs-to-epub-gui.py` — PySide6 desktop GUI: drag & drop of PDFs/folders (`DroppableFrame`), a `ConversionWorker` QThread running the same per-PDF pipeline (marker_single with SURYA_INFERENCE_PARALLEL/SURYA_OCR_DPI/SURYA_DETECTOR_DPI/SURYA_LAYOUT_DPI env vars, pandoc EPUB3, optional epubcheck with `[EPUB ⚠]` warning surfacing), a SettingsDialog (parallel auto-derived from VRAM/cores/RAM, DPI, output folder — validated, persisted to `pdfs-to-epub-gui-settings.yaml`), log console, progress bar, and converted/skipped/failed counters.
+- `launch-gui.sh` — launches the GUI with the `markerpdf` conda env (activates it if present; warns and continues if not, pointing at `conda activate markerpdf`).
+- `lib/extract_pdf_meta.py` — standalone helper: PyPDFium2 metadata dictionary → YAML front matter.
+- Docs: README.md, AGENTS.md, CONTRIBUTING.md, CHANGES.md (stable-version change log), and the design references DESIGN-CLI.md / DESIGN-COMMON.md / DESIGN-GUI.md.
+- `LICENSE` — MIT. `.gitignore`/`.gitattributes` — repo hygiene. `docs/images/gui-screenshot.png` — GUI screenshot referenced by the README.
+
+## Pre-release history — the stable-branch era (v0.1.0 – v1.0.2)
+
+> **Provenance:** the 0.x and 1.0.1/1.0.2 releases were cut on a `stable`
+> branch (the project's "known-good" snapshot) before `main` carried the
+> release tags; that history was squashed into main's first commit
+> (`787c945`, 2026-12-22), so the original commit SHAs are unrecoverable.
+> This section is recovered from `CHANGES.md` as of that first commit (the
+> file was removed once its content moved into CHANGELOG.md) — it is the
+> only surviving record of the era. The v1.0.0 milestone is tagged on main
+> (`adf7054`); see the v1.0.0 section above for the tagged release.
+
+### v0.1.0 (2026-12-22) — initial commit
+
+- `pdfs-to-epub.sh` — the main Bash script (PDF → Markdown → EPUB pipeline;
+  OCR via `marker_single`, the marker 1.x + surya-ocr tool)
 - `lib/extract_pdf_meta.py` — PDF metadata → YAML front matter helper
-- `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `design.md` — docs
-- `LICENSE` — MIT license
-- `.gitignore`, `.gitattributes` — repo hygiene
+- `README.md` — user-facing documentation; `AGENTS.md` — coding-agent guidance
+- `.gitignore` — ignores `output/` and `samples/*.pdf`
+
+### v0.2.0 – v0.3.0 (2026-12-22) — git-workflow governance
+
+- v0.2.0: "Git workflow" section added to `AGENTS.md` — checkpoint before
+  every change, stable branch on successful verification, rollback via
+  `stable`, no generated files committed
+- v0.3.0: git rules and de facto standards added to `AGENTS.md` (branch
+  strategy, commit-message conventions, one commit per logical step, atomic
+  commits, no secrets, no generated files, `.gitignore` in sync, `git status`
+  before every commit, no dirty working tree, no history rewriting); a full
+  "Git workflow" section added to `README.md`
+
+### v0.4.0 (2026-12-22) — verification over tests
+
+- The test suite (`tests/run_tests.sh`) and all test references removed from
+  `AGENTS.md`/`README.md`; "successful test" replaced with "successful
+  verification" in the git workflow
+
+### v0.5.0 (2026-12-22) — bug fix
+
+- `vision_scan-rescan-queue.sh`: the awk regex did not match log lines with
+  leading spaces, so the sort by JPEG count was broken
+
+### v0.6.0 (2026-12-22) — license
+
+- The MIT `LICENSE` file added (copyright 2026 Vijay Mahrra); the README
+  License section updated to reference it
+
+### v0.7.0 (2026-12-22) — changelog discipline
+
+- `CHANGES.md` added — a structured file listing the changes between each
+  stable version; an `AGENTS.md` rule to write to it when the stable branch
+  is updated
+
+### v1.0.0 (stable-branch `892bc60`, 2026-12-22) — GUI + design docs
+
+- `pdfs-to-epub-gui.py` — PySide6 desktop GUI (drag & drop PDFs/folders,
+  settings dialog, EPUB pipeline)
+- `launch-gui.sh` — launches the GUI with the `markerpdf` conda env
+- `DESIGN-CLI.md`, `DESIGN-COMMON.md`, `DESIGN-GUI.md` — design docs
+- `README.md`, `AGENTS.md`, `pdfs-to-epub.sh`, `.gitignore` updated; unused
+  `useful-scripts/` helpers removed (apply_opf, find_bad_scans, fix_dates,
+  fix_yaml, vision_scan, vision_scan-rescan-queue)
+
+### v1.0.1 (2026-12-22) — semantic versioning
+
+- Versioning switched from incremental numbers to Semantic Versioning
+  (`vMAJOR.MINOR.PATCH`); `CHANGES.md`, `AGENTS.md`, `README.md` and the
+  `DESIGN-*.md` files updated accordingly
+- (The source CHANGES.md contradicts itself on this release's commit: `b5747a2`
+  in its own heading vs `55b9228` in the v1.0.2 section's cross-reference;
+  both SHAs are unrecoverable — noted here for honesty.)
+
+### v1.0.2 (2026-12-22) — contribution docs
+
+- `CONTRIBUTING.md` added — generic contribution defaults (issues, workflow,
+  style, code of conduct); standard `.gitattributes` added (LF line endings,
+  binary types, linguist markers); `CHANGES.md` and `CONTRIBUTING.md` linked
+  from `README.md` and `AGENTS.md`
