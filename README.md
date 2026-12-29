@@ -17,7 +17,7 @@ It is built for real libraries — hundreds of books, where OCR quality matters 
 - **Batch-first by design** — crash-resume, parallel processing, and overnight processing windows: queue a library in the evening and let the GPU work while you sleep.
 - **Two deliverables, one pass** — every conversion yields both an EPUB3 and Markdown, so a single run serves your reading and your models alike.
 
-Under the hood, the Bash launcher (`pdfs-to-epub.sh`) and the PySide6 GUI share one pipeline: Surya 2.5 OCR → PDF metadata injection (PyPDFium2) → EPUB3 via Pandoc.
+Under the hood, the Bash launcher (`pdfs-to-epub.sh`) and the PySide6 GUI share one pipeline: Surya 2.5 OCR → metadata injection (PyPDFium2, plus Calibre `metadata.opf` where present) → EPUB3 via Pandoc.
 
 ## Comparison with similar tools
 
@@ -41,7 +41,7 @@ but no resume; scans fall back to Tesseract/RapidOCR.
 | **Batch + resume** | ✅ folders + `.progress.json` crash-resume (CLI + GUI) | ❌ per-book (GPU-fleet fan-out within a book) | ❌ no resume (concurrent OCR executor) | ⚠️ folder batch (`--report`), no resume |
 | **Outputs** | Markdown + EPUB3 (Pandoc) | EPUB3 (adaptive reflow/facsimile, page-list nav) | Markdown, EPUB, translated/bilingual EPUB, translated PDF | EPUB3 + self-contained HTML (no Markdown) |
 | **Quality signal** | ✅ per-block confidence report + opt-in cross-engine consensus (`--consensus`, Tesseract second pass) | ✅ per-page confidence, CER/WER eval harness, cross-engine consensus | ❌ | ❌ (dev-only corpus accuracy scripts) |
-| **Metadata / cover / library** | ✅ PDF metadata → front matter, rendered cover, optional Calibre push | ❌ | ❌ | ✅ cover + title/author/language detection |
+| **Metadata / cover / library** | ✅ PDF + Calibre `metadata.opf` metadata → front matter, rendered cover, optional Calibre push | ❌ | ❌ | ✅ cover + title/author/language detection |
 | **GUI** | ✅ PySide6 desktop app | ❌ | ❌ (CLI + Python library) | ❌ |
 | **License / maturity** | MIT · v3.9.1 | none · 0★ · 25 commits | MIT · ~7.0k★ · active | AGPL-3.0 · PyPI 1.1.0 · 2★ |
 
@@ -76,7 +76,7 @@ born-digital fast path and the pipeline work since.
 - **Hardware auto-detection** — CPU cores, RAM, GPU VRAM (NVIDIA/AMD) determine parallel workers and thread counts automatically.
 - **Processing windows** — run only during chosen hours (e.g. 00:00–06:59): the CLI sleeps outside the window; the GUI warns.
 - **Quality report** — per-block confidence scores flag poor scans, so you know exactly what deserves a re-scan.
-- **Covers, metadata, Calibre** — a rendered cover per book, PDF metadata injected as front matter, and finished EPUBs optionally pushed into a Calibre library.
+- **Covers, metadata, Calibre** — a rendered cover per book, PDF metadata (plus a Calibre library's curated `metadata.opf` when present) injected as front matter, and finished EPUBs optionally pushed into a Calibre library.
 
 ## Requirements
 
