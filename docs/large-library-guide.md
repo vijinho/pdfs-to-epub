@@ -354,6 +354,12 @@ sample. The project's quality chain, in plain language (internals:
    flagged books; a human reviews the uncertain decisions in batches and
    audits the automation.
 
+**Archaic English (the rare case):** books 200+ years old — 40 measured of
+~5,795 dated OPFs, 19 of them 300+ years — use forms no longer in use; the
+modern-vocabulary gates under-score them (expected, advisory). Modernising
+them is a distinct editorial mode — a full editor conversion to modern
+English, a per-book human decision — recorded in [editor.md](editor.md).
+
 **The hard tail:** old books (100+ years) — dense old-style typography, faded
 ink — stress every layer. The real library held 985 pre-1926 books; they were
 deliberately included in the calibration set. Budget extra time for them.

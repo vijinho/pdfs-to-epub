@@ -51,6 +51,11 @@ duplicates) but performs no editorial improvement (grammar, rephrasing, style).
 Editorial improvement stays out of scope pending a separate decision — if the
 maintainer later wants it, that is a scope change with its own roadmap item.
 
+**Exception (decision 2026-12-29): archaic English.** Books 200+ years old
+may use forms no longer in use; modernising them is a distinct editorial
+mode outside fidelity restoration (it changes the author's words). Recorded
+in §Archaic English — the modernisation tier.
+
 ## Editorial principles
 
 1. **Accuracy outranks speed** (docs/design.md §Overview) — it governs every
@@ -209,6 +214,60 @@ escalations). **Guard against rubber-stamping:** batch only the LM's
 uncertain/medium cases; keep batches ~10–15 with hard cases visually distinct;
 always allow escalate-to-full-review; spot-check pattern bulk-applies so a wrong
 pattern cannot slip through hundreds of instances.
+
+## Archaic English — the modernisation tier (decision 2026-12-29)
+
+A rare but genuinely difficult case: books 200+ years old may use forms of
+English no longer in use — sharply so for 300–400-year-old Early Modern
+English (thee/thou, -eth verb endings, obsolete orthography). Modernising
+such a book is **not** fidelity restoration: it changes the author's words,
+so it sits outside the fidelity-only default (§Scope). It is a distinct
+editorial mode, decided per book.
+
+**Measured exposure (2026-12-29, dated OPFs in the live library):**
+
+| Age band | Books |
+|----------|-------|
+| 400+ years (pre-1626) | 3 |
+| 300+ years (pre-1726, excl. 400+) | 16 |
+| 200+ years (pre-1826, excl. 300+) | 21 |
+| **200+ years total** | **40 (~0.7% of dated OPFs)** |
+
+1826–1926 books (~800) are archaic-flavoured but modern-vocabulary — the
+standard gates handle them; the cliff is pre-1826, and pre-1726 above all.
+40 books is a human-scale set: policy and batch review, not automation.
+
+**Gate behaviour (expected, advisory):** the quality gates reference a
+modern top-10k vocabulary. On archaic books the dictionary-hit rate can
+fall below the demotion floor and the distinct-forms ratio below the flag
+threshold — a good layer may be demoted to full OCR (a time cost, not an
+accuracy loss: OCR reads archaic words fine) and the book may flag for
+reprocessing. Same class as the non-English caveat: expected, not a
+failure. At 40 books the cost is acceptable; an era-aware vocabulary or
+threshold adjustment is a future option, not a current need.
+
+**The modernisation tier (editorial policy):**
+
+- Applies to 200+ year books; most relevant to 300–400-year-old texts.
+- A full editor conversion to modern English: normalise archaic spelling,
+  grammar, and pronouns; **preserve** proper nouns, titles, quotations,
+  verse metre, and technical terminology.
+- Mechanism: reuses the light-editing workflow (§Light-editing) — the local
+  model does the bulk under a modernisation policy, a human reviews
+  uncertain decisions in batches. A different editing policy, not new
+  tooling.
+- The source PDF is untouched, so any mode is re-derivable: the archaic
+  original is one build away (or kept as a companion build — the reader's
+  choice per book).
+- Recommendation: offer modernisation for 300+ year books where the reader
+  wants accessibility; keep 200-year books in the original unless asked.
+  Per-book human decision, batched.
+
+**Decision (2026-12-29): modernisation tier recorded.** Archaic English is
+a distinct editorial mode outside fidelity restoration; per-book human
+decision, LM-assisted bulk via the light-editing workflow. Gate adjustment
+(era-aware vocabulary) deferred as an optional future item — exposure is
+40 books.
 
 ## Rules of thumb
 
