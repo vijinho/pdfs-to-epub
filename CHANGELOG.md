@@ -29,6 +29,9 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - benchmarking.md §15: results table now anchored on the measured macmini MLX row (≈6.7 days / ≈2.1 kWh from the live job); all other machine rows marked `*` as scaled estimates (measured anchor × §13 same-content ratios for time, §13 pages/kWh × ~119k OCR pages for energy), plus a fast-path caveat — the born-digital fast path does not scale with GPU speed, so the GPU machines' times may sit toward the upper end.
 - benchmarking.md §15: real-world validation note from the live overnight job — the first 38 files (7,244 pages, v3.10.1 accuracy-first flags) measured 0.87 s/page overall → ≈6.7 days / ≈2.1 kWh time-based check, confirming the macmini MLX estimate (4–9 days / 2.7 kWh). New lesson: extrapolate by pages, not files (a heavy-biased early sample over-projects by ~2×).
 
+### Fixed
+- **B44** (roadmap item 44) — the born-digital fast path trusted invisible-text OCR overlays: `textlayer.probe_pages` now records a per-page `text_invisible` flag (a sampled majority of the page's text objects render in PDF render mode 3, the invisible-text signature of an OCR layer stamped over a scan — read via `FPDFTextObj_GetTextRenderMode`), and `textlayer.classify_page` demotes such pages to OCR regardless of character count or image coverage. B44's image-coverage probe was investigated and found correct for the observed scans — Death Object's body pages carry an empty form and no raster image, so its 0.0 coverage is accurate; the defect was the trusted invisible overlay, now demoted. Note: the visible-but-letter-spaced OCR text on such body pages is a quality concern addressed by roadmap items 45/50, not by this provenance gate. Pinned by 3 new tests in `tests/test_born_digital.py`; design.md §Born-digital fast path updated.
+
 ## v3.10.1 — tagged v3.10.1 (main) (2026-12-29)
 
 ### Fixed

@@ -181,11 +181,18 @@ inference cost for text that is already exact. Before OCR, the surya backend
 **per page** — hybrid PDFs are supported:
 
 - **Probe** (`textlayer.probe_pages`): each page is measured with pypdfium2
-  (lazy import — the optional `metadata` extra) for extracted character count
-  and image coverage (sum of image-object bounds areas / page area).
-- **Threshold** (`textlayer.classify_page`): a page uses the text layer when
-  it has at least `MIN_CHARS_PER_PAGE` (200) characters **and** image coverage
-  at or below `MAX_IMAGE_COVERAGE` (0.75); everything else goes to OCR. A page
+  (lazy import — the optional `metadata` extra) for extracted character count,
+  image coverage (sum of image-object bounds areas / page area), and a
+  text-invisibility flag — the share of sampled characters whose text object
+  renders invisibly (PDF render mode 3). An invisible text layer is the
+  signature of an OCR overlay stamped over a scan (born-digital text paints;
+  render mode 0 fill / 1 stroke), so it is the provenance signal that keeps a
+  machine-generated layer from masquerading as born-digital (roadmap 44 / B44).
+- **Threshold** (`textlayer.classify_page`): a page uses the text layer only
+  when its text layer is visible (not an invisible OCR overlay), it has at
+  least `MIN_CHARS_PER_PAGE` (200) characters, **and** image coverage is at or
+  below `MAX_IMAGE_COVERAGE` (0.75); everything else goes to OCR. An invisible
+  text layer is demoted to OCR regardless of character count. A page
   classified as text whose extraction then fails or comes back empty is demoted
   to OCR.
 - **Execution**: text-layer pages contribute structure-aware Markdown —

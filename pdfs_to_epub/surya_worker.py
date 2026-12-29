@@ -470,7 +470,8 @@ def _plan_pages(pdf_path: Path, page_range: list[int] | None,
     for s in stats:
         if page_range and s["page"] not in page_range:
             continue  # caller restricted the page set — do not decide outside it
-        modes[s["page"]] = classify_page(s["chars"], s["image_coverage"])
+        modes[s["page"]] = classify_page(s["chars"], s["image_coverage"],
+                                         s.get("text_invisible", False))
     return modes
 
 

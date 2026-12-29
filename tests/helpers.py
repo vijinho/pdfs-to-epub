@@ -107,8 +107,10 @@ def make_pdf(pages: list) -> bytes:
     generate real PDFs hermetically instead of depending on a local samples/
     tree.
 
-    Each entry: {"text": str | None, "image": bool, "lines": list | None}.
-    - "text": drawn as a single Helvetica Tj at 72,720 (12pt).
+    Each entry: {"text": str | None, "image": bool, "lines": list | None,
+    "invisible": bool}.
+    - "text": drawn as a single Helvetica Tj at 72,720 (12pt). "invisible"
+      adds render mode 3 (Tr 3) so the text is an invisible OCR overlay.
     - "lines": list of {"text": str, "size": int, "bold": bool, "x": float,
       "y": float} — each line drawn as its own text object (Helvetica /
       Helvetica-Bold at the given size), stacked from y=720 downward at 1.5x
@@ -156,7 +158,11 @@ def make_pdf(pages: list) -> bytes:
                              f"{_pdf_string(line['text'])} Tj ET")
                 y = ly - max(round(size * 1.5), 6)
         elif spec.get("text"):
-            parts.append(f"BT /F1 12 Tf 72 720 Td {_pdf_string(spec['text'])} Tj ET")
+            # "invisible": True draws the text with render mode 3 (Tr 3) — the
+            # invisible OCR-overlay signature the born-digital provenance check
+            # detects (roadmap item 44). Default: visible (render mode 0 fill).
+            tr = " 3 Tr" if spec.get("invisible") else ""
+            parts.append(f"BT /F1 12 Tf{tr} 72 720 Td {_pdf_string(spec['text'])} Tj ET")
         if spec.get("image"):
             parts.append("q 612 0 0 792 0 0 cm /Im0 Do Q")
         stream = "\n".join(parts).encode() or b" "

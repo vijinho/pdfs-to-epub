@@ -4,8 +4,10 @@ Hermetic: pages are built as minimal hand-written PDFs (real text layers and
 real image XObjects, no pypdfium2 rendering needed for the assertions that
 matter) and the OCR subprocess is monkeypatched. Pins:
 
-- classify_page thresholds (char count + image coverage),
-- probe_pages measurement + the pypdfium2-absent fallback,
+- classify_page thresholds (char count + image coverage) and the invisible-text
+  provenance demotion (render mode 3 / OCR overlay),
+- probe_pages measurement + the pypdfium2-absent fallback, and the per-page
+  text-invisibility flag,
 - run_surya_single: all-text PDF skips OCR entirely, hybrid PDFs OCR only
   the image pages (--page_range restricted), quality.json records the mode
   per page, --force-ocr overrides, empty text extraction demotes to OCR,
@@ -53,6 +55,16 @@ def test_classify_page_thresholds():
     assert classify_page(0, 0.0) == "ocr"        # empty page -> OCR (nothing to take)
 
 
+def test_classify_page_invisible_text_demotes_to_ocr():
+    """An invisible text layer (OCR overlay) is demoted regardless of the other signals."""
+    # Enough chars and low coverage would normally win — invisible means OCR.
+    assert classify_page(360, 0.0, text_invisible=True) == "ocr"
+    assert classify_page(5000, 0.1, text_invisible=True) == "ocr"
+    # The same numbers with a visible layer still win (2-arg call stays compatible).
+    assert classify_page(360, 0.0) == "text"
+    assert classify_page(360, 0.0, text_invisible=False) == "text"
+
+
 def test_probe_pages_measures_chars_and_coverage(tmp_path, pypdfium2_available):
     """probe_pages reports real char counts and image coverage per page."""
     pdf = tmp_path / "probe.pdf"
@@ -66,6 +78,24 @@ def test_probe_pages_measures_chars_and_coverage(tmp_path, pypdfium2_available):
     assert stats[1]["chars"] == 0
     assert stats[1]["image_coverage"] >= 0.9  # full-page image XObject
     assert classify_page(stats[1]["chars"], stats[1]["image_coverage"]) == "ocr"
+
+
+def test_probe_pages_flags_invisible_text_layer(tmp_path, pypdfium2_available):
+    """probe_pages marks an invisible (render-mode 3) layer and not a visible one."""
+    pdf = tmp_path / "prov.pdf"
+    pdf.write_bytes(make_pdf([{"text": _GOOD_TEXT},
+                              {"text": _GOOD_TEXT, "invisible": True}]))
+    stats = textlayer.probe_pages(pdf)
+    assert stats is not None
+    assert stats[0]["text_invisible"] is False   # visible born-digital text
+    assert stats[1]["text_invisible"] is True    # invisible OCR overlay
+    # The invisible page has enough chars and zero coverage, yet still demotes.
+    assert stats[1]["chars"] >= textlayer.MIN_CHARS_PER_PAGE
+    assert stats[1]["image_coverage"] == 0.0
+    assert classify_page(stats[1]["chars"], stats[1]["image_coverage"],
+                         stats[1]["text_invisible"]) == "ocr"
+    assert classify_page(stats[0]["chars"], stats[0]["image_coverage"],
+                         stats[0]["text_invisible"]) == "text"
 
 
 def test_probe_pages_without_pypdfium2_returns_none(tmp_path, monkeypatch):
@@ -95,6 +125,28 @@ def test_all_text_pdf_skips_ocr_entirely(tmp_path, monkeypatch, pypdfium2_availa
     quality = json.loads((md.parent / "quality.json").read_text(encoding="utf-8"))
     assert quality["page_modes"] == [{"page": 1, "mode": "text"}, {"page": 2, "mode": "text"}]
     assert quality["mode_summary"] == {"text": 2, "ocr": 0}
+
+
+def test_invisible_text_pdf_demoted_to_ocr(tmp_path, monkeypatch, pypdfium2_available):
+    """A born-digital-looking PDF whose text layer is invisible is OCR'd, not trusted."""
+    out = tmp_path / "out"
+    pdf = tmp_path / "overlay.pdf"
+    # Enough chars to pass the char gate, but drawn invisibly -> an OCR overlay.
+    pdf.write_bytes(make_pdf([{"text": _GOOD_TEXT, "invisible": True}]))
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess",
+                        fake_ocr_writing_results(out, "overlay",
+                                                {"overlay": [{"page": 1, "blocks": [
+                                                    {"label": "text", "reading_order": 0,
+                                                     "confidence": 0.9, "html": "re-ocr'd text"}]}]}))
+
+    md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert md is not None
+    content = md.read_text(encoding="utf-8")
+    assert "re-ocr'd text" in content              # OCR ran on the invisible-layer page
+    assert content.count("quick brown fox") == 0   # the invisible layer was not trusted
+    quality = json.loads((md.parent / "quality.json").read_text(encoding="utf-8"))
+    assert quality["page_modes"] == [{"page": 1, "mode": "ocr"}]
 
 
 def test_hybrid_pdf_ocrs_only_image_pages(tmp_path, monkeypatch, pypdfium2_available):
