@@ -279,7 +279,7 @@ Hardware:  16 cores, 15231 MB RAM, NVIDIA GeForce RTX 5060 Ti (16311 MB VRAM)
 Tool            Status    Hint
 ✓ python3       ok        Install Python 3.10+
 ✓ surya_ocr     ok        conda activate pdfs-to-epub  (...)
-✓ pandoc        ok        sudo apt-get install pandoc (or brew/choco/pkg)
+✓ pandoc        ok        install pandoc: pacman (Arch/CachyOS), apt-get (Debian/Ubuntu), or brew (macOS)
 ✓ epubcheck     ok        Optional EPUB validation
 ✗ conda         missing   Install miniconda/mambaforge
 ✓ pypdfium2     ok

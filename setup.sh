@@ -41,8 +41,12 @@ MSG
 fi
 
 if ! command -v pandoc &>/dev/null; then
+    # Hint per platform: the fleet's Linux machines run CachyOS (Arch-based,
+    # pacman) — an apt-only hint misleads there (B46-era docs drift fix).
     if [[ "$IS_MAC" == "1" ]]; then
         INSTALL_HINT="brew install pandoc"
+    elif command -v pacman &>/dev/null; then
+        INSTALL_HINT="sudo pacman -S pandoc   (Arch/CachyOS)"
     else
         INSTALL_HINT="sudo apt install pandoc   (Debian/Ubuntu)"
     fi

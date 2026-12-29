@@ -120,7 +120,7 @@ The default engine is **surya** (Surya 2.5 VLM). The backend seam is designed fo
 | RAM | 4 GB | 16 GB+ | CPU-only: min(cores, 4), reduced to 1 below 2 GB and 2 below 8 GB |
 | CPU cores | 2 | 8+ | Caps parallel workers |
 | Disk | several GB | — | [miniconda](https://docs.conda.io/en/latest/miniconda.html) env + Surya 2.5 model weights + llama.cpp ROCm build + pandoc + output space |
-| OS | Linux (Ubuntu 22.04+) | Linux | macOS verified (see Platform support); Windows not supported (see roadmap) |
+| OS | Linux (x86_64) | Linux | Distro-agnostic — conda + pandoc + llama.cpp; CachyOS/Arch verified on the fleet, Ubuntu/Debian supported; macOS verified (see Platform support); Windows not supported (see roadmap) |
 
 - **AMD (ROCm)** — the primary path: `rocm-smi`/`amdsmi` probes, `llama-server` ROCm build in the `pdfs-to-epub` env. An RX 6700 XT / 7700 XT / 7900XTX (≥ 8 GB VRAM) is a sensible sweet spot.
 - **NVIDIA** — `nvidia-smi` probe; tested path.
@@ -145,11 +145,13 @@ conda create -y -n pdfs-to-epub python=3.12
 conda activate pdfs-to-epub
 pip install surya-ocr pypdfium2
 
-# 2. pandoc (system package)
-sudo apt-get install pandoc
+# 2. pandoc — the command depends on your platform:
+#    Arch/CachyOS:   sudo pacman -S pandoc
+#    Debian/Ubuntu:  sudo apt install pandoc
+#    macOS:          brew install pandoc
 
-# 3. optional: epubcheck
-sudo apt-get install epubcheck
+# 3. optional: epubcheck — the same three options:
+#    sudo pacman -S epubcheck / sudo apt install epubcheck / brew install epubcheck
 
 # 4. llama-server (required by the surya backend) — llama.cpp ROCm build, on PATH.
 #    surya-ocr does not install it. Build from llama.cpp (cmake, ROCm backend):
@@ -191,6 +193,8 @@ The launchers (`launch-gui.sh`, `pdfs-to-epub.sh`, `setup.sh`) create and popula
   bottles make a fresh machine reproducible from a single `brew bundle` list.
   On Linux, brew works on x86_64 (`https://brew.sh`). Distro package managers
   (apt/dnf/pacman) remain supported where brew is impractical.
+  Machine-by-machine install commands for this project's own fleet:
+  [docs/conda-env-setup.md](docs/conda-env-setup.md) §Fleet install matrix.
 
 ### Apple Silicon (macOS, `darwin-arm64`)
 

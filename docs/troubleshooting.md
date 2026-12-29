@@ -24,7 +24,7 @@ hook is in `~/.bash_profile` but your shell reads `~/.bashrc`; move the hook
 block ([setup-macos.md](setup-macos.md) §Shell activation trap).
 
 **EPUB builds fail / [pandoc](https://pandoc.org) missing** — `command -v pandoc`, then install it
-(`brew install pandoc` / `apt install pandoc`). Failed builds are tolerated:
+(`brew install pandoc` / `sudo pacman -S pandoc` / `sudo apt install pandoc`, per platform). Failed builds are tolerated:
 the pipeline continues and reports the failure, retried up to 3 times.
 
 **Fresh checkout has no `samples/`** — `samples/` is gitignored and local-only.

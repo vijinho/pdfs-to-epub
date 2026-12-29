@@ -10,6 +10,35 @@ don't need a separate `.venv` and a separate `surya` conda env — one env holds
 
 On macOS the `pdfs-to-epub` env is the working env (`~/miniconda3/envs/pdfs-to-epub`, python 3.12, [PySide6](https://www.riverbankcomputing.com/software/pyside/) GUI) — the same env name used on Linux. `launch-gui.command` delegates to `launch-gui.sh`, which resolves the env via `scripts/lib/env.sh` (`CONDA_ENV=pdfs-to-epub`); there is no legacy `surya` env fallback. A local `.venv` may be broken (dangling symlink) — `launch-gui.sh` only uses a `.venv` that actually works, as a last resort. macOS-specific layout, traps and verification: [setup-macos.md](setup-macos.md).
 
+## Fleet install matrix
+
+This project's own machines, with the exact install command and verified
+version per machine (checked 2026-12-29). The contract is
+`environment.lock` — CI installs from the same lock, and distro packages
+drift (B26 lesson): check versions against the lock before a run. Roles:
+macmini = production box (MLX), m1pro = QA box, k12 = GPU box, dev box =
+repo/CI/monitoring.
+
+| Tool | macmini — production (macOS arm64) | m1pro — QA (macOS) | k12 — GPU (CachyOS) | dev box (CachyOS) |
+|------|-----------------------------------|--------------------|---------------------|-------------------|
+| pandoc | `brew install pandoc` → 3.15 ✓ lock | `brew install pandoc` → 3.15 ✓ lock | `sudo pacman -S pandoc` → 3.11 ✗ lock 3.15 | static binary → `~/.local/bin` 3.15 ✓ lock |
+| epubcheck | `brew install epubcheck` → 5.4.0 ✓ lock | `brew install epubcheck` → 5.4.0 ✓ lock | `sudo pacman -S epubcheck` → 5.4.0 ✓ lock | `sudo pacman -S epubcheck` → 5.4.0 ✓ lock |
+| conda | `brew install --cask miniconda`; env python 3.12 | `~/miniconda3`; `pdfs-to-epub` env present | `~/miniconda3` (not on the non-interactive PATH) + repo `.venv` | none on PATH — repo `.venv` (python 3.14) |
+| llama.cpp | brew Metal build (inside the conda env) | brew Metal build | ROCm build (conda env) | not needed (no conversions) |
+
+Notes:
+
+- The Linux machines run **CachyOS (Arch-based)** — `pacman`, not apt.
+  linuxbrew is installed on both but is **not on the default (non-interactive)
+  PATH**: use `/home/linuxbrew/.linuxbrew/bin/brew` or add
+  `/home/linuxbrew/.linuxbrew/bin` to PATH. On the Macs brew lives at
+  `/opt/homebrew`.
+- **k12 drift:** the pacman pandoc (3.11) predates the lock (3.15) — update
+  it (`brew install pandoc`, or a newer package) before k12 joins a
+  conversion run; the k12 checkout also needs a pull to current main.
+- ✓ lock = the version matches `environment.lock`; the lock's canonical home
+  and update procedure live in [maintenance.md](maintenance.md).
+
 ## 1. Create the env
 
 ```bash

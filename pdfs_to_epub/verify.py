@@ -36,7 +36,7 @@ REQUIRED_KEYS = ("python", "surya_ocr", "pypdfium2", "pandoc")
 OPTIONAL_KEYS = ("conda_env", "epubcheck", "gpu")
 
 PLATFORM_RESTORE = {
-    "linux": "apt-get install pandoc  (or: brew install pandoc; choco install pandoc)",
+    "linux": "apt-get install pandoc  (or: pacman -S pandoc on Arch; brew install pandoc)",
     "darwin": "brew install pandoc",
     "win32": "winget install pandoc",
 }

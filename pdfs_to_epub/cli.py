@@ -151,7 +151,7 @@ def _setup_report() -> dict:
 
     _check("python3", True, "Install Python 3.10+", "python3")
     _check_surya()
-    _check("pandoc", True, "sudo apt-get install pandoc (or brew/choco/pkg)")
+    _check("pandoc", True, "install pandoc: pacman (Arch/CachyOS), apt-get (Debian/Ubuntu), or brew (macOS)")
     _check("epubcheck", False, "Optional EPUB validation")
     _check("conda", False, "Install miniconda/mambaforge")
     try:

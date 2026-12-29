@@ -317,6 +317,53 @@ def test_setup_sh_missing_env_fails_cleanly(tmp_path):
     assert "could not create the conda environment" in r.stderr or "Setup could not complete" in r.stderr
 
 
+def _hint_env(tmp_path, *, with_pacman):
+    """Fake HOME + a fully controlled PATH for the setup.sh missing-pandoc
+    hint branch: stubs for uname/dirname/cat (the only externals the scripts
+    run before the hint), plus pacman when requested. No real /usr/bin on
+    PATH, so the test is hermetic even on hosts that ship a pandoc there
+    (the dev box does) — and on hosts that don't."""
+    home, _ = _make_home(tmp_path, with_pandoc=False)
+    hintbin = tmp_path / "hintbin"
+    _stub_bin(hintbin / "uname", "echo Linux")  # setup.sh PLATFORM detection
+    # Pure-builtin cat (reads stdin, echoes lines) and a pure-bash dirname.
+    # The cat body is a plain string (not raw): '%s\\n' must land in the file
+    # as '%s\n' for printf, and "$line" must be quoted — an unquoted $line
+    # word-splits the heredoc into one word per line.
+    _stub_bin(hintbin / "cat",
+              "while IFS= read -r line; do printf '%s\\n' \"$line\"; done")
+    _stub_bin(hintbin / "dirname", r'''p="$1"
+if [[ "$p" != */* ]]; then printf '.\n'; exit 0; fi
+p="${p%/*}"
+[[ -z "$p" ]] && p="/"
+printf '%s\n' "$p"''')
+    if with_pacman:
+        _stub_bin(hintbin / "pacman")
+    env = os.environ.copy()
+    env["HOME"] = str(home)
+    env["PATH"] = str(hintbin)
+    return env
+
+
+def test_setup_sh_missing_pandoc_hints_pacman_on_arch(tmp_path):
+    """Arch/CachyOS host (pacman on PATH): the install hint names pacman,
+    not apt — the fleet's Linux machines run CachyOS."""
+    env = _hint_env(tmp_path, with_pacman=True)
+    r = subprocess.run([_bash(), str(ROOT / "setup.sh")],
+                       capture_output=True, text=True, timeout=60, env=env)
+    assert r.returncode == 1
+    assert "pacman -S pandoc" in r.stderr
+
+
+def test_setup_sh_missing_pandoc_hints_apt_without_pacman(tmp_path):
+    """No pacman on PATH: the hint falls back to the Debian/Ubuntu apt form."""
+    env = _hint_env(tmp_path, with_pacman=False)
+    r = subprocess.run([_bash(), str(ROOT / "setup.sh")],
+                       capture_output=True, text=True, timeout=60, env=env)
+    assert r.returncode == 1
+    assert "apt install pandoc" in r.stderr
+
+
 # --- scripts/lib/env.sh: shared env functions (R3 extraction) ---
 
 def _bash():
