@@ -30,6 +30,7 @@ from typing import Any  # untyped result type for the injectable seam
 
 from .constants import EPUBCHECK_TIMEOUT, PANDOC_TIMEOUT_S
 from .epub_text import paragraphize  # line-structured md -> paragraph form (roadmap 52)
+from .subprocess_utils import run_text  # B43 decode contract (cohesion pass step 7)
 from .text_utils import clean_text  # strips OCR markup from metadata values
 from .toc import chapterize  # demotes non-chapter headings so --split-level works
 
@@ -673,16 +674,9 @@ def _pandoc_build(md_file: Path, epub_file: Path, use_resource_path: bool, toc_d
 
     for attempt in range(1, max_attempts + 1):
         try:
-            # B43 hardening: pandoc output can quote book content; replace
-            # invalid bytes instead of raising on the strict decode.
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=PANDOC_TIMEOUT_S,  # 30 min timeout per EPUB
-            )
+            # B43 hardening: pandoc output can quote book content; the decode
+            # contract lives in subprocess_utils.run_text (cohesion pass step 7).
+            result = run_text(cmd, PANDOC_TIMEOUT_S)  # 30 min timeout per EPUB
             _append_output(messages, seen, result.stdout + result.stderr)
 
             if result.returncode == 0:

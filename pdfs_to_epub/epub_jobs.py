@@ -26,6 +26,7 @@ import time
 from pathlib import Path
 
 from .paths import epub_exists_nonempty
+from .subprocess_utils import run_text
 
 
 def _kill_proc(proc: subprocess.Popen | None) -> None:
@@ -319,11 +320,9 @@ def run_completion_hook(script, epub_file: Path | None = None,
         if p is not None:
             args.append(str(p))
     try:
-        # B43 hardening: the hook's output can carry book content; replace
-        # invalid bytes instead of raising on the strict decode.
-        proc = subprocess.run(args, timeout=timeout,
-                              capture_output=True, text=True,
-                              encoding="utf-8", errors="replace")
+        # B43 hardening: the hook's output can carry book content; the decode
+        # contract lives in subprocess_utils.run_text (cohesion pass step 7).
+        proc = run_text(args, timeout)
     except FileNotFoundError:
         return f"WARNING: on-complete script not found: {script}"
     except PermissionError:
