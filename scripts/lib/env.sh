@@ -159,6 +159,16 @@ env_auto_fix() {
     return 0
 }
 
+env_setup() {
+    # Explicit one-time setup (cohesion pass step 10): create the env when
+    # missing and install the Python deps when needed — the mechanics are
+    # env_auto_fix's, this name marks setup.sh's call site so the repair
+    # path (env_ensure) and the explicit-setup path never drift apart.
+    # Callers keep their own headers and map the return code to their own
+    # error contract.
+    env_auto_fix
+}
+
 env_ensure() {
     local mode="${1:-fix}"
     env_find_conda

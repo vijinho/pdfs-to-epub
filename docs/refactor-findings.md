@@ -24,7 +24,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 | A7 | `cli.py:54-59` (`WINDOWS`), `gui_bridge.py:31-39` (`WINDOW_SETTINGS`) | Window map facts restated; changing `cli.WINDOWS` won't move the GUI | done (step 8): `window_hours.WINDOWS` is the single owner; `cli` re-exports it (module attribute kept — the test import is unchanged) and `gui_bridge` derives `WINDOW_SETTINGS` from it (end hour → stop_hour; end 24 → disabled-only write, start/stop untouched) | done (step 8) |
 | A8 | `metadata.py:264`, `epub.py:287/301`, `lm_correction.py:106-110`, `epub_text.py:81-88` | Four front-matter (`---\n…---\n`) detection/split variants, subtly different regexes | done (step 9): `text_utils.FRONT_MATTER_RE` (grouped — the epub sanitiser's `_clean_fm` keeps its header/body/footer indices) + `split_front_matter` + `has_front_matter`; epub.py both sites, lm_correction, epub_text route through the owner; metadata keeps its loose startswith check via `has_front_matter` (deliberately looser — a truncated hand-edited header still counts as present). Edge normalised: an empty `---\n---\n` block now matches at the regex sites (it is a block; production front matter always has keys) | done (step 9) |
 | A9 | `metadata.py:283-295`, `extract_pdf_meta.py:17-29` | Identical CLI preamble (usage/expanduser/is_file/exit 2) | `metadata.py` owns a `parse_pdf_arg` helper; `extract_pdf_meta` delegates | planned |
-| A10 | `setup.sh:61-81` vs `scripts/lib/env.sh:121-160` | setup.sh re-implements env_auto_fix inline + hardcodes the env name instead of `$CONDA_ENV` | `env.sh` gains an `env_setup`; setup.sh calls it | planned |
+| A10 | `setup.sh:61-81` vs `scripts/lib/env.sh:121-160` | setup.sh re-implements env_auto_fix inline + hardcodes the env name instead of `$CONDA_ENV` | done (step 10): `env.sh` gains `env_setup` (documents the explicit-setup contract, delegates to `env_auto_fix`); setup.sh steps 2+3 collapse into one `env_setup` call — the hardcoded names die, the CONDA_PREFIX fallback comes with the owner, steps renumber (verify → Step 3, GPU → Step 3b) | done (step 10) |
 | A11 | `surya_worker.py:411`, `benchlog.py:228` | Two pypdfium2 page-count open idioms | shared `pdf_page_count(pdf) -> int \| None` (low priority — semantics differ) | planned |
 | A12 | `paths.py:150`, `epub.py:759` | Default "EPUB beside source" stem-joining rule twice | route `epub.py`'s fallback through `paths` (minor) | planned |
 | A13 | `pattern_review.py:185/188` vs `paths.py:151-153` (`flat_md_path`) | Inline `<output>/<stem>/<stem>.md` construction instead of the shared helper | `find_markdown` calls `flat_md_path` | planned |
@@ -39,7 +39,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 
 | Constant | Occurrences | Fix |
 |----------|-------------|-----|
-| Conda env name `pdfs-to-epub` | `constants.py:3` (canonical) + `constants.py:4` (same literal, second definition); unpinned duplicate: `setup.sh:67/69` (see A10) | done (step 8, partial): `ALL_BACKENDS_ENV` dropped — `conda.find_env_bin` compares against `CONDA_ENV` (same literal, behaviour unchanged); setup.sh unpinned duplicate dies with A10 | done (step 8, setup.sh pending) |
+| Conda env name `pdfs-to-epub` | `constants.py:3` (canonical) + `constants.py:4` (same literal, second definition); unpinned duplicate: `setup.sh:67/69` (see A10) | done (steps 8+10): `ALL_BACKENDS_ENV` dropped (step 8); setup.sh routes through `env_setup`/`env_auto_fix` and the hardcoded names die with the inline block (step 10). The `env.sh` shell default (`CONDA_ENV:-pdfs-to-epub`) stays — shell cannot import constants.py | done (steps 8+10) |
 | epubcheck timeout 60 | `corpus_verify.py:59` (named) vs `epub.py:706` (literal) | done (step 3): → `constants.py` |
 | Pandoc retry 3×/5 s | `epub.py:641-642` inline locals vs named-constant style elsewhere | → `constants.py` (aligns with `PANDOC_TIMEOUT_S` home) |
 | Running-hours defaults 0/8 | four surfaces (see A14) | via `settings_bounds` |
@@ -136,6 +136,13 @@ its own branch — its findings live in `BUGS.md`, not here.
   clobbered). Edge normalised: an empty `---\n---\n` block now matches at the
   regex sites (production front matter always has keys). Gates green. Findings
   A8 synced.
+- **Step 10 — setup.sh → env.sh (2026-12-30):** `env.sh` gains `env_setup`
+  (explicit-setup contract, delegates to `env_auto_fix`); setup.sh steps 2+3
+  collapse into one `env_setup` call — the hardcoded env names die with the
+  inline block, the CONDA_PREFIX fallback and error handling come with the
+  shared owner, verify/GPU steps renumber to 3/3b, and the file header
+  comment matches. `bash -n` + 38 setup tests + full gates green. Findings
+  A10 + B (conda env name — now fully done) synced.
 
 ## F. Execution order (remaining)
 
@@ -147,7 +154,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 6. ~~**A3** — B43 subprocess wrapper~~ done (step 7: `subprocess_utils.run_text`). Next: **A7/B** — `WINDOWS` single owner; `constants.py` duplicate env name.
 7. ~~**A7/B** — `WINDOWS` single owner; `constants.py` duplicate env name~~ done (step 8: `window_hours.WINDOWS` owner, GUI derives; `ALL_BACKENDS_ENV` merged into `CONDA_ENV`). Next: **A8** — front-matter single owner.
 8. ~~**A8** — front-matter single owner~~ done (step 9: `text_utils.FRONT_MATTER_RE` + `split_front_matter`/`has_front_matter`; metadata keeps its loose check). Next: **A10** — setup.sh → env.sh.
-9. **A10** — setup.sh → env.sh (hardcoded env name dies with it).
+9. ~~**A10** — setup.sh → env.sh~~ done (step 10: `env_setup` owner; setup.sh steps 2+3 collapse, hardcoded names die). Next: **D2/D3/D4/D5/D7** — the GUI cohesion set.
 10. **D2/D3/D4/D5/D7** — EPUB-launch owner, benchmark-row collector, interrupt
     primitive, `resolve_context` use, `settings_bounds` in GUI.
 11. **A9/A11/A12/A13/A14/A15/A18/A19** — remaining minor consolidations.
