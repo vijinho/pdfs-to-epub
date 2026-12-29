@@ -489,6 +489,23 @@ LICENSE              MIT
 
 Vijay Mahrra — [https://github.com/vijinho](https://github.com/vijinho) — vijay@yoyo.org
 
+## Show your appreciation
+
+No payment is required and nothing is unlocked by giving — this project is
+maintained for the love of old books and the open-source tools that read
+them. But if you'd like to say thanks, here's how:
+
+- **PayPal** — vijay@yoyo.org, any amount you like.
+- **Gift vouchers** — I happily collect them: UK ones are preferred, but
+  vouchers from anywhere work (ship internationally to the UK, or email the
+  code).
+- **Hardware** — a spare laptop, drive, or machine is always welcome; email
+  me (UK preferred) and we'll arrange collection or postage.
+
+Thank you for being here — it genuinely means a lot.
+
+— Vijay
+
 ## License
 
 MIT — see [LICENSE](LICENSE). The bundled fonts in `assets/fonts/` are licensed under the SIL Open Font License 1.1 — see `assets/fonts/OFL.txt` (Sora — The Sora Project Authors; Intel One Mono — The Intel One Mono Project Authors).
