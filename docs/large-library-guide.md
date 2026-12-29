@@ -1,0 +1,522 @@
+# Converting a large library on a home fleet — a real-world guide
+
+This is a how-to written from a real project: a **5,465-book Calibre library
+(~660,000 pages, mixed born-digital PDFs and scans)** converted to EPUBs
+across a home network of ordinary machines — a quiet Mac mini as the
+production converter, a Linux NVIDIA box, a laptop as the QA host, and a
+development machine. The aim was *excellent accuracy*: output that reads like
+the original, judged per book.
+
+It is written for regular users, not developers. Every phase gives you two
+tracks — **do it yourself** (exact commands) and **delegate it** (what to say
+to an AI assistant, and what you still check yourself). Placeholders like
+`<library>`, `<output>`, `<production-box>` stand in for your paths; machine
+roles (production box, GPU box, QA box, dev box) are used instead of personal
+names, because this repository is public (see [power-cut.md](power-cut.md)
+§What is safe to expose).
+
+> **The one principle that governs everything: accuracy outranks speed.**
+> Every trade-off below — which machine converts, how quality is gated, when
+> to re-OCR — follows from it.
+
+---
+
+## Start here — planning your own task
+
+Planning before touching any machine is where this project earned its keep.
+Work through this checklist first; each item points at the section that
+expands it.
+
+1. **Inventory the library.** Count books and pages; note how many are scans
+   vs born-digital PDFs, and the language mix. The inventory drives every
+   later estimate — the real library averaged ~120 pages per file (§12).
+2. **Define the acceptance bar in one sentence** — e.g. "output reads like
+   the original" — and pick the ~20 books you will personally spot-check
+   (§8).
+3. **Decide what never gets touched.** The source library stays read-only in
+   spirit: pick the output directory now and keep resume state beside it
+   (§2).
+4. **List your machines and specs** — RAM, VRAM, disk headroom, noise
+   tolerance, how many days each can run. Mark candidate roles (§1), but
+   decide nothing yet.
+5. **Set up SSH between the machines** — keys and short aliases, no IPs in
+   committed files — then run the fleet verification sweep (§4).
+6. **Install the stack on every machine** and verify with `--check` (§3).
+7. **Run the bake-off**: the same 3–5 sample books on every candidate
+   machine, spanning your content types; record time, power, and text
+   agreement (§5).
+8. **Assign roles from the evidence** — measured rate × stability over days ×
+   noise × energy, per task class (§1, §13). Never peak speed alone.
+9. **Decide the split**: one machine, or disjoint author-folder subsets with
+   zero overlap (§6). Coordinate duplicate work before launching anything.
+10. **Plan recovery before you need it** — power-cut runbook, resume
+    semantics, the automated sweep (§9 and power-cut.md).
+11. **Budget the quality tail** — gated reprocessing and light editing on
+    top of conversion time; old and dense books are the hard tail (§8, §12).
+12. **Launch detached, with logging and resume**, and monitor by processes +
+    progress files + disk — not by watching screens (§7).
+
+**Decisions only you can make.** The guide shows where judgment is needed,
+not just clicks: which machine is the production box; trust-gate thresholds
+for your content; which books to spot-check and what "good enough" means to
+you; the final accept. Everything else delegates well (§10).
+
+**When this plan is overkill.** A library one machine finishes in a day or
+two needs no split, no cross-machine bake-off, and no fleet sweep: install,
+launch detached with resume, spot-check. The phases still apply — only the
+multi-machine parts drop out.
+
+**One piece of advice.** Expect a multi-day job for a large library (the
+real one: ~6.7 days on one quiet machine), delegate the mechanics with the
+verification habits in §10, and keep the readability judgment for yourself —
+it is the one thing the automation cannot decide for you.
+
+---
+
+## 1. The setup you are copying
+
+| Role | Machine class in the real project | What it does |
+|------|-----------------------------------|--------------|
+| **Production box** | Quiet Mac mini, MLX backend | Runs the whole library conversion, overnight, for days |
+| **GPU box** | Linux + NVIDIA GPU | Bake-off + the OCR-heavy subset of the library |
+| **QA box** | Laptop (slowest converter) | Editorial/readability review, verification, spot-checks |
+| **Dev box** | Linux workstation | Repository, CI, monitoring automation, fleet coordination |
+
+### Why each machine got its role
+
+The roles were assigned by evidence, not assumption: a bake-off (§5) measured
+every candidate machine on the same real books, and each task class went to
+the machine whose measured strengths fit it. The decision rule was
+**measured rate × stability over days × noise × energy** — never peak speed
+alone (§13 records the full decision list):
+
+- **The whole-library run went to the quiet Mac mini (production box).** A
+  ~660k-page job must run uninterrupted for about a week, so the deciding
+  criteria are stability and energy, not speed. Measured at 0.87 s/page on
+  real books, the full library comes to ~6.7 days at ~2.1 kWh — wall time
+  comparable to the GPU box at ~3% of its energy draw — and it is quiet
+  enough to run overnight in a home. The GPU box would have been faster on
+  some books but louder and hungrier, and bought nothing for a serial
+  multi-day job.
+- **The OCR-heavy subset went to the GPU box.** The bake-off measured it
+  fastest on simple scans (0.117 s/page) — bursty heavy work suits a loud,
+  power-hungry machine that runs in bursts rather than for days. The same
+  bake-off showed the rate is content-driven, not machine-driven — 0.117 to
+  2.94 s/page across three books on the same hardware — so no machine is
+  "the fast one" in general; roles follow measured task fit, and the
+  production box keeps the whole-library run. Per-book analysis:
+  [benchmarking.md](benchmarking.md) §15.
+- **The laptop took QA, not conversion.** Measured at ~42 s/file — too slow
+  for a days-long run — but readability review is a human-paced, interactive
+  task where throughput is irrelevant. A slow machine is fine for judging
+  books; it is not fine for producing them.
+- **The dev box kept coordination.** Repository, CI, and the overnight
+  monitor need an always-on machine with the dev stack, and monitoring must
+  never compete with the job it watches — so coordination lives on its own
+  machine, away from the converter.
+
+Any subset of this works for a smaller library — the method is what
+transfers: measure each machine on real samples, then assign by task class.
+
+**Real numbers, as expectations** (your hardware will differ — §5 shows how
+to measure):
+
+- The production box ran the library at a measured **0.87 s/page on real
+  books** → about **6.7 days at ~2.1 kWh** for ~660k pages (estimate band
+  4–9 days / 2.7 kWh).
+- The GPU box measured **0.117–2.94 s/page depending on the book** — a 25×
+  spread. Page complexity, not the machine, dominates. Never benchmark with
+  one book and extrapolate.
+- Library mean: **~120 pages per file**; 21% of books carried source URLs
+  (useful as reference, never as ground truth).
+
+---
+
+## 2. What you need
+
+**Hardware**
+
+- One machine to run for days, quietly, with the library attached (an
+  external drive is ideal — the source stays untouched, outputs go elsewhere).
+- Optional: any faster machine for a bake-off; any machine for QA.
+- 8 GB+ RAM per converter; 4 GB+ VRAM for GPU OCR (workers auto-detect and
+  size themselves from VRAM).
+
+**Software (per machine)**
+
+- [miniconda](https://docs.conda.io/en/latest/miniconda.html) — the project
+  creates its own `pdfs-to-epub` environment automatically.
+- `pandoc` (system package) — Markdown → EPUB.
+- Optional: `epubcheck` (quality gate), `tesseract` (consensus gate).
+- SSH access between the machines (keys, not passwords).
+- An AI assistant if you want to delegate (this guide's second track).
+
+Every external tool the project relies on — what each does and where to find
+it — is listed in §14.
+
+**The library itself**
+
+- Calibre library or a plain folder tree of PDFs — both work; the CLI takes
+  a source directory and recurses. Calibre metadata (`metadata.opf`) is read
+  for titles/authors when present.
+- Decide up front: **the source is never modified.** Outputs go to a separate
+  directory; resume state lives beside the outputs.
+
+---
+
+## 3. Phase 1 — install on each machine
+
+**Do it yourself:**
+
+```bash
+git clone https://github.com/vijinho/pdfs-to-epub.git
+cd pdfs-to-epub
+./setup.sh          # creates the conda env, checks the stack, plain-English output
+./pdfs-to-epub.sh --check
+```
+
+Repeat per machine. On macOS follow [setup-macos.md](setup-macos.md); the
+GPU box additionally needs its GPU backend (NVIDIA: CUDA build of llama.cpp;
+Apple Silicon: the opt-in MLX backend per [surya.md](surya.md) §7).
+
+**Delegate:**
+
+> "Install pdfs-to-epub on machine X: clone the repository, run setup, and
+> verify with `--check`. Report the backend it detects and anything missing."
+
+**Checkpoint:** `--check` exits clean on every machine; each machine reports
+the OCR backend it will use.
+
+---
+
+## 4. Phase 2 — SSH access and fleet verification
+
+Machines need to reach each other without passwords: generate a key pair,
+copy the public key to each machine's `authorized_keys`, and give each
+machine a short alias in `~/.ssh/config` (host name + user). No IP addresses
+in committed files — aliases or mDNS names only (public repository; see
+[security.md](security.md)).
+
+**Do it yourself:**
+
+```bash
+ssh-keygen -t ed25519            # if you have no key yet
+ssh-copy-key <user>@<production-box>
+ssh <production-box> 'echo ok'   # must return ok without a password
+```
+
+Then run the codified fleet sweep — it pulls, runs the test suite, smoke-tests
+the CLI/GUI, and converts one sample PDF per machine:
+
+```bash
+scripts/verify-fleet.sh          # every fleet alias
+```
+
+**Delegate:**
+
+> "Set up passwordless SSH from the dev box to all fleet machines with named
+> aliases, then run scripts/verify-fleet.sh and report any failure."
+
+**Checkpoint:** `verify-fleet` reports 0 failures on every machine. This is
+the trust gate — do not proceed on a machine that fails it.
+
+---
+
+## 5. Phase 3 — measure before you commit (the bake-off)
+
+Do not assign roles by assumption. Convert **the same 3–5 sample books on
+every candidate machine** and compare time, power, and *text quality*:
+
+- Pick samples that span the library: one born-digital PDF, one clean scan,
+  one dense old scan. The real project's bake-off used three books spanning
+  0.117–2.94 s/page — the spread is the lesson.
+- Record per-file durations and power (`--benchmark` appends history rows;
+  `--bench-report` renders trends).
+- Compare **text agreement** between machines on the same book (word-level
+  overlap). Two engines that disagree materially on the same page mean one
+  of them is guessing — investigate before trusting either.
+
+**Choose the production box on measured rate × stability × noise × energy**,
+not peak speed. In the real project the quiet Mac mini won on energy
+(~3% of the GPU box's draw for comparable wall time) and quiet operation —
+the GPU box kept the OCR-heavy subset (§1 and §13 record the decision and
+its evidence).
+
+**Delegate:**
+
+> "Run a bake-off: convert the same sample books on machines X and Y, record
+> timing and power per book, compare text agreement, and recommend which
+> machine should be the production converter. Show me the evidence."
+
+**Checkpoint:** a written comparison (the project keeps it in
+[benchmarking.md](benchmarking.md)) with per-book numbers and a decision.
+
+---
+
+## 6. Phase 4 — split the library (optional, for multi-machine runs)
+
+One machine can do the whole library (the real project's ETA was ~6.7 days
+alone). Split when you want it faster:
+
+- **Disjoint author folders** — the simplest split: stage symlink trees of
+  non-overlapping folders per machine, so no book is converted twice. Calibre
+  libraries sort naturally by author folder.
+- **`--files-from`** — an explicit file-list subset for arbitrary partitions
+  (page-count-balanced, mixed scan/digital groups) without re-staging.
+- **Coordinate duplicate work**: exclude the other machine's author folders
+  from each job, or the fleet will quietly convert the same book twice.
+- **Copy-back**: worker machines write to their local disk (faster, safer);
+  periodically copy results back to a staging folder on the production box.
+
+**Delegate:**
+
+> "Split the library across machines X and Y into disjoint author-folder
+> subsets, balanced by page count, with no overlap. Stage them so each
+> machine's job only sees its own subset."
+
+**Checkpoint:** the subsets are disjoint (verify by path intersection) and
+cover the library (verify by count).
+
+---
+
+## 7. Phase 5 — launch and run overnight
+
+Run the conversion **detached** (it will outlive your session), with resume
+state and a log:
+
+**Do it yourself:**
+
+```bash
+screen -dmS convert bash -lc "~/run-conversion.sh"   # conversion window
+screen -S convert -X screen bash -lc "~/watch.sh"    # status window (optional)
+```
+
+The launcher script sets the backend environment and runs the CLI with an
+explicit source directory, an output directory, and a log (`2>&1 | tee`).
+Resume is automatic: finished files are skipped; the file in flight at any
+interruption restarts from scratch.
+
+**Monitoring — the reliable way.** Do not judge job health by looking at a
+screen; screens lag and scroll. Check instead:
+
+1. **Processes** — the CLI and the OCR worker are alive (`pgrep`), and the
+   OCR worker is burning CPU (or the GPU is active).
+2. **Progress file** — `<output>/.progress.json` parses and its counts move.
+3. **Log tail** — no new tracebacks or repeated errors.
+4. **Disk** — free space above your threshold (outputs grow; source is
+   untouched).
+
+An overnight monitor checks these every ~30 minutes and fixes what it finds
+(see §10 for the prompt).
+
+**Delegate (launch):**
+
+> "Convert the library at `<library>` to `<output>` with accuracy-first
+> settings, in a detached session with a log and resume. Confirm it started
+> and report the first book's result."
+
+**Delegate (monitor):**
+
+> "Watch the conversion job every 30 minutes overnight: check processes,
+> progress counts, log errors, and disk space. Fix anything broken with full
+> authority — relaunch dead jobs, pull fixes, restart — but do not touch my
+> own terminal session. Report at each wake."
+
+**Checkpoint:** after one hour, converted count has increased, the log has no
+tracebacks, and disk is stable.
+
+---
+
+## 8. Phase 6 — quality, not just conversion
+
+Conversion finishing is not the goal; **books that read like the originals**
+are. The acceptance bar is per-book readability, judged by a human on a
+sample. The project's quality chain, in plain language (internals:
+[design.md](design.md)):
+
+1. **Text-layer gate** — a born-digital PDF's embedded text is scored before
+   it is trusted: garbled characters and lexical implausibility demote a page
+   to OCR. Good layers are kept (fast path); bad ones are re-read.
+2. **Provenance check** — text that is an *invisible OCR overlay* (scans
+   pre-OCR'd by someone else) is treated as untrusted until proven good.
+3. **Agreement cross-check** — sample pages, re-OCR them, and compare word
+   agreement against the existing layer. High agreement (≥ ~95%) → trust the
+   layer; low (< ~90%) → re-OCR. Provenance is not destiny: an invisible
+   layer can be *good*, and the agreement gate — not the label — decides.
+4. **Book-level score** — the finished book is scored Impresso-style: the
+   proportion of distinct word forms found in a reference vocabulary. Below
+   the threshold → flag in `quality.json` and join a reprocessing queue.
+   Non-English books score low against an English reference and flag — an
+   accepted, advisory caveat.
+5. **Light editing** — flagged books get fidelity restoration: recover the
+   author's words from OCR damage (no grammar fixes, no rephrasing — the
+   author's content is sacred). A local language model does the bulk on
+   flagged books; a human reviews the uncertain decisions in batches and
+   audits the automation.
+
+**The hard tail:** old books (100+ years) — dense old-style typography, faded
+ink — stress every layer. The real library held 985 pre-1926 books; they were
+deliberately included in the calibration set. Budget extra time for them.
+
+**Checkpoint:** sample ~20 random completed books, read a page or two of
+each, and check the `quality.json` flags. Books that fail the readability
+bar go back through the queue.
+
+---
+
+## 9. Phase 7 — recovery
+
+Power-cuts, dead machines, stale mounts: the full runbook is
+[power-cut.md](power-cut.md), and the automated sweep is
+`scripts/resume-fleet.sh` (check-before-act: healthy machines are reported,
+dead conversion sessions are relaunched, resume skips finished files).
+
+The three cautions that matter most:
+
+1. **Mount check before relaunch** — a stale or missing volume is the one
+   failure resume logic cannot protect against.
+2. **Compare resume counts** — the post-cut "Already converted: N" must be at
+   least the pre-cut N.
+3. **Spot-check one book after recovery** — the in-flight book at cut time is
+   the most likely to carry a partial artifact.
+
+---
+
+## 10. Delegating effectively — prompts, authority, verification
+
+The second track throughout this guide. Three things make delegation work:
+
+**Grant standing authority explicitly.** Vague requests get vague results.
+What the real project granted its assistant:
+
+- *Fix authority*: "monitor every 30 minutes with full authority to fix —
+  relaunch, pull, restart, commit fixes with tests green."
+- *Scope boundaries*: "do not touch my own terminal session"; "never modify
+  the source library".
+- *Push discipline*: "commit on a branch, tests green + docs in the same
+  commit, squash-merge, push, and watch CI green — never leave main red."
+
+**Verify, don't assume.** The assistant's claims are inputs, not proof:
+
+- "CI is green" → check the run yourself (`gh run view`). A masked exit code
+  once hid five consecutive red runs; the fix was to capture the real exit
+  status. Trust, but verify the verification.
+- "The job is healthy" → check processes, the progress file, and disk
+  yourself, at least until you trust the pattern.
+- "Recovery complete" → compare resume counts and spot-check one book.
+
+**The human's irreplaceable jobs:** the readability judgment (sample books
+and read them), the trust decisions on quality flags, and the final accept.
+Everything else — installs, benchmarks, splits, launches, monitoring,
+recovery, gated reprocessing — delegates well.
+
+---
+
+## 11. Lessons learned (each one real)
+
+- **Fixed timeouts kill big books.** A 1-hour OCR cap failed a 682-page dense
+  scan; the timeout now scales with page count. Scale every budget with the
+  workload, not the average.
+- **Bad scans emit invalid bytes.** OCR stdout carried invalid UTF-8 on real
+  books; decode with replacement, never raise, or the page is lost.
+- **Extrapolate by pages, not files.** A heavy-biased early sample over-
+  projected the ETA by ~2×; page counts are the honest unit.
+- **Provenance is not destiny.** An invisible text layer can be excellent;
+  measure agreement before demoting or trusting.
+- **Old books are the stress test.** Include 100+-year-old scans in any
+  calibration set — dense typography and faded ink cross the trust boundary.
+- **Screens lie.** Job health comes from processes + progress files + output
+  activity, not from watching a terminal scroll.
+- **Check the mount before relaunching** after any power event.
+- **Use SSH aliases, never IPs**, in anything committed (the repo is public).
+- **Verify CI claims.** Exit codes get masked by pipes; capture them honestly.
+
+---
+
+## 12. Realistic expectations
+
+| Machine class | Measured rate (real project) | Notes |
+|---------------|------------------------------|-------|
+| Quiet Mac (MLX) | 0.87 s/page | ~6.7 days / ~2.1 kWh for 660k pages; quiet, low power |
+| NVIDIA GPU (CUDA) | 0.117–2.94 s/page | 25× spread by content; faster on simple scans |
+| Laptop (llama.cpp) | ~42 s/file | Too slow to convert with; fine for QA |
+
+- **ETA math:** pages × measured rate. 660,000 × 0.87 s ≈ 6.6 days. Add a
+  bounded tail for the quality chain (gated reprocessing + light editing).
+- **Energy:** the whole library on the production box cost ~2.1 kWh —
+  comparable wall time to the GPU box at ~3% of the energy.
+- **The hard tail:** dense old scans run 3–25× slower per page than clean
+  ones. Budget for the tail, not the mean.
+- **Your numbers will differ** — that is the point of §5: measure on your own
+  hardware with your own samples, then decide. The method transfers even when
+  the numbers don't.
+
+---
+
+## 13. Decisions and their reasons
+
+The project's major decisions, and why — so you can re-derive them on your
+own hardware instead of copying them blindly. The machine-role decisions are
+expanded in §1; the measured evidence is in
+[benchmarking.md](benchmarking.md).
+
+| Decision | Why |
+|----------|-----|
+| **Accuracy outranks speed** | The acceptance bar is per-book readability — output that reads like the original. Every other trade-off follows: quality gates, gated re-OCR, light editing, and choosing machines for stability over peak speed |
+| **The source library is never modified** | The originals are irreplaceable; outputs go to a separate directory and resume state lives beside them, so any mistake is recoverable by re-running |
+| **Tasks farmed out by measured task class (§1)** | Rate × stability × noise × energy per machine, measured on real books in a bake-off — not peak speed, not assumption. Production run → the quiet, low-energy box; OCR-heavy bursts → the GPU box; review → the slow laptop; coordination → its own machine |
+| **Multi-machine splits use disjoint author folders** | The simplest overlap-free partition — Calibre libraries already sort by author folder, so symlinked author subsets guarantee no book is converted twice; `--files-from` covers arbitrary page-balanced partitions |
+| **Job health from processes + progress files, not screens** | Screens lag and scroll; process CPU, progress counts, log tails, and free disk are objective, automatable, and survive a dropped session |
+| **Resume state beside outputs, written atomically** | Power-cuts are expected, not exceptional: atomic writes (tmp + rename under a lock) make the worst loss one in-flight book, and resume skips finished files |
+| **Timeouts scale with page count** | A fixed 1-hour OCR cap failed a 682-page dense scan; budgets must scale with the workload, not the average |
+| **Archive.org source links are reference, not ground truth** | 21% of books carried them; the link can point at a different edition or a worse scan — the source PDF plus the readability standard remain the bar |
+| **Non-English books flag against an English vocabulary** | Accepted advisory caveat: the reference vocabulary is English, so non-English books score low and flag — expected, not a failure |
+| **Light editing restores fidelity only** | The author's content is sacred: recover the author's words from OCR damage; no grammar fixes, no rephrasing, no style changes |
+
+---
+
+## 14. External software tools
+
+Everything the project leans on that is *not* part of it — what each tool
+does and where to find it. Runtime dependencies installed into the conda
+env are marked **(dep)**; the rest are system packages, optional gates, or
+workflow tools.
+
+| Tool | What it does here | Homepage |
+|------|-------------------|----------|
+| **Calibre** | The source library in this case study — an e-book manager; its `metadata.opf` supplies titles/authors when present | [calibre-ebook.com](https://calibre-ebook.com) |
+| **pypdfium2** (dep) | Renders PDF pages and reads embedded text layers — the born-digital probe and the quality-gate input | [pypdfium2.readthedocs.io](https://pypdfium2.readthedocs.io) |
+| **PyYAML** (dep) | Reads and writes `settings.yml` | [pyyaml.org](https://pyyaml.org) |
+| **PySide6** (dep) | Qt for Python — the desktop GUI toolkit | [riverbankcomputing.com/software/pyside](https://www.riverbankcomputing.com/software/pyside/) |
+| **Surya / `surya-ocr`** (dep) | The default OCR engine: a 689M-parameter document vision-language model (OCR, layout, reading order, 90+ languages); a lightweight client that talks to an inference server | [github.com/datalab-to/surya](https://github.com/datalab-to/surya) · [docs.datalab.to](https://docs.datalab.to/) |
+| **llama.cpp** | The `llama-server` inference backend that runs the Surya model (CUDA/ROCm/Metal builds) | [github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) |
+| **MLX / mlx-lm** | Apple's array framework for Apple Silicon; the opt-in MLX backend runs the Surya model on the Apple GPU | [github.com/ml-explore/mlx](https://github.com/ml-explore/mlx) · [mlx-lm](https://github.com/ml-explore/mlx-lm) |
+| **Tesseract OCR** | The second OCR engine — the consensus/agreement gate re-reads sample pages with it | [github.com/tesseract-ocr/tesseract](https://github.com/tesseract-ocr/tesseract) |
+| **Pandoc** | Markdown → EPUB3 conversion (the output stage) | [pandoc.org](https://pandoc.org) |
+| **epubcheck** | Optional EPUB validation gate | [github.com/w3c/epubcheck](https://github.com/w3c/epubcheck) |
+| **miniconda** | Python environment manager — `setup.sh` creates the `pdfs-to-epub` conda env | [docs.conda.io/miniconda](https://docs.conda.io/en/latest/miniconda.html) |
+| **OCRmyPDF** | Not required at runtime — used in the layer calibration pilot (scan → PDF with an invisible text layer); the typical source of pre-OCR'd layers | [ocrmypdf.readthedocs.io](https://ocrmypdf.readthedocs.io) |
+| **GNU screen** | Detached conversion sessions that outlive your SSH session | [gnu.org/software/screen](https://www.gnu.org/software/screen/) |
+| **GitHub CLI (`gh`)** | CI checks and fleet operations in the workflow — not part of conversion | [cli.github.com](https://cli.github.com) |
+
+Notes:
+
+- **Licenses:** check each project's LICENSE. One caveat worth knowing:
+  Surya's code is Apache-2.0 but its model weights carry a modified
+  OpenRAIL-M license (free for research, personal use, and startups under
+  $5M).
+- The quality scoring follows the OCRQA/Impresso approach — a published
+  method, not installed software.
+- This table is a reference snapshot; the canonical dependency list is the
+  runtime-dependency note in README.md §Installation and `environment.lock`.
+
+---
+
+## Related reading
+
+- [power-cut.md](power-cut.md) — the recovery runbook (this guide's §9 in full).
+- [benchmarking.md](benchmarking.md) — the measured numbers behind §12.
+- [design.md](design.md) — pipeline internals: the fast path, quality chain.
+- [user-guide.md](user-guide.md) — day-to-day CLI/GUI usage.
+- [editor.md](editor.md) — the book-editor role: readability QA on output.
+- [security.md](security.md) — secrets, trust boundaries, public-repo hygiene.

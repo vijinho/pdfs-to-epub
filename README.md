@@ -415,6 +415,8 @@ Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between releases are tracked
 - [docs/session-start.md](docs/session-start.md) — briefing a coding agent: prompt template, machine notes, session hygiene.
 - [docs/security.md](docs/security.md) — security rules: trust boundaries, validation, subprocesses, secrets, file-system, deps, logging.
 - [docs/history.md](docs/history.md) — the project's story, told informally: an era-by-era narrative from the first commit to the present.
+- [docs/power-cut.md](docs/power-cut.md) — power-cut recovery: what survives a cut, `scripts/resume-fleet.sh`, manual runbook.
+- [docs/large-library-guide.md](docs/large-library-guide.md) — converting a large library across a home fleet: a real-world case study with the decisions and why.
 - [BUGS.md](BUGS.md) — confirmed defects.
 
 ## Project structure
@@ -436,7 +438,9 @@ pdfs_to_epub/        Installable package — pipeline (orchestration) + cli (mai
 pyproject.toml       Package metadata + console script (`pdfs-to-epub`)
 scripts/             ensure-env.sh (env checks), verify-fleet.sh (remote
                      machine verification sweep — docs/testing.md),
-                     release.sh, check-latest-deps.py, lib/env.sh
+                     resume-fleet.sh (post-outage recovery sweep —
+                     docs/power-cut.md), release.sh, check-latest-deps.py,
+                     lib/env.sh
 assets/fonts/        Bundled OFL 1.1 fonts (Sora + Intel One Mono, Reg+Bold) + OFL.txt
 docs/                user-guide.md, design.md, reimplementation.md, testing.md,
                      roadmap.md, maintenance.md, GUI images
