@@ -47,6 +47,7 @@ from .validation import (
     check_parallel,
     resolve_existing_file,
 )
+from .version import version as _canonical_version
 from .window_hours import in_window, seconds_until_open, settings_bounds
 
 logger = logging.getLogger(__name__)
@@ -60,38 +61,17 @@ WINDOWS = {
 
 
 def _version() -> str:
-    """Return the canonical project version — the one derivation every surface uses.
+    """Canonical project version — cli's entry point for the version string.
 
-    Canonical derivation (roadmap 33): a dev checkout (a `.git` beside the
-    package directory) reports `git describe --tags --always`, because an
-    editable install's dist metadata can be stale (observed: a 3.3.1 dist-info
-    on a v3.5.0+11 checkout) while git describe reflects the true checkout.
-    An installed dist (no checkout — site-packages) reports importlib.metadata.
-    Each branch falls through to the other on failure, then to "unknown".
-    The CLI banner, benchlog rows (cli/bench.py/GUI worker), and the
-    --check/--setup reports all read this one function, so they agree on every
-    machine.
+    Delegates to version.version (the canonical owner, moved to
+    pdfs_to_epub/version.py in the cohesion pass), passing this module's
+    derived repo root and this module's subprocess probe so the version tests'
+    patches of ``cli.__file__`` and ``cli.subprocess`` drive the derivation
+    unchanged. The body lives outside cli so the GUI worker and bench.py can
+    import version.version directly instead of pulling in the whole CLI module.
     """
-    repo_root = Path(__file__).resolve().parent.parent
-    if (repo_root / ".git").exists():
-        # Dev checkout (also covers worktrees — `.git` is a file there).
-        try:
-            out = subprocess.check_output(
-                ["git", "-C", str(repo_root), "describe", "--tags", "--always"],
-                stderr=subprocess.DEVNULL, text=True,
-            ).strip()
-            if out:
-                return out
-        except Exception:
-            # git unavailable in the checkout — fall through to the dist metadata.
-            logger.debug("git describe failed", exc_info=True)
-    try:
-        from importlib.metadata import version
-        return version("pdfs-to-epub")
-    except Exception:
-        # Not installed as a dist either — the fallback string keeps reporting alive.
-        logger.debug("importlib.metadata version failed", exc_info=True)
-    return "unknown"
+    return _canonical_version(Path(__file__).resolve().parent.parent,
+                              check_output=subprocess.check_output)
 
 
 def _activate_conda() -> None:

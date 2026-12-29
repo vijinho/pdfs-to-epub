@@ -498,7 +498,9 @@ class ConversionWorker(QThread):
                 page_count_for,
                 resolve_history_path,
             )
-            from pdfs_to_epub.cli import _version  # canonical version owner
+            from pdfs_to_epub.version import (
+                version as _version,  # canonical version owner (moved out of cli)
+            )
 
             hist = resolve_history_path(output_dir=self.output_dir)
             row = build_row(

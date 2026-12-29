@@ -46,10 +46,10 @@ def main() -> int:
         return 2
 
     from pdfs_to_epub.benchlog import append_row, build_row, fingerprint, page_count_for
-    from pdfs_to_epub.cli import _version
     from pdfs_to_epub.ocr import resolve_backend_name
     from pdfs_to_epub.pipeline import find_pdfs, run_pipeline
     from pdfs_to_epub.settings import load_settings
+    from pdfs_to_epub.version import version as _version
 
     output = args.output or (args.source / "bench-out")
     # One fingerprint per invocation — the hardware does not change mid-run.
