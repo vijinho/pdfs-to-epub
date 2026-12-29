@@ -21,7 +21,7 @@ repo/CI/monitoring.
 
 | Tool | macmini — production (macOS arm64) | m1pro — QA (macOS) | k12 — GPU (CachyOS) | dev box (CachyOS) |
 |------|-----------------------------------|--------------------|---------------------|-------------------|
-| pandoc | `brew install pandoc` → 3.15 ✓ lock | `brew install pandoc` → 3.15 ✓ lock | `sudo pacman -S pandoc` → 3.11 ✗ lock 3.15 | static binary → `~/.local/bin` 3.15 ✓ lock |
+| pandoc | `brew install pandoc` → 3.15 ✓ lock | `brew install pandoc` → 3.15 ✓ lock | static binary → `~/.local/bin` 3.15 ✓ lock (PATH via `~/.profile`) | static binary → `~/.local/bin` 3.15 ✓ lock |
 | epubcheck | `brew install epubcheck` → 5.4.0 ✓ lock | `brew install epubcheck` → 5.4.0 ✓ lock | `sudo pacman -S epubcheck` → 5.4.0 ✓ lock | `sudo pacman -S epubcheck` → 5.4.0 ✓ lock |
 | conda | `brew install --cask miniconda`; env python 3.12 | `~/miniconda3`; `pdfs-to-epub` env present | `~/miniconda3` (not on the non-interactive PATH) + repo `.venv` | none on PATH — repo `.venv` (python 3.14) |
 | llama.cpp | brew Metal build (inside the conda env) | brew Metal build | ROCm build (conda env) | not needed (no conversions) |
@@ -34,9 +34,14 @@ Notes:
   PATH**: use `/home/linuxbrew/.linuxbrew/bin/brew` or add
   `/home/linuxbrew/.linuxbrew/bin` to PATH. On the Macs brew lives at
   `/opt/homebrew`.
-- **k12 drift:** the pacman pandoc (3.11) predates the lock (3.15) — update
-  it (`brew install pandoc`, or a newer package) before k12 joins a
-  conversion run; the k12 checkout also needs a pull to current main.
+- **k12 pandoc drift — resolved (2026-12-29):** static 3.15 binary in
+  `~/.local/bin`, and login shells pick it up via a guarded PATH block added
+  to `~/.profile` (the `.bashrc` PATH block covers interactive sessions only
+  — `.bash_profile` sources `.profile`, not `.bashrc`). The pacman 3.11 at
+  `/usr/bin` stays in place; a bare non-interactive `ssh k12 'cmd'` still
+  resolves it unless the binary is installed system-wide
+  (`sudo install -m755 ~/.local/bin/pandoc /usr/local/bin/pandoc` — one
+  command, optional). The k12 checkout is pulled to current main.
 - **`ia` upload auth — keep the `[s3] secret` in sync across the fleet.**
   IA-S3 authenticates uploads with `Authorization: LOW access:secret`
   (simple mode — the server validates the secret against the current key).
