@@ -185,11 +185,17 @@ and audits the automation** — hundreds, not thousands:
    LM-corrected with no human touch. The §17 pilot shows even an invisible layer
    can be good (95.9% agreement with fresh OCR), so the gate — not provenance —
    makes the trust call.
-2. **Tiered triage by the LM's confidence + self-verification.** The LM (48)
-   corrects flagged books and verifies itself (CER on a sample, pre/post-edit
-   agreement — did it change too much?). High confidence + verified → auto-ship;
-   medium → the human samples a few pages; low / failed verification → human
-   full review or re-OCR. Only the uncertain tail escalates.
+2. **Tiered triage by the LM's confidence + self-verification.** The LM (48 — landed 2026-12-29, `--lm-correct`)
+   corrects flagged books and verifies itself with automatic checks that
+   gate auto-ship: the token change ratio must stay under the rewrite cap
+   (above it the LM rewrote rather than repaired) and the word-form ratio
+   must not drop (`book_metrics`, single-sourced). Verified books rebuild
+   their EPUB with no human touch; rejected books keep their untouched
+   Markdown and stay flagged for human full review or re-OCR. The CER on
+   hand-read readings (`cer()`) is the pre-trust calibration gate, not a
+   per-book gate. Only the uncertain tail escalates. The correction backend
+   is optional per host — install recipe: docs/surya.md §7 (MLX text-LM
+   backend); absent `mlx-lm` the pass warns and skips, the queue untouched.
 3. **Review patterns, not instances.** Identical fidelity fixes recur across
    books (*"ca 't" → "can't"*, *"thewayofwar" → "the way of war"*). Group
    instances by edit pattern; the human decides the pattern once (accept /

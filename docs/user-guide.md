@@ -457,7 +457,8 @@ is the only channel that reaches it):
 - **The write is persistent:** the values also apply to later plain GUI
   launches.
 - **CLI-only flags warn once and are ignored:** `--jobs`, `--pages`,
-  `--force-ocr`, `--files-from`, `--consensus`, `--layout`, `--benchmark`,
+  `--force-ocr`, `--files-from`, `--consensus`, `--layout`, `--lm-correct`,
+  `--benchmark`,
   `--bench-report`, `--corpus-verify`, `--json`, `--verbose`, `--version`,
   `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,
   `--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`,

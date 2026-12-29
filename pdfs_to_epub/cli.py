@@ -792,6 +792,12 @@ def main(argv: list[str] | None = None) -> int:
                              "labels/heading levels restructure the Markdown (boilerplate stripped, "
                              "lists rendered); optional Docling refinement (layout extra) adds "
                              "footnote/code regions; predictions cached; born-digital pages untouched")
+    parser.add_argument("--lm-correct", action="store_true",
+                        help="Opt-in quality-gated LM post-correction (roadmap 48): after conversion, "
+                              "correct flagged books from the reprocessing queue (.reprocess.jsonl) with "
+                              "a small local LM (MLX backend; PDFS_EPUB_LM_MODEL overrides the model), "
+                              "self-verify (rewrite cap + word-form non-regression), and rebuild verified "
+                              "EPUBs; rejected books stay flagged for review; needs the mlx-lm package")
     parser.add_argument("--setup", action="store_true", help="Check + report environment and exit")
     parser.add_argument("--info", action="store_true",
                         help="Print OS / arch / CPU / GPU detection table and exit")
@@ -1266,6 +1272,27 @@ def main(argv: list[str] | None = None) -> int:
                     pushed += 1
             if pushed:
                 _emit(f"   Calibre:           pushed {pushed} EPUB(s) into library")
+
+    # Quality-gated LM post-correction (roadmap 48): after conversion, the
+    # reprocessing queue (.reprocess.jsonl — items 46/47 flags) is consumed
+    # by a small local LM pass: flagged books' Markdown is repaired (never
+    # polished), self-verified, and rebuilt to EPUB when verification passes;
+    # rejected books stay flagged for human review. Opt-in, needs the optional
+    # mlx-lm backend (machine-conditional — absent means a warning and an
+    # untouched queue, never a failure). The pass runs before the Markdown
+    # cleanup so the queue's books still have their Markdown.
+    if args.lm_correct and not args.dry_run:
+        from . import lm_correction
+        generate = lm_correction.make_mlx_generate()
+        if generate is None:
+            _emit("  [WARN] --lm-correct: mlx-lm backend not installed — "
+                  "skipping (pip install mlx-lm in the env)")
+        else:
+            lm_correction.run_lm_correction(
+                output, generate, source_dir=source,
+                preserve_folders=preserve_folders,
+                explicit_output=explicit_output, strict_epub=strict_epub,
+                emit=_emit)
 
     # Delete intermediary Markdown for files created this run, unless kept
     if should_cleanup(keep_markdown, args.dry_run, generated_markdowns):

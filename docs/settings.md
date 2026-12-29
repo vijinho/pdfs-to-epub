@@ -54,7 +54,8 @@ before the GUI launches. How it behaves:
   launches.
 - **Unmappable CLI-only flags warn once and are ignored** — `--jobs`,
   `--pages`, `--force-ocr`, `--files-from`, `--consensus`, `--layout`,
-  `--benchmark`, `--bench-report`, `--corpus-verify`, `--json`, `--verbose`,
+  `--lm-correct`, `--benchmark`, `--bench-report`, `--corpus-verify`, `--json`,
+  `--verbose`,
   `--version`, `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`,
   `--check`, `--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`,
   `--verify-restore`, `--lock`, `--gui` — plus unknown flags and invalid values.

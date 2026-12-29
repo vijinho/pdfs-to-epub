@@ -7,7 +7,7 @@ owning modules' constants (single-sourced, never copied).
 
 from typing import Any
 
-from pdfs_to_epub import metadata, structure, textlayer
+from pdfs_to_epub import lm_correction, metadata, structure, textlayer
 from pdfs_to_epub.quality_rules import (
     THRESHOLDS,
     VERDICT_FAIL,
@@ -125,7 +125,7 @@ def test_thresholds_registry_complete_and_single_sourced():
     owning modules' constants (single-sourced, never copied)."""
     for name, entry in THRESHOLDS.items():
         assert set(entry) == {"value", "owner", "purpose"}, name
-        assert isinstance(entry["value"], (int, float)), name
+        assert isinstance(entry["value"], (int, float, str)), name
         assert entry["purpose"], name
     assert THRESHOLDS["min_chars_per_page"]["value"] == textlayer.MIN_CHARS_PER_PAGE
     assert THRESHOLDS["max_image_coverage"]["value"] == textlayer.MAX_IMAGE_COVERAGE
@@ -138,6 +138,10 @@ def test_thresholds_registry_complete_and_single_sourced():
     assert THRESHOLDS["column_side_overlap_min"]["value"] == structure.COLUMN_SIDE_OVERLAP_MIN
     assert THRESHOLDS["column_width_share_min"]["value"] == structure.COLUMN_WIDTH_SHARE_MIN
     assert THRESHOLDS["column_wide_span_share"]["value"] == structure.COLUMN_WIDE_SPAN_SHARE
+    assert THRESHOLDS["lm_change_max_ratio"]["value"] == lm_correction.LM_CHANGE_MAX_RATIO
+    assert THRESHOLDS["lm_chunk_max_chars"]["value"] == lm_correction.LM_CHUNK_MAX_CHARS
+    assert THRESHOLDS["lm_max_new_tokens"]["value"] == lm_correction.LM_MAX_NEW_TOKENS
+    assert THRESHOLDS["lm_model_default"]["value"] == lm_correction.LM_MODEL_DEFAULT
     assert THRESHOLDS["boilerplate_band"]["value"] == structure.BOILERPLATE_BAND
     assert THRESHOLDS["boilerplate_max_len"]["value"] == structure.BOILERPLATE_MAX_LEN
     assert THRESHOLDS["archaic_cutoff_year"]["value"] == metadata.ARCHAIC_CUTOFF_YEAR
