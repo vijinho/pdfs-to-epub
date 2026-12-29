@@ -476,3 +476,52 @@ fleet for this job. Maintainer decisions recorded 2026-12-29:
 - **Status:** decisions recorded; rates pending measurement — k12's real
   per-book rate and the mount read speed on large books will be measured during
   the bake-off and folded into §15/§13 on completion.
+
+## 17. Item-46 pilot — layer vs full-OCR agreement (Death Object, 2026-12-29)
+
+Side-by-side quality analysis validating the "trust the text layer vs re-OCR"
+decision on a real scan — Death Object (228 pp; an OCRmyPDF 17.1 / Tesseract
+5.5.3 **invisible** overlay). Version A = the existing layer via the structure
+baseline (item-50 gap reconstruction — the "improved EPUB" text, i.e. what the
+fast path *would* emit if it trusted the layer); version B = fresh surya full
+OCR (k12 CUDA, llamacpp backend). This is the quality/trust axis; the §16
+bake-off is the timing/backend axis.
+
+**Document-level agreement (distinct-word sets):**
+- A: 57,708 words / 8,811 distinct / 225 pp extracted; B: 57,611 words /
+  8,626 distinct.
+- A-words found in B **96.9%**, B-words found in A **99.0%**, **Jaccard 95.9%**
+  — a *good* layer by the docsapi/pdf-text-quality bar (~100% good, ~93% poor).
+
+**Artifact rates (audit signals):** A short 23.5% / joined 0.2% / 0 U+FFFD;
+B short 23.4% / joined 0.2% / 0 U+FFFD — **comparable**. Item 50 brings the
+layer's cleanliness down to fresh-OCR level overall (the ~23% short rate is
+genuine function words, present in both).
+
+**Aligned page samples (distinctive-phrase search; the surya markdown is not
+page-paginated):**
+- p81: A ≈ B, both *"…or so kilotons that (by report) actually resulted. So it
+  ca 't be that he feared it as a superweapon."* — the shared **"ca 't"** is a
+  systematic misread of the curly apostrophe by *both* engines, not a
+  layer-vs-OCR difference (a fidelity-restoration edit: "ca 't" → "can't").
+- p6: A = B, both *"Tr i c ke ry i s th e w ay o f w a r."* — the letter-spacing
+  is the **book's own typography** (a decorative Sun Tzu quote), faithfully
+  reproduced by both; item 50 correctly leaves it (collapsing it is editorial,
+  not an OCR fix).
+
+**Derived rules — when to switch to full OCR (feed roadmap 45/46):**
+- **Trust the layer** when agreement with a fresh-OCR sample ≥ ~95% Jaccard
+  AND artifact rates comparable AND no U+FFFD damage. Death Object qualifies
+  (95.9%) — an invisible layer is *not* by itself a reason to distrust it.
+- **Switch to full OCR** when agreement < ~90%, or U+FFFD > 2% (encoding
+  damage), or artifact rates much worse than the sample, or layer coverage
+  < ~90% of the book.
+- **Item 44 refinement:** blanket demotion of invisible layers is a sound
+  default, but an agreement gate (46) can confirm good invisible layers and
+  save the OCR cost — provenance is not destiny.
+- **Light editing** (fidelity restoration) fixes residual systematic artifacts
+  (curly-apostrophe misreads) that both engines produce — not an OCR choice.
+
+**Limitation / next step:** document-level agreement, not per-page; per-page
+word-agreement / box-IoU needs surya run per page — fold into item 46's
+implementation, using these thresholds as the starting calibration.
