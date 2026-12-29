@@ -199,7 +199,15 @@ inference cost for text that is already exact. Before OCR, the surya backend
   headings, lists, and best-effort tables derived from pypdfium2 text-object
   spans (font family/weight, effective size, bounds), with page-number and
   repeated-header/footer boilerplate stripped (`pdfs_to_epub/structure.py`,
-  roadmap 34). Line text is joined gap-driven (roadmap 50): a space goes
+  roadmap 34). Boilerplate removal is hardened (roadmap 49): decorated
+  folios ("— 53 —", "[69]") have their decoration stripped before the
+  page-number match, and repetition is keyed on a normalised fingerprint
+  (digit runs masked, letter-spaced tokens collapsed) so varying running
+  headers and letter-spaced headers are caught — masked-only matches
+  require the line's own top/bottom band, so mid-page content whose
+  digits carry meaning survives; a heading-sized first line is preserved
+  as the chapter's title (Guiprep). Line text is joined gap-driven
+  (roadmap 50): a space goes
   between consecutive text-object spans only where the horizontal gap exceeds
   the line's adaptive threshold — glyph-level OCR layers (median stripped
   span length ≤ 2) find the threshold per line by gap clustering; word-level

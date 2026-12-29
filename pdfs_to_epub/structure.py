@@ -75,10 +75,26 @@ TABLE_COL_TOL = 6.0
 # repeat across pages. A repeated line qualifies when it appears on >= 2
 # pages AND (is short or sits in a top/bottom band of the page) — the band
 # keeps legitimate repeated prose from being stripped.
+# Roadmap 49 — hardened removal: decorated folios ("— 53 —", "[69]") have
+# their decoration stripped before the page-number match, and repetition is
+# keyed on a normalised fingerprint (_boilerplate_fingerprint) — digit runs
+# masked ("Chapter 4 ... 35" vs "... 36") and letter-spaced tokens collapsed
+# ("T HE S UFFERING") — so varying running headers fingerprint alike
+# (MakeBookFromScans). A boilerplate line that is the page's first line at
+# heading size is the chapter's title and is kept (Guiprep).
 PAGE_NUMBER_RE = re.compile(
-    r"^(?:page\s+)?\d{1,4}(?:\s*(?:/|of)\s*\d{1,4})?$", re.IGNORECASE)
+    r"^(?:(?:page|p|pp|no)\.?\s*)?\d{1,4}(?:\s*(?:/|of)\s*\d{1,4})?$",
+    re.IGNORECASE)
 BOILERPLATE_BAND = 0.15   # top/bottom 15% of the page height
 BOILERPLATE_MAX_LEN = 80  # characters — longer repeated lines need the band
+# Decoration stripped from both ends of a line before the page-number match:
+# dashes (em/en/hyphen/figure), middot, bullet, asterisk, brackets, parens,
+# whitespace. Only pure numeric content then matches PAGE_NUMBER_RE.
+FOLIO_DECOR = ("\u2014\u2013\u2012\u2015\u2010\u2011-\u00b7\u2022"
+               "*()\\[\\] \t\r\n")
+# Single-character tokens that trigger letter-spacing collapse in the
+# fingerprint ("T HE S UFFERING S ERVANT" carries three: t, s, s).
+LETTERSPACED_MIN_SINGLES = 3
 
 # Roadmap 50 — gap-based word reconstruction (glyph-level OCR text layers).
 # Measured calibration 2026-12-29 (Death Object page 81: 1,365 glyph objects
@@ -221,7 +237,7 @@ def _baseline_pages(pdf_path: Path, pages: list[int]) -> dict[int, str] | None:
             heights[p] = float(page.get_height())
         body = _document_body_size(spans_by_page)
         page_lines = {p: _assemble_lines(spans) for p, spans in spans_by_page.items()}
-        _strip_boilerplate(page_lines, heights)
+        _strip_boilerplate(page_lines, heights, body)
         out: dict[int, str] = {}
         for p, lines in page_lines.items():
             try:
@@ -464,36 +480,115 @@ def _assemble_lines(spans: list[dict]) -> list[dict]:
     return lines
 
 
-def _strip_boilerplate(page_lines: dict[int, list[dict]], heights: dict[int, float]) -> None:
+def _folio_stripped(text: str) -> str:
+    """Strip decoration from both ends so folio numbers match (roadmap 49).
+
+    "— 53 —", "[69]", "(69)", "· 53 ·" reduce to their numeric core for
+    PAGE_NUMBER_RE; a decorated prose line keeps its words and does not
+    match.
+    """
+    return text.strip().strip(FOLIO_DECOR)
+
+
+def _boilerplate_fingerprint(text: str) -> str:
+    """Normalised repetition key: letter-spacing collapsed, digits masked.
+
+    Running headers vary in their trailing digits ("Chapter 4 ... 35" vs
+    "... 36") and letter-spaced headers defeat exact matching; masking
+    digit runs and collapsing letter-spaced tokens lets both fingerprint
+    to the same line so the repetition check catches them (the
+    MakeBookFromScans approach, roadmap 49). The normalisation only
+    affects matching — removal still requires the short-or-in-band guard,
+    so over-matching cannot delete prose.
+    """
+    norm = re.sub(r"\s+", " ", text.strip().lower())
+    tokens = norm.split(" ")
+    singles = sum(1 for t in tokens if len(t) == 1 and t.isalpha())
+    if singles >= LETTERSPACED_MIN_SINGLES:
+        merged: list[str] = []
+        i = 0
+        while i < len(tokens):
+            tok = tokens[i]
+            if len(tok) == 1 and tok.isalpha() and i + 1 < len(tokens):
+                merged.append(tok + tokens[i + 1])  # join the spaced glyph
+                i += 2
+            else:
+                merged.append(tok)
+                i += 1
+        norm = " ".join(merged)
+    return re.sub(r"\d+", "#", norm)
+
+
+def _strip_boilerplate(page_lines: dict[int, list[dict]],
+                       heights: dict[int, float], body: int) -> None:
     """Remove page-number lines and repeated headers/footers, in place.
 
-    Page numbers ("2", "Page 3 of 9") go anywhere they appear. A line that
-    repeats across >= 2 pages is boilerplate when it is short (< MAX_LEN) or
-    sits in the top/bottom band of its page — the band keeps legitimately
-    repeated prose (a repeated sentence in a long document) from being cut.
+    Page numbers ("2", "Page 3 of 9", decorated folios "— 53 —", "[69]" —
+    roadmap 49) go anywhere they appear. A line that repeats across >= 2
+    pages is boilerplate when it is short (< MAX_LEN) or sits in the
+    top/bottom band of its page — the band keeps legitimately repeated
+    prose from being cut. Repetition is also keyed on the normalised
+    fingerprint (_boilerplate_fingerprint), so running headers with
+    varying digits and letter-spaced headers are caught — but a match
+    only the fingerprint produces is removed only inside the band, so
+    mid-page content whose digits carry meaning survives. A boilerplate
+    line that is the page's first line at heading size is the chapter's
+    title and is kept (Guiprep: blind removal loses body text);
+    running-header copies at body size are still removed.
     """
-    # Pass 1: page-number-only lines.
+    # Pass 1: page-number-only lines (decoration stripped first).
     for lines in page_lines.values():
-        lines[:] = [ln for ln in lines if not PAGE_NUMBER_RE.match(ln["text"].strip())]
-    # Pass 2: lines repeated across pages (short or banded).
-    seen_pages: dict[str, set] = {}
-    banded: dict[str, bool] = {}
+        lines[:] = [ln for ln in lines
+                    if not PAGE_NUMBER_RE.match(_folio_stripped(ln["text"]))]
+    # Pass 2: lines repeated across pages, keyed on the exact normalised
+    # text and on the normalised fingerprint (_boilerplate_fingerprint).
+    # An exact repeat is removed when short or banded (the pre-49 rule);
+    # a match that only the fingerprint produces (varying digits,
+    # letter-spacing) is removed only inside the band — mid-page content
+    # whose digits carry meaning ("Age at impact: 33 years old", a
+    # bibliography year) survives.
+    seen_exact: dict[str, set] = {}
+    seen_fp: dict[str, set] = {}
+    banded_exact: dict[str, bool] = {}
     for pno, lines in page_lines.items():
         height = max(heights.get(pno, 0.0), 1.0)
         for line in lines:
             norm = re.sub(r"\s+", " ", line["text"].strip().lower())
             if not norm:
                 continue
-            seen_pages.setdefault(norm, set()).add(pno)
+            fp = _boilerplate_fingerprint(line["text"])
+            seen_exact.setdefault(norm, set()).add(pno)
+            seen_fp.setdefault(fp, set()).add(pno)
             in_band = line["y0"] / height <= BOILERPLATE_BAND or \
                 (height - line["y1"]) / height <= BOILERPLATE_BAND
-            banded[norm] = banded.get(norm, False) or in_band
-    repeat = {norm for norm, pgs in seen_pages.items() if len(pgs) >= 2}
-    for lines in page_lines.values():
-        lines[:] = [ln for ln in lines
-                    if not (re.sub(r"\s+", " ", ln["text"].strip().lower()) in repeat
-                            and (len(ln["text"]) <= BOILERPLATE_MAX_LEN or banded[
-                                re.sub(r"\s+", " ", ln["text"].strip().lower())]))]
+            banded_exact[norm] = banded_exact.get(norm, False) or in_band
+    repeat_exact = {n for n, pgs in seen_exact.items() if len(pgs) >= 2}
+    repeat_fp = {f for f, pgs in seen_fp.items() if len(pgs) >= 2}
+    for pno, lines in page_lines.items():
+        height = max(heights.get(pno, 0.0), 1.0)
+        kept: list[dict] = []
+        for idx, ln in enumerate(lines):
+            norm = re.sub(r"\s+", " ", ln["text"].strip().lower())
+            fp = _boilerplate_fingerprint(ln["text"])
+            short = len(ln["text"]) <= BOILERPLATE_MAX_LEN
+            exact_hit = norm in repeat_exact and (short or banded_exact[norm])
+            # Masked/collapsed matches judge the line's own position — a
+            # banded footer year must not band a mid-page bibliography line
+            # that shares the fingerprint.
+            line_banded = ln["y0"] / height <= BOILERPLATE_BAND or \
+                (height - ln["y1"]) / height <= BOILERPLATE_BAND
+            masked_hit = fp in repeat_fp and fp != norm and line_banded
+            if exact_hit or masked_hit:
+                # Boilerplate candidate — drop it, unless chapter-title
+                # preservation applies (the page's first line at heading
+                # size is the chapter's title; Guiprep: blind removal
+                # loses body text).
+                if idx == 0 and body and \
+                        ln["eff_size"] >= body + HEADING_H2_DELTA:
+                    kept.append(ln)
+            else:
+                kept.append(ln)
+        lines[:] = kept
 
 
 def _heading_level(line: dict, body: int) -> int | None:

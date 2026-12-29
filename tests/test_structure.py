@@ -151,6 +151,83 @@ def test_repeated_long_line_kept(tmp_path, pypdfium2_available):
     assert long_line.strip() in out[1]  # kept on both pages
 
 
+# ── Boilerplate hardening (roadmap 49) ───────────────────────────────────
+
+def test_decorated_folio_numbers_stripped(tmp_path, pypdfium2_available):
+    """Decorated folio page numbers are removed anywhere (roadmap 49).
+
+    Each page carries a different folio, so repetition cannot catch them —
+    the decoration-stripped page-number match removes them wherever they
+    appear. Prose lines carrying decoration are kept.
+    """
+    pdf = write_pdf(tmp_path, "fol.pdf", [
+        {"lines": [{"text": "- 53 -", "size": 10, "y": 72},
+                   {"text": BODY, "size": 12}]},
+        {"lines": [{"text": "[69]", "size": 10, "y": 72},
+                   {"text": BODY.replace("fox", "cat"), "size": 12}]},
+    ])
+    out = structure.extract_structured(pdf, [1, 2])
+    assert "- 53 -" not in out[1]
+    assert "[69]" not in out[2]
+    assert BODY.strip() in out[1] and BODY.replace("fox", "cat").strip() in out[2]
+
+
+def test_varying_digit_header_stripped(tmp_path, pypdfium2_available):
+    """Running headers with varying digits fingerprint alike (roadmap 49).
+
+    "The Suffering Servant 131" vs "... 132" differ only in the digit —
+    the masked fingerprint matches them and the short header is removed
+    from both pages (the audit's leak case).
+    """
+    pdf = write_pdf(tmp_path, "dig.pdf", [
+        {"lines": [{"text": "The Suffering Servant 131", "size": 10, "y": 740},
+                   {"text": BODY, "size": 12}]},
+        {"lines": [{"text": "The Suffering Servant 132", "size": 10, "y": 740},
+                   {"text": BODY.replace("fox", "cat"), "size": 12}]},
+    ])
+    out = structure.extract_structured(pdf, [1, 2])
+    assert "The Suffering Servant 131" not in out[1]
+    assert "The Suffering Servant 132" not in out[2]
+    assert BODY.strip() in out[1] and BODY.replace("fox", "cat").strip() in out[2]
+
+
+def test_letterspaced_header_stripped(tmp_path, pypdfium2_available):
+    """Letter-spaced running headers fingerprint alike (roadmap 49).
+
+    "T HE S UFFERING S ERVANT 131" collapses to "the suffering servant #"
+    before matching, so the letter-spaced header and its varying-digit
+    copy are both caught (the audit's leak case).
+    """
+    pdf = write_pdf(tmp_path, "ls.pdf", [
+        {"lines": [{"text": "T HE S UFFERING S ERVANT 131", "size": 10, "y": 740},
+                   {"text": BODY, "size": 12}]},
+        {"lines": [{"text": "T HE S UFFERING S ERVANT 132", "size": 10, "y": 740},
+                   {"text": BODY.replace("fox", "cat"), "size": 12}]},
+    ])
+    out = structure.extract_structured(pdf, [1, 2])
+    assert "S ERVANT" not in out[1]
+    assert "S ERVANT" not in out[2]
+    assert BODY.strip() in out[1] and BODY.replace("fox", "cat").strip() in out[2]
+
+
+def test_chapter_title_preserved_running_header_removed(tmp_path, pypdfium2_available):
+    """A heading-size first line is the chapter title — kept (roadmap 49).
+
+    The same text at body size on a later page is a running header —
+    removed. Guiprep: blind first/last-line removal loses the title.
+    """
+    pdf = write_pdf(tmp_path, "ct.pdf", [
+        {"lines": [{"text": "The Sample Chapter", "size": 20, "y": 740},
+                   {"text": BODY, "size": 12}]},
+        {"lines": [{"text": "The Sample Chapter", "size": 10, "y": 740},
+                   {"text": BODY.replace("fox", "cat"), "size": 12}]},
+    ])
+    out = structure.extract_structured(pdf, [1, 2])
+    assert "The Sample Chapter" in out[1]      # chapter title kept
+    assert "The Sample Chapter" not in out[2]  # running header removed
+    assert BODY.replace("fox", "cat").strip() in out[2]
+
+
 # ── Paragraphs ───────────────────────────────────────────────────────────
 
 def test_wrapped_lines_join_one_paragraph(tmp_path, pypdfium2_available):
