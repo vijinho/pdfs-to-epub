@@ -238,3 +238,109 @@ power bill.
 
 The fleet is synced, the suite is green, the changelog is honest, and the
 next book is queued. That is the state of the union, and it is a good one.
+
+## Chapter 8 — The big one: five thousand books (2026-12-29 → present)
+
+The project's first real library arrived all at once: 5,465 Calibre books,
+roughly 660,000 pages, and one standard — *excellent accuracy: output that
+reads like the original*. Not "mostly fine." Reads like the original. The
+first job was to price the job (benchmarking §15): on the macmini's MLX
+backend, four to nine days and ~2.7 kWh — the electricity meter from Chapter
+7 got its first real workload, and the Economy 7 window became a plan instead
+of a gimmick. v3.9.1 shipped alongside it the MLX opt-in warning (B41: a
+backend flag without the model name is a silent footgun), and the project
+refactored its own documentation into shape — splitting the reimplementation
+guide and merging the maintenance docs, tidying the cupboard before stocking
+it with five thousand books.
+
+Then the project learned to read its own catalogue. v3.10.0 sourced EPUB
+front matter from Calibre's `metadata.opf` when present — the library's own
+metadata feeding each book's own front matter, like a librarian writing the
+dust jackets. Two bugs followed within hours, and they were exactly the kind
+a release is for: the pipeline bypassed the OPF merge entirely (B42 — the
+feature had shipped wired to the wrong socket), and tesseract's stdout carried
+invalid UTF-8 bytes on bad scans (B43 — the 0x89 byte that wasn't; the fix:
+decode with replace, never raise). v3.10.1 shipped both fixes; v3.10.2 closed
+out the triage pass. Three releases in a day, each one a scar with a suture.
+
+The conversion-quality audit was the project looking in the mirror and not
+liking what it saw: unchecked OCR of 5,465 books is not a library, it is a
+landfill with a table of contents. The audit produced roadmap items 44–53 and
+bug B44 in a single commit, then a triage pass decided every open item one by
+one — one decision per prompt, docs-only commits, the bureaucracy of Chapter
+1 turned inward. The project now governs its own quality, and it does it by
+the book.
+
+What followed was the quality chain: the project learning to grade its own
+homework before handing it in. A shared harness (item 55) — one shape for
+every gate: compute a signal, compare a threshold, record it, act. Provenance
+(item 44/B44): an OCRmyPDF overlay stamped invisible text over a scan
+masqueraded as born-digital and was trusted — the render-mode probe learned
+to hear a voice that whispers. The text-layer gate (item 45) scored each
+trusted page for encoding damage and dictionary plausibility before believing
+it. The book-level gate (item 47) imported the British Library study's lesson
+— character accuracy misleads; word accuracy matters — and gave every book a
+report card. And the text path itself got sharper: boilerplate stripping
+hardened (49), gap-based word reconstruction measured the space between
+letters and trusted it (50 — Death Object calibration: 0.81 em word-end gaps
+against 0.11 em within words), paragraphs rejoined at build time (52), and
+the OCR preprocessing learned adaptive binarisation and noise-line drops (53).
+
+Then came the pilot that changed the philosophy. The Death Object — a 228-page
+scan with an *invisible* overlay — was measured against fresh full OCR: 95.9%
+word agreement, comparable artifact rates. An invisible layer that turned out
+to be *good*. Provenance is not destiny: the blanket demotion became a default
+rather than a verdict, and the sampled agreement gate (item 46) makes the
+trust call — a book's layer is believed only when it can prove itself against
+fresh OCR, page by sampled page. The calibration set got teeth in the same
+pass: 985 books pre-1926 sit in the library, and old books are the stress
+cases — dense old-style type, faded ink, historic print quality — so the
+trust boundary gets drawn on the hard tail, not the easy middle.
+
+The human side got its own document: editor.md — the light-editing workflow,
+the author's words sacred, fidelity restoration a distinct craft from
+modernisation (archaic English got its own advisory tier, item 57 — no code,
+just the recognition that 1827 English is not 2026 English), and Internet
+Archive source links demoted to reference, not ground truth (21% of the OPFs
+carry them; the internet's own catalogue is not a proofreader). Item 56 plans
+the batched pattern review: the human reviews hundreds of decisions, not
+thousands, and every answer feeds back into the automation — the tool learns
+from its editor the way an apprentice learns from a master.
+
+The fleet split the workload (benchmarking §16): k12 took the GPU-heavy
+subset — a Freemasonry bake-off measured 2.86 s/page on CUDA, because trust
+is earned by measurement, never assumed — m1pro became the QA and editor host
+(§18: a conductor, not a second orchestra), and the dev box kept coordination.
+The power-cut runbook, `resume-fleet.sh`, and the large-library guide landed
+together: the project wrote the manual for its own expedition before setting
+out, and the guide's troubleshooting section is short, honest, and written by
+someone who has already been lost.
+
+The run began: the macmini grinding through the library serially on MLX,
+watched every thirty minutes, resume state in `.progress.json`. Two bugs
+surfaced, both about density. B45: the OCR timeout was a flat hour, and
+Egyptian Grammar — 682 pages, the library's densest — died on it on MLX (the
+same book completes in 2003 s on k12 CUDA); the timeout learned to scale with
+the page count, because a big book needs a big budget. B46: dense-scan EPUBs
+failed strict epubcheck with 258 findings on Egyptian Grammar — emphasis
+crossing raw tags, unnamed math elements, OCR `<img>` tags with attribute
+names made of garbage (`195=""`, `,=""`). The golden-EPUB rule from Chapter 2
+came home to roost, and the project did not blink: the fix took the findings
+from 258 to zero — no errors, no warnings — and the author's words never
+changed once. Fidelity is not negotiable; the markup around it is.
+
+And the present: the run is still in flight as this chapter is written — the
+machine grinds, the documentation writes itself, and Chapter 7's snake is
+still eating its own tail, except now the tail is converting books. Along the
+way the project corrected its own map: the docs said Ubuntu, the town was
+CachyOS — Chapter 5's trap, inverted, the map wrong this time — and every
+machine got its column in the fleet install matrix, verified machine by
+machine, drift and all (k12's pandoc predates the lock; the note is pinned
+where it can be seen). The README learned to say thank you: no transactional
+framing, just grace — PayPal, gift vouchers, a spare machine by post. Five
+thousand books is a lot of unpaid overtime, and the project finally
+acknowledged it.
+
+The suite stands at 767 tests. The quality chain has five gates and one
+pilot. The library has not finished converting. That is the state of the
+union — and, for once, the interesting part is the middle of it.
