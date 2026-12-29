@@ -150,16 +150,19 @@ def test_restore_commands_dispatches_per_platform():
         assert any(expected in line for line in lines), (platform, lines)  # platform-specific hint
 
 
-def test_restore_commands_default_platform_is_host():
+def test_restore_commands_default_platform_is_host(monkeypatch):
     """restore_commands defaults to the host platform when no platform arg is given."""
-    from pdfs_to_epub.platform import detect_platform
-
     lock = {"pandoc": {"version": "3.1.11"}, "epubcheck": {}, "surya_ocr": {}, "pypdfium2": {}}
-    lines = restore_commands(lock)  # no platform arg → defaults to host
-    expected = {"macos": "brew install pandoc", "windows": "winget install pandoc",
-                "linux": "apt-get install pandoc"}.get(detect_platform())
-    if expected:  # unknown platforms have no hint contract
-        assert any(expected in line for line in lines)
+    # B59: pin the host across a fixed platform list. The old test derived
+    # `expected` from detect_platform() itself — the expectation restated the
+    # dispatch — and the `if expected:` guard passed unknown platforms with
+    # nothing asserted. Each fixed platform gets its own hint assertion.
+    hints = {"macos": "brew install pandoc", "windows": "winget install pandoc",
+             "linux": "apt-get install pandoc"}
+    for platform, expected in hints.items():
+        monkeypatch.setattr(verify, "detect_platform", lambda p=platform: p)
+        lines = restore_commands(lock)  # no platform arg → defaults to the "host"
+        assert any(expected in line for line in lines), (platform, lines)
 
 
 def test_mid_run_check(tmp_path):
