@@ -19,6 +19,12 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
+## Unreleased
+
+### Changed
+- docs: roadmap item 54 added — CLI `--files-from` option (explicit file-list subsets for fleet splits; 3/10) — added at the maintainer's request as a follow-up to the k12 symlink split; implementation-order note updated (54 independent, no sequencing constraint).
+- docs: benchmarking.md §16 — the k12 fleet-split plan with the maintainer's 2026-12-29 decisions: conversion split + QA role; source access solved (rclone mount → live library); conda env mirroring the macmini; 3–5 book CUDA-vs-MLX bake-off before trust; disjoint author-folder split via staged symlinks; k12 takes the OCR-heavy subset; output to k12's local data disk with periodic rclone copy-back into a macmini staging folder; rates pending measurement.
+
 ## v3.10.2 — tagged v3.10.2 (main) (2026-12-29)
 
 ### Changed

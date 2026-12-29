@@ -436,3 +436,43 @@ collection; glyph-heavy Egyptian Grammar ≈60 min; 639 pp ≈ 19 min).
 extrapolates a 50-file sample with a heavy tail (±30% on the mean moves the
 total proportionally); estimates are for the v3.9.0-era stack on the recorded
 hardware. Treat the table as an order-of-magnitude plan, not a promise.
+
+## 16. Fleet split — the k12 farm-out (decisions 2026-12-29)
+
+The live macmini job (§15) converts 5,465 books on the MLX backend. k12
+(CachyOS, RTX 5060 Ti 16 GB CUDA, Ryzen 7 16 threads, 14 GB RAM) joins the
+fleet for this job. Maintainer decisions recorded 2026-12-29:
+
+- **Role:** conversion split **plus** QA — k12 converts a disjoint subset and
+  hosts the quality tasks (roadmap 46/47/48: agreement cross-checks, OCRQA
+  scoring, LM post-correction) on its GPU.
+- **Source access — solved:** k12 mounts the macmini's rclone shares;
+  `/mnt/net/Calibre-Library` is a `fuse.rclone` rw mount whose macmini side is
+  a symlink to the **live** `/Volumes/m1ssd/Calibre Library` — no staging copy.
+  Verified against the live source (same folders/counts).
+- **Repo:** `git pull --ff-only` to the released code + `verify-fleet.sh`
+  sweep (fleet pattern, docs/testing.md §Remote machine verification).
+- **Env:** conda env `pdfs-to-epub` mirroring the macmini
+  (docs/conda-env-setup.md) — CUDA inference path; GPU must be free for the
+  surya model (§Known limits).
+- **Validation before trust:** 3–5 book bake-off, same books on k12 (CUDA) and
+  macmini (MLX), incl. at least one worst-case scan — compare word-form ratio,
+  readability, and timing. Same surya model, different inference backend;
+  accuracy is measured, not assumed.
+- **Split mechanics:** disjoint **author-folder** subsets staged as symlink
+  trees under k12's mount — the CLI recurses the staged tree unchanged; each
+  machine keeps its own output dir + `.progress.json`; disjoint by construction
+  (author folders never split), so the final merge is collision-free. The
+  `--files-from` CLI option for arbitrary partitions is roadmap item 54.
+- **Split size:** k12 takes the **OCR-heavy subset** (scans classified from the
+  provenance data — invisible-text/char-count/coverage signals); the macmini
+  keeps born-digital text-layer books on its fast path. k12's CUDA speed class
+  pays off exactly where the macmini's OCR share dominates (§15 tail).
+- **Output:** k12 writes to its **local data disk** (`/mnt/CachyData`, 51 GiB
+  free; its root disk is 91% full — avoid), then periodically copies completed
+  EPUB folders over a new rclone share into a **staging folder** on the macmini
+  (never the live `calibre-epubs` directly — the macmini job writes there);
+  final merge at the end.
+- **Status:** decisions recorded; rates pending measurement — k12's real
+  per-book rate and the mount read speed on large books will be measured during
+  the bake-off and folded into §15/§13 on completion.
