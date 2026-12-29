@@ -500,38 +500,30 @@ class ConversionWorker(QThread):
         """Append one benchmark history row (item 26 — mirrors the CLI's --benchmark).
 
         Best-effort: a benchmark failure never breaks the run (logged as a
-        warning). The history location follows the shared resolve order
-        (repo-root benchmarks/history.jsonl in a checkout, else beside the
-        output folder) — the same file `--bench-report` reads, so GUI runs
-        now appear in trend reports (item 26 motivation).
+        warning). The collection flow is the shared benchlog.record_history_row
+        (cohesion pass step 13); the history location follows the shared
+        resolve order (repo-root benchmarks/history.jsonl in a checkout, else
+        beside the output folder) — the same file `--bench-report` reads, so
+        GUI runs appear in trend reports (item 26 motivation).
 
         power (item 43) is the PowerSampler measurement for the run window,
-        None when unmeasured — passed through to build_row like the CLI.
+        None when unmeasured — passed through to the row like the CLI.
         """
         try:
-            from pdfs_to_epub.benchlog import (
-                append_row,
-                build_row,
-                fingerprint,
-                page_count_for,
-                resolve_history_path,
-            )
+            from pdfs_to_epub.benchlog import record_history_row
             from pdfs_to_epub.version import (
                 version as _version,  # canonical version owner (moved out of cli)
             )
 
-            hist = resolve_history_path(output_dir=self.output_dir)
-            row = build_row(
+            hist = record_history_row(
                 version=_version(), backend=backend_name,
-                source=str(self._source_dir()), output=str(self.output_dir),
+                source=str(self._source_dir()), output_dir=self.output_dir,
                 pages="all",  # the GUI has no page-range flag
-                page_count=page_count_for(pdfs),
-                pdfs=len(pdfs), durations=durations,
+                pdfs=pdfs, durations=durations,
                 wall_seconds=time.time() - t_start,
                 total=total, converted=converted, skipped=skipped, failed=failed,
-                failures=failures, hw=fingerprint(), power=power,
+                failures=failures, power=power,
             )
-            append_row(hist, row)
             self.log.emit(f"  Benchmark: appended history row to {hist}")
         except Exception as e:
             # Never let a benchmark failure break the run's completion.

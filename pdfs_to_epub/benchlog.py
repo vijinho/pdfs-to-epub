@@ -199,6 +199,34 @@ def append_row(path: Path, row: dict) -> None:
     append_jsonl(path, row, mkdir=True)
 
 
+def record_history_row(*, version: str, backend: str, source: str,
+                       output_dir: Path, pdfs: list[Path], pages: str,
+                       page_range: list[int] | None = None,
+                       durations: dict[str, float], wall_seconds: float,
+                       total: int, converted: int, skipped: int, failed: int,
+                       failures: list[dict], power: dict | None = None,
+                       explicit: str | Path | None = None) -> Path:
+    """Resolve the history path, build one row, append it; return the path.
+
+    The shared collection flow (cohesion pass step 13): the CLI's
+    --benchmark tail and the GUI worker's row write differ only in the
+    explicit-path and page-range arguments and in their error policies —
+    the path resolution, row build, and append are identical. Callers keep
+    their own gate, their page-range semantics, and whether a failure
+    propagates or is logged. Raises whatever the underlying calls raise.
+    """
+    hist = resolve_history_path(explicit=explicit, output_dir=output_dir)
+    row = build_row(
+        version=version, backend=backend, source=source, output=str(output_dir),
+        pages=pages, page_count=page_count_for(pdfs, page_range),
+        pdfs=len(pdfs), durations=durations, wall_seconds=wall_seconds,
+        total=total, converted=converted, skipped=skipped, failed=failed,
+        failures=failures, hw=fingerprint(), power=power,
+    )
+    append_row(hist, row)
+    return hist
+
+
 def load_rows(path: Path) -> list[dict]:
     """Load JSONL rows best-effort: blank and malformed lines are skipped."""
     try:

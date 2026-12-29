@@ -1393,30 +1393,22 @@ def main(argv: list[str] | None = None) -> int:
     # Opportunistic benchmark collection (item 20): append one history row
     # for this run. Skipped for dry-runs (nothing measured) and interrupts
     # (the early return above never reaches here). The chosen location is
-    # logged to stderr so a --json stdout stays clean.
+    # logged to stderr so a --json stdout stays clean. The collection flow
+    # is the shared benchlog.record_history_row (cohesion pass step 13);
+    # the CLI keeps its explicit-path and page-range semantics, and a
+    # failure here propagates as before.
     if args.benchmark is not None and not args.dry_run:
-        from .benchlog import (
-            append_row,
-            build_row,
-            fingerprint,
-            page_count_for,
-            resolve_history_path,
-        )
-
-        hist = resolve_history_path(explicit=args.benchmark or None, output_dir=output)
-        row = build_row(
-            version=_version(), backend=backend_name, source=str(source), output=str(output),
-            pages=args.pages_raw if args.pages else "all",
-            page_count=page_count_for(pdfs, args.pages),
-            pdfs=len(pdfs),
+        from .benchlog import record_history_row
+        hist = record_history_row(
+            version=_version(), backend=backend_name, source=str(source),
+            output_dir=output, pages=args.pages_raw if args.pages else "all",
+            page_range=args.pages, pdfs=pdfs,
             durations={e["pdf"]: e["seconds"] for e in per_pdf if "seconds" in e},
             wall_seconds=time.time() - _run_start,
-            total=total, converted=total_converted, skipped=skipped, failed=len(failures),
-            failures=failures,
-            hw=fingerprint(),
-            power=power_measurements,
+            total=total, converted=total_converted, skipped=skipped,
+            failed=len(failures), failures=failures, power=power_measurements,
+            explicit=args.benchmark or None,
         )
-        append_row(hist, row)
         print(f"Benchmark: appended history row to {hist}", file=sys.stderr)
 
     # Exit 1 when any OCR/EPUB step failed — callers (CI, piped consumers)
