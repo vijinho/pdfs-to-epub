@@ -19,7 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v3.10.2 — tagged v3.10.2 (main) (2026-12-29)
 
 ### Changed
 - docs: roadmap triage pass completed 2026-12-29 — items 44–53 each carry a Decision line (44+B44: implement now, same pass; 45: implement now; 46–53: record approach, implement in order); implementation-order note and Last-reviewed updated; the file is actionable.
