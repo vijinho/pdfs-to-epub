@@ -21,6 +21,8 @@ No GPU, no real LM — the correction pass injects a ``generate`` callable
   Markdown), original backup + in-place corrected write,
   EPUB rebuild call + failure recording, report JSONL shape, malformed lines,
   empty queue no-op, per-chunk progress lines + ETA gating (roadmap 59),
+  Calibre push of rebuilt EPUBs — success, False, and raising recorded never
+  fatal (roadmap 61),
 - the MLX adapter: availability probe, make_mlx_generate None without the
   backend, cached load + chat-template rendering with a fake mlx_lm.
 """
@@ -373,6 +375,70 @@ def test_run_lm_correction_corrects_and_rebuilds(tmp_path):
     rec = json.loads(report)
     assert rec["verdict"] == "corrected"
     assert rec["stem"] == "goodbook"
+
+
+def test_run_lm_correction_pushes_calibre(tmp_path):
+    """Roadmap 61: a verified book's rebuilt EPUB is pushed through the
+    injected seam and the report records the push."""
+    pdf, _, src_dir = _setup_book(tmp_path, "goodbook", _book_text())
+    out = tmp_path / "out"
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(pdf), "stem": "goodbook",
+                    "reason": "book-quality"}) + "\n", encoding="utf-8")
+    pushed: list[Path] = []
+
+    def fake_push(epub_path):
+        pushed.append(Path(epub_path))
+        return True
+
+    summary = run_lm_correction(
+        out, lambda p: p.split("---\n", 1)[1], source_dir=src_dir,
+        preserve_folders=False, explicit_output=True, strict_epub=True,
+        build_epub=lambda *a: True, vocab=_VOCAB, emit=lambda *a: None,
+        push_calibre=fake_push)
+    assert summary["calibre_pushed"] == 1
+    assert len(pushed) == 1
+    rec = json.loads((out / ".lm-correction.jsonl").read_text(encoding="utf-8"))
+    assert rec["calibre_pushed"] is True
+
+
+def test_run_lm_correction_calibre_push_failure_recorded(tmp_path):
+    """A failed push (False) is recorded; the book stays corrected."""
+    pdf, _, src_dir = _setup_book(tmp_path, "goodbook", _book_text())
+    out = tmp_path / "out"
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(pdf), "stem": "goodbook",
+                    "reason": "book-quality"}) + "\n", encoding="utf-8")
+    summary = run_lm_correction(
+        out, lambda p: p.split("---\n", 1)[1], source_dir=src_dir,
+        preserve_folders=False, explicit_output=True, strict_epub=True,
+        build_epub=lambda *a: True, vocab=_VOCAB, emit=lambda *a: None,
+        push_calibre=lambda p: False)
+    assert summary["calibre_pushed"] == 0 and summary["corrected"] == 1
+    rec = json.loads((out / ".lm-correction.jsonl").read_text(encoding="utf-8"))
+    assert rec["calibre_pushed"] is False and rec["verdict"] == "corrected"
+
+
+def test_run_lm_correction_calibre_push_raises_not_fatal(tmp_path):
+    """A raising push is recorded and never fails the book (roadmap 61's
+    best-effort contract)."""
+    pdf, _, src_dir = _setup_book(tmp_path, "goodbook", _book_text())
+    out = tmp_path / "out"
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(pdf), "stem": "goodbook",
+                    "reason": "book-quality"}) + "\n", encoding="utf-8")
+
+    def dead_push(epub_path):
+        raise RuntimeError("calibredb missing")
+
+    summary = run_lm_correction(
+        out, lambda p: p.split("---\n", 1)[1], source_dir=src_dir,
+        preserve_folders=False, explicit_output=True, strict_epub=True,
+        build_epub=lambda *a: True, vocab=_VOCAB, emit=lambda *a: None,
+        push_calibre=dead_push)
+    assert summary["calibre_pushed"] == 0 and summary["corrected"] == 1
+    rec = json.loads((out / ".lm-correction.jsonl").read_text(encoding="utf-8"))
+    assert rec["calibre_pushed"] is False and rec["verdict"] == "corrected"
 
 
 def test_run_lm_correction_emits_progress_lines(tmp_path):

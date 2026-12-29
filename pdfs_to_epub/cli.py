@@ -1322,11 +1322,13 @@ def main(argv: list[str] | None = None) -> int:
             _emit("  [WARN] --lm-correct: mlx-lm backend not installed — "
                   "skipping (pip install mlx-lm in the env)")
         else:
+            from .calibre import push_to_library
             lm_correction.run_lm_correction(
                 output, generate, source_dir=source,
                 preserve_folders=preserve_folders,
                 explicit_output=explicit_output, strict_epub=strict_epub,
-                emit=_emit)
+                emit=_emit,
+                push_calibre=push_to_library if calibre else None)
 
     # Delete intermediary Markdown for files created this run, unless kept
     if should_cleanup(keep_markdown, args.dry_run, generated_markdowns):
