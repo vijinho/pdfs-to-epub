@@ -166,6 +166,50 @@ on hand-read samples so they track the readability standard.
   EPUB as a loose reference for cross-checking, never as the accuracy benchmark;
   the source PDF and the readability standard remain the bar.
 
+## Light-editing workflow — hybrid, scalable (decision 2026-12-29)
+
+The fidelity-restoration pass (the scope above) is performed as a **hybrid**:
+an LM does the bulk on flagged books (roadmap 48 — quality-gated, never
+polishes), and a human reviews the residual. The scalability problem — 5,465
+books is too many for human review — is resolved by spending human attention
+surgically, not by reviewing every book. The human reviews **uncertain decisions
+and audits the automation** — hundreds, not thousands:
+
+1. **Gate hard.** Items 45 (layer quality) + 47 (book-level OCRQA) + 46
+   (agreement) flag only the books that need editing; most ship as-is or are
+   LM-corrected with no human touch. The §17 pilot shows even an invisible layer
+   can be good (95.9% agreement with fresh OCR), so the gate — not provenance —
+   makes the trust call.
+2. **Tiered triage by the LM's confidence + self-verification.** The LM (48)
+   corrects flagged books and verifies itself (CER on a sample, pre/post-edit
+   agreement — did it change too much?). High confidence + verified → auto-ship;
+   medium → the human samples a few pages; low / failed verification → human
+   full review or re-OCR. Only the uncertain tail escalates.
+3. **Review patterns, not instances.** Identical fidelity fixes recur across
+   books (*"ca 't" → "can't"*, *"thewayofwar" → "the way of war"*). Group
+   instances by edit pattern; the human decides the pattern once (accept /
+   reject / adjust the rule) and the LM applies it to every instance with a
+   spot-check sample. Hundreds of instances collapse into a handful of pattern
+   decisions.
+4. **Batched decision prompts.** Escalated decisions are batched ~10–15 per
+   prompt, each with an **evidence packet** — the pre/post-edit diff, a
+   source-image crop rendered from the PDF (essential for typography-vs-damage
+   calls like the §17 p6 letter-spacing), and the LM's confidence + one-line
+   reasoning — with accept / reject / fix / escalate-to-full-review answers. The
+   human decides from the prompt, not by opening each book. (Tooling: roadmap 56.)
+5. **Calibrate once, then trust the proxy.** The maintainer + agent hand-read a
+   small set of books across the quality spectrum to set the readability bar and
+   tune the LM prompt + quality-score thresholds; a random audit sample of
+   auto-shipped books confirms the proxy is not drifting.
+6. **Feedback loop.** Every human decision feeds back into the LM's prompt and
+   the threshold calibration, so the escalated set shrinks over time.
+
+The m1pro box hosts the review queue (side-by-side with the source for
+escalations). **Guard against rubber-stamping:** batch only the LM's
+uncertain/medium cases; keep batches ~10–15 with hard cases visually distinct;
+always allow escalate-to-full-review; spot-check pattern bulk-applies so a wrong
+pattern cannot slip through hundreds of instances.
+
 ## Rules of thumb
 
 - If a page's text layer is invisible (render mode 3), it is a scan — re-OCR it.
