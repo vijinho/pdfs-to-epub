@@ -411,6 +411,7 @@ Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between releases are tracked
 - [docs/releases.md](docs/releases.md) — release process: version choice, readiness pass, one-command flow.
 - [docs/surya.md](docs/surya.md) — Surya OCR 2.5 VRAM/GPU guidance + backend tuning (incl. the MLX opt-in).
 - [docs/refactoring-guide.md](docs/refactoring-guide.md) — a guide/prompt that can be used for refactoring the project.
+- [docs/editor.md](docs/editor.md) — a guide/prompt for the book-editor role: layout/structure/artifact QA on converted output (not the author's prose).
 - [docs/session-start.md](docs/session-start.md) — briefing a coding agent: prompt template, machine notes, session hygiene.
 - [docs/security.md](docs/security.md) — security rules: trust boundaries, validation, subprocesses, secrets, file-system, deps, logging.
 - [docs/history.md](docs/history.md) — the project's story, told informally: an era-by-era narrative from the first commit to the present.
