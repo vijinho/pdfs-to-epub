@@ -29,7 +29,7 @@ import logging
 from dataclasses import asdict, dataclass
 from typing import Any, Protocol, runtime_checkable
 
-from . import structure, textlayer
+from . import structure, text_quality, textlayer
 
 logger = logging.getLogger(__name__)
 
@@ -168,6 +168,47 @@ def _threshold_registry() -> dict[str, dict[str, Any]]:
             "value": structure.BOILERPLATE_MAX_LEN,
             "owner": "structure",
             "purpose": "characters — longer repeated lines need the band",
+        },
+        # text_quality — intrinsic text-layer scoring (roadmap 45).
+        "fffd_suspect_ratio": {
+            "value": text_quality.FFFD_SUSPECT_RATIO,
+            "owner": "text_quality",
+            "purpose": "U+FFFD share above which encoding damage is suspect (flag)",
+        },
+        "fffd_garbled_ratio": {
+            "value": text_quality.FFFD_GARBLED_RATIO,
+            "owner": "text_quality",
+            "purpose": "U+FFFD share above which the layer is garbled — demote to OCR",
+        },
+        "dict_hit_min": {
+            "value": text_quality.DICT_HIT_MIN,
+            "owner": "text_quality",
+            "purpose": "4+ char dictionary hit rate below which the page is demoted to OCR",
+        },
+        "dict_min_words": {
+            "value": text_quality.MIN_DICT_WORDS,
+            "owner": "text_quality",
+            "purpose": "4+ char words needed before the dictionary check decides",
+        },
+        "long_token_min_chars": {
+            "value": text_quality.LONG_TOKEN_MIN_CHARS,
+            "owner": "text_quality",
+            "purpose": "token length counting as a joined (glued) token",
+        },
+        "short_token_share_max": {
+            "value": text_quality.SHORT_TOKEN_SHARE_MAX,
+            "owner": "text_quality",
+            "purpose": "short-token (<=2 char) share above which fragmentation flags",
+        },
+        "long_token_share_max": {
+            "value": text_quality.LONG_TOKEN_SHARE_MAX,
+            "owner": "text_quality",
+            "purpose": "long-token share above which gluing flags",
+        },
+        "alpha_ratio_min": {
+            "value": text_quality.ALPHA_RATIO_MIN,
+            "owner": "text_quality",
+            "purpose": "alphabetic share below which density flags (tables/indexes)",
         },
         # surya_worker — consensus confidence floor (roadmap 37); a default
         # argument in quality_report, recorded here for documentation.

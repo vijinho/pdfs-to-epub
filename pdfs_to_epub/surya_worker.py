@@ -48,7 +48,9 @@ from .layout import (  # layout pass (roadmap 35)
     render_page,
 )
 from .paths import flat_md_path  # low-level PNG writer for block images
+from .quality_rules import evaluate, merge_findings  # quality-rules harness (roadmap 55)
 from .structure import extract_structured  # structure-aware text layer (roadmap 34)
+from .text_quality import TextLayerRule  # intrinsic text-layer scoring (roadmap 45)
 from .textlayer import classify_page, probe_pages  # born-digital fast path (item 18)
 from .validation import (  # 1-indexed pages -> 0-indexed surya --page_range
     add_ocr_args,
@@ -492,7 +494,11 @@ def run_surya_single(
     """Run surya_ocr on a single PDF file (born-digital fast path aware).
 
     Pages whose embedded text layer is good enough (textlayer.classify_page)
-    skip OCR entirely; their text is taken from the layer instead. Hybrid
+    skip OCR entirely; their text is taken from the layer instead. Before the
+    layer is trusted, each text page is scored with intrinsic checks (roadmap
+    45 — text_quality.TextLayerRule): garbled or lexically implausible pages
+    are demoted to OCR, and the finding + per-page scores are recorded in
+    quality.json ("rules" + "text_scores"). Hybrid
     PDFs are supported: text pages use the layer, image pages get OCR'd, and
     the merged Markdown is written in document order. The chosen mode per
     page is recorded in quality.json ("page_modes" + "mode_summary").
@@ -537,6 +543,10 @@ def run_surya_single(
     # possible (forced / unprobeable) → OCR everything as before. The fast
     # path only ever *removes* work; every fallback lands on full OCR.
     modes = _plan_pages(pdf_path, page_range, force_ocr)
+    # Roadmap 45 state — filled when the fast path extracts text-layer pages;
+    # merged into quality.json at the end of the run.
+    text_rule_payload: dict | None = None
+    text_findings: list = []
     if modes is None:
         ocr_pages: list[int] | None = list(page_range) if page_range else None
         text_by_page: dict[int, str] = {}
@@ -551,6 +561,22 @@ def run_surya_single(
         for p in sorted(text_mode_pages - set(text_by_page)):
             modes[p] = "ocr"
             ocr_pages.append(p)
+        # Roadmap 45: intrinsic quality score before trusting the text layer —
+        # garbled encoding (U+FFFD > 10%) or lexical implausibility (dictionary
+        # hit < 0.6 on a decidable page) demote the page to OCR; suspect-only
+        # signals are recorded as flags. The book-level finding and the
+        # per-page scores ride in quality.json ("rules" + "text_scores").
+        if text_by_page:
+            text_rule_payload = {"pages": dict(text_by_page), "scores": []}
+            text_findings = evaluate([TextLayerRule()], text_rule_payload)
+            demoted = [e["page"] for e in text_rule_payload["scores"] if e["demote"]]
+            for p in sorted(demoted):
+                modes[p] = "ocr"
+                ocr_pages.append(p)
+                del text_by_page[p]
+            if demoted:
+                logger.info("Text-layer quality gate demoted %d page(s) to OCR for %s",
+                            len(demoted), pdf_path.name)
         if ocr_pages or text_by_page:
             logger.info("Born-digital fast path for %s: %d text-layer page(s), %d OCR page(s)",
                         pdf_path.name, len(text_by_page), len(ocr_pages))
@@ -699,6 +725,11 @@ def run_surya_single(
             "text": sum(1 for m in recorded.values() if m == "text"),
             "ocr": sum(1 for m in recorded.values() if m == "ocr"),
         }
+        if text_rule_payload is not None:
+            # Roadmap 45: the text-layer quality rule's book-level finding and
+            # the per-page score records.
+            merge_findings(quality, text_findings)
+            quality["text_scores"] = text_rule_payload["scores"]
         if consensus_report is not None:
             # Roadmap 37: the consensus gate's findings ride in the same file.
             quality["consensus"] = consensus_report
