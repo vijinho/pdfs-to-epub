@@ -11,7 +11,7 @@ single-engine path is pinned untouched (no consensus key without --consensus).
 import json
 from pathlib import Path
 
-from helpers import fake_backend, fake_hw, make_pdf, no_conda, no_epubs
+from helpers import fake_backend, fake_hw, make_pdf, no_conda, no_epubs, tsv
 
 import pdfs_to_epub.consensus as consensus
 import pdfs_to_epub.pipeline as pipeline
@@ -159,13 +159,19 @@ def test_tesseract_available_finds_binary(monkeypatch):
 
 
 def test_tesseract_transcribe_runs_argv_and_timeout(tmp_path, monkeypatch):
-    """_tesseract_transcribe renders the page and runs tesseract as an argv list."""
+    """tesseract_transcribe renders the page and runs tesseract as an argv
+    list with TSV output (roadmap 53 — per-word confidence drives the
+    adaptive retry); explicit timeout, captured output."""
     pdf = tmp_path / "book.pdf"
     pdf.write_bytes(make_pdf([{"text": "hello world"}]))
     seen: dict = {}
 
     def fake_run(cmd, **kw):
-        """Test helper: fake_run — record argv/timeout and return canned text."""
+        """Test helper: fake_run — record argv/timeout and return canned TSV.
+
+        High-confidence words keep the page mean above the retry floor, so
+        exactly one tesseract call happens.
+        """
         seen["cmd"] = cmd
         seen["kw"] = kw
 
@@ -173,7 +179,8 @@ def test_tesseract_transcribe_runs_argv_and_timeout(tmp_path, monkeypatch):
             """Minimal CompletedProcess stand-in."""
 
             returncode = 0
-            stdout = "tesseract says hello"
+            stdout = tsv([(96.0, "tesseract", 1), (95.0, "says", 1),
+                          (94.0, "hello", 1)])
 
         return Proc()
 
@@ -183,6 +190,7 @@ def test_tesseract_transcribe_runs_argv_and_timeout(tmp_path, monkeypatch):
     assert text == "tesseract says hello"
     assert seen["cmd"][0] == "/usr/bin/tesseract"  # argv list, never shell
     assert seen["cmd"][1].endswith(".png") and seen["cmd"][2] == "stdout"
+    assert "tsv" in seen["cmd"][3:]  # per-word confidence output (roadmap 53)
     assert seen["kw"]["timeout"] == consensus._CONSENSUS_TIMEOUT
     assert seen["kw"]["capture_output"] is True
 
@@ -305,9 +313,9 @@ def test_tesseract_transcribe_replaces_invalid_bytes(tmp_path, monkeypatch):
         seen.update(kw)
 
         class _Proc:
-            """Test helper/fake: a successful tesseract run."""
+            """Test helper/fake: a successful tesseract run (TSV, roadmap 53)."""
             returncode = 0
-            stdout = "transcribed text"
+            stdout = tsv([(96.0, "transcribed", 1), (95.0, "text", 1)])
 
         return _Proc()
 

@@ -322,6 +322,21 @@ def fake_ocr_writing_results(out_dir, stem, results, seen=None):
     return fake
 
 
+def tsv(rows: list[tuple[float, str, int]]) -> str:
+    """Build a tesseract TSV with one word row per tuple (roadmap 53).
+
+    `rows` is (confidence, text, line_num) tuples; each becomes a level-5
+    word row in a single block/paragraph, and line_num decides which line
+    the word belongs to. Shared by the preprocessing and consensus tests.
+    """
+    header = ("level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\t"
+              "left\ttop\twidth\theight\tconf\ttext")
+    out = [header]
+    for i, (conf, text, line_num) in enumerate(rows):
+        out.append(f"5\t1\t1\t1\t{line_num}\t{i + 1}\t0\t0\t10\t10\t{conf}\t{text}")
+    return "\n".join(out)
+
+
 def no_conda(monkeypatch):
     """Neutralize the CLI's conda activation."""
     import pdfs_to_epub.cli as cli  # Import inside the function so test-time import stays lazy.

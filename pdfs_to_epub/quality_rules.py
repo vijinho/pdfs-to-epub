@@ -29,7 +29,7 @@ import logging
 from dataclasses import asdict, dataclass
 from typing import Any, Protocol, runtime_checkable
 
-from . import book_quality, structure, text_quality, textlayer
+from . import book_quality, ocr_preprocess, structure, text_quality, textlayer
 
 logger = logging.getLogger(__name__)
 
@@ -222,6 +222,22 @@ def _threshold_registry() -> dict[str, dict[str, Any]]:
             "value": book_quality.MIN_BOOK_FORMS,
             "owner": "book_quality",
             "purpose": "distinct word forms needed before the book score decides",
+        },
+        # ocr_preprocess — OCR-path preprocessing (roadmap 53).
+        "retry_conf_floor": {
+            "value": ocr_preprocess.RETRY_CONF_FLOOR,
+            "owner": "ocr_preprocess",
+            "purpose": "mean TSV confidence below which the page retries with Sauvola",
+        },
+        "noise_line_min_conf": {
+            "value": ocr_preprocess.NOISE_LINE_MIN_CONF,
+            "owner": "ocr_preprocess",
+            "purpose": "line mean confidence below which the line is dropped as noise",
+        },
+        "deskew_min_angle_deg": {
+            "value": ocr_preprocess.DESKEW_MIN_ANGLE_DEG,
+            "owner": "ocr_preprocess",
+            "purpose": "estimated skew magnitude that triggers tesseract --deskew",
         },
         # surya_worker — consensus confidence floor (roadmap 37); a default
         # argument in quality_report, recorded here for documentation.

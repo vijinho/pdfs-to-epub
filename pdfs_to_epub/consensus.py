@@ -7,6 +7,12 @@ mean block confidence is below the floor — or whose text is degenerate by
 repetition/length tests — get re-transcribed by Tesseract; when the two
 engines disagree, the page's blocks are flagged in quality.json for review.
 
+The second engine's transcription is preprocessed (roadmap 53 — Tesseract-doc
++ practitioner findings): Otsu binarisation first, a Sauvola adaptive retry
+when the mean word confidence is below the floor (keep the better result),
+TSV noise-line drop (stamps/show-through/page edges), and deskew when line
+angles demand it — see `pdfs_to_epub/ocr_preprocess.py`.
+
 The default single-engine path is untouched: without the flag this module is
 never invoked, and a failed/unavailable pass never blocks a conversion.
 
@@ -31,6 +37,20 @@ import tempfile
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
+
+from .ocr_preprocess import (  # roadmap 53 OCR-path preprocessing
+    RETRY_CONF_FLOOR,
+    binarize,
+    bitmap_to_gray,
+    drop_noise_lines,
+    estimate_deskew_angle,
+    gray_to_bgr,
+    needs_deskew,
+    otsu_threshold,
+    sauvola_binarize,
+    tsv_mean_confidence,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -122,10 +142,17 @@ def _primary_text(page: dict) -> str:
 def tesseract_transcribe(pdf_path: Path, pno: int, dpi: int) -> str | None:
     """Render one PDF page and transcribe it with the tesseract binary.
 
-    Renders at the run's dpi via pypdfium2, writes a temporary PNG, and runs
-    ``tesseract <png> stdout`` (argv list, explicit timeout). Returns the
-    transcription, or None when the binary/page/subprocess is unusable —
-    every failure is a warning, never an exception (best-effort gate).
+    Roadmap 53 preprocessing (Tesseract-doc + practitioner findings): the
+    page is grayscaled and binarised (Otsu first), and ``tesseract <png>
+    stdout tsv`` returns per-word confidences — when the mean is below
+    RETRY_CONF_FLOOR the page retries with Sauvola adaptive thresholding and
+    the better result is kept; lines whose mean word confidence is below
+    NOISE_LINE_MIN_CONF are dropped (stamps, show-through, page edges). The
+    estimated deskew angle triggers ``--deskew`` when line angles demand it.
+
+    Returns the cleaned transcription, or None when the binary/page/
+    subprocess is unusable — every failure is a warning, never an exception
+    (best-effort gate).
     """
     exe = shutil.which("tesseract")
     if exe is None:
@@ -133,36 +160,72 @@ def tesseract_transcribe(pdf_path: Path, pno: int, dpi: int) -> str | None:
     try:
         import pypdfium2 as pdfium  # optional dependency — the gate degrades without it
 
-        from .cover import _write_png, rasterize_page
+        from .cover import rasterize_page
 
         with pdfium.PdfDocument(str(pdf_path)) as doc:
             bmp = rasterize_page(doc, pno - 1, dpi)
         if bmp is None:
             return None
+        gray = bitmap_to_gray(bmp)
+        deskew = needs_deskew(estimate_deskew_angle(gray, bmp.width, bmp.height))
         with tempfile.TemporaryDirectory(prefix="pdfs2epub-consensus-") as wd:
-            png = Path(wd) / f"p{pno}.png"
-            _write_png(png, bytes(bmp.buffer), bmp.width, bmp.height, stride=bmp.stride)
-            try:
-                # B43: tesseract stdout can carry an invalid UTF-8 byte on bad
-                # scans (observed: 0x89) — strict decode raised UnicodeDecodeError
-                # and the whole page lost its consensus check. Replace, never raise.
-                proc = subprocess.run([exe, str(png), "stdout"],
-                                      capture_output=True, text=True,
-                                      encoding="utf-8", errors="replace",
-                                      timeout=_CONSENSUS_TIMEOUT)
-            except subprocess.TimeoutExpired:
-                logger.warning("tesseract timed out on page %d of %s", pno, Path(pdf_path).name)
+            first = _transcribe_variant(exe, bmp, gray, Path(wd), pno,
+                                        pdf_path.name, use_sauvola=False, deskew=deskew)
+            if first is None:
                 return None
-            if proc.returncode != 0:
-                logger.warning("tesseract exit %d on page %d of %s",
-                               proc.returncode, pno, Path(pdf_path).name)
-                return None
-            return proc.stdout
+            text, conf = first
+            if conf is None or conf < RETRY_CONF_FLOOR:
+                # Adaptive retry: Sauvola on low-confidence pages, keep the
+                # better result (roadmap 53 — the phone-photo fix that cut
+                # errors one division).
+                second = _transcribe_variant(exe, bmp, gray, Path(wd), pno,
+                                             pdf_path.name, use_sauvola=True, deskew=deskew)
+                if second is not None and (
+                        conf is None
+                        or (second[1] is not None and second[1] > conf)):
+                    text = second[0]
+            return text
     except Exception as e:
         logger.warning("tesseract transcribe failed for page %d of %s: %s",
-                       pno, Path(pdf_path).name, e)
+                        pno, Path(pdf_path).name, e)
         return None
 
+
+def _transcribe_variant(exe: str, bmp: Any, gray: bytes, wd: Path, pno: int,
+                        pdf_name: str, use_sauvola: bool, deskew: bool
+                        ) -> tuple[str, float | None] | None:
+    """Binarise one page variant, run tesseract with TSV output, clean it.
+
+    Returns (noise-dropped text, mean word confidence), or None when the
+    subprocess fails or times out. B43: tesseract stdout can carry an invalid
+    UTF-8 byte on bad scans (observed: 0x89) — decode with replace, never
+    raise.
+    """
+    from .cover import _write_png  # same lazy pattern as the caller
+
+    if use_sauvola:
+        processed = sauvola_binarize(gray, bmp.width, bmp.height)
+        tag = "sau"
+    else:
+        processed = binarize(gray, otsu_threshold(gray))
+        tag = "ots"
+    png = wd / f"p{pno}_{tag}.png"
+    _write_png(png, gray_to_bgr(processed), bmp.width, bmp.height)
+    cmd = [exe, str(png), "stdout", "tsv"]
+    if deskew:
+        cmd.append("--deskew")
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace",
+                              timeout=_CONSENSUS_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        logger.warning("tesseract timed out on page %d of %s", pno, pdf_name)
+        return None
+    if proc.returncode != 0:
+        logger.warning("tesseract exit %d on page %d of %s",
+                        proc.returncode, pno, pdf_name)
+        return None
+    return drop_noise_lines(proc.stdout), tsv_mean_confidence(proc.stdout)
 
 def _disagreement_blocks(page: dict) -> list[dict]:
     """The page's review-worthy blocks (skipped/errored excluded) — the flag payload."""
