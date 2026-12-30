@@ -318,10 +318,18 @@ interruption restarts from scratch.
 **Monitoring — the reliable way.** Do not judge job health by looking at a
 screen; screens lag and scroll. Check instead:
 
-1. **Processes** — the CLI and the OCR worker are alive (`pgrep`), and the
-   OCR worker is burning CPU (or the GPU is active).
-2. **Progress file** — `<output>/.progress.json` parses and its counts move.
-3. **Log tail** — no new tracebacks or repeated errors.
+1. **Processes** — the CLI and the OCR worker are alive (`pgrep`). On a split
+   backend (a client process plus a separate inference server, e.g. MLX), the
+   client can sit near-idle while it waits on the server — sample the server's
+   CPU as the processing evidence, not the client's.
+2. **Progress file** — `<output>/.progress.json` parses. Pending counts grow
+   as the run enqueues; fresh-conversion done marks land at drain only, so a
+   flat done count mid-run is expected, not a stall.
+3. **Log tail** — no new tracebacks or repeated errors. Long runs emit a
+   `[HEARTBEAT]` line every 10 minutes (converted / in flight / queued /
+   EPUBs built / failures / ETA); identical counters across consecutive beats
+   are the stall signal — silence on a huge book is not (the worker may be
+   mid-book; check item 1).
 4. **Disk** — free space above your threshold (outputs grow; source is
    untouched).
 

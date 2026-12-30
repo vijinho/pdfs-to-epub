@@ -22,6 +22,12 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- docs: overnight-monitoring guidance refreshed from the production + wave
+  runs (2026-12-30) — large-library-guide.md §Monitoring: split-backend CPU
+  check (the client waits on the inference server; sample the server's CPU),
+  fresh-conversion done marks land at drain so a flat done count mid-run is
+  not a stall, and the `[HEARTBEAT]` line as the periodic signal (roadmap 65);
+  user-guide.md notes the heartbeat line on long runs.
 - feat: roadmap 65 — in-run progress heartbeat — `run_conversion` now runs a
   timer thread alongside the main loop emitting one `[HEARTBEAT]` line every
   `HEARTBEAT_INTERVAL_SECONDS` (600 s; `RunConfig.heartbeat_interval <= 0`

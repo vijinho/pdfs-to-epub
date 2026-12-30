@@ -170,6 +170,10 @@ Waiting for EPUB generation (up to 3 hours)…
 | k12 | ONKYO_A-9030_datasheet_EN.pdf | 1-2 | 1 | 0 | 0 | 2.6 s | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
 ```
 
+Long runs emit a `[HEARTBEAT]` progress line every 10 minutes (`converted
+X/M · in flight K · queued J · EPUBs built N · failures F · ETA`), so a
+multi-day run that goes quiet between book boundaries still shows life.
+
 ### Machine-readable output — `--json`
 
 `--json` prints one JSON object to **stdout**; progress output stays off
