@@ -202,3 +202,27 @@ def test_order_pdfs_empty(tmp_path):
     """Roadmap 68: empty input returns empty for every mode."""
     assert order_pdfs([], "size") == []
     assert order_pdfs([], "alpha") == []
+    assert order_pdfs([], "pages", {}) == []
+
+
+def test_order_pdfs_pages_ascending(tmp_path):
+    """Roadmap 70: --order pages sorts by page count ascending; ties break
+    by path; None/missing counts sort last (the unreadable-last convention)."""
+    a, b, c = tmp_path / "a.pdf", tmp_path / "b.pdf", tmp_path / "c.pdf"
+    counts = {a: 30, b: 10, c: None}
+    assert [p.name for p in order_pdfs([a, b, c], "pages", counts)] == \
+        ["b.pdf", "a.pdf", "c.pdf"]           # fewest pages first, None last
+    tied = {a: 7, b: 7}
+    assert [p.name for p in order_pdfs([b, a], "pages", tied)] == \
+        ["a.pdf", "b.pdf"]                    # equal counts tie-break by path
+    missing = {a: 5}                          # b has no recorded count
+    assert [p.name for p in order_pdfs([b, a], "pages", missing)] == \
+        ["a.pdf", "b.pdf"]                    # a missing count sorts last
+
+
+def test_order_pdfs_pages_no_counts_falls_back_to_path(tmp_path):
+    """Roadmap 70: no counts at all — every key is inf, so the path order
+    wins (the unreadable-last convention generalised)."""
+    a, b = tmp_path / "a.pdf", tmp_path / "b.pdf"
+    assert order_pdfs([b, a], "pages") == [a, b]
+    assert order_pdfs([b, a], "pages", {}) == [a, b]

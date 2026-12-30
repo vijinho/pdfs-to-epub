@@ -200,3 +200,82 @@ def test_normalize_keeps_outside_keys_and_prefers_relative(tmp_path):
     assert data["pdfs"].get("/elsewhere/book.pdf") == "done"   # outside — kept
     assert str(src / "book.pdf") not in data["pdfs"]           # normalized away
     assert data["pdfs"].get("book.pdf") == "done"              # relative wins
+
+
+def test_page_counts_round_trip_and_writer_preservation(tmp_path):
+    """Roadmap 70: the page_counts section persists and survives the other
+    writers — save_progress/set_status/set_epub_done round-trip through
+    _read_all, which carries the section."""
+    from pdfs_to_epub.progress import (
+        load_page_counts,
+        save_page_counts,
+        set_epub_done,
+        set_status,
+    )
+    save_page_counts(tmp_path, {"a.pdf": 120})
+    assert load_page_counts(tmp_path) == {"a.pdf": 120}
+    set_status(tmp_path, "a.pdf", "pending")      # other writers must keep it
+    set_epub_done(tmp_path, "a.pdf", True)
+    assert load_page_counts(tmp_path) == {"a.pdf": 120}
+
+
+def test_page_counts_filters_non_int_values(tmp_path):
+    """Roadmap 70: _read_all keeps only int page counts — a hand-edited
+    bool/string value is dropped, never trusted."""
+    from pdfs_to_epub.progress import load_page_counts
+    (tmp_path / ".progress.json").write_text(
+        '{"pdfs": {}, "page_counts": {"ok.pdf": 5, "yes.pdf": true, "x.pdf": "5"}}')
+    assert load_page_counts(tmp_path) == {"ok.pdf": 5}
+
+
+def test_page_counts_for_cache_first_and_probe_miss(monkeypatch, tmp_path):
+    """Roadmap 70: cached counts are used without probing; misses are probed
+    once and persisted; a failed probe returns None and is NOT cached."""
+    from pathlib import Path
+
+    from pdfs_to_epub import pdfinfo
+    from pdfs_to_epub.progress import load_page_counts, page_counts_for, save_page_counts
+    src = tmp_path / "src"
+    src.mkdir()
+    a, b = src / "a.pdf", src / "b.pdf"
+    a.touch()
+    b.touch()
+    save_page_counts(tmp_path / "out", {"a.pdf": 42})  # rel-keyed cache hit
+    probed: list = []
+
+    def fake_probe(p):
+        """Record the probe and return a fixed count for the miss."""
+        probed.append(Path(p).name)
+        return 7
+
+    monkeypatch.setattr(pdfinfo, "pdf_page_count", fake_probe)
+    counts = page_counts_for(tmp_path / "out", src, [a, b])
+    assert counts == {a: 42, b: 7}               # a from cache, b probed
+    assert probed == ["b.pdf"]                   # the cached file is never probed
+    assert load_page_counts(tmp_path / "out") == {"a.pdf": 42, "b.pdf": 7}
+
+    # a failed probe returns None and is not cached — retried next run
+    monkeypatch.setattr(pdfinfo, "pdf_page_count", lambda p: None)
+    c = src / "c.pdf"
+    c.touch()
+    counts = page_counts_for(tmp_path / "out", src, [c])
+    assert counts == {c: None}
+    assert load_page_counts(tmp_path / "out") == {"a.pdf": 42, "b.pdf": 7}
+
+
+def test_page_counts_for_corrupt_file_tolerated(monkeypatch, tmp_path):
+    """Roadmap 70: a corrupt .progress.json yields no cache — every file is
+    probed; the cache write rebuilds a valid file."""
+    from pdfs_to_epub import pdfinfo
+    from pdfs_to_epub.progress import load_page_counts, load_progress, page_counts_for
+    src = tmp_path / "src"
+    src.mkdir()
+    a = src / "a.pdf"
+    a.touch()
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / ".progress.json").write_text("{not json")
+    monkeypatch.setattr(pdfinfo, "pdf_page_count", lambda p: 99)
+    counts = page_counts_for(tmp_path / "out", src, [a])
+    assert counts == {a: 99}                      # probed despite the corrupt file
+    assert load_page_counts(tmp_path / "out") == {"a.pdf": 99}    # cache rebuilt
+    assert load_progress(tmp_path / "out") == {}  # pdfs section rebuilt empty

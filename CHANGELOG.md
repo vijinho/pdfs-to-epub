@@ -22,6 +22,31 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat(cli): `--order pages` page-count processing order (roadmap 70) — the
+  `--order` choices gain `pages` (fewest pages first): bytes is a poor
+  OCR-cost proxy (the fleet scan found the size-ordering misordering benign,
+  but the k12 band holds the OCR tail and page count is the honest planning
+  signal). `progress.page_counts_for` resolves the counts for the final list
+  before ordering: the `.progress.json` `page_counts` cache (source-relative
+  keys — portable across hosts, roadmap 64 convention; carried by `_read_all`
+  so every writer preserves it, normalised by `_normalize_legacy_keys`)
+  serves prior measurements, only the misses are probed through the shared
+  `pdfinfo.pdf_page_count` owner (never raises — pypdfium2 optional) and
+  persisted back (a failed probe is not cached — retried next run); the
+  pre-pass is one-time (~30–60 s over a full library; negligible with
+  `--files-from`). `paths.order_pdfs` pages mode sorts ascending, ties by
+  path, `None`/missing counts last. Page count alone over-ranks cheap
+  born-digital transcripts (the fast path mutes the misordering) — a
+  planning aid, not a magic ordering; smallest-first remains the
+  restart-friendly default (item 68 rationale). Decision at the k12 boundary
+  migration tick (user, 2026-12-30): implement now — k12 the natural first
+  user; its launcher switch to `--order pages` is a follow-up at its next
+  restart boundary (recorded in fleet-handoff.md §2). CLI-only — the GUI
+  bridge reports `--order` ignored (unchanged). README flags + design.md
+  --order entry + roadmap.md (item removed; implementation-order note +
+  landed history) synced. 7 new tests (2 paths-ordering + 4 progress-cache +
+  1 CLI-integration dispatch steering with inverted byte sizes; the existing
+  empty-mode test extended).
 - feat(cli): `--fix-markdown [PATH]` on-demand Markdown repair (roadmap 71) —
   an early-exit CLI mode repairing OCR-derived Markdown in place through the
   same engine the EPUB build uses: PATH resolves to a single `.md` file or a

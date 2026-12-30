@@ -47,15 +47,19 @@ def find_pdfs(source_dir: Path) -> list[Path]:
     return sorted(pdfs)
 
 
-def order_pdfs(pdfs: list[Path], mode: str = "alpha") -> list[Path]:
-    """Reorder discovered PDFs for processing (roadmap 68).
+def order_pdfs(pdfs: list[Path], mode: str = "alpha",
+               page_counts: dict[Path, int | None] | None = None) -> list[Path]:
+    """Reorder discovered PDFs for processing (roadmap 68/70).
 
     ``alpha`` (default): sort by path — the order ``find_pdfs`` returns.
     ``size``: file size ascending (smallest first), ties broken by path,
     unreadable sizes last — huge books land at the end of the run, so a
     restart interrupts a small book instead of a 900-page one (Markdown
-    files write at completion only; there is no mid-book resume). Pure
-    function of the source files — resume state is keyed by source path, so
+    files write at completion only; there is no mid-book resume).
+    ``pages``: page count ascending (roadmap 70) — the caller supplies the
+    counts (``progress.page_counts_for`` resolves them cache-first, probing
+    only the misses); ``None``/missing counts sort last, ties by path. Pure
+    function of its inputs — resume state is keyed by source path, so
     ordering only steers dispatch, never resume.
     """
     if mode == "size":
@@ -64,6 +68,13 @@ def order_pdfs(pdfs: list[Path], mode: str = "alpha") -> list[Path]:
                 return (float(p.stat().st_size), str(p))
             except OSError:
                 return (float("inf"), str(p))
+        return sorted(pdfs, key=_key)
+    if mode == "pages":
+        counts = page_counts or {}
+
+        def _key(p: Path) -> tuple[float, str]:
+            n = counts.get(p)
+            return (float(n) if n is not None else float("inf"), str(p))
         return sorted(pdfs, key=_key)
     return sorted(pdfs)
 

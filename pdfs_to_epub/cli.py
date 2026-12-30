@@ -850,9 +850,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="Newline-separated list of source PDF paths (absolute, or relative "
                              "to the working directory); convert only those — fleet splits. "
                              "Resume state (.progress.json) unchanged.")
-    parser.add_argument("--order", choices=["alpha", "size"], default="alpha",
-                        help="Processing order: alpha (default, by path) or size (smallest first — "
-                             "large books last, restart-friendly; ties by path, unreadable last). "
+    parser.add_argument("--order", choices=["alpha", "size", "pages"], default="alpha",
+                        help="Processing order: alpha (default, by path), size (smallest first — "
+                             "large books last, restart-friendly; ties by path, unreadable last), "
+                             "or pages (fewest pages first — counts measured once and cached in "
+                             ".progress.json; ties by path, unreadable last). "
                              "Resume state unchanged — ordering steers dispatch only.")
     parser.add_argument("--consensus", action="store_true",
                         help="Opt-in cross-engine consensus: re-transcribe low-confidence/degenerate "
@@ -1219,7 +1221,15 @@ def main(argv: list[str] | None = None) -> int:
     # Roadmap 68: processing order — applied after the subset restrictions so
     # the requested order steers dispatch of the final list. Resume state is
     # keyed by source path, so ordering never affects resume.
-    pdfs = order_pdfs(pdfs, args.order)
+    # Roadmap 70: --order pages resolves the counts first — the .progress.json
+    # cache serves prior measurements, only the misses are probed (a one-time
+    # pre-pass) — then sorts ascending.
+    if args.order == "pages":
+        from .progress import page_counts_for
+        pdfs = order_pdfs(pdfs, args.order,
+                          page_counts=page_counts_for(output, source, pdfs))
+    else:
+        pdfs = order_pdfs(pdfs, args.order)
     # Inbox policies (roadmap 38): quarantine-folder exclusion, the size-
     # stability guard, and the re-drop policy. Notes are reported below; the
     # convert list feeds the unchanged batch loop.

@@ -157,6 +157,53 @@ def test_order_size_steers_dispatch(monkeypatch, settings_file, tmp_path, capsys
     assert processed == ["small.pdf", "big.pdf"]    # smallest dispatched first
 
 
+def test_order_pages_steers_dispatch(monkeypatch, settings_file, tmp_path, capsys):
+    """Roadmap 70: --order pages processes the fewest-page PDF first. The byte
+    sizes are deliberately inverted (the page-heavy PDF is the SMALLER file),
+    so the pages ordering provably steers dispatch — not size."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
+    src = tmp_path / "src"
+    src.mkdir()
+    touch_pdf(src / "big.pdf", data=b"%PDF-1.4")                # 900 pages, fewest bytes
+    touch_pdf(src / "small.pdf", data=b"%PDF-1.4" + b"x" * 300)  # 3 pages, most bytes
+    out_dir = tmp_path / "out"
+
+    pages = {"big.pdf": 900, "small.pdf": 3}
+
+    def fake_probe(p):
+        """Return the injected page count per file name."""
+        return pages[Path(p).name]
+
+    from pdfs_to_epub import pdfinfo
+    monkeypatch.setattr(pdfinfo, "pdf_page_count", fake_probe)
+
+    processed: list = []
+
+    def fake_process(pdf, source, output, *a, **k):
+        """Record the processing order and write a per-PDF Markdown file."""
+        processed.append(Path(pdf).name)
+        stem = Path(pdf).stem
+        md = output / stem / f"{stem}.md"
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# Hello\n")
+        return {"status": "converted", "rel_path": Path(pdf).name, "stem": stem,
+                "md_file": str(md), "epub_file": str(tmp_path / "book.epub"),
+                "already_converted": False}
+
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+    rc = main(["--json", "--settings", str(settings_file), "--order", "pages",
+               str(src), str(out_dir)])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert data["converted"] == 2
+    assert processed == ["small.pdf", "big.pdf"]   # fewest pages dispatched first
+    # The measured counts are cached for resume — a rerun never re-probes.
+    from pdfs_to_epub.progress import load_page_counts
+    assert load_page_counts(out_dir) == {"big.pdf": 900, "small.pdf": 3}
+
+
 def test_failed_path_records_failure(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
     """Tests failed path records failure."""
     no_conda(monkeypatch)

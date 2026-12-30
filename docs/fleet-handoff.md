@@ -83,7 +83,9 @@ verified: 183 PDFs enumerated, 15 already converted via the md-existence rule
 (Vol XXIX EPUB-rebuilds from its landed md — no re-OCR). The k12-bakeoff screen
 (33921) and the user's attached screen (3743.pts-0.k12) were left alone. Do not
 touch macmini screen 2517.ttys001.macmini (user's); do not kill the surya
-server on port 57814.
+server on port 57814. Follow-up: item 70 (`--order pages`) landed after this
+migration — switching k12's launcher to `--order pages` is a user decision at
+its next restart boundary (not applied; k12 mid-book on `--order size`).
 
 macmini disk (2026-12-30): the startup disk hit 100% from task-generated
 corpora and was rescued to ~61%. `~/k12-share` is now a symlink →
