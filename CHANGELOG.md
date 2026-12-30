@@ -22,6 +22,14 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- docs: fleet-handoff.md — two user decisions recorded (2026-12-30): the
+  samisdat matcher stays macmini-local (no repo move; the 1 unmatched book is
+  handled ad-hoc when the samisdat copy-back script is built), and k12
+  migrates to current code at the next book boundary — the watch tick runs the
+  migration recipe once the in-flight book is no longer Vol XXIX (the pre-B83
+  code loses the in-flight book on a mid-book SIGINT, so the boundary is the
+  safe point). §2 decisions + §4 handoff log updated; watch automation prompt
+  updated to act on both.
 - docs: fleet-handoff.md driver-line correction — the session model is the
   AMD engine (Qwen4-35B-A3B SC117, engine running, ~22.3 GB VRAM held), but
   §0 still said Lemonade CPU 4B from the 18:30 switch; corrected in place +

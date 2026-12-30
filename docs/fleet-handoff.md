@@ -74,7 +74,13 @@ k12 runs **pre-B82/B83/item-69 code in memory** — it picks all of that up at
 its next restart. Migration recipe (when its giant book finishes or on a watch
 tick): `kill -INT` the CLI pid (drains per B83), quit screen 1626901.k12share,
 then `nohup bash -lc "$HOME/run-k12-share.sh" </dev/null >/dev/null 2>&1 & disown`.
-Leave the k12-bakeoff screen and any user-attached screens alone. Do not touch
+Decision (2026-12-30, user): **migrate at the next book boundary** — the watch
+tick runs the recipe as soon as the in-flight book is no longer "The laws of
+England - 29 - Volume XXIX" (its OCR finished; the giant book is done). The
+boundary is the safe point because pre-B83 code loses the in-flight book on a
+mid-book SIGINT; tick granularity can lose up to one watch interval of the
+following book's progress (bounded, one-time — resume redoes it). Leave the
+k12-bakeoff screen and any user-attached screens alone. Do not touch
 macmini screen 2517.ttys001.macmini (user's); do not kill the surya server on
 port 57814.
 
@@ -95,7 +101,10 @@ Copy-back machinery already in place:
 - Samisdat matcher: `~/samisdat-match.py` on macmini (v3: 72 matched /
   10 probable / 0 conflict / 1 unmatched of 83; report `~/samisdat-match-report.txt`;
   `--json` is copy-back-ready). The copy-back script for samisdat gets built
-  when converted EPUBs land.
+  when converted EPUBs land. Decision (2026-12-30, user): **keep it
+  macmini-local** — do not move it into the repo; the 1 unmatched book
+  (duplicate-id case, 3808/3810 "Mr Jacobs") is handled ad-hoc when the
+  copy-back script is built.
 
 Watch rules (all machines): health = processes + progress.json + logs, NOT log
 silence. Huge-book rule: restart only when the worker is dead/frozen ~0% AND
@@ -178,6 +187,12 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   pid 23602 (MLX server 37.5% CPU, Frenzied Finance 576pp in flight).
   k12 copy-back re-run: merged 0 (k12 done marks land at its drain). m1
   pulled 20 commits to main (idle spare). Ryzen band still ON HOLD.
+- 2026-12-30 ~19:50 UTC — user decisions recorded: (1) samisdat matcher
+  stays macmini-local (~/samisdat-match.py; no repo move, 1 unmatched book
+  handled ad-hoc at copy-back build time); (2) k12 migrates at the next book
+  boundary — the watch tick runs the migration recipe when the in-flight book
+  is no longer Vol XXIX (Laws of England 29, 1039pp); §2 updated, watch
+  automation prompt updated to act on both decisions.
 - 2026-12-30 ~19:45 UTC — supervisor pass (opencode fleet maintenance):
   configs unified on all five machines (9 providers each; defaults ryzen+k12 →
   rx7900 GPU 35B, m1pro/macmini/m1 → local ollama RANA); conversation DBs
