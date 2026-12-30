@@ -93,6 +93,12 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   code at its next subprocess spawn); a post-sync rejection still follows the
   existing reactive resolve-and-repush rule. AGENTS.md §Git workflow summary
   line added. Full rule: docs/git-workflow.md §Sync before pushing.
+- docs: roadmap-item session prompt template — new
+  docs/session-start-roadmap.md, the roadmap-item specialisation of
+  docs/session-start.md: a fill-in template for item cycles (item number +
+  recorded Decision reference, scope, sequencing, fleet access rules, push
+  policy, gates), with filling notes and the 71/72 repair-mode cycle named
+  as the worked precedent; pointer added to docs/session-start.md.
 - docs: roadmap items 71–72 added — `--fix-markdown [PATH]` and `--fix-epub
   [PATH]` on-demand repair modes (feature-design session 2026-12-30). 71
   (3/10) reuses `epub.sanitize_markdown` on any markdown file/folder behind a

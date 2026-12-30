@@ -30,6 +30,8 @@ in this prompt against the code itself, not against other docs.
 Type determines the workflow (`AGENTS.md`): **bug** → file it in `BUGS.md`
 first (Repro + Expected vs actual), work on `fix/B<N>-…`, one bug at a time;
 **roadmap item** → `roadmap/<N>-…` branch; **everything else** → `main`.
+Roadmap-item sessions have a dedicated fill-in template:
+[session-start-roadmap.md](session-start-roadmap.md).
 
 ## Worked examples
 
