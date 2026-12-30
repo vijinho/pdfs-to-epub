@@ -9,6 +9,7 @@ single-engine path is pinned untouched (no consensus key without --consensus).
 """
 
 import json
+import shutil
 from pathlib import Path
 
 from helpers import fake_backend, fake_hw, make_pdf, no_conda, no_epubs, tsv
@@ -193,6 +194,63 @@ def test_tesseract_transcribe_runs_argv_and_timeout(tmp_path, monkeypatch):
     assert "tsv" in seen["cmd"][3:]  # per-word confidence output (roadmap 53)
     assert seen["kw"]["timeout"] == consensus._CONSENSUS_TIMEOUT
     assert seen["kw"]["capture_output"] is True
+
+
+def test_tesseract_transcribe_resolves_symlinked_tempdir(tmp_path, monkeypatch):
+    """B82: the argv path handed to tesseract is symlink-free — Leptonica
+    rewrites /tmp-prefixed paths on macOS (tesseract#4333), so a temp dir
+    reached through a symlink must arrive resolved or every tesseract call
+    fails with "image file not found"."""
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real, target_is_directory=True)
+    td = link / "consensus-xyz"
+    seen: dict = {}
+
+    class FakeTemporaryDirectory:
+        """Test helper: TemporaryDirectory stand-in returning a symlinked path.
+
+        Creates the directory through the symlink (writes land in ``real``)
+        and removes it on exit, mirroring tempfile's contract.
+        """
+
+        def __init__(self, *args, **kwargs):
+            """Ignore the prefix kwarg; the path is fixed by the test."""
+
+        def __enter__(self):
+            """Create the temp dir through the symlink and return its path."""
+            td.mkdir(parents=True, exist_ok=True)
+            return str(td)
+
+        def __exit__(self, *exc):
+            """Remove the temp dir (mirrors tempfile cleanup)."""
+            shutil.rmtree(td, ignore_errors=True)
+
+    def fake_run(cmd, **kw):
+        """Test helper: fake_run — record argv, return canned high-confidence TSV."""
+        seen["cmd"] = cmd
+
+        class Proc:
+            """Minimal CompletedProcess stand-in."""
+
+            returncode = 0
+            stdout = tsv([(96.0, "tesseract", 1), (95.0, "says", 1),
+                          (94.0, "hello", 1)])
+
+        return Proc()
+
+    pdf = tmp_path / "book.pdf"
+    pdf.write_bytes(make_pdf([{"text": "hello world"}]))
+    monkeypatch.setattr(consensus.tempfile, "TemporaryDirectory",
+                        FakeTemporaryDirectory)
+    monkeypatch.setattr(consensus.shutil, "which", lambda name: "/usr/bin/tesseract")
+    monkeypatch.setattr(consensus.subprocess, "run", fake_run)
+    consensus.tesseract_transcribe(pdf, 1, 96)
+    # B82: the png lands under the real temp dir, not the symlink — the argv
+    # path is resolved (parent.parent == real, not link).
+    assert Path(seen["cmd"][1]).parent.parent == real
+    assert seen["cmd"][1].endswith(".png")
 
 
 # ── run_surya_single wiring ──────────────────────────────────────────────

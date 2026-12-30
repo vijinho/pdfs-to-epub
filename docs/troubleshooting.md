@@ -67,6 +67,16 @@ Details: [conda-env-setup.md](conda-env-setup.md) §Troubleshooting.
 `-ngl 99`. Availability checks (`--check`) pass regardless — they don't verify
 VRAM. Details: [conda-env-setup.md](conda-env-setup.md) §Troubleshooting.
 
+**"tesseract exit 1 on every page" (macOS)** — Leptonica inside tesseract
+rewrites any path starting with `/tmp` on macOS (`/tmp` is a symlink to
+`/private/tmp` there), so every consensus TSV call fails with "image file not
+found" when the temp dir sits under `/tmp` — the `--consensus` gate silently
+stops working while books still convert on the primary engine. Fixed by handing
+tesseract a symlink-resolved temp path (`consensus.py`, B82); the fleet bash
+startup also sets `TEMP`/`TMPDIR` to `$HOME/tmp`. On an unpatched checkout:
+`git pull` and restart the run, or `export TMPDIR=$HOME/tmp`. Linux is
+unaffected (`/tmp` is a real directory).
+
 ## Runs, progress & resume
 
 **Crashed mid-run — resume?** Just re-run the same command. `.progress.json`

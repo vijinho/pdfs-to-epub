@@ -170,7 +170,15 @@ def tesseract_transcribe(pdf_path: Path, pno: int, dpi: int) -> str | None:
         gray = bitmap_to_gray(bmp)
         deskew = needs_deskew(estimate_deskew_angle(gray, bmp.width, bmp.height))
         with tempfile.TemporaryDirectory(prefix="pdfs2epub-consensus-") as wd:
-            first = _transcribe_variant(exe, bmp, gray, Path(wd), pno,
+            # B82: Leptonica (inside tesseract) rewrites /tmp-prefixed paths on
+            # macOS — /tmp is a symlink to /private/tmp there — so a "/tmp/..."
+            # argv path fails with "image file not found" even though the file
+            # exists (tesseract#4333, leptonica#735). Resolving the temp dir
+            # strips the symlinked component, handing tesseract a path it opens
+            # directly; a no-op where the temp dir is not under a symlinked
+            # /tmp (e.g. Linux).
+            wd_path = Path(wd).resolve()
+            first = _transcribe_variant(exe, bmp, gray, wd_path, pno,
                                         pdf_path.name, use_sauvola=False, deskew=deskew)
             if first is None:
                 return None
@@ -179,7 +187,7 @@ def tesseract_transcribe(pdf_path: Path, pno: int, dpi: int) -> str | None:
                 # Adaptive retry: Sauvola on low-confidence pages, keep the
                 # better result (roadmap 53 — the phone-photo fix that cut
                 # errors one division).
-                second = _transcribe_variant(exe, bmp, gray, Path(wd), pno,
+                second = _transcribe_variant(exe, bmp, gray, wd_path, pno,
                                              pdf_path.name, use_sauvola=True, deskew=deskew)
                 if second is not None and (
                         conf is None

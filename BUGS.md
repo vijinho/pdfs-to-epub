@@ -54,8 +54,6 @@ Fix committed; relevant tests pass; new bugs logged.
 > The refactor protocol forbids editing tests *for the refactor* — this
 > backlog is the separate test-quality workstream.
 
-- [ ] B82 (2/10). Consensus gate dead on macOS — Leptonica rewrites /tmp-prefixed paths — tesseract's Leptonica rewrites any path starting with `/tmp` on macOS (`/tmp` is a symlink to `/private/tmp` there), so every consensus TSV call fails with "image file not found" when the temp dir sits under `/tmp` (fleet bash startup sets `TMPDIR=/tmp/vijay`). The `--consensus` gate silently records nothing while books still convert on the primary engine (8,058/8,058 tesseract failures in the macmini production log, 2026-12-30). Upstream: tesseract#4333, leptonica#735 (Leptonica's fix #896 not yet in a release). Repro: `TMPDIR=/tmp/vijay`; `tesseract <png-under-/tmp> stdout tsv` → exit 1 "image file not found"; same png under `/private/tmp` → exit 0. Expected vs actual: expected the consensus Tesseract pass to transcribe low-confidence pages; actual every pass exits 1 and the gate records nothing. Decision (2026-12-30): resolve the consensus temp dir (`Path.resolve`) before handing it to tesseract so the argv path is symlink-free; fleet hardening — bash startup `TEMP`/`TMPDIR` → `$HOME/tmp` on all machines; restart both Mac CLIs (resume-safe). Linux unaffected (`/tmp` is a real directory).
-
 ## E. Not bugs (by design / out of scope)
 
 - `cli.py` `live_window = window_count + len(_handle_jobs)` — `_handle_jobs` is appended-only, but it is drained only in the post-loop drain phase, so during the loop it equals exactly "dispatched but unhandled"; the window math uses it only for the printed count. Display-only; not a logic defect.
