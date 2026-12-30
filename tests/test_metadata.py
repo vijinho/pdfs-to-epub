@@ -45,7 +45,14 @@ def test_inject_metadata_writes_front_matter(tmp_path):
     assert "title: My Title" in text
     assert "author: Me" in text
     assert "lang: en" in text
-    assert "date:" in text  # today's date
+    # B78: pin the date value, not its presence — the old "date:" substring
+    # passed on any date (or a stale one). The front matter is yaml.safe_dump
+    # output (quoted strings), so parse the block rather than match quoting.
+    from datetime import date
+
+    import yaml
+    front = yaml.safe_load(text.split("---")[1])
+    assert front["date"] == date.today().isoformat()
     assert "body" in text  # original content preserved
 
 
