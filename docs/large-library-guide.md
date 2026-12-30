@@ -282,10 +282,26 @@ alone). Split when you want it faster:
   libraries sort naturally by author folder.
 - **`--files-from`** *(roadmap item 54 — landed)* — an explicit file-list subset for arbitrary partitions
   (page-count-balanced, mixed scan/digital groups) without re-staging; the disjoint author-folder split above works today with no code change.
-- **Coordinate duplicate work**: exclude the other machine's author folders
-  from each job, or the fleet will quietly convert the same book twice.
+- **Size-band split** — no author-folder staging needed: give the slower
+  machine a `--files-from` list of the largest books (e.g. the top ~35% of
+  remaining bytes) and run `--order size` on both. The fast machine chews the
+  small-book head smallest-first while the slow machine takes the expensive
+  OCR-heavy tail; both converge, and the fast machine skips the tail once
+  copy-back has landed it. Balance the band so the slower machine's wall time
+  ≈ the fast machine's remaining time.
+- **Coordinate duplicate work**: disjoint lists (author folders or size bands)
+  avoid overlap entirely. If the lists *do* overlap, the resume fallback
+  (non-empty Markdown → treated done) means a book both machines reach is
+  skipped, not re-OCRed — but only when copy-back has landed before the second
+  machine gets there; otherwise it is genuinely converted twice.
 - **Copy-back**: worker machines write to their local disk (faster, safer);
   periodically copy results back to a staging folder on the production box.
+  With `preserve_folders: true` on both machines the worker's output tree
+  mirrors the production box's relative layout, so copy-back is a direct
+  directory overlay at the matching relative path plus a `done` entry in the
+  production `.progress.json`. The merge is idempotent — the production box's
+  per-event progress rewrites can clobber a just-written entry, so re-run until
+  every finished book is marked done.
 
 **Delegate:**
 
@@ -501,9 +517,10 @@ quality gates, editing, orchestration — stays inside your home.
 - **Check the mount before relaunching** after any power event.
 - **Use SSH aliases, never IPs**, in anything committed (the repo is public).
 - **Verify CI claims.** Exit codes get masked by pipes; capture them honestly.
-- **Machine settings beat CLI defaults.** A flat output layout traced to the
-  production box's own settings file (`preserve_folders: false`), not a code
-  default — read the machine's config before debugging the code.
+- **Machine settings beat CLI defaults.** A flat output layout once traced to a
+  machine's own settings file (`preserve_folders: false`), not a code default —
+  the fleet now runs `preserve_folders: true` (foldered output), so read the
+  machine's config before debugging the code.
 - **The change ratio cannot see a tag.** An LM repair pass dropped two
   `<i>` tags, the YAML front matter, and reflowed an HTML table — invisible
   to the token change ratio, fatal at EPUB build time. Protect structure

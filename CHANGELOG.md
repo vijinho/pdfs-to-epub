@@ -22,6 +22,19 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- docs: fleet-split accuracy pass from the 2026-12-30 shared-conversion work —
+  large-library-guide.md §6 gains the size-band split variant (slower machine
+  takes the largest-N% band via `--files-from`, both run `--order size`, they
+  converge smallest-first and the fast machine skips the tail once copy-back
+  lands), the duplicate-work nuance (the resume md-exists fallback skips an
+  overlapping book rather than re-OCRed, when copy-back lands first), and the
+  foldered copy-back detail (`preserve_folders: true` on both machines makes
+  copy-back a direct directory overlay + `done` entry, idempotent against the
+  production box's per-event progress rewrites). design.md `--files-from`
+  clarified — discovery is a full `find_pdfs` walk and the list filters the
+  result, so a short list still pays a full tree scan (slow/silent on network
+  sources). The preserve_folders lesson note updated (the fleet now runs
+  `true`, foldered output).
 - docs: testing.md fleet notes — k12 and ryzen share one `/etc/machine-id`
   (k12's install cloned from the ryzen box), so machine-id does not
   distinguish the two Linux hosts; identify fleet machines by
