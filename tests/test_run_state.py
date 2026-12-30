@@ -119,6 +119,39 @@ def test_converted_path_counters_and_progress(tmp_path):
     assert any("[CONVERT] book.pdf" in line for line in emit_lines)
 
 
+def test_bench_file_fires_on_converted_only(tmp_path):
+    """Roadmap 63: the per-file benchmark recorder fires as (pdf, rel_path,
+    seconds) after each converted file; failed files record nothing (the
+    run-end row carries them). The None default (the other callers) stays
+    untouched — every other test in this file runs with it."""
+    calls: list = []
+    cfg, source, output, emit_lines = make_env(
+        tmp_path, bench_file=lambda p, r, s: calls.append((Path(p), r, s)))
+    good = touch_pdf(source / "book.pdf")
+    bad = touch_pdf(source / "bad.pdf")
+    md = md_path_for(output, source, good, True)
+    epub = epub_path_for(good, source, output, False, True)
+
+    def result_factory(p):
+        """Test helper: result_factory — converted for book.pdf, failed for bad.pdf."""
+        if p.name == "book.pdf":
+            return {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                    "md_file": str(md), "epub_file": str(epub), "already_converted": False}
+        return {"status": "failed", "rel_path": p.name, "stem": p.stem,
+                "md_file": "", "epub_file": "", "already_converted": False,
+                "error": "OCR boom"}
+
+    fake, _calls = fake_process(result_factory)
+    state = RunState(cfg)
+    run_conversion(state, [good, bad], {}, {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([]))
+    assert [r for _, r, _ in calls] == ["book.pdf"]  # only the converted file fired
+    p, rel, secs = calls[0]
+    assert p == good and rel == "book.pdf"
+    assert isinstance(secs, float)  # the worker-measured duration (item 20)
+
+
 def test_failed_path_records_failure_with_seconds(tmp_path):
     """Failed result: the failure entry carries the error, per_pdf carries the
     measured seconds, progress records failed, and [WARN] is emitted.

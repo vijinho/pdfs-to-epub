@@ -358,7 +358,7 @@ name converts again only if its content changed.
 ### Benchmark
 
 ```bash
-pdfs-to-epub --benchmark samples/ out/     # append one history row per run
+pdfs-to-epub --benchmark samples/ out/     # append history rows — one per completed file + one for the run
 pdfs-to-epub --bench-report                # trend report over history.jsonl
 ```
 
@@ -518,7 +518,8 @@ DPI, OCR backend (surya), output folder, save logs (+Log file row),
 keep intermediary Markdown (default on), preserve folder structure (default on —
 the source's relative subfolders are mirrored under the output root; set off for a
 flat `<output>/<stem>/<stem>.md` layout), benchmark history row (default off —
-a completed run appends one `benchlog` row, mirroring the CLI's `--benchmark`),
+a completed run appends one `benchlog` run row; the CLI's `--benchmark` flag
+additionally records per-file rows during the run — roadmap 63),
 sans/mono fonts, dark/light theme.
 Settings persist to `settings.yml`.
 

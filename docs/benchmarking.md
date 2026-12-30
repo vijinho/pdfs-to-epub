@@ -2,7 +2,7 @@
 
 [toc]
 
-How to time the default backend (`[surya](https://github.com/datalab-to/surya)`) on the command line: same input, same bounded work, same output discipline. The CLI records timing itself — every run carries per-file durations (`--json` → `per_pdf[].seconds`, plus a human-readable per-file list), `--benchmark` appends one history row per run, and `--bench-report` trends the history. `bench.py` is the deliberate N-iteration harness reusing the same row schema. A fair run = same sample + same page range + fresh output folder + `--window off`.
+How to time the default backend (`[surya](https://github.com/datalab-to/surya)`) on the command line: same input, same bounded work, same output discipline. The CLI records timing itself — every run carries per-file durations (`--json` → `per_pdf[].seconds`, plus a human-readable per-file list), `--benchmark` appends history rows (one per completed file plus one for the whole run), and `--bench-report` trends the history. `bench.py` is the deliberate N-iteration harness reusing the same row schema. A fair run = same sample + same page range + fresh output folder + `--window off`.
 
 What the comparison is for: which settings/workloads are worth using for a given sample (quality vs speed vs hardware). It is not a regression harness — treat numbers as a sanity check, not a benchmark suite.
 
@@ -36,7 +36,7 @@ Per-file timing ships with every run — no `time` wrapper needed:
 ```
 
 - The human summary prints a duration on each `[CONVERT]`/`[WARN]` line and a **Per-file durations:** block at the end (only files this run processed — resume-skips and dry-runs carry no timing). `--json` carries the same as `per_pdf[].seconds`, alongside the existing `summary.wall_seconds`.
-- `--benchmark` appends one JSON row to the benchmark history and logs the chosen location to stderr (so a `--json` stdout stays clean). Pass an explicit PATH to choose the file: `--benchmark /tmp/bench/history.jsonl`; an explicit directory gets `history.jsonl` appended.
+- `--benchmark` appends benchmark history rows and logs the chosen location to stderr (so a `--json` stdout stays clean): **one per-file row as each file completes** (roadmap 63 — `scope: "file"`, the file's duration, a best-effort page count, no power section) **and one for the whole run at the end** (`scope: "run"`, unchanged shape). Multi-day runs therefore carry per-file timing from the first book onward, and a crash loses only the in-flight file. Pass an explicit PATH to choose the file: `--benchmark /tmp/bench/history.jsonl`; an explicit directory gets `history.jsonl` appended.
 - Path resolution without an explicit PATH: the repo-root `benchmarks/history.jsonl` when running from a checkout (pyproject-adjacency detection), otherwise `<output_dir>/history.jsonl`.
 - Dry runs are never recorded (nothing measured); interrupted runs are not recorded either.
 - Run it 2–3 times and take the best (first run includes model download/load; later runs are steady state).
@@ -54,7 +54,7 @@ time ./pdfs-to-epub.sh samples/ONKYO_A-9030_datasheet_EN.pdf /tmp/bench/surya --
 ./pdfs-to-epub.sh --bench-report /tmp/bench/history.jsonl # explicit file
 ```
 
-Pure formatting over the JSONL (no re-running, no file writes): per machine — the latest run's identity and outcome (backend, source, pages, wall time, converted/failed), the wall-time mean/min/max across that machine's rows, the mean s/page throughput over rows with a known page count, and — over rows that measured power (item 43) — the mean energy in Wh and pages/kWh. Exit 2 when no history file exists at the resolved location; an empty history prints a message and exits 0.
+Pure formatting over the JSONL (no re-running, no file writes): per machine — the latest run's identity and outcome (backend, source, pages, wall time, converted/failed), the wall-time mean/min/max across that machine's run rows, the mean s/page throughput over rows with a known page count, and — over rows that measured power (item 43) — the mean energy in Wh and pages/kWh. Per-file rows (roadmap 63, `scope: "file"`) aggregate separately: a count, the mean s/page over rows with a known page count, and the total recorded duration — they never enter the run-row statistics. Rows predating the scope key read as run rows. Exit 2 when no history file exists at the resolved location; an empty history prints a message and exits 0.
 
 **Row schema** (written by both `--benchmark` and `bench.py` — one shape, `pdfs_to_epub/benchlog.py`):
 
@@ -75,6 +75,7 @@ Pure formatting over the JSONL (no re-running, no file writes): per machine — 
 | `hw` | hardware fingerprint via `hardware.py` (os, cores, cpu, ram_mb, vram_mb, gpu, gpu_vendor, npu, [mlx](https://github.com/ml-explore/mlx) — the last two report-only accelerator state; docs/design.md §Hardware auto-detection) |
 | `iteration` | 1-based iteration number — `bench.py` only; None for single CLI runs |
 | `power` | item 43 — CPU+GPU package-power measurements and derived energy: `{cpu_w, gpu_w, total_w, seconds, source, energy_wh, pages_per_kwh}`; None when the run measured no power (unmeasured or no readable probe). `seconds` is the net measurement window (window sleeps subtracted); `pages_per_kwh` only when `page_count` is known. §13 covers the methodology. |
+| `scope` | roadmap 63 — `"run"` (one row per run — the run-end row and every `bench.py` iteration) or `"file"` (one incremental row per completed file: `pdfs`/`total` = 1, the file's duration, no power). Rows predating the key read as `"run"`. |
 
 ## 5. Repeat runs — `bench.py`
 

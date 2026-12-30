@@ -35,6 +35,7 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -765,8 +766,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version", "-V", action="store_true", help="Print the version and exit")
     parser.add_argument("--json", action="store_true", help="Emit a machine-readable JSON summary to stdout")
     parser.add_argument("--benchmark", nargs="?", const="", default=None, metavar="PATH",
-                        help="Append one benchmark history row per run (per-file durations, wall time, "
-                             "hardware fingerprint, failures); optional explicit JSONL path — see docs/benchmarking.md")
+                        help="Append benchmark history rows — one per completed file during the "
+                             "run and one for the run at the end (per-file durations, wall time, "
+                             "hardware fingerprint, failures); optional explicit JSONL path — see "
+                             "docs/benchmarking.md")
     parser.add_argument("--bench-report", nargs="?", const="", default=None, metavar="PATH",
                         help="Print a trend report over the benchmark history (JSONL) and exit")
     parser.add_argument("--strict-epub", action="store_true", help="Fail the EPUB job if epubcheck reports ERROR/FATAL")
@@ -1158,6 +1161,30 @@ def main(argv: list[str] | None = None) -> int:
     # run_state.py. Behaviour unchanged; cli passes the real callables,
     # tests inject fakes (the extraction's test seam).
     epub_done = resume["epub_done"]  # loaded by init_resume above (same read point)
+    # Per-file benchmark rows (roadmap 63): when --benchmark is on, append one
+    # history row per completed file as the run proceeds — multi-day runs carry
+    # per-file timing from the first book onward, and a crash loses only the
+    # in-flight file. The fingerprint is probed once and the history path
+    # resolves with the same arguments as the run-end row, so both land in the
+    # same file. Warn-only: an append failure never fails the run (the run-end
+    # row keeps its own error policy).
+    bench_file: Callable[[Path, str, float], None] | None = None
+    if args.benchmark is not None and not args.dry_run:
+        from .benchlog import fingerprint, record_file_row
+        _bench_hw = fingerprint()
+        _bench_pages = args.pages_raw if args.pages else "all"
+
+        def _bench_file(pdf: Path, rel: str, secs: float) -> None:
+            """Append one per-file benchmark row for a completed file (warn-only)."""
+            try:
+                record_file_row(version=_version(), backend=backend_name,
+                                source=str(source), output_dir=output, pdf=pdf,
+                                rel=rel, seconds=secs, pages=_bench_pages,
+                                hw=_bench_hw, explicit=args.benchmark or None)
+            except Exception as exc:
+                _emit(f"WARNING: per-file benchmark row failed for {rel}: {exc}")
+
+        bench_file = _bench_file
     from .run_state import RunConfig, RunState, run_conversion
     state = RunState(RunConfig(
         source=source, output=output, parallel=parallel, dpi=dpi, cores=cores,
@@ -1166,7 +1193,7 @@ def main(argv: list[str] | None = None) -> int:
         dry_run=args.dry_run, verbose=args.verbose, page_range=args.pages,
         force_ocr=args.force_ocr, jobs=args.jobs, window_end_hour=window_end_hour,
         settings_start=settings_start, emit=_emit, consensus=args.consensus,
-        layout=args.layout))
+        layout=args.layout, bench_file=bench_file))
     # Window-sleep tracking for the energy figure (item 43): when the
     # sampler is active, record how long each window pause slept so the
     # row's energy excludes idle pause time (the sampler's add_inactive).
