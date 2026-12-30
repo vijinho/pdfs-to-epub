@@ -462,7 +462,15 @@ automatically — the file is restored to its pre-repair state and shown as
 leaves the repair in place). Every file is also classified after repair
 against the epubcheck baseline (clean / repaired / partial /
 needs-reconversion / undecidable): needs-reconversion means the residual
-did not improve — re-convert the book, not re-repair it. Backup semantics
+did not improve — re-convert the book, not re-repair it. The in-place
+path also reconciles the EPUB package structure — container.xml
+(repointed or written from the sole `.opf` entry when it dangles or is
+missing), the OPF manifest↔spine (dangling itemrefs dropped; unreachable
+xhtml manifest items dropped with their itemrefs), and the EPUB3 nav
+(entries whose anchor href does not resolve dropped) — every finding an
+actual repair, a healthy archive comes back byte-identical, and the pass
+is idempotent. The `--rebuild` path skips it — pandoc re-derives the
+structure from the source Markdown. Backup semantics
 as `--fix-markdown`. Exit 0 clean / 1 findings (including any residual
 epubcheck ERROR/FATAL lines after the repair) / 2 error.
 

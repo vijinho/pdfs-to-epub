@@ -1306,3 +1306,184 @@ def test_cli_fix_epub_rebuild_end_to_end(tmp_path, monkeypatch, capsys):
     assert "rebuilt" in out and "book.epub" in out
     assert captured[0]["kw"]["force"] is True
     assert (tmp_path / "book.bak").exists()
+
+
+# ── roadmap 78: structural EPUB doctor ─────────────────────────────────────
+
+_STRUCT_CONTAINER = (
+    '<?xml version="1.0"?>\n<container version="1.0" '
+    'xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
+    '<rootfile full-path="content.opf" '
+    'media-type="application/oebps-package+xml"/></rootfiles></container>')
+# A dirty OPF: an unreachable xhtml manifest item ("gone"), a dangling
+# itemref ("missing"), and a nav item pointing at a real document.
+_STRUCT_OPF_DIRTY = (
+    '<?xml version="1.0"?>\n'
+    '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+    '<manifest>'
+    '<item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/>'
+    '<item id="gone" href="gone.xhtml" media-type="application/xhtml+xml"/>'
+    '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" '
+    'properties="nav"/>'
+    '</manifest>'
+    '<spine><itemref idref="c1"/><itemref idref="gone"/>'
+    '<itemref idref="missing"/></spine></package>')
+# The same package with the structural damage reconciled away.
+_STRUCT_OPF_CLEAN = (
+    '<?xml version="1.0"?>\n'
+    '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+    '<manifest>'
+    '<item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/>'
+    '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" '
+    'properties="nav"/>'
+    '</manifest>'
+    '<spine><itemref idref="c1"/></spine></package>')
+# A dirty nav: one resolving entry, one dangling ("gone.xhtml").
+_STRUCT_NAV_DIRTY = (
+    '<html xmlns="http://www.w3.org/1999/xhtml" '
+    'xmlns:epub="http://www.idpf.org/2007/ops"><body>'
+    '<nav epub:type="toc"><ol>'
+    '<li><a href="ch1.xhtml">One</a></li>'
+    '<li><a href="gone.xhtml">Gone</a></li>'
+    '</ol></nav></body></html>')
+_STRUCT_NAV_CLEAN = (
+    '<html xmlns="http://www.w3.org/1999/xhtml" '
+    'xmlns:epub="http://www.idpf.org/2007/ops"><body>'
+    '<nav epub:type="toc"><ol>'
+    '<li><a href="ch1.xhtml">One</a></li>'
+    '</ol></nav></body></html>')
+
+
+def _build_struct_epub(path: Path, *, opf: str = _STRUCT_OPF_DIRTY,
+                       nav: str | None = _STRUCT_NAV_DIRTY,
+                       container: str | None = _STRUCT_CONTAINER) -> Path:
+    """A minimal EPUB fixture with switchable structural damage."""
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("mimetype", "application/epub+zip",
+                   compress_type=zipfile.ZIP_STORED)
+        if container is not None:
+            z.writestr("META-INF/container.xml", container)
+        z.writestr("content.opf", opf)
+        z.writestr("ch1.xhtml", "<html><body><p>One</p></body></html>")
+        if nav is not None:
+            z.writestr("nav.xhtml", nav)
+    return path
+
+
+def _struct_entries(path: Path) -> list[tuple[zipfile.ZipInfo, bytes]]:
+    with zipfile.ZipFile(path) as z:
+        return [(zi, z.read(zi.filename)) for zi in z.infolist()]
+
+
+def test_structural_engine_healthy_untouched(tmp_path):
+    """A healthy package comes back byte-identical with zero findings —
+    the churn-free guarantee (roadmap 78)."""
+    ep = _build_struct_epub(tmp_path / "healthy.epub",
+                            opf=_STRUCT_OPF_CLEAN, nav=_STRUCT_NAV_CLEAN)
+    entries = _struct_entries(ep)
+    out, findings = rp.compute_structural_repairs(entries)
+    assert not any(findings.values())
+    assert len(out) == len(entries)
+    assert all(a[1] == b[1] for a, b in zip(entries, out, strict=True))
+
+
+def test_structural_engine_repairs(tmp_path):
+    """Dangling itemrefs, an unreachable xhtml manifest item, and a
+    dangling nav entry are each repaired and counted (roadmap 78)."""
+    ep = _build_struct_epub(tmp_path / "dirty.epub")
+    out, findings = rp.compute_structural_repairs(_struct_entries(ep))
+    assert findings["spine_dangling"] == 2        # gone + missing
+    assert findings["manifest_dangling"] == 1     # gone.xhtml
+    assert findings["nav_dangling"] == 1
+    assert findings["container_repointed"] == 0
+    assert findings["container_written"] == 0
+    by_name = {zi.filename: data for zi, data in out}
+    opf = by_name["content.opf"].decode()
+    assert 'idref="gone"' not in opf and 'idref="missing"' not in opf
+    assert 'href="gone.xhtml"' not in opf
+    nav = by_name["nav.xhtml"].decode()
+    assert "gone.xhtml" not in nav and "ch1.xhtml" in nav
+
+
+def test_structural_engine_container_repointed(tmp_path):
+    """A dangling container rootfile is repointed to the sole .opf entry;
+    the OPF reconciliation then runs (roadmap 78)."""
+    container = _STRUCT_CONTAINER.replace("content.opf", "wrong.opf")
+    ep = _build_struct_epub(tmp_path / "a.epub", container=container)
+    out, findings = rp.compute_structural_repairs(_struct_entries(ep))
+    assert findings["container_repointed"] == 1
+    assert findings["spine_dangling"] == 2        # the reconciliation ran
+    cont = next(d for n, d in [(zi.filename, d) for zi, d in out]
+                if n == "META-INF/container.xml").decode()
+    assert 'full-path="content.opf"' in cont
+
+
+def test_structural_engine_container_written(tmp_path):
+    """A missing container is written from the sole .opf entry, inserted
+    after the mimetype (the EPUB ordering convention; roadmap 78)."""
+    ep = _build_struct_epub(tmp_path / "a.epub", container=None)
+    out, findings = rp.compute_structural_repairs(_struct_entries(ep))
+    assert findings["container_written"] == 1
+    names = [zi.filename for zi, _ in out]
+    assert names[:2] == ["mimetype", "META-INF/container.xml"]
+
+
+def test_structural_engine_idempotent(tmp_path):
+    """The repaired state finds nothing on a second pass (roadmap 78)."""
+    ep = _build_struct_epub(tmp_path / "a.epub")
+    out, first = rp.compute_structural_repairs(_struct_entries(ep))
+    assert any(first.values())
+    _again, second = rp.compute_structural_repairs(out)
+    assert not any(second.values())
+
+
+def test_repair_epub_file_structural_pass(tmp_path, monkeypatch):
+    """--fix-epub repairs the package structure alongside the content
+    documents; a second run finds nothing (roadmap 78 + the 72
+    idempotency contract)."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_struct_epub(tmp_path / "book.epub")
+    rec = rp.repair_epub_file(ep, backup_ext=None)
+    assert rec["status"] == "repaired"
+    assert rec["findings"]["spine_dangling"] == 2
+    assert rec["findings"]["manifest_dangling"] == 1
+    assert rec["findings"]["nav_dangling"] == 1
+    with zipfile.ZipFile(ep) as z:
+        assert 'idref="missing"' not in z.read("content.opf").decode()
+    rec2 = rp.repair_epub_file(ep, backup_ext=None)
+    assert rec2["status"] == "clean"              # idempotent at the mode
+
+
+def test_repair_epub_file_structural_dry_run(tmp_path, monkeypatch):
+    """Dry run reports the structural repairs without writing (roadmap 78)."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_struct_epub(tmp_path / "book.epub")
+    original = ep.read_bytes()
+    rec = rp.repair_epub_file(ep, backup_ext=None, dry_run=True)
+    assert rec["status"] == "would-change"
+    assert rec["findings"]["spine_dangling"] == 2
+    assert ep.read_bytes() == original
+
+
+def test_rebuild_skips_structural_pass(tmp_path, monkeypatch):
+    """The rebuild path does not run the structural pass — pandoc
+    re-derives the structure from the source Markdown (roadmap 74+78)."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_struct_epub(tmp_path / "book.epub")
+    (tmp_path / "book.md").write_text("# T\n\nBody.\n")
+    _fake_make_epub(monkeypatch, write=ep.read_bytes())
+    rec = rp.rebuild_epub_file(ep, backup_ext=None)
+    assert rec["status"] == "rebuilt"
+    assert not any(rec["findings"].values())      # structural pass not run
+
+
+def test_cli_fix_epub_structural(tmp_path, monkeypatch, capsys):
+    """--fix-epub end to end repairs the package structure and exits 1
+    on the structural findings (roadmap 78)."""
+    _no_epubcheck(monkeypatch)
+    _build_struct_epub(tmp_path / "book.epub")
+    rc = main(["--fix-epub", str(tmp_path)])
+    assert rc == 1
+    out = capsys.readouterr().out
+    assert "spine_dangling" in out                # the REPAIRS column
+    assert (tmp_path / "book.bak").exists()

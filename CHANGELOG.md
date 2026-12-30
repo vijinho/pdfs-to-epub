@@ -22,6 +22,34 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat(repair): structural EPUB doctor for the in-place repair path
+  (roadmap 78) — `--fix-epub` now reconciles the EPUB package structure
+  over every repaired archive, the one surface the content-document passes
+  never touched: `epub.compute_structural_repairs` (pure, ElementTree-based)
+  runs container.xml → OPF manifest↔spine → EPUB3 nav. `_locate_opf`
+  repoints a dangling container rootfile to the sole `.opf` entry and
+  writes a standard container (after the mimetype) when one is missing —
+  both only when exactly one `.opf` exists; `_reconcile_opf` drops
+  xhtml-family manifest items whose href does not resolve inside the
+  archive with their itemrefs (`manifest_dangling`) and every spine
+  itemref whose idref resolves to no manifest item (`spine_dangling` —
+  non-xhtml items are never dropped on their own, an unparseable OPF is
+  left untouched); `_repair_nav` drops the `<li>` around any `<nav>`
+  anchor whose href does not resolve relative to the nav document's
+  directory (`nav_dangling`). `STRUCTURAL_REPAIR_CATEGORIES` joins the
+  record's findings (fixed shape across repair AND rebuild records),
+  feeds `findings_total`/the exit code, and renders in the REPAIRS
+  column. Every finding is an actual repair — a healthy archive comes
+  back byte-identical, only damaged files are rewritten (declaration/
+  DOCTYPE prologs preserved verbatim across the ET round-trip), and the
+  pass is idempotent. The `--rebuild` path skips it — pandoc re-derives
+  the structure from the source Markdown (the recorded post-74 decision:
+  implement anyway — the doctor serves no-source EPUBs, whose in-place
+  patching previously left structural damage in place). Decision line
+  recorded on the roadmap item (user, interactive prompt). README flags
+  + user-guide.md + design.md synced. 9 new tests in tests/test_repair.py
+  (hermetic — structural zip fixtures, pure engine assertions, monkeypatched
+  epubcheck probe).
 - feat(repair): `--fix-epub --rebuild` re-derives EPUBs from the source
   Markdown (roadmap 74) — an opt-in modifier on `--fix-epub` (CLI-only; the
   GUI bridge reports it ignored; `--rebuild` without `--fix-epub` is a usage

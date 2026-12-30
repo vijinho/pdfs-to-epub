@@ -55,6 +55,16 @@ regressed build restores the in-memory original (statuses "rebuild-failed"
 / "restored"); EPUBs with no source Markdown fall back to the in-place
 patching path (counted in the summary's ``no_source``).
 
+Structural pass (roadmap 78 — part of the in-place repair path):
+``--fix-epub`` reconciles the EPUB package structure over every repaired
+archive — container.xml (repointed/written from the sole .opf entry), the
+OPF manifest↔spine (dangling itemrefs and unreachable xhtml manifest
+items dropped), and the EPUB3 nav (entries whose anchor href does not
+resolve dropped). Every finding is an actual repair — a healthy archive
+comes back byte-identical and the pass is idempotent. The rebuild path
+does not run it: pandoc re-derives the whole structure from the source
+Markdown.
+
 Caveat: the Markdown repairs are designed for OCR-derived Markdown
 feeding pandoc — safe on hand-written Markdown (the legacy-emphasis gate
 keeps real emphasis raw) but not a general-purpose formatter.
@@ -87,8 +97,10 @@ from pathlib import Path
 
 from .book_quality import BOOK_FORM_RATIO_MIN, book_metrics
 from .epub import (
+    STRUCTURAL_REPAIR_CATEGORIES,
     XHTML_REPAIR_CATEGORIES,
     compute_markdown_repairs,
+    compute_structural_repairs,
     compute_xhtml_repairs,
     make_epub,
     run_epubcheck,
@@ -471,8 +483,13 @@ def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
          "epubcheck_after": int | None, "documents": int, "triage": str}
 
     ``findings`` sums the ``compute_xhtml_repairs`` counts across every
-    ``*.xhtml`` content document (every key of XHTML_REPAIR_CATEGORIES
-    present). ``status``/``backup`` follow the same semantics as
+    ``*.xhtml`` content document AND runs the structural pass (roadmap 78)
+    over the package structure — container.xml, OPF manifest↔spine
+    reconciliation, EPUB3 nav (every key of XHTML_REPAIR_CATEGORIES and
+    STRUCTURAL_REPAIR_CATEGORIES present; structural findings are actual
+    repairs, so a nonzero structural sum means the archive was rewritten —
+    a healthy archive comes back byte-identical). ``status``/``backup``
+    follow the same semantics as
     ``repair_markdown_file`` — and the same display rule ("backup-kept"
     in the STATUS column when an existing backup wins) — plus one extra
     value (roadmap 75): "restored" when the worse-than-before guard
@@ -526,7 +543,16 @@ def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
             changed = True
             data = text.encode("utf-8")
         out.append((zi, data))
-    record["findings"] = findings
+
+    # Structural pass (roadmap 78): reconcile the package structure —
+    # container.xml, OPF manifest↔spine, EPUB3 nav — over the whole
+    # archive after the per-document repairs above. Every finding is an
+    # actual repair, so a nonzero structural sum means the archive was
+    # rewritten; the record's findings carry both vocabularies.
+    out, struct_findings = compute_structural_repairs(out)
+    if any(struct_findings.values()):
+        changed = True
+    record["findings"] = {**findings, **struct_findings}
     if not changed:
         # Clean — no backup, no write. The before count still reports the
         # residual state; after equals it (nothing was rewritten).
@@ -636,7 +662,9 @@ def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
     workflow fixes it with ``--fix-markdown`` first. ``make_epub`` runs
     with ``force=True`` (an explicit rebuild never skips on the freshness
     heuristic) and the cached ``cover-<stem>.png`` beside the Markdown is
-    embedded when present (``_cached_cover``). The restore-on-failure and
+    embedded when present (``_cached_cover``). The structural pass
+    (roadmap 78) does not run here — pandoc re-derives the package
+    structure from the source Markdown. The restore-on-failure and
     the regression guard both re-zip the in-memory original entries —
     exact for every backup state, including ``--no-backup`` and a failed
     or stale "kept" backup (the roadmap 75 contract).
@@ -652,7 +680,8 @@ def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
     ``repair_epub_file`` (today's in-place patching).
     """
     record: dict = {"file": str(epub_file),
-                    "findings": dict.fromkeys(XHTML_REPAIR_CATEGORIES, 0),
+                    "findings": {**dict.fromkeys(XHTML_REPAIR_CATEGORIES, 0),
+                                 **dict.fromkeys(STRUCTURAL_REPAIR_CATEGORIES, 0)},
                     "status": "clean",
                     "backup": "—", "epubcheck_before": None,
                     "epubcheck_after": None, "documents": 0,

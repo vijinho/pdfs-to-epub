@@ -21,10 +21,13 @@ Key guarantees:
 
 import logging  # structured log lines for the build (CLI prints messages to stdout)
 import os  # atomic replace of the mathml-post-processed EPUB (B82)
+import posixpath  # archive-relative path reconciliation (roadmap 78)
 import re  # regex-based markdown/YAML front-matter cleaning
 import shutil  # used to check whether epubcheck is on PATH
 import subprocess  # run pandoc / epubcheck
 import time  # backoff sleep between pandoc retries
+import urllib.parse  # percent-decoding of hrefs (roadmap 78)
+import xml.etree.ElementTree as ET  # OPF/nav/container surgery (roadmap 78)
 import zipfile  # zip surgery for the mathml property pass (B82)
 from collections.abc import Callable  # injectable subprocess seam (run_epubcheck)
 from pathlib import Path  # path types for inputs/outputs
@@ -620,6 +623,265 @@ def compute_xhtml_repairs(original: str) -> tuple[str, dict[str, int]]:
     text, findings["crossed_tags"] = _repair_crossed_inline_tags(text)
 
     return text, findings
+
+
+# Structural repair vocabulary (roadmap 78) — the EPUB package structure
+# the content-document passes never touched: container.xml, the OPF
+# manifest↔spine reconciliation, and the EPUB3 nav. Every finding is an
+# actual repair (the pass rewrites only damaged files), so the sums are
+# nonzero exactly when the archive changed — and a healthy archive comes
+# back byte-identical (idempotent; re-runs are stable).
+STRUCTURAL_REPAIR_CATEGORIES = (
+    "spine_dangling",      # spine itemrefs dropped — idref resolves to no manifest item
+    "manifest_dangling",   # xhtml manifest items dropped — href unresolved (and their itemrefs)
+    "container_repointed", # container.xml rootfile full-path repointed to the sole .opf entry
+    "container_written",   # missing container.xml written from the sole .opf entry
+    "nav_dangling",        # EPUB3 nav entries dropped — anchor href unresolved
+)
+
+# Fully-qualified tag prefixes for the structural pass (the ET convention;
+# ``_resolve_in_archive`` mirrors corpus_verify's ``_resolve_in_zip``).
+_OPF_TAG = "{http://www.idpf.org/2007/opf}"
+_XHTML_TAG = "{http://www.w3.org/1999/xhtml}"
+
+
+def _resolve_in_archive(target: str, names: list[str]) -> str | None:
+    """Resolve an archive-relative path to a zip entry name, or None.
+
+    The corpus_verify ``_resolve_in_zip`` convention: exact match wins;
+    otherwise any entry whose name ends with ``/<target>`` matches (a
+    document referencing a file across a directory boundary). Fragments
+    and queries are stripped; percent-encoding is decoded. Pure.
+    """
+    target = urllib.parse.unquote(target.split("#", 1)[0].split("?", 1)[0]).strip()
+    if not target:
+        return None
+    target = posixpath.normpath(target)
+    if target in names:
+        return target
+    suffix = "/" + target
+    return next((n for n in names if n.endswith(suffix)), None)
+
+
+def _xml_head(text: str) -> str:
+    """The verbatim prolog before the root element — the XML declaration
+    and any DOCTYPE ("" when absent). Preserved across an ET round-trip so
+    a repaired file keeps its original declaration (roadmap 78)."""
+    m = re.match(r"\s*(?:<\?xml[^?]*\?>)?\s*(?:<!DOCTYPE[^>]*>)?", text)
+    if m is None or not m.end():
+        return ""
+    return text[:m.end()]
+
+
+def _locate_opf(out: list[tuple[zipfile.ZipInfo, bytes]],
+                findings: dict[str, int]) -> str | None:
+    """Locate the OPF through META-INF/container.xml, repairing the
+    container when its rootfile dangles or the container is missing.
+
+    Repairs only when exactly one ``*.opf`` entry exists (the decidable
+    case); otherwise the container is left untouched and the caller has
+    nothing to reconcile. ``container_written`` inserts the standard
+    container after the mimetype (the EPUB ordering convention). Returns
+    the OPF entry name, or None when nothing is decidable/repairable.
+    Mutates ``out`` in place; pure otherwise (no file I/O).
+    """
+    names = [zi.filename for zi, _ in out]
+    opfs = sorted(n for n in names if n.lower().endswith(".opf"))
+    idx = next((i for i, (zi, _) in enumerate(out)
+                if zi.filename == "META-INF/container.xml"), None)
+    if idx is None:
+        # Missing container — write the standard one only when the
+        # archive holds exactly one OPF.
+        if len(opfs) != 1:
+            return None
+        opf = opfs[0]
+        body = ('<?xml version="1.0" encoding="utf-8"?>\n'
+                '<container version="1.0" '
+                'xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                '<rootfiles><rootfile full-path="' + opf + '" '
+                'media-type="application/oebps-package+xml"/></rootfiles>'
+                '</container>')
+        zi = zipfile.ZipInfo("META-INF/container.xml")
+        zi.compress_type = zipfile.ZIP_DEFLATED
+        at = 1 if out and out[0][0].filename == "mimetype" else 0
+        out.insert(at, (zi, body.encode("utf-8")))
+        findings["container_written"] += 1
+        return opf
+    text = out[idx][1].decode("utf-8", errors="replace")
+    m = re.search(r'<rootfile[^>]*\bfull-path="([^"]*)"', text)
+    if m is None:
+        return None                      # malformed container — leave it
+    recorded = urllib.parse.unquote(m.group(1))
+    if recorded in names:
+        return recorded
+    # Dangling rootfile — repoint only when exactly one .opf exists.
+    if len(opfs) != 1:
+        return None
+    opf = opfs[0]
+    fixed = text[:m.start(1)] + opf + text[m.end(1):]
+    out[idx] = (out[idx][0], fixed.encode("utf-8"))
+    findings["container_repointed"] += 1
+    return opf
+
+
+def _reconcile_opf(out: list[tuple[zipfile.ZipInfo, bytes]], opf_name: str,
+                   names: list[str], findings: dict[str, int]) -> str:
+    """Reconcile the OPF manifest↔spine; return the nav item's href (""
+    when the package declares no EPUB3 nav).
+
+    Two deterministic repairs (roadmap 78):
+    - manifest items with an xhtml-family media-type whose ``href`` does
+      not resolve inside the archive are dropped together with their
+      spine itemrefs (``manifest_dangling`` — unreachable content);
+    - every spine itemref whose ``idref`` resolves to no manifest item
+      (after the reconciliation above) is dropped (``spine_dangling``).
+
+    Non-xhtml manifest items (images, CSS, fonts, the nav) are never
+    dropped on their own — only the xhtml family is content. An
+    unparseable OPF is left untouched (undecidable); the container and
+    content repairs still stand. Mutates ``out`` in place; pure otherwise.
+    """
+    idx = next(i for i, (zi, _) in enumerate(out) if zi.filename == opf_name)
+    text = out[idx][1].decode("utf-8", errors="replace")
+    head = _xml_head(text)
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError:
+        logger.warning("structural pass: unparseable OPF %s", opf_name)
+        return ""
+    manifest_el = root.find(_OPF_TAG + "manifest")
+    spine = root.find(_OPF_TAG + "spine")
+    if manifest_el is None or spine is None:
+        return ""
+
+    inventory: dict[str, tuple[str, str, str]] = {}   # id -> (href, media, properties)
+    nav_href = ""
+    for item in manifest_el.findall(_OPF_TAG + "item"):
+        item_id = item.get("id", "")
+        href = item.get("href", "")
+        media = item.get("media-type", "")
+        props = item.get("properties", "")
+        inventory[item_id] = (href, media, props)
+        if "nav" in props.split():
+            nav_href = href
+
+    opf_dir = posixpath.dirname(opf_name)
+    dangling: set[str] = set()
+    for item_id, (href, media, _props) in inventory.items():
+        if media.endswith("xhtml+xml") or media == "text/html":
+            base = posixpath.join(opf_dir, href) if opf_dir else href
+            if _resolve_in_archive(base, names) is None:
+                dangling.add(item_id)
+    for item_id in dangling:
+        del inventory[item_id]
+    if dangling:
+        for item in list(manifest_el):
+            if item.get("id", "") in dangling:
+                manifest_el.remove(item)
+                findings["manifest_dangling"] += 1
+
+    dropped = 0
+    for itemref in list(spine):
+        if itemref.get("idref", "") not in inventory:
+            spine.remove(itemref)
+            dropped += 1
+    findings["spine_dangling"] += dropped
+
+    if not (dangling or dropped):
+        return nav_href               # untouched — no rewrite (churn-free)
+
+    ET.register_namespace("", "http://www.idpf.org/2007/opf")
+    ET.register_namespace("dc", "http://purl.org/dc/elements/1.1/")
+    body = ET.tostring(root, encoding="unicode")
+    out[idx] = (out[idx][0], (head + body).encode("utf-8"))
+    return nav_href
+
+
+def _repair_nav(out: list[tuple[zipfile.ZipInfo, bytes]], nav_name: str,
+                names: list[str], findings: dict[str, int]) -> None:
+    """Drop EPUB3 nav entries whose anchor href does not resolve.
+
+    Every ``<nav>`` element (toc, landmarks, …) is scanned: an anchor
+    whose href resolves to no archive entry loses its enclosing ``<li>``
+    (``nav_dangling``). hrefs resolve against the nav document's own
+    directory. The document is rewritten only when something was dropped;
+    the declaration/DOCTYPE prolog is preserved verbatim. Mutates ``out``
+    in place; pure otherwise.
+    """
+    idx = next((i for i, (zi, _) in enumerate(out) if zi.filename == nav_name),
+               None)
+    if idx is None:
+        return
+    text = out[idx][1].decode("utf-8", errors="replace")
+    head = _xml_head(text)
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError:
+        return
+    nav_dir = posixpath.dirname(nav_name)
+    parents: dict[ET.Element, ET.Element] = {}
+    for parent in root.iter():
+        for child in parent:
+            parents[child] = parent
+    dropped: set[ET.Element] = set()
+    for nav in root.iter(_XHTML_TAG + "nav"):
+        for anchor in nav.iter(_XHTML_TAG + "a"):
+            href = anchor.get("href", "")
+            base = posixpath.join(nav_dir, href) if nav_dir else href
+            if _resolve_in_archive(base, names) is not None:
+                continue
+            el: ET.Element | None = anchor
+            while el is not None and not el.tag.endswith("}li"):
+                el = parents.get(el)
+            if el is not None:
+                dropped.add(el)
+    if not dropped:
+        return
+    for el in dropped:
+        holder = parents.get(el)
+        if holder is not None:
+            try:
+                holder.remove(el)
+            except ValueError:
+                pass                  # ancestor already removed — best-effort
+    findings["nav_dangling"] += len(dropped)
+    ET.register_namespace("epub", "http://www.idpf.org/2007/ops")
+    ET.register_namespace("", "http://www.w3.org/1999/xhtml")
+    body = ET.tostring(root, encoding="unicode")
+    out[idx] = (out[idx][0], (head + body).encode("utf-8"))
+
+
+def compute_structural_repairs(
+        entries: list[tuple[zipfile.ZipInfo, bytes]]
+) -> tuple[list[tuple[zipfile.ZipInfo, bytes]], dict[str, int]]:
+    """Reconcile an EPUB archive's package structure; return
+    (rewritten entries, findings).
+
+    Pure function — no file I/O. The post-hoc EPUB repair mode (roadmap
+    78, ``--fix-epub``) runs this over every repaired archive AFTER the
+    per-document XHTML pass: the package structure (``container.xml`` →
+    OPF manifest↔spine → EPUB3 nav, via ``_locate_opf`` /
+    ``_reconcile_opf`` / ``_repair_nav``) is what the content-document
+    repairs never touched — a broken OPF or nav stayed broken under
+    in-place patching. Every finding is an actual repair, so the pass
+    rewrites only damaged files and is idempotent. The rebuild path
+    (roadmap 74) does NOT run this: pandoc re-derives the whole
+    structure from the source Markdown.
+    """
+    findings: dict[str, int] = dict.fromkeys(STRUCTURAL_REPAIR_CATEGORIES, 0)
+    out = list(entries)
+    opf_name = _locate_opf(out, findings)
+    if opf_name is None:
+        return out, findings
+    names = [zi.filename for zi, _ in out]
+    nav_href = _reconcile_opf(out, opf_name, names, findings)
+    if nav_href:
+        opf_dir = posixpath.dirname(opf_name)
+        base = posixpath.join(opf_dir, nav_href) if opf_dir else nav_href
+        nav_name = _resolve_in_archive(base, names)
+        if nav_name is not None:
+            _repair_nav(out, nav_name, names, findings)
+    return out, findings
 
 
 def _ensure_mathml_props(epub_file: Path) -> int:
