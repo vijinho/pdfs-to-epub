@@ -113,6 +113,7 @@ When using a code agent (see `docs/refactoring-guide.md`):
 ## Reminder of the hard gates
 
 - `checkpoint:` before every change; never `git add -A`; new files staged by name.
+- **Pre-commit self-review — code and tests.** Before staging a commit, run a deliberate defect-review pass over every changed file (read the full diff). For code: edge/error paths (exceptions, signals, empty/missing/corrupt input), concurrency hazards (locks, shared state, thread lifetimes), side effects on callers. For tests: assertions pin the intended behaviour, not implementation details; no test passes for the wrong reason (e.g. asserting a default that would pass regardless); no timing-dependent flakiness; helpers/fixtures match what the code actually calls. Findings follow the BUGS.md discipline — record first, then fix; a pass that finds nothing still runs. This is a review step, not a gate: ruff/mypy/pytest do not catch a wrong assertion or a missed error path.
 - Roadmap items and bug fixes land via their own working branch (`roadmap/<N>-…` / `fix/B<N>-…`), squash-merged into `main` — never committed directly on `main`.
 - `CHANGELOG.md` `## Unreleased` entry + docs check in the same commit as the change.
 - Verify step is not optional — see CONTRIBUTING §5.

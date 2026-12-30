@@ -22,6 +22,18 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- docs: pre-commit self-review rule — every commit gets a deliberate
+  defect-review pass over the changed code AND its tests before staging:
+  code edge/error paths (exceptions, signals, empty/missing/corrupt input),
+  concurrency hazards, caller side effects; test assertions must pin the
+  intended behaviour (no wrong-reason passes, no timing-dependent flakiness,
+  helpers match what the code calls). Full rule: docs/git-workflow.md
+  §Reminder of the hard gates; summaries + links in AGENTS.md §Git workflow
+  and CONTRIBUTING §Workflow step 5. Motivation (2026-12-30 session): gates
+  (ruff/mypy/pytest) do not catch a wrong assertion or a missed error path —
+  this session's item-69 review (warn-only seam, status filter, lock
+  placement, resume double-write check) and the nohup-script quoting audit
+  are exactly this kind of pass; the rule makes it standing practice.
 - feat: roadmap 69 — per-file benchmark rows recorded by the OCR worker at
   completion — the `--benchmark` per-file row is now written in the worker's
   `finally` (`run_state.dispatch._work`, after the semaphore release so a

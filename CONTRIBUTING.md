@@ -47,6 +47,8 @@ Open an issue before starting large changes so the approach can be agreed. Inclu
    run offscreen and need no display or GPU.
 
    plus a successful conversion run (`[EPUB ✓]`).
+
+   Then a deliberate self-review of the staged diff before committing — code (edge/error paths, concurrency, caller side effects) and tests (assertions pin the intended behaviour; no wrong-reason passes) — per the full rule in [docs/git-workflow.md](docs/git-workflow.md) §Reminder of the hard gates.
 6. Open a PR against `main` via `gh pr create` — `gh` is the supported path for anything GitHub-side: read-only inspection via `gh pr view` / `gh issue view` / `gh run list` / `gh release list`, PR creation as the one write. Agents do **not** open PRs — they leave the tree committed and the human owner opens the PR. Keep generated files (`output/`, `samples/*.pdf`) out of commits.
 
 ## Review expectation
