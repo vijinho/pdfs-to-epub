@@ -6,7 +6,6 @@ through a monkeypatched http_json, so the suite is hermetic.
 
 import importlib.util
 import json
-import re
 from pathlib import Path
 
 import pytest
@@ -151,18 +150,27 @@ def test_latest_github_strips_v_prefix(mod, monkeypatch):
 
 
 def test_real_repo_files_parse(mod):
-    """The shipped requirements.in and environment.lock parse into complete pins.
+    """The shipped requirements.in and environment.lock parse into exact pins.
 
-    Asserts structure, not exact versions — a bump must not require editing
-    this test (the versions live in the pin files themselves).
+    B80: the old check only asserted each value digit-led (`re.match(r"^\\d",
+    v)` — "1abc" passed). The pins are now asserted exactly; a dependency
+    bump edits this dict (the versions live in the pin files, which this
+    test asserts against). tomli joined the set in B34 — PySide6's py<3.11
+    marker dep, pinned unconditionally so the lock installs on every
+    supported Python. watchdog joined in roadmap 38 — the inbox watcher's
+    arrival detection.
     """
     pins = mod.current_pins(REPO / "requirements.in", REPO / "environment.lock")
-    # tomli joined the set in B34 — PySide6's py<3.11 marker dep, pinned
-    # unconditionally so the lock installs on every supported Python.
-    # watchdog joined in roadmap 38 — the inbox watcher's arrival detection.
-    assert set(pins) == {"PyYAML", "pypdfium2", "PySide6", "tomli", "watchdog",
-                         "surya_ocr", "pandoc", "epubcheck"}
-    assert all(v and re.match(r"^\d", v) for v in pins.values())
+    assert pins == {
+        "PySide6": "6.12.1",
+        "PyYAML": "6.0.5",
+        "epubcheck": "5.4.0",
+        "pandoc": "3.15",
+        "pypdfium2": "5.16.1",
+        "surya_ocr": "0.24.1",
+        "tomli": "2.5.0",
+        "watchdog": "6.0.0",
+    }
 
 
 def test_pinned_ahead_status_and_exit_zero(mod, tmp_path, monkeypatch):
