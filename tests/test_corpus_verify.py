@@ -10,10 +10,10 @@ audit_corpus aggregate + JSONL, the exit-code helper, and the CLI wiring
 """
 
 import json
-import shutil
 import subprocess
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -84,8 +84,15 @@ def _build_epub(path: Path, chapter: str = _CLEAN_CHAPTER, date: str | None = No
 
 
 def _no_epubcheck(monkeypatch):
-    """Force the epubcheck probe to report unavailable (deterministic audits)."""
-    monkeypatch.setattr(shutil, "which", lambda name: None)
+    """Force the epubcheck probe to report unavailable (deterministic audits).
+
+    B77: patch the epub module's own `shutil` reference — run_epubcheck's
+    PATH probe resolves it there — with a stub exposing `which`. The old
+    stdlib patch replaced the shared module attribute, leaking the stub to
+    every library calling shutil.which during the test.
+    """
+    import pdfs_to_epub.epub as epub_mod
+    monkeypatch.setattr(epub_mod, "shutil", SimpleNamespace(which=lambda name: None))
 
 
 # ── verify_epub: the clean baseline ───────────────────────────────────────
@@ -110,7 +117,10 @@ def test_epubcheck_unavailable_recorded(tmp_path, monkeypatch):
 
 def test_epubcheck_error_lines_are_findings(tmp_path, monkeypatch):
     """epubcheck ERROR/FATAL lines become findings; warnings do not."""
-    monkeypatch.setattr(shutil, "which", lambda name: "/fake/epubcheck")
+    import pdfs_to_epub.epub as epub_mod
+    # B77: the epub module's shutil reference, not the stdlib module (leak).
+    monkeypatch.setattr(epub_mod, "shutil",
+                        SimpleNamespace(which=lambda name: "/fake/epubcheck"))
     monkeypatch.setattr(cv.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(
         a[0], 1, stdout="WARNING (OEBPS): noise\nERROR(RSC-005): bad resource\n", stderr=""))
     record = cv.verify_epub(_build_epub(tmp_path / "b.epub"))
