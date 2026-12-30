@@ -282,6 +282,23 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   environment.lock changes in any gap; running CLIs unaffected — the gap is
   CLI-only modes + ordering choices, OCR path untouched, EPUB builds pick
   code up at spawn; no restarts needed).
+- 2026-12-30 ~23:30 UTC — repair wave landed by the parallel roadmap session
+  (7 commits after 06ccdbb: 169c5ac item 75 safety bundle — worse-than-before
+  guard + atomic md writes; a7000c6 item 76 closed as moot — the --json repair
+  surface already existed via emit_json since 71/72, verified end-to-end;
+  a7ebe27 item 73 repairability triage — clean/repaired/partial/needs-reconversion/undecidable
+  verdicts; 26572d3 item 74 `--fix-epub --rebuild` — re-derive EPUBs from source
+  markdown; e528616 item 78 structural EPUB doctor — user's post-74 decision:
+  implement anyway, the doctor serves no-source EPUBs and --rebuild skips it;
+  36e983d + 7a0fd30 item 80 added and landed — triage needs-reconversion
+  verdicts wire into the reprocessing queue). No implementable open items remain
+  (67 skipped, 77 deferred). fleet-sync --pull: k12/m1pro/macmini all pulled to
+  7a0fd30 (9 behind → current; 5 code commits in the gap — repair-path +
+  lm_correction + book_quality queue accommodation; the running CLIs' conversion
+  OCR path untouched, they never invoke repair modes or --lm-correct, EPUB builds
+  pick code up at spawn → no restarts needed despite the advisory RESTART line).
+  m1 unreachable (ssh timeout ×2 — 10 s + 25 s); idle spare, likely asleep, no
+  conversion duty — no action (wake only if capacity is ever needed).
 
 ## 5. Pointers
 
