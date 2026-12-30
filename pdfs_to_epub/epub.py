@@ -91,6 +91,48 @@ _BOLD_IN_B_RE = re.compile(r"<(b|i)>([^<]*)\*\*[^<]*</\1>")
 # <br /> already carry the slash and are left untouched.
 VOID_BR_RE = re.compile(r"<br\s*>", re.IGNORECASE)
 
+# Per-category repair keys — the findings contract (roadmap 71). Every key
+# is always present in the dict returned by compute_markdown_repairs /
+# sanitize_markdown (zero when the pass found nothing), so the --dry-run
+# table and the --json summary carry a stable schema. Ordered by the
+# pipeline pass order in compute_markdown_repairs.
+REPAIR_CATEGORIES = (
+    "fffe_ffff",         # U+FFFE/U+FFFF characters stripped (B32)
+    "front_matter",      # front-matter blocks cleaned (RSC-005)
+    "math",              # raw <math> tags repaired (B46)
+    "emphasis_escapes",  # lone */underscore runs escaped (B46)
+    "br_void",           # bare <br> normalised to <br /> (JHR fix 5)
+    "empty_images",      # ![alt]() collapsed into alt italics (RSC-007)
+    "img_tags",          # raw <img> tags normalised (B46)
+    "page_spans",        # heading page-anchor spans moved out (RSC-005)
+    "block_balance",     # unclosed block tags balanced (B46/ch078)
+    "crossed_tags",      # crossed/unclosed inline tags repaired (JHR fix 6)
+)
+
+
+def _count_changed(pattern: str, repl, text: str,
+                   flags: int = 0) -> tuple[str, int]:
+    """re.sub whose count includes only replacements that change the match.
+
+    A repair pass that rewrites a match to itself (e.g. an already-named
+    ``<math>`` wrapper, a well-formed ``<img src>``) is a no-op, not a
+    finding — the count must not inflate with it. ``repl`` is a callable
+    (match -> replacement) or a string template, matching re.sub's
+    contract. Used by compute_markdown_repairs to fill the findings dict
+    (roadmap 71).
+    """
+    n = 0
+
+    def _wrapped(m: re.Match) -> str:
+        """Apply one replacement, counting only real changes."""
+        nonlocal n
+        out = repl(m) if callable(repl) else m.expand(repl)
+        if out != m.group(0):
+            n += 1
+        return out
+
+    return re.sub(pattern, _wrapped, text, flags=flags), n
+
 
 def _is_legacy_emphasis(body: str) -> bool:
     """True when the body carries real markdown emphasis worth preserving.
@@ -133,7 +175,7 @@ def _fence_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _repair_crossed_inline_tags(text: str) -> str:
+def _repair_crossed_inline_tags(text: str) -> tuple[str, int]:
     """Repair crossed/unclosed <em>/<strong>/<b>/<i> tags (JHR fix 6).
 
     The per-line balancer in sanitize_markdown tolerates a crossing by
@@ -145,6 +187,11 @@ def _repair_crossed_inline_tags(text: str) -> str:
     in reverse order at the end. Content is never touched. Code fences
     pass through untouched (their tags are literal content) while the tag
     stack persists across fence boundaries.
+
+    Returns (repaired text, adjustments applied) — each dropped orphan
+    closer, each reordered buried-opener closer, and each close appended
+    for an unclosed opener counts as one adjustment; that count is the
+    "crossed_tags" findings category (roadmap 71).
     """
     spans = _fence_spans(text)
 
@@ -154,6 +201,7 @@ def _repair_crossed_inline_tags(text: str) -> str:
 
     out: list[str] = []
     stack: list[str] = []
+    adjustments = 0
     last = 0
     for m in re.finditer(r"</?(?:em|strong|b|i)>", text):
         if _in_fence(m.start()):
@@ -170,16 +218,19 @@ def _repair_crossed_inline_tags(text: str) -> str:
                 # buried opener: close the inner tags first, then this one
                 while stack and stack[-1] != name:
                     out.append(f"</{stack.pop()}>")
+                    adjustments += 1
                 stack.pop()
                 out.append(tag)
-            # else: orphan closing tag — drop
+            else:
+                adjustments += 1  # orphan closing tag — drop
         else:
             stack.append(tag[1:-1])
             out.append(tag)
     out.append(text[last:])
     for name in reversed(stack):
         out.append(f"</{name}>")
-    return "".join(out)
+        adjustments += 1
+    return "".join(out), adjustments
 
 
 def _math_fix(m: re.Match) -> str:
@@ -230,8 +281,16 @@ def _math_fix(m: re.Match) -> str:
     return inner
 
 
-def sanitize_markdown(md_file: Path) -> bool:
-    """Strip OCR-output constructs that Pandoc turns into epubcheck errors.
+def compute_markdown_repairs(original: str) -> tuple[str, dict[str, int]]:
+    """Apply the OCR-markdown repair passes; return (repaired text, findings).
+
+    Pure function — no file I/O. ``sanitize_markdown`` is the in-place
+    wrapper over it, and the on-demand repair mode (roadmap 71,
+    ``--fix-markdown``) calls it directly so --dry-run and the real run
+    share one code path. ``findings`` maps every key of
+    ``REPAIR_CATEGORIES`` to its repair count (zero when the pass found
+    nothing); callers write the repaired text or report the findings from
+    a single result.
 
     Known-bad constructs (verified against a live OCR'd manual):
       - Empty page-anchor spans (`<span id="page-N-M"></span>` / self-closing):
@@ -255,6 +314,10 @@ def sanitize_markdown(md_file: Path) -> bool:
         >= LEGACY_EMPHASIS_MIN_PAIRS balanced emphasis pairs and no
         <b|i>**…** index entries (ch213 guard) keeps its asterisks raw —
         pandoc's gfm reader parses them natively (see _is_legacy_emphasis).
+        The escape never re-escapes an already-escaped asterisk (`\\*`
+        stays `\\*`), so repeated repairs are idempotent — the pipeline
+        sanitises a fresh scratch copy per build and never sees the guard
+        fire; it keeps --fix-markdown re-runs stable.
       - Bare `<br>` normalised to `<br />` (JHR lesson, fix 5): XHTML void
         elements require the slash (epubcheck RSC-005/016); 973 occurrences
         corpus-wide in the JHR refresh, mostly table cells. Pandoc passes
@@ -269,21 +332,13 @@ def sanitize_markdown(md_file: Path) -> bool:
         (garbage attribute names, unbalanced quotes, nested tags) are
         repaired — a clean src tag or the alt text is kept and the tag
         dropped, so the output stays valid XML.
-
-    Returns True if the file was modified.
     """
-    try:
-        # Read with errors="replace" so malformed bytes don't abort the build.
-        original = md_file.read_text(encoding="utf-8", errors="replace")
-    except Exception:
-        # Unreadable/empty file: nothing to sanitize; treat as no-op.
-        logger.debug('ignored exception', exc_info=True)
-        return False
-
+    findings: dict[str, int] = dict.fromkeys(REPAIR_CATEGORIES, 0)
     text = original
 
     # U+FFFE/U+FFFF: OCR output can carry them; XML 1.0 forbids both, so
     # pandoc embeds them and epubcheck fatals the EPUB (RSC-016, B32).
+    findings["fffe_ffff"] = text.count("\ufffe") + text.count("\uffff")
     text = text.replace("\ufffe", "").replace("\uffff", "")
 
     # Front matter written before the inject_metadata fix may carry junk.
@@ -292,7 +347,8 @@ def sanitize_markdown(md_file: Path) -> bool:
     # an empty span in nav.xhtml and as a duplicate page-anchor id (RSC-005).
     # The block shape is the shared FRONT_MATTER_RE (text_utils, cohesion
     # pass step 9); _clean_fm keeps its header/body/footer group indices.
-    text = FRONT_MATTER_RE.sub(_clean_fm, text)
+    text, findings["front_matter"] = _count_changed(FRONT_MATTER_RE.pattern,
+                                                   _clean_fm, text)
 
     # Raw <math> tags (OCR output wraps LaTeX in them): pandoc passes them
     # through unnamed and epubcheck rejects the element (RSC-005 + OPF-015).
@@ -301,8 +357,8 @@ def sanitize_markdown(md_file: Path) -> bool:
     # Markup-bearing content is classified: pure MathML gets the namespace;
     # mixed content is unwrapped so its LaTeX text runs become $...$ and its
     # stray HTML tags survive outside the math element (B46).
-    text = re.sub(r"(<math\b[^>]*>)(.*?)(</math>)", _math_fix, text,
-                  flags=re.DOTALL)
+    text, findings["math"] = _count_changed(r"(<math\b[^>]*>)(.*?)(</math>)",
+                                            _math_fix, text, flags=re.DOTALL)
 
     # Front matter is YAML — pandoc takes metadata values raw, so the
     # backslash escapes below would show literally in the title. Exclude it.
@@ -331,17 +387,24 @@ def sanitize_markdown(md_file: Path) -> bool:
     # asterisks/underscores raw — pandoc's gfm reader parses them natively.
     # See _is_legacy_emphasis.
     if not _is_legacy_emphasis(body):
-        body = body.replace("*", "\\*")
-        body = re.sub(r"_{2,}", lambda m: "\\_" * len(m.group(0)), body)
+        # The (?<!\\) guard leaves an already-escaped asterisk raw — the
+        # escape is idempotent across repeated repairs (see above).
+        # Findings count repair sites, not characters: one per asterisk,
+        # one per underscore run (a run escapes as a unit).
+        body, n_stars = re.subn(r"(?<!\\)\*", lambda m: "\\*", body)
+        body, n_unders = re.subn(r"_{2,}",
+                                 lambda m: "\\_" * len(m.group(0)), body)
+        findings["emphasis_escapes"] = n_stars + n_unders
 
     # Bare <br> (no slash) -> <br /> (JHR lesson, fix 5): XHTML void
     # elements require the slash (epubcheck RSC-005/016); pandoc passes
     # raw <br> through unchanged. <br/>/<br /> already carry the slash.
-    body = VOID_BR_RE.sub("<br />", body)
+    body, findings["br_void"] = VOID_BR_RE.subn("<br />", body)
     text = fm_text + body
 
     # Images with empty src: pandoc emits src="../" (RSC-007). Keep the alt text.
-    text = re.sub(r'!\[([^\]]*)\]\(\s*\)', _empty_img, text)
+    text, findings["empty_images"] = _count_changed(r'!\[([^\]]*)\]\(\s*\)',
+                                                   _empty_img, text)
 
     # Raw HTML <img> tags (OCR output): well-formed src-less tags become
     # their alt text in italics; tags with a src are kept. Malformed tags
@@ -351,8 +414,9 @@ def sanitize_markdown(md_file: Path) -> bool:
     # at the tag's '>' or the line end — the old lazy match crossed newlines
     # and swallowed real content (ch078), and grabbing to EOL left later
     # tags on the same line unprocessed (ch021 tables).
-    text = re.sub(r"<img\b[^\n>]*(?:>|(?=\n|$))", _normalize_img, text,
-                  flags=re.IGNORECASE)
+    text, findings["img_tags"] = _count_changed(r"<img\b[^\n>]*(?:>|(?=\n|$))",
+                                                _normalize_img, text,
+                                                flags=re.IGNORECASE)
 
     # Page-anchor spans inside headings: pandoc embeds them in TOC anchors,
     # producing spans with no text (RSC-005). Move them to a standalone
@@ -373,6 +437,7 @@ def sanitize_markdown(md_file: Path) -> bool:
                 out.append(span_line)
                 out.append("")
                 out.append(f"{hashes}{rest}")
+                findings["page_spans"] += len(ids)
                 continue
         out.append(line)
     text = "\n".join(out)
@@ -418,32 +483,60 @@ def sanitize_markdown(md_file: Path) -> bool:
                     orphans.append(tm.span())  # close with no open on this line
             elif not selfclose and name not in _VOID:
                 stack.append(name)
+        balanced = line
         if orphans:
             # A split table closes its tags on the line that opened them
             # (above); the continuation line's matching closes are now
             # orphaned and fail XML — strip them (B46/ch078).
             for a, b in reversed(orphans):
-                line = line[:a] + line[b:]
+                balanced = balanced[:a] + balanced[b:]
         if stack:
-            line = line + "".join(f"</{t}>" for t in reversed(stack))
-        out2.append(line)
+            balanced = balanced + "".join(f"</{t}>" for t in reversed(stack))
+        if balanced != line:
+            findings["block_balance"] += 1
+        out2.append(balanced)
     text = "\n".join(out2)
 
     # Crossed/unclosed <em>/<strong>/<b>/<i> repair (JHR lesson, fix 6):
     # the per-line pass above leaves a crossing's inner tag unclosed; the
     # whole-text balancer reorders the closings. Content untouched, code
     # fences passed through.
-    text = _repair_crossed_inline_tags(text)
+    text, findings["crossed_tags"] = _repair_crossed_inline_tags(text)
 
     # Preserve the trailing newline if the original had one.
     if original.endswith("\n") and not text.endswith("\n"):
         text += "\n"
 
-    if text == original:
-        return False  # nothing changed — avoid a needless rewrite
-    md_file.write_text(text, encoding="utf-8")  # mutate the scratch file in place
-    logger.info("Sanitized markdown (%s)", md_file.name)
-    return True
+    return text, findings
+
+
+def sanitize_markdown(md_file: Path) -> dict[str, int]:
+    """Strip OCR-output constructs that Pandoc turns into epubcheck errors.
+
+    In-place wrapper over compute_markdown_repairs: read (errors="replace"
+    so malformed bytes don't abort the build), compute the repairs, and
+    write only when something changed. The pipeline ignores the return
+    value; the on-demand repair mode (roadmap 71, ``--fix-markdown``)
+    consumes the per-category findings for its --dry-run table and exit
+    code — see compute_markdown_repairs for the repair vocabulary.
+
+    Returns the per-category repair counts: every key of
+    ``REPAIR_CATEGORIES`` present, all zero when the file is unreadable or
+    needs no repair.
+    """
+    try:
+        # Read with errors="replace" so malformed bytes don't abort the build.
+        original = md_file.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        # Unreadable/empty file: nothing to sanitize; treat as no-op.
+        logger.debug('ignored exception', exc_info=True)
+        return dict.fromkeys(REPAIR_CATEGORIES, 0)
+
+    text, findings = compute_markdown_repairs(original)
+    if text != original:
+        md_file.write_text(text, encoding="utf-8")  # mutate the scratch file in place
+        logger.info("Sanitized markdown (%s)", md_file.name)
+    return findings
 
 
 def _ensure_mathml_props(epub_file: Path) -> int:

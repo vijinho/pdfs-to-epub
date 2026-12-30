@@ -427,6 +427,20 @@ Would remove 0 orphan file(s) under /usr/local/src/pdfs-to-epub
 
 Drop `--cleanup-dry-run` to remove them for real.
 
+```bash
+pdfs-to-epub --fix-markdown --dry-run ./books   # preview Markdown repairs
+pdfs-to-epub --fix-markdown ./books             # repair in place (.bak backups)
+```
+
+`--fix-markdown [PATH]` repairs OCR-derived Markdown in place — PATH is a
+single `.md` file or a folder walked for `*.md` (default: the working
+directory). It applies the same repairs the EPUB build runs, backs each file
+up first (`book.md` → `book.bak`; `--backup=orig` changes the extension,
+`--no-backup` skips it — an existing backup is never overwritten), and
+prints a per-file repairs table. Exit 0 clean / 1 findings / 2 error. The
+repairs target OCR output feeding pandoc — safe on hand-written Markdown
+(real emphasis stays raw) but not a general-purpose formatter.
+
 ## OCR backends
 
 `ocr_backend` (settings.yml, or the GUI dropdown) picks the engine:
@@ -463,7 +477,7 @@ is the only channel that reaches it):
 - **CLI-only flags warn once and are ignored:** `--jobs`, `--pages`,
   `--force-ocr`, `--files-from`, `--consensus`, `--layout`, `--lm-correct`,
   `--benchmark`,
-  `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--json`, `--verbose`, `--version`,
+  `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--fix-markdown`, `--backup`, `--no-backup`, `--json`, `--verbose`, `--version`,
   `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,
   `--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`,
   `--verify-restore`, `--lock`, `--gui`.

@@ -66,7 +66,8 @@ def test_sanitize_strips_empty_src_image(tmp_path):
     """Tests sanitize strips empty src image."""
     md = tmp_path / "a.md"
     md.write_text("# Title\n\n![Technical illustration]()DIRECT and press ON/STANDBY\n")
-    assert sanitize_markdown(md) is True
+    findings = sanitize_markdown(md)
+    assert findings["empty_images"] == 1
     text = md.read_text()
     assert "![" not in text
     assert "*Technical illustration*" in text
@@ -87,7 +88,8 @@ def test_sanitize_moves_page_spans_out_of_headings(tmp_path):
         "# T\n\n## <span id=\"page-1-0\"></span><span id=\"page-1-2\"></span>**Heading**\n\n"
         "Body <span id=\"page-8-0\"></span>![img](_page_8_Diagram_1.jpeg)\n"
     )
-    assert sanitize_markdown(md) is True
+    findings = sanitize_markdown(md)
+    assert findings["page_spans"] == 2  # both heading spans moved out
     text = md.read_text()
     head_line = next(line for line in text.splitlines() if line.startswith("## "))
     assert "<span" not in head_line
@@ -101,7 +103,8 @@ def test_sanitize_strips_fffe_and_ffff(tmp_path):
     """Tests sanitize strips U+FFFE/U+FFFF (XML 1.0 forbids them — B32)."""
     md = tmp_path / "a.md"
     md.write_text("# Title\n\nsolar panels into grid\ufffecompliant AC\uffffmore\n")
-    assert sanitize_markdown(md) is True
+    findings = sanitize_markdown(md)
+    assert findings["fffe_ffff"] == 2
     text = md.read_text()
     assert "\ufffe" not in text and "\uffff" not in text
     assert "solar panels into gridcompliant ACmore" in text
@@ -112,20 +115,23 @@ def test_sanitize_keeps_content(tmp_path):
     md = tmp_path / "a.md"
     original = "# Title\n\n![real](real.jpeg)\n\n## Heading\n\nBody\n"
     md.write_text(original)
-    assert sanitize_markdown(md) is False
+    findings = sanitize_markdown(md)
+    assert not any(findings.values())  # clean file — every category zero
     assert md.read_text() == original
 
 
-def test_sanitize_missing_file_returns_false(tmp_path):
-    """Tests sanitize missing file returns false."""
-    assert sanitize_markdown(tmp_path / "nope.md") is False
+def test_sanitize_missing_file_no_findings(tmp_path):
+    """Tests sanitize missing file returns no findings (all categories zero)."""
+    findings = sanitize_markdown(tmp_path / "nope.md")
+    assert not any(findings.values())
 
 
 def test_sanitize_cleans_markup_in_front_matter_title(tmp_path):
     """Tests sanitize cleans markup in front matter title."""
     md = tmp_path / "a.md"
     md.write_text("---\ntitle: <span id=\"page-0-0\"></span>[About This Manual](#page-0-0)\ndate: '2026-01-01'\n---\n\nBody\n")
-    assert sanitize_markdown(md) is True
+    findings = sanitize_markdown(md)
+    assert findings["front_matter"] == 1
     text = md.read_text()
     assert "title: About This Manual" in text
     assert "span" not in text
@@ -211,7 +217,10 @@ def test_sanitize_drops_img_without_src(tmp_path):
     """Src-less raw <img> tags are dropped, alt kept as italics (RSC-005)."""
     md = tmp_path / "img.md"
     md.write_text('Table <img alt="Battery icon"/>\n<img alt="Eye icon"/>\n<img src="real.png" alt="kept"/>\n')
-    assert sanitize_markdown(md) is True
+    findings = sanitize_markdown(md)
+    # Both src-less tags are repaired; the src-carrying one is a no-op
+    # (kept verbatim) and must NOT count as a finding.
+    assert findings["img_tags"] == 2
     t = md.read_text()
     assert '<img alt="Battery icon"/>' not in t
     assert '*Battery icon*' in t
@@ -222,7 +231,8 @@ def test_sanitize_drops_img_without_src_and_alt(tmp_path):
     """Src-less <img> with no alt is dropped entirely."""
     md = tmp_path / "img2.md"
     md.write_text('Icon <img/>\nrest\n')
-    assert sanitize_markdown(md) is True
+    findings = sanitize_markdown(md)
+    assert findings["img_tags"] == 1
     assert '<img' not in md.read_text()
 
 
@@ -298,7 +308,8 @@ def test_sanitize_math_classification(tmp_path):
         "<math><mi>x</mi></math>\n"
         "<td><math>\\hat{a} tw.<sup>6</sup><td></td></math></td>\n"
     )
-    assert sanitize_markdown(md) is True
+    findings = sanitize_markdown(md)
+    assert findings["math"] == 4  # every <math> tag is repaired
     text = md.read_text()
     # LaTeX-only content becomes inline math.
     assert "$\\overline{o}$" in text
@@ -325,7 +336,9 @@ def test_sanitize_escapes_all_asterisks(tmp_path):
         "5 * 7 and 8 * 9 lone.\n"
         "sea <b>**-</b>seal (vb.) <b>***</b>seal (n.)\n"
     )
-    assert sanitize_markdown(md) is True
+    findings = sanitize_markdown(md)
+    # 1 + 4 + 2 + (2 + 3) = 12 asterisks, each escaped once.
+    assert findings["emphasis_escapes"] == 12
     text = md.read_text()
     assert "asterisk \\* indicates" in text
     assert "\\*\\*Bold\\*\\*" in text  # all asterisks escape, words kept
@@ -345,7 +358,10 @@ def test_sanitize_escapes_underscore_runs(tmp_path):
         "clauses with <sup>___</sup> <i>ntt</i>\n"
         "subscript \\hat{0}_{1,1,1} stays\n"
     )
-    assert sanitize_markdown(md) is True
+    findings = sanitize_markdown(md)
+    # The '___' run is one repair site (escaped as \_\_\_); the
+    # front-matter '*' and the single '_' subscript run are untouched.
+    assert findings["emphasis_escapes"] == 1
     text = md.read_text()
     assert "<sup>\\_\\_\\_</sup>" in text
     assert "\\hat{0}_{1,1,1}" in text  # single underscore untouched
@@ -448,7 +464,8 @@ def test_sanitize_emphasis_below_threshold_escaped(tmp_path):
     stays (stray-asterisk OCR text can pair by accident; three is the bar)."""
     md = tmp_path / "a.md"
     md.write_text("**Bold one**\n*Italic one*\n")
-    sanitize_markdown(md)
+    findings = sanitize_markdown(md)
+    assert findings["emphasis_escapes"] == 6  # 4 + 2 asterisks, all escaped
     text = md.read_text()
     assert "\\*\\*Bold one\\*\\*" in text
     assert "\\*Italic one\\*" in text
@@ -487,29 +504,36 @@ def test_sanitize_br_normalised(tmp_path):
 
 def test_repair_crossed_inline_tags_reorders():
     """JHR lesson (fix 6): a crossing's closings are reordered — the buried
-    opener's inner tag closes first; content is never touched."""
-    assert (_repair_crossed_inline_tags("<strong>a<em>b</strong></em>")
-            == "<strong>a<em>b</em></strong>")
-    assert (_repair_crossed_inline_tags("<b>a<i>b</b>c</i>")
-            == "<b>a<i>b</i></b>c")
+    opener's inner tag closes first; content is never touched. Each reorder
+    and each dropped orphan counts as an adjustment (roadmap 71 findings)."""
+    out, n = _repair_crossed_inline_tags("<strong>a<em>b</strong></em>")
+    assert out == "<strong>a<em>b</em></strong>"
+    assert n == 2  # the reordered </em> + the dropped orphan </em>
+    out, n = _repair_crossed_inline_tags("<b>a<i>b</b>c</i>")
+    assert out == "<b>a<i>b</i></b>c"
+    assert n == 2
 
 
 def test_repair_crossed_inline_tags_orphan_and_unclosed():
     """JHR lesson (fix 6): an orphan closer is dropped; unclosed openers
-    close in reverse order at the end."""
-    assert _repair_crossed_inline_tags("a</em>b") == "ab"
-    assert (_repair_crossed_inline_tags("<em><strong>x")
-            == "<em><strong>x</strong></em>")
+    close in reverse order at the end — each counts as an adjustment."""
+    out, n = _repair_crossed_inline_tags("a</em>b")
+    assert out == "ab"
+    assert n == 1  # the orphan closer dropped
+    out, n = _repair_crossed_inline_tags("<em><strong>x")
+    assert out == "<em><strong>x</strong></em>"
+    assert n == 2  # both unclosed openers closed
 
 
 def test_repair_crossed_inline_tags_skips_fences():
     """JHR lesson (fix 6): fenced code content passes through untouched —
     its tags are literal content, not markup to repair."""
     text = "```\n<em>x\n```\n<p>y</em>"
-    out = _repair_crossed_inline_tags(text)
+    out, n = _repair_crossed_inline_tags(text)
     assert "<em>x\n```" in out          # fence content verbatim
     assert "<p>y" in out                # orphan closer outside the fence dropped
     assert "</em>" not in out.split("```")[-1]
+    assert n == 1  # only the dropped orphan counts
 
 
 def test_is_legacy_emphasis_shapes():

@@ -46,7 +46,8 @@ WINDOW_SETTINGS: dict[str, dict[str, int | bool]] = {
 CLI_ONLY_FLAGS = (
     "jobs", "pages", "force_ocr", "files_from", "consensus", "layout", "lm_correct",
     "benchmark", "bench_report", "order",
-    "corpus_verify", "pattern_review", "json", "verbose", "version", "dry_run", "setup", "info", "list_backends",
+    "corpus_verify", "pattern_review", "fix_markdown", "backup", "no_backup",
+    "json", "verbose", "version", "dry_run", "setup", "info", "list_backends",
     "watch", "check", "cleanup", "cleanup_dry_run", "snapshot", "verify",
     "verify_restore", "lock", "gui",
 )
@@ -97,6 +98,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--cleanup-dry-run", action="store_true")
     parser.add_argument("--corpus-verify", nargs="?", const="", default=None)
     parser.add_argument("--pattern-review", nargs="?", const="", default=None)
+    parser.add_argument("--fix-markdown", nargs="?", const="", default=None)
+    parser.add_argument("--backup", nargs="?", const="", default=None)
+    parser.add_argument("--no-backup", action="store_true")
     parser.add_argument("--snapshot", action="store_true")
     parser.add_argument("--verify", action="store_true")
     parser.add_argument("--verify-restore", action="store_true")

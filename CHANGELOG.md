@@ -22,6 +22,37 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat(cli): `--fix-markdown [PATH]` on-demand Markdown repair (roadmap 71) —
+  an early-exit CLI mode repairing OCR-derived Markdown in place through the
+  same engine the EPUB build uses: PATH resolves to a single `.md` file or a
+  folder walked for `*.md` (bare flag → the working directory; no output/
+  source fallback chain — the repair target is the user's own markdown tree).
+  Prerequisite refactor landed with it: `epub.sanitize_markdown` split into
+  the pure `compute_markdown_repairs(text)` engine + an in-place wrapper that
+  now returns per-category findings (`REPAIR_CATEGORIES` — every key always
+  present) so `--dry-run` and the real run share one code path; the pipeline
+  call site ignores the return value. The asterisk escape gains an idempotency
+  guard (`(?<!\\)` — `\*` stays `\*`), so repeated repairs are stable (a
+  re-run of `--fix-markdown` finds nothing). Backup default-on: `<stem>.bak`
+  copied (`shutil.copy2`, exact original bytes) before the repair write;
+  `--backup[=EXT]` overrides the extension (replaces the `.md` suffix —
+  `--backup=orig` → `book.orig`), `--no-backup` disables it; an existing
+  backup wins — the true original is never overwritten by a later run
+  ("kept"). `--dry-run` computes the repairs and prints a file |
+  repairs-by-category | status table without writing. Exit 0 clean / 1
+  findings / 2 usage error (bad path, non-`.md` file, empty directory — the
+  `--corpus-verify` convention); `--json` emits the summary. `--backup`/
+  `--no-backup` require `--fix-markdown` and conflict with each other (exit 2,
+  validated in main before dispatch). Caveat documented: the repairs target
+  OCR-derived Markdown feeding pandoc — safe on hand-written Markdown (the
+  legacy-emphasis gate keeps real emphasis raw) but not a general-purpose
+  formatter. CLI-only — gui_bridge CLI_ONLY_FLAGS += fix_markdown, backup,
+  no_backup; README flags + design.md (new Markdown-repair-mode entry +
+  markup-sanitisation refactor/idempotency notes) + settings.md/user-guide.md
+  CLI-only lists + user-guide.md §Environment & maintenance + testing.md
+  layout table synced; 28 new tests in tests/test_repair.py (hermetic) +
+  16 existing tests updated to the findings contract (15 in test_epub.py,
+  1 in test_epub_integration.py).
 - docs: git-workflow sync-before-push rule — `git pull --rebase` before
   pushing so the push lands first try (fleet drift: multiple machines and
   sessions write the same repo — item 66's fleet-sync exists because of it);

@@ -30,7 +30,11 @@ def test_sanitize_then_make_epub_golden(tmp_path):
     )
     (tmp_path / "real.jpeg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 16)  # tiny JPEG header
 
-    assert sanitize_markdown(md) is True
+    findings = sanitize_markdown(md)
+    # The front-matter junk and the heading page-anchor span are both
+    # repaired (roadmap 71 findings contract — per-category counts).
+    assert findings["front_matter"] == 1
+    assert findings["page_spans"] == 1
     text = md.read_text()
     assert "subject:" not in text
     assert "<span" not in text.split("\n", 2)[-1].split("#", 1)[0]  # heading cleaned

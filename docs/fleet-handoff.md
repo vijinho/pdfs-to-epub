@@ -236,6 +236,15 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   `/tmp/dup-final.txt`). Running CLI holds the old enumeration → 46 expected
   'failed' entries as it reaches the deleted paths; restarts enumerate
   cleanly. Calibre GUI closed at user direction, not relaunched.
+- 2026-12-30 ~20:30 UTC — roadmap 71 landed on ryzen (branch
+  `roadmap/71-fix-markdown` → squash-merged into main): `--fix-markdown
+  [PATH]` on-demand Markdown repair + `--backup`/`--no-backup` modifiers;
+  prerequisite findings refactor (`epub.compute_markdown_repairs` pure
+  engine + `sanitize_markdown` wrapper); 28 new tests in tests/test_repair.py.
+  Hermetic work only — no fleet ssh, no GPU/conda touched; macmini/k12/m1pro
+  unaffected (running CLIs pick the change up at their next subprocess
+  spawn; the OCR path is untouched). Next cycle: item 72 (`--fix-epub`) on
+  `roadmap/72-fix-epub`.
 
 ## 5. Pointers
 

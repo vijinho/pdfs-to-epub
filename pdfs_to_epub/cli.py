@@ -483,10 +483,11 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
 
     Every mode here is pure reporting that exits before the conversion work:
     --setup (environment doctor), --list-backends, --cleanup/--cleanup-dry-run,
-    --corpus-verify (post-run EPUB QA audit), --info, --bench-report, --check,
-    the lockfile tools (--snapshot/--verify/--verify-restore), and --watch
-    (live tail of .progress.json). Returning None tells the caller (main) to
-    continue with the conversion path.
+    --corpus-verify (post-run EPUB QA audit), --fix-markdown (on-demand
+    Markdown repair), --info, --bench-report, --check, the lockfile tools
+    (--snapshot/--verify/--verify-restore), and --watch (live tail of
+    .progress.json). Returning None tells the caller (main) to continue with
+    the conversion path.
     """
     if args.setup:
         # Environment doctor: JSON for machines, human report otherwise.
@@ -612,6 +613,36 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
             from .json_utils import emit_json
             emit_json(summary)
         return 0
+
+    if args.fix_markdown is not None:
+        # On-demand Markdown repair (roadmap 71) — early-exit mode. PATH is a
+        # single .md file or a folder walked for *.md; bare --fix-markdown
+        # uses the working directory. Unlike --corpus-verify there is no
+        # output/source fallback chain: the repair target is the user's own
+        # markdown tree, not the conversion output layout. --dry-run (the
+        # global flag) computes the repairs and writes nothing — the same
+        # code path as the real run via repair.run_fix_markdown.
+        from .repair import BACKUP_EXT_DEFAULT, EXIT_ERROR, exit_code_for, run_fix_markdown
+
+        target = Path(args.fix_markdown) if args.fix_markdown else Path.cwd()
+        backup_ext = None
+        if not args.no_backup:
+            # --backup[=EXT] overrides the extension; a blank value falls
+            # back to the default (.bak). The conflict validation (no
+            # --backup with --no-backup) already ran in main().
+            backup_ext = (args.backup or "").strip().lstrip(".") or BACKUP_EXT_DEFAULT
+        try:
+            summary = run_fix_markdown(target, backup_ext=backup_ext,
+                                       dry_run=args.dry_run,
+                                       emit=None if args.json else print)
+        except ValueError as e:
+            # Bad path / non-.md file / no Markdown found — usage error.
+            print(f"Error: {e}", file=sys.stderr)
+            return EXIT_ERROR
+        if args.json:
+            from .json_utils import emit_json
+            emit_json(summary)
+        return exit_code_for(summary)
 
     if args.info:
         from .json_utils import emit_json
@@ -842,6 +873,25 @@ def main(argv: list[str] | None = None) -> int:
                              "Markdown, group identical edits into patterns, and write "
                              ".pattern-review.jsonl for the light-editing review prompts "
                              "(editor.md §Light-editing); exits before conversion work")
+    parser.add_argument("--fix-markdown", nargs="?", const="", default=None, metavar="PATH",
+                        help="Repair OCR markdown in place — PATH is a single .md file or a folder "
+                              "walked for *.md (default: the working directory). Applies the "
+                              "sanitize_markdown repairs (page-anchor spans, empty-src images, raw "
+                              "<math>, emphasis escapes under the legacy-emphasis gate, bare <br>, "
+                              "crossed inline tags, malformed <img>, U+FFFE/FFFF strip); each file "
+                              "is backed up before repair (--backup[=EXT] overrides the extension, "
+                              "--no-backup disables; an existing backup wins — the true original is "
+                              "never overwritten). --dry-run computes the repairs and prints a "
+                              "repairs-by-category table without writing; exit 0 clean / 1 findings / "
+                              "2 error. Designed for OCR-derived markdown feeding pandoc — safe on "
+                              "hand-written markdown (real emphasis stays raw) but not a "
+                              "general-purpose formatter")
+    parser.add_argument("--backup", nargs="?", const="", default=None, metavar="EXT",
+                        help="With --fix-markdown: override the pre-repair backup extension "
+                              "(default .bak — book.md backs up to book.bak; --backup=orig gives "
+                              "book.orig); an existing backup wins (never overwritten)")
+    parser.add_argument("--no-backup", action="store_true",
+                        help="With --fix-markdown: skip the pre-repair backup")
     parser.add_argument("--snapshot", action="store_true",
                         help="Record the current environment into the lockfile and exit")
     parser.add_argument("--verify", action="store_true",
@@ -871,6 +921,19 @@ def main(argv: list[str] | None = None) -> int:
     if args.inbox_wait < 0:
         print("Error: --inbox-wait must be ≥ 0.", file=sys.stderr)
         return 2
+
+    # Backup flags (roadmap 71) tune the repair modes only — a repair mode
+    # must be present, and --backup/--no-backup together is a conflict
+    # (fail fast, exit 2, like every other option validation).
+    if args.backup is not None or args.no_backup:
+        if args.fix_markdown is None:
+            print("Error: --backup/--no-backup require --fix-markdown.",
+                  file=sys.stderr)
+            return 2
+        if args.backup is not None and args.no_backup:
+            print("Error: --backup conflicts with --no-backup.",
+                  file=sys.stderr)
+            return 2
 
     # Validate every user-specified option value that reaches the pipeline/subprocess
     try:

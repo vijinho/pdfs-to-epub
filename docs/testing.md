@@ -238,6 +238,7 @@ outside `tmp_path`. Fast and unconditional.
 | `test_check_latest_deps.py` | `scripts/check-latest-deps.py` — dependency survey tool (http monkeypatched) |
 | `test_init.py` | package `__init__` lazy-import surface |
 | `test_epub.py` | `epub.py` `sanitize_markdown` (pure file transform) |
+| `test_repair.py` | `repair.py` on-demand repair modes (roadmap 71 — hermetic; CLI wiring + GUI-bridge ignore) |
 | `test_calibre.py` | `calibre.py` push — no-CLI path returns False, never raises |
 | `test_cleanup.py` | `cleanup.py` `delete_intermediate_markdown` (EPUBs survive) |
 | `test_cover.py` | `cover.py` cover image extraction |
