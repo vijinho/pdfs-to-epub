@@ -22,6 +22,14 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- docs: roadmap — item 76 closed as moot — both repair modes already emit
+  the JSON repair summary via the shared `emit_json` seam (verified
+  end-to-end: `--fix-markdown --json` / `--fix-epub --json` print one
+  machine-readable object with the per-file records, the human table
+  suppressed; pinned by test_cli_fix_markdown_json / test_cli_fix_epub_json
+  since 71/72 landed — `git log -S` confirms the surface landed with them);
+  moved to Section A per the item-16 precedent (user, interactive prompt);
+  implementation-order note updated — cycles start at Implement with 73.
 - feat(repair): repair safety bundle (roadmap 75) — two pure safety wins on
   the on-demand repair modes. (1) `--fix-epub` worse-than-before guard: when
   the after-repair epubcheck ERROR/FATAL count exceeds the pre-repair count
