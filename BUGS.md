@@ -56,7 +56,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## C. Medium
 
-- [ ] B75 (1/10). Wide tolerance window — `tests/test_ocr_preprocess.py:141` `abs(abs(est)-1.72) <= 1.0` accepts `(0.72, 2.72)`. Repro: est 0.72 — passes. Expected vs actual: expected the measured tolerance; actual ±1.0. Decision (2026-12-30): tighten to the measured tolerance.
+
 - [ ] B83 (3/10). pandoc derives xml:lang from the host locale — with no `lang` in the front matter, the EPUB language follows the host locale. Measured: LANG unset → en-US (valid); LANG=C → `xml:lang="C"` (invalid RFC 5646; OPF-092 ERROR under epubcheck 5.4.0 strict — the CI runner's locale reddened the B82 integration test; the golden fixture pins `lang: en`, which is why it survived). Repro: LANG=C make_epub --strict-epub. Expected vs actual: expected the book's language; actual the host locale on degenerate hosts. Decision (2026-12-30): inject `lang:` into the front matter from the curated metadata.opf dc:language; absent → `en` (corpus default) — never the host locale. Production exposure: none observed (macmini LANG unset; the Gulag Archipelago strict build passed).
 
 
