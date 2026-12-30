@@ -116,14 +116,25 @@ def test_load_rows_missing_file(tmp_path):
 
 # ── repo-root detection + path resolution ──────────────────────────────
 
-def test_find_repo_root(tmp_path):
-    """find_repo_root walks up to the pyproject.toml marker; absent → None."""
+def test_find_repo_root(tmp_path, monkeypatch):
+    """find_repo_root walks up to the pyproject.toml marker; absent → None.
+
+    B69: the None probe is hermetic — the real ancestor walk escapes
+    tmp_path into /tmp and /, so whether it finds a marker depends on the
+    environment (a checkout ancestor or a stray pyproject.toml makes the
+    probe flaky). Stubbing the marker check pins the marker to the fixture.
+    """
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / "pyproject.toml").write_text("[project]\n")
     assert find_repo_root(repo / "pdfs_to_epub") == repo
     assert find_repo_root(repo) == repo
-    assert find_repo_root(tmp_path / "elsewhere") is None  # no marker anywhere up
+
+    # B69: seal the ancestor walk — the marker exists only at the fixture
+    # (resolved, so a symlinked tmp ancestor still compares correctly).
+    marker = str((repo / "pyproject.toml").resolve())
+    monkeypatch.setattr(Path, "is_file", lambda self: str(self) == marker)
+    assert find_repo_root(tmp_path / "elsewhere") is None
 
 
 def test_resolve_history_path_priority(tmp_path, monkeypatch):
