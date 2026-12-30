@@ -9,6 +9,14 @@ after the fact. These modes close that gap on demand (roadmap 71/72):
   vocabulary — the same engine the EPUB build uses, so a repaired file
   feeds pandoc exactly what the pipeline would have fed. PATH resolves to
   a single ``.md`` file or a folder walked for ``*.md``.
+- ``run_fix_epub`` (item 72, ``--fix-epub [PATH]``) repairs built EPUBs in
+  place: unzip → ``epub.compute_xhtml_repairs`` on every ``*.xhtml``
+  content document → re-zip preserving EPUB ordering (mimetype first,
+  stored uncompressed; every other entry keeps its position and
+  compression). epubcheck runs before/after via the shared
+  ``epub.run_epubcheck`` owner (absent binary → counts recorded as None;
+  a failed run is recorded, never fatal). PATH resolves to a single
+  ``.epub`` file or a folder walked for ``*.epub``.
 
 Backup semantics (both modes, decided 2026-12-30): the pre-repair backup
 is default-on — ``<stem>.bak`` beside the file; ``--backup[=EXT]``
@@ -29,20 +37,30 @@ Usage::
     >>> summary["findings_total"]                  # repairs detected
 
 Exit codes for triage (the CLI maps these): 0 clean, 1 findings present
-(or unreadable files), 2 usage error (bad path, no Markdown files —
-raised as ``ValueError`` from ``resolve_markdown_targets``). ``--dry-run``
-computes the repairs and writes nothing — it shares the code path with
-the real run via ``epub.compute_markdown_repairs``.
+(or unreadable files, or — for ``--fix-epub`` — residual epubcheck
+ERROR/FATAL lines after the repair pass), 2 usage error (bad path, wrong
+file type, no matching files — raised as ``ValueError`` from the
+``resolve_*_targets`` functions). ``--dry-run`` computes the repairs and
+writes nothing — both modes share the code path with the real run via
+``epub.compute_markdown_repairs`` / ``epub.compute_xhtml_repairs``.
 """
 
 from __future__ import annotations
 
 import logging
+import os
 import shutil
+import tempfile
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
-from .epub import compute_markdown_repairs
+from .epub import (
+    XHTML_REPAIR_CATEGORIES,
+    compute_markdown_repairs,
+    compute_xhtml_repairs,
+    run_epubcheck,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -55,8 +73,32 @@ EXIT_ERROR = 2
 BACKUP_EXT_DEFAULT = "bak"
 
 
+def _resolve_targets(path: Path, suffix: str, *, file_label: str,
+                     files_label: str) -> list[Path]:
+    """Resolve a repair PATH to the files to process (shared by both modes).
+
+    A single file with ``suffix`` resolves to itself; a directory is walked
+    recursively for ``*suffix`` (sorted — deterministic output; directories
+    named ``*suffix`` are not files). Raises ``ValueError`` when the path
+    does not exist, when a file given has the wrong suffix, or when a
+    directory holds no matches — the CLI maps that to exit 2 (the
+    ``audit_corpus`` convention).
+    """
+    path = Path(path)
+    if path.is_file():
+        if path.suffix.lower() != suffix:
+            raise ValueError(f"'{path}' is not {file_label} ({suffix})")
+        return [path]
+    if path.is_dir():
+        targets = sorted(p for p in path.rglob(f"*{suffix}") if p.is_file())
+        if not targets:
+            raise ValueError(f"no {files_label} found under '{path}'")
+        return targets
+    raise ValueError(f"'{path}' does not exist")
+
+
 def resolve_markdown_targets(path: Path) -> list[Path]:
-    """Resolve a repair PATH to the Markdown files to process.
+    """Resolve a --fix-markdown PATH to the Markdown files to process.
 
     A single ``.md`` file resolves to itself; a directory is walked
     recursively for ``*.md`` (sorted — deterministic output; directories
@@ -65,17 +107,22 @@ def resolve_markdown_targets(path: Path) -> list[Path]:
     holds no ``*.md`` files — the CLI maps that to exit 2 (the
     ``audit_corpus`` convention).
     """
-    path = Path(path)
-    if path.is_file():
-        if path.suffix.lower() != ".md":
-            raise ValueError(f"'{path}' is not a Markdown file (.md)")
-        return [path]
-    if path.is_dir():
-        targets = sorted(p for p in path.rglob("*.md") if p.is_file())
-        if not targets:
-            raise ValueError(f"no Markdown files found under '{path}'")
-        return targets
-    raise ValueError(f"'{path}' does not exist")
+    return _resolve_targets(path, ".md", file_label="a Markdown file",
+                            files_label="Markdown files")
+
+
+def resolve_epub_targets(path: Path) -> list[Path]:
+    """Resolve a --fix-epub PATH to the EPUB files to process.
+
+    A single ``.epub`` file resolves to itself; a directory is walked
+    recursively for ``*.epub`` (sorted — deterministic output; directories
+    named ``*.epub`` are not files). Raises ``ValueError`` when the path
+    does not exist, when a file given is not ``.epub``, or when a directory
+    holds no ``*.epub`` files — the CLI maps that to exit 2 (the
+    ``audit_corpus`` convention).
+    """
+    return _resolve_targets(path, ".epub", file_label="an EPUB file",
+                            files_label="EPUB files")
 
 
 def backup_path_for(md_file: Path, ext: str) -> Path:
@@ -93,6 +140,32 @@ def _format_repairs(findings: dict[str, int]) -> str:
     """Render non-zero findings as "category:count" pairs ("—" when clean)."""
     parts = [f"{k}:{v}" for k, v in findings.items() if v]
     return ", ".join(parts) if parts else "—"
+
+
+def _prepare_backup(target: Path, backup_ext: str | None,
+                    dry_run: bool) -> str:
+    """Create the pre-repair backup for ``target``; return its state.
+
+    Shared by both repair modes (roadmap 71/72). An existing backup wins —
+    it is never overwritten, so the true original survives a later run.
+    States: "off" (``backup_ext`` None — ``--no-backup``), "kept" (an
+    existing backup is preserved), "would-write" (dry run, none exists),
+    "written" (copied now — ``shutil.copy2``, exact original bytes),
+    "failed" (the copy raised — recorded, never blocks the repair).
+    """
+    if backup_ext is None:
+        return "off"
+    backup = backup_path_for(target, backup_ext)
+    if backup.exists():
+        return "kept"      # existing wins — never overwrite
+    if dry_run:
+        return "would-write"
+    try:
+        shutil.copy2(target, backup)
+    except OSError:
+        logger.warning("backup copy failed for %s", target, exc_info=True)
+        return "failed"
+    return "written"
 
 
 def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
@@ -135,24 +208,7 @@ def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
     if not any(findings.values()):
         return record  # clean — no backup, no write
 
-    if backup_ext is None:
-        record["backup"] = "off"
-    else:
-        backup = backup_path_for(md_file, backup_ext)
-        if backup.exists():
-            record["backup"] = "kept"      # existing wins — never overwrite
-        elif dry_run:
-            record["backup"] = "would-write"
-        else:
-            try:
-                shutil.copy2(md_file, backup)  # exact original bytes, pre-repair
-            except OSError:
-                record["backup"] = "failed"
-                logger.warning("backup copy failed for %s", md_file,
-                               exc_info=True)
-            else:
-                record["backup"] = "written"
-
+    record["backup"] = _prepare_backup(md_file, backup_ext, dry_run)
     record["status"] = "would-change" if dry_run else "repaired"
     if not dry_run:
         md_file.write_text(text, encoding="utf-8")
@@ -219,6 +275,205 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
     return summary
 
 
+def _format_epubcheck(before: int | None, after: int | None) -> str:
+    """Render the epubcheck before→after counts ("—" when unavailable)."""
+    if before is None:
+        return "—"
+    if after is None:
+        # Defensive: both counts come from the same probe, so an absent
+        # binary nulls both sides together — this branch keeps the column
+        # sane if that ever stops holding.
+        return f"{before}"
+    return f"{before} → {after}"
+
+
+def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
+                     dry_run: bool = False) -> dict:
+    """Repair one EPUB in place; return its per-file record.
+
+    Record shape::
+
+        {"file": str, "findings": {category: count}, "status": str,
+         "backup": str, "epubcheck_before": int | None,
+         "epubcheck_after": int | None, "documents": int}
+
+    ``findings`` sums the ``compute_xhtml_repairs`` counts across every
+    ``*.xhtml`` content document (every key of XHTML_REPAIR_CATEGORIES
+    present). ``status``/``backup`` follow the same semantics as
+    ``repair_markdown_file`` — and the same display rule ("backup-kept"
+    in the STATUS column when an existing backup wins). ``epubcheck_before``
+    is the ERROR/FATAL count of the on-disk file; ``epubcheck_after`` of
+    the repaired result (the dry-run temp copy) — None when the file is
+    clean (nothing rewritten), the binary is unavailable, or the run
+    failed. ``documents`` is the count of XHTML content documents scanned.
+
+    The zip read is best-effort: a corrupt archive is "unreadable", never
+    a raise (the verify_epub convention). The repaired zip is written
+    atomically (tmp + os.replace) preserving EPUB ordering; the backup is
+    prepared before the repair write (existing backup wins).
+    """
+    record: dict = {"file": str(epub_file), "findings": {}, "status": "clean",
+                    "backup": "—", "epubcheck_before": None,
+                    "epubcheck_after": None, "documents": 0}
+    try:
+        with zipfile.ZipFile(epub_file) as zf:
+            entries = [(zi, zf.read(zi.filename)) for zi in zf.infolist()]
+    except (zipfile.BadZipFile, OSError):
+        record["status"] = "unreadable"
+        return record
+
+    findings: dict[str, int] = dict.fromkeys(XHTML_REPAIR_CATEGORIES, 0)
+    changed = False
+    out: list[tuple[zipfile.ZipInfo, bytes]] = []
+    for zi, data in entries:
+        if not zi.filename.lower().endswith(".xhtml"):
+            out.append((zi, data))  # mimetype/container/OPF/NCX/CSS/media
+            continue
+        record["documents"] += 1
+        original = data.decode("utf-8", errors="replace")
+        text, f = compute_xhtml_repairs(original)
+        for key in findings:
+            findings[key] += f[key]
+        if text != original:
+            changed = True
+            data = text.encode("utf-8")
+        out.append((zi, data))
+    record["findings"] = findings
+    if not changed:
+        # Clean — no backup, no write. The before count still reports the
+        # residual state; after equals it (nothing was rewritten).
+        record["epubcheck_before"] = _epubcheck_count(epub_file)
+        record["epubcheck_after"] = record["epubcheck_before"]
+        return record
+
+    record["backup"] = _prepare_backup(epub_file, backup_ext, dry_run)
+    record["status"] = "would-change" if dry_run else "repaired"
+    record["epubcheck_before"] = _epubcheck_count(epub_file)
+    if dry_run:
+        # epubcheck needs a real file — validate the repaired copy off to
+        # the side and delete it; the EPUB itself is never written.
+        fd, tmp_name = tempfile.mkstemp(suffix=".epub")
+        os.close(fd)
+        tmp = Path(tmp_name)
+        try:
+            _write_repaired_zip(tmp, out)
+            record["epubcheck_after"] = _epubcheck_count(tmp)
+        finally:
+            tmp.unlink(missing_ok=True)
+    else:
+        _write_repaired_zip(epub_file, out)
+        record["epubcheck_after"] = _epubcheck_count(epub_file)
+    return record
+
+
+def run_fix_epub(path: Path, *, backup_ext: str | None,
+                 dry_run: bool = False,
+                 emit: Callable[..., None] | None = None) -> dict:
+    """Run the --fix-epub mode over PATH; return the summary.
+
+    Resolves the targets (``resolve_epub_targets`` — a ``ValueError``
+    there is the CLI's usage error, exit 2), repairs each EPUB (or
+    computes the repairs under ``dry_run``), prints the per-file table
+    through ``emit`` (the ``run_pattern_review`` seam convention — None is
+    silent, used with ``--json``), and returns::
+
+        {"dry_run", "files", "repaired", "clean", "unreadable",
+         "findings_total", "backups_written", "backups_kept",
+         "epubcheck_residual", "records"}
+
+    ``findings_total`` sums every repair count across every file;
+    ``epubcheck_residual`` sums the after-repair ERROR/FATAL counts — the
+    CLI's exit code treats a nonzero residual as findings (the triage
+    signal "this EPUB still isn't clean").
+    """
+    say = emit if emit is not None else (lambda *a, **k: None)
+    targets = resolve_epub_targets(path)
+    records = [repair_epub_file(t, backup_ext=backup_ext, dry_run=dry_run)
+               for t in targets]
+
+    residual = sum(r["epubcheck_after"] or 0 for r in records)
+    summary: dict = {
+        "dry_run": dry_run,
+        "files": len(records),
+        "repaired": sum(1 for r in records if r["status"] == "repaired"),
+        "clean": sum(1 for r in records if r["status"] == "clean"),
+        "unreadable": sum(1 for r in records if r["status"] == "unreadable"),
+        "findings_total": sum(sum(r["findings"].values()) for r in records),
+        "backups_written": sum(1 for r in records if r["backup"] == "written"),
+        "backups_kept": sum(1 for r in records if r["backup"] == "kept"),
+        "epubcheck_residual": residual,
+        "records": records,
+    }
+
+    # Per-file table: file | repairs by category | status | backup |
+    # epubcheck before→after. The STATUS column shows "backup-kept" when
+    # an existing backup is preserved (the recorded decision — same rule
+    # as --fix-markdown); the summary counts stay keyed on the repair
+    # result (r["status"]).
+    changed = sum(1 for r in records
+                  if r["status"] in ("would-change", "repaired"))
+    say("═" * 72)
+    say(f"  EPUB repair ({'dry run' if dry_run else 'repair'}) — roadmap 72")
+    say(f"  {'FILE':<36}  {'REPAIRS':<26}  {'STATUS':<13}  "
+        f"{'BACKUP':<12}  EPUBCHECK")
+    for r in records:
+        status = "backup-kept" if r["backup"] == "kept" else r["status"]
+        say(f"  {r['file']:<36}  {_format_repairs(r['findings']):<26}  "
+            f"{status:<13}  {r['backup']:<12}  "
+            f"{_format_epubcheck(r['epubcheck_before'], r['epubcheck_after'])}")
+    verb = "would-change" if dry_run else "repaired"
+    line = (f"  Summary: {summary['files']} file(s) — {changed} {verb}, "
+            f"{summary['clean']} clean, {summary['unreadable']} unreadable — "
+            f"{summary['findings_total']} finding(s)")
+    if not dry_run:
+        line += (f"; backups: {summary['backups_written']} written, "
+                 f"{summary['backups_kept']} kept")
+    line += f"; epubcheck residual: {residual} ERROR/FATAL line(s)"
+    say(line)
+    return summary
+
+
+def _write_repaired_zip(target: Path,
+                        entries: list[tuple[zipfile.ZipInfo, bytes]]) -> None:
+    """Write the repaired zip to ``target`` atomically, preserving order.
+
+    Entries keep their original order, ``compress_type``, and
+    ``external_attr`` — the EPUB ordering rule (mimetype first, stored
+    uncompressed; every other entry untouched). ``_ensure_mathml_props``
+    established the convention; shared with the dry-run epubcheck probe.
+    """
+    fd, tmp_name = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        with zipfile.ZipFile(tmp, "w") as zf:
+            for zi, data in entries:
+                new = zipfile.ZipInfo(zi.filename, date_time=zi.date_time)
+                new.compress_type = zi.compress_type
+                new.external_attr = zi.external_attr
+                zf.writestr(new, data)
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _epubcheck_count(epub_file: Path) -> int | None:
+    """Run the shared epubcheck pass on ``epub_file``; return the
+    ERROR/FATAL line count, or None when the binary is unavailable or the
+    run fails. ``run_epubcheck`` raises on a failed run (each caller keeps
+    its own policy) — here a failed probe is recorded as None, never fatal
+    (the repair mode's triage signal, not a build gate).
+    """
+    try:
+        available, _lines, bad = run_epubcheck(epub_file)
+    except Exception:
+        logger.warning("epubcheck probe failed for %s", epub_file, exc_info=True)
+        return None
+    if not available:
+        return None
+    return len(bad)
+
+
 def exit_code_for(summary: dict) -> int:
     """Triage exit code for a repair summary: 1 when any findings or
     unreadable files, else 0.
@@ -228,4 +483,6 @@ def exit_code_for(summary: dict) -> int:
     convention.
     """
     return (EXIT_FINDINGS if (summary["findings_total"]
-                              or summary["unreadable"]) else EXIT_CLEAN)
+                              or summary["unreadable"]
+                              or summary.get("epubcheck_residual"))
+            else EXIT_CLEAN)

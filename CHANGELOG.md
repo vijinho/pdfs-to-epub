@@ -53,6 +53,36 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   layout table synced; 28 new tests in tests/test_repair.py (hermetic) +
   16 existing tests updated to the findings contract (15 in test_epub.py,
   1 in test_epub_integration.py).
+- feat(cli): `--fix-epub [PATH]` post-hoc EPUB repair (roadmap 72) — the
+  counterpart of `--fix-markdown` for built EPUBs: PATH resolves to a single
+  `.epub` file or a folder walked for `*.epub` (bare flag → the working
+  directory; same target semantics). Each archive is unzipped; every
+  `*.xhtml` content document goes through the new `epub.compute_xhtml_repairs`
+  engine — the XHTML-level subset of the repair vocabulary
+  (`XHTML_REPAIR_CATEGORIES`: U+FFFE/FFFF strip, `<br>` → `<br />`, malformed
+  `<img>` normalisation, unclosed block-tag balancing, crossed inline-tag
+  repair); the pandoc-specific passes (emphasis escaping, front-matter
+  cleaning) stay out — a built EPUB carries no Markdown syntax. Non-xhtml
+  entries pass through byte-identical; the archive is re-zipped atomically
+  preserving EPUB ordering (entry order, per-entry compress_type/external_attr
+  — the `_ensure_mathml_props` convention: mimetype first, stored
+  uncompressed). The structural passes are extracted as shared helpers
+  (`_strip_fffe_ffff`, `_normalize_img_tags`, `_balance_block_tags` — one
+  owner per pass) so both engines share them. Backup semantics as item 71
+  (default-on `.bak`, `--backup[=EXT]`, `--no-backup`, existing backup wins,
+  "backup-kept" STATUS display); `--backup`/`--no-backup` now accept either
+  repair mode. epubcheck runs before/after via the shared `run_epubcheck`
+  owner — per-file ERROR/FATAL counts before → after; absent binary records
+  None, a failed run is recorded never fatal, a clean file reports after ==
+  before; `--dry-run` validates the repaired copy from a temp file and deletes
+  it. Exit 0 clean / 1 findings — including a nonzero residual epubcheck count
+  after the repair — / 2 usage error; `--json` emits the summary. Every pass
+  is idempotent, so re-runs are stable. CLI-only — gui_bridge CLI_ONLY_FLAGS
+  += fix_epub; README flags + design.md (new EPUB-repair-mode entry +
+  markup-sanitisation shared-helper note) + settings.md/user-guide.md
+  CLI-only lists + user-guide.md §Environment & maintenance + testing.md
+  layout table synced; 34 new tests in tests/test_repair.py (hermetic — zip
+  fixtures, monkeypatched epubcheck probe).
 - docs: git-workflow sync-before-push rule — `git pull --rebase` before
   pushing so the push lands first try (fleet drift: multiple machines and
   sessions write the same repo — item 66's fleet-sync exists because of it);

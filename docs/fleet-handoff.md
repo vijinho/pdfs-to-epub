@@ -245,6 +245,17 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   unaffected (running CLIs pick the change up at their next subprocess
   spawn; the OCR path is untouched). Next cycle: item 72 (`--fix-epub`) on
   `roadmap/72-fix-epub`.
+- 2026-12-30 ~21:30 UTC — roadmap 72 landed on ryzen (branch
+  `roadmap/72-fix-epub` → squash-merged into main): `--fix-epub [PATH]`
+  post-hoc EPUB repair — `epub.compute_xhtml_repairs` engine (XHTML-level
+  subset of the repair vocabulary; pandoc-syntax passes stay out), structural
+  passes shared as helpers (`_strip_fffe_ffff`/`_normalize_img_tags`/
+  `_balance_block_tags`), atomic re-zip preserving EPUB ordering, epubcheck
+  before/after via the shared probe; `--backup`/`--no-backup` accept either
+  repair mode. 34 new tests in tests/test_repair.py. Hermetic work only — no
+  fleet ssh, no GPU/conda touched; macmini/k12/m1pro unaffected (running CLIs
+  pick the change up at their next subprocess spawn). No open implementable
+  roadmap items remain (67 skipped, 70 deferred to the k12 boundary).
 
 ## 5. Pointers
 

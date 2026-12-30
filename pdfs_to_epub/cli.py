@@ -478,16 +478,32 @@ def _print_corpus_report(summary: dict) -> None:
     print(f"Aggregate JSONL: {summary['jsonl']}")
 
 
+def _backup_ext(args: argparse.Namespace) -> str | None:
+    """Derive the backup extension for a repair mode from the CLI flags.
+
+    Returns None when --no-backup disables backups; otherwise the
+    --backup[=EXT] value with leading dots stripped, falling back to
+    repair.BACKUP_EXT_DEFAULT (.bak) for a blank value. The conflict
+    validation (--backup with --no-backup, no repair mode present) already
+    ran in main() — see the roadmap 71/72 backup-flag checks.
+    """
+    from .repair import BACKUP_EXT_DEFAULT
+
+    if args.no_backup:
+        return None
+    return (args.backup or "").strip().lstrip(".") or BACKUP_EXT_DEFAULT
+
+
 def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int | None:
     """Run the early-exit report modes; None when none matched.
 
     Every mode here is pure reporting that exits before the conversion work:
     --setup (environment doctor), --list-backends, --cleanup/--cleanup-dry-run,
-    --corpus-verify (post-run EPUB QA audit), --fix-markdown (on-demand
-    Markdown repair), --info, --bench-report, --check, the lockfile tools
-    (--snapshot/--verify/--verify-restore), and --watch (live tail of
-    .progress.json). Returning None tells the caller (main) to continue with
-    the conversion path.
+    --corpus-verify (post-run EPUB QA audit), --fix-markdown/--fix-epub
+    (on-demand Markdown/EPUB repair), --info, --bench-report, --check, the
+    lockfile tools (--snapshot/--verify/--verify-restore), and --watch (live
+    tail of .progress.json). Returning None tells the caller (main) to
+    continue with the conversion path.
     """
     if args.setup:
         # Environment doctor: JSON for machines, human report otherwise.
@@ -622,21 +638,38 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
         # markdown tree, not the conversion output layout. --dry-run (the
         # global flag) computes the repairs and writes nothing — the same
         # code path as the real run via repair.run_fix_markdown.
-        from .repair import BACKUP_EXT_DEFAULT, EXIT_ERROR, exit_code_for, run_fix_markdown
+        from .repair import EXIT_ERROR, exit_code_for, run_fix_markdown
 
         target = Path(args.fix_markdown) if args.fix_markdown else Path.cwd()
-        backup_ext = None
-        if not args.no_backup:
-            # --backup[=EXT] overrides the extension; a blank value falls
-            # back to the default (.bak). The conflict validation (no
-            # --backup with --no-backup) already ran in main().
-            backup_ext = (args.backup or "").strip().lstrip(".") or BACKUP_EXT_DEFAULT
         try:
-            summary = run_fix_markdown(target, backup_ext=backup_ext,
+            summary = run_fix_markdown(target, backup_ext=_backup_ext(args),
                                        dry_run=args.dry_run,
                                        emit=None if args.json else print)
         except ValueError as e:
             # Bad path / non-.md file / no Markdown found — usage error.
+            print(f"Error: {e}", file=sys.stderr)
+            return EXIT_ERROR
+        if args.json:
+            from .json_utils import emit_json
+            emit_json(summary)
+        return exit_code_for(summary)
+
+    if args.fix_epub is not None:
+        # Post-hoc EPUB repair (roadmap 72) — early-exit mode. PATH is a
+        # single .epub file or a folder walked for *.epub; bare --fix-epub
+        # uses the working directory. Same target semantics as --fix-markdown
+        # (no output/source fallback chain). --dry-run computes the repairs
+        # and writes nothing — the same code path as the real run via
+        # repair.run_fix_epub.
+        from .repair import EXIT_ERROR, exit_code_for, run_fix_epub
+
+        target = Path(args.fix_epub) if args.fix_epub else Path.cwd()
+        try:
+            summary = run_fix_epub(target, backup_ext=_backup_ext(args),
+                                   dry_run=args.dry_run,
+                                   emit=None if args.json else print)
+        except ValueError as e:
+            # Bad path / non-.epub file / no EPUB found — usage error.
             print(f"Error: {e}", file=sys.stderr)
             return EXIT_ERROR
         if args.json:
@@ -886,12 +919,26 @@ def main(argv: list[str] | None = None) -> int:
                               "2 error. Designed for OCR-derived markdown feeding pandoc — safe on "
                               "hand-written markdown (real emphasis stays raw) but not a "
                               "general-purpose formatter")
+    parser.add_argument("--fix-epub", nargs="?", const="", default=None, metavar="PATH",
+                        help="Repair built EPUBs in place — PATH is a single .epub file or a folder "
+                              "walked for *.epub (default: the working directory). Unzips each "
+                              "archive, applies the XHTML-level repairs to every content document "
+                              "(U+FFFE/FFFF strip, bare <br> normalisation, malformed <img> "
+                              "normalisation, unclosed block-tag balancing, crossed inline-tag "
+                              "repair — NOT the pandoc-specific Markdown-syntax passes), and "
+                              "re-zips preserving EPUB ordering (mimetype first, stored "
+                              "uncompressed); epubcheck runs before/after via the shared probe. "
+                              "Backup semantics as --fix-markdown. --dry-run computes the repairs "
+                              "and prints a table plus epubcheck counts before/after without "
+                              "writing; exit 0 clean / 1 findings (incl. residual epubcheck "
+                              "ERROR/FATAL lines) / 2 error")
     parser.add_argument("--backup", nargs="?", const="", default=None, metavar="EXT",
-                        help="With --fix-markdown: override the pre-repair backup extension "
-                              "(default .bak — book.md backs up to book.bak; --backup=orig gives "
-                              "book.orig); an existing backup wins (never overwritten)")
+                        help="With --fix-markdown/--fix-epub: override the pre-repair backup "
+                              "extension (default .bak — book.md backs up to book.bak, book.epub "
+                              "to book.bak; --backup=orig gives book.orig); an existing backup wins "
+                              "(never overwritten)")
     parser.add_argument("--no-backup", action="store_true",
-                        help="With --fix-markdown: skip the pre-repair backup")
+                        help="With --fix-markdown/--fix-epub: skip the pre-repair backup")
     parser.add_argument("--snapshot", action="store_true",
                         help="Record the current environment into the lockfile and exit")
     parser.add_argument("--verify", action="store_true",
@@ -922,12 +969,12 @@ def main(argv: list[str] | None = None) -> int:
         print("Error: --inbox-wait must be ≥ 0.", file=sys.stderr)
         return 2
 
-    # Backup flags (roadmap 71) tune the repair modes only — a repair mode
+    # Backup flags (roadmap 71/72) tune the repair modes only — a repair mode
     # must be present, and --backup/--no-backup together is a conflict
     # (fail fast, exit 2, like every other option validation).
     if args.backup is not None or args.no_backup:
-        if args.fix_markdown is None:
-            print("Error: --backup/--no-backup require --fix-markdown.",
+        if args.fix_markdown is None and args.fix_epub is None:
+            print("Error: --backup/--no-backup require --fix-markdown or --fix-epub.",
                   file=sys.stderr)
             return 2
         if args.backup is not None and args.no_backup:

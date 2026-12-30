@@ -430,6 +430,8 @@ Drop `--cleanup-dry-run` to remove them for real.
 ```bash
 pdfs-to-epub --fix-markdown --dry-run ./books   # preview Markdown repairs
 pdfs-to-epub --fix-markdown ./books             # repair in place (.bak backups)
+pdfs-to-epub --fix-epub --dry-run ./books       # preview EPUB repairs + epubcheck counts
+pdfs-to-epub --fix-epub ./books                 # repair in place (.bak backups)
 ```
 
 `--fix-markdown [PATH]` repairs OCR-derived Markdown in place — PATH is a
@@ -440,6 +442,17 @@ up first (`book.md` → `book.bak`; `--backup=orig` changes the extension,
 prints a per-file repairs table. Exit 0 clean / 1 findings / 2 error. The
 repairs target OCR output feeding pandoc — safe on hand-written Markdown
 (real emphasis stays raw) but not a general-purpose formatter.
+
+`--fix-epub [PATH]` repairs built EPUBs in place — PATH is a single `.epub`
+file or a folder walked for `*.epub` (default: the working directory). It
+unzips each archive, applies the XHTML-level repairs to every content
+document (U+FFFE/FFFF strip, `<br>` → `<br />`, malformed `<img>`
+normalisation, unclosed block-tag balancing, crossed inline-tag repair —
+not the pandoc-specific Markdown-syntax passes), re-zips preserving EPUB
+ordering, and runs epubcheck before/after (counts shown per file; an absent
+binary records nothing, a failed run is recorded, never fatal). Backup
+semantics as `--fix-markdown`. Exit 0 clean / 1 findings (including any
+residual epubcheck ERROR/FATAL lines after the repair) / 2 error.
 
 ## OCR backends
 
@@ -477,7 +490,7 @@ is the only channel that reaches it):
 - **CLI-only flags warn once and are ignored:** `--jobs`, `--pages`,
   `--force-ocr`, `--files-from`, `--consensus`, `--layout`, `--lm-correct`,
   `--benchmark`,
-  `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--fix-markdown`, `--backup`, `--no-backup`, `--json`, `--verbose`, `--version`,
+  `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--fix-markdown`, `--fix-epub`, `--backup`, `--no-backup`, `--json`, `--verbose`, `--version`,
   `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,
   `--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`,
   `--verify-restore`, `--lock`, `--gui`.

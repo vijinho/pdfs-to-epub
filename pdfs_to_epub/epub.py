@@ -134,6 +134,17 @@ def _count_changed(pattern: str, repl, text: str,
     return re.sub(pattern, _wrapped, text, flags=flags), n
 
 
+def _strip_fffe_ffff(text: str) -> tuple[str, int]:
+    """Strip U+FFFE/U+FFFF characters; return (text, stripped count).
+
+    XML 1.0 forbids both; OCR output can carry them and pandoc embeds them,
+    so epubcheck fatals the EPUB (RSC-016, B32). Shared by the markdown and
+    the XHTML repair engines (roadmap 71/72) — one owner, both paths.
+    """
+    n = text.count("\ufffe") + text.count("\uffff")
+    return text.replace("\ufffe", "").replace("\uffff", ""), n
+
+
 def _is_legacy_emphasis(body: str) -> bool:
     """True when the body carries real markdown emphasis worth preserving.
 
@@ -231,6 +242,69 @@ def _repair_crossed_inline_tags(text: str) -> tuple[str, int]:
         out.append(f"</{name}>")
         adjustments += 1
     return "".join(out), adjustments
+
+
+def _balance_block_tags(text: str) -> tuple[str, int]:
+    """Balance block/formatting tags per line; return (text, changed lines).
+
+    Raw block/formatting tags opened without their close on the same line
+    (OCR table garbage: raw opens, escaped closes) leave the next line's
+    content nested inside them — <p> inside <p>, RSC-005 (B46/ch078).
+    Balance them: append the missing closes at end of line, and strip
+    closes whose open is not on this line (a split table's continuation
+    line, whose closes were just satisfied by the append). Void and
+    self-closing tags are skipped; escaped tags (&lt;p&gt;) are not raw
+    and do not touch the stack; code fences pass through untouched.
+    Shared by the markdown and the XHTML repair engines (roadmap 71/72) —
+    one owner, both paths; the count is the changed-line count.
+    """
+    _VOID = {"img", "br", "hr", "meta", "link", "input", "area", "base",
+             "col", "embed", "source", "track", "wbr"}
+    _TRACKED = _VOID | {
+        "table", "thead", "tbody", "tfoot", "tr", "td", "th", "p", "div",
+        "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote",
+        "pre", "i", "b", "em", "strong", "sup", "sub", "u", "span", "a",
+    }
+    tag_re = re.compile(r"<(/?)([a-zA-Z][a-zA-Z0-9]*)\b[^>]*?(/?)>")
+    out2: list[str] = []
+    in_fence = False
+    n = 0
+    for line in text.split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = not in_fence
+            out2.append(line)
+            continue
+        if in_fence:
+            out2.append(line)
+            continue
+        stack: list[str] = []
+        orphans: list[tuple[int, int]] = []
+        for tm in tag_re.finditer(line):
+            closing, name, selfclose = tm.group(1), tm.group(2).lower(), tm.group(3)
+            if name not in _TRACKED:
+                continue
+            if closing:
+                if name in stack:  # pop to the match, tolerating crossings
+                    while stack and stack.pop() != name:
+                        pass
+                else:
+                    orphans.append(tm.span())  # close with no open on this line
+            elif not selfclose and name not in _VOID:
+                stack.append(name)
+        balanced = line
+        if orphans:
+            # A split table closes its tags on the line that opened them
+            # (above); the continuation line's matching closes are now
+            # orphaned and fail XML — strip them (B46/ch078).
+            for a, b in reversed(orphans):
+                balanced = balanced[:a] + balanced[b:]
+        if stack:
+            balanced = balanced + "".join(f"</{t}>" for t in reversed(stack))
+        if balanced != line:
+            n += 1
+        out2.append(balanced)
+    return "\n".join(out2), n
 
 
 def _math_fix(m: re.Match) -> str:
@@ -338,8 +412,7 @@ def compute_markdown_repairs(original: str) -> tuple[str, dict[str, int]]:
 
     # U+FFFE/U+FFFF: OCR output can carry them; XML 1.0 forbids both, so
     # pandoc embeds them and epubcheck fatals the EPUB (RSC-016, B32).
-    findings["fffe_ffff"] = text.count("\ufffe") + text.count("\uffff")
-    text = text.replace("\ufffe", "").replace("\uffff", "")
+    text, findings["fffe_ffff"] = _strip_fffe_ffff(text)
 
     # Front matter written before the inject_metadata fix may carry junk.
     # Drop empty scalar keys and strip OCR markup from the title — a raw
@@ -414,9 +487,7 @@ def compute_markdown_repairs(original: str) -> tuple[str, dict[str, int]]:
     # at the tag's '>' or the line end — the old lazy match crossed newlines
     # and swallowed real content (ch078), and grabbing to EOL left later
     # tags on the same line unprocessed (ch021 tables).
-    text, findings["img_tags"] = _count_changed(r"<img\b[^\n>]*(?:>|(?=\n|$))",
-                                                _normalize_img, text,
-                                                flags=re.IGNORECASE)
+    text, findings["img_tags"] = _normalize_img_tags(text)
 
     # Page-anchor spans inside headings: pandoc embeds them in TOC anchors,
     # producing spans with no text (RSC-005). Move them to a standalone
@@ -450,52 +521,7 @@ def compute_markdown_repairs(original: str) -> tuple[str, dict[str, int]]:
     # line, whose closes were just satisfied by the append). Void and
     # self-closing tags are skipped; escaped tags (&lt;p&gt;) are not raw
     # and do not touch the stack; code fences pass through untouched.
-    _VOID = {"img", "br", "hr", "meta", "link", "input", "area", "base",
-             "col", "embed", "source", "track", "wbr"}
-    _TRACKED = _VOID | {
-        "table", "thead", "tbody", "tfoot", "tr", "td", "th", "p", "div",
-        "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote",
-        "pre", "i", "b", "em", "strong", "sup", "sub", "u", "span", "a",
-    }
-    tag_re = re.compile(r"<(/?)([a-zA-Z][a-zA-Z0-9]*)\b[^>]*?(/?)>")
-    out2: list[str] = []
-    in_fence = False
-    for line in text.split("\n"):
-        stripped = line.strip()
-        if stripped.startswith("```") or stripped.startswith("~~~"):
-            in_fence = not in_fence
-            out2.append(line)
-            continue
-        if in_fence:
-            out2.append(line)
-            continue
-        stack: list[str] = []
-        orphans: list[tuple[int, int]] = []
-        for tm in tag_re.finditer(line):
-            closing, name, selfclose = tm.group(1), tm.group(2).lower(), tm.group(3)
-            if name not in _TRACKED:
-                continue
-            if closing:
-                if name in stack:  # pop to the match, tolerating crossings
-                    while stack and stack.pop() != name:
-                        pass
-                else:
-                    orphans.append(tm.span())  # close with no open on this line
-            elif not selfclose and name not in _VOID:
-                stack.append(name)
-        balanced = line
-        if orphans:
-            # A split table closes its tags on the line that opened them
-            # (above); the continuation line's matching closes are now
-            # orphaned and fail XML — strip them (B46/ch078).
-            for a, b in reversed(orphans):
-                balanced = balanced[:a] + balanced[b:]
-        if stack:
-            balanced = balanced + "".join(f"</{t}>" for t in reversed(stack))
-        if balanced != line:
-            findings["block_balance"] += 1
-        out2.append(balanced)
-    text = "\n".join(out2)
+    text, findings["block_balance"] = _balance_block_tags(text)
 
     # Crossed/unclosed <em>/<strong>/<b>/<i> repair (JHR lesson, fix 6):
     # the per-line pass above leaves a crossing's inner tag unclosed; the
@@ -537,6 +563,63 @@ def sanitize_markdown(md_file: Path) -> dict[str, int]:
         md_file.write_text(text, encoding="utf-8")  # mutate the scratch file in place
         logger.info("Sanitized markdown (%s)", md_file.name)
     return findings
+
+
+# Per-category repair keys for the XHTML engine (roadmap 72) — the subset
+# of the markdown vocabulary that repairs XML structure rather than the
+# Markdown syntax pandoc parses. The pandoc-specific passes stay out:
+# emphasis escaping and front-matter cleaning exist because of how pandoc
+# parses Markdown (a built EPUB carries no Markdown syntax to repair), and
+# the <math> repair targets raw OCR <math> wrappers, while a built EPUB's
+# MathML is already namespaced by pandoc/_ensure_mathml_props. U+FFFE/FFFF
+# IS included — XML 1.0 validity, not pandoc syntax (an EPUB built before
+# B32 can carry them and epubcheck fatals). Every key is always present in
+# the findings dict (zero when the pass found nothing) — the stable schema
+# of REPAIR_CATEGORIES.
+XHTML_REPAIR_CATEGORIES = (
+    "fffe_ffff",         # U+FFFE/U+FFFF characters stripped (B32)
+    "br_void",           # bare <br> normalised to <br /> (JHR fix 5)
+    "img_tags",          # raw <img> tags normalised (B46)
+    "block_balance",     # unclosed block tags balanced (B46/ch078)
+    "crossed_tags",      # crossed/unclosed inline tags repaired (JHR fix 6)
+)
+
+
+def compute_xhtml_repairs(original: str) -> tuple[str, dict[str, int]]:
+    """Apply the XHTML-level repair passes; return (repaired text, findings).
+
+    Pure function — no file I/O. The post-hoc EPUB repair mode (roadmap 72,
+    ``--fix-epub``) runs this on every content document of a built EPUB:
+    the same repair vocabulary the markdown engine uses, minus the
+    pandoc-specific Markdown-syntax passes (see XHTML_REPAIR_CATEGORIES).
+    Idempotent: every pass is a no-op on already-repaired markup, so
+    re-running the mode finds nothing.
+    """
+    findings: dict[str, int] = dict.fromkeys(XHTML_REPAIR_CATEGORIES, 0)
+    text = original
+
+    # U+FFFE/U+FFFF: XML 1.0 forbids both; an EPUB built before B32 can
+    # carry them and epubcheck fatals the build (RSC-016).
+    text, findings["fffe_ffff"] = _strip_fffe_ffff(text)
+
+    # Bare <br> (no slash) -> <br /> (JHR lesson, fix 5): XHTML void
+    # elements require the slash (epubcheck RSC-005/016). <br/>/<br />
+    # already carry the slash and are left untouched.
+    text, findings["br_void"] = VOID_BR_RE.subn("<br />", text)
+
+    # Raw/malformed <img> tags normalise per-tag (B46) — well-formed
+    # src-carrying tags (what pandoc emits) are kept verbatim, so healthy
+    # documents are untouched and the pass is idempotent.
+    text, findings["img_tags"] = _normalize_img_tags(text)
+
+    # Unclosed block/formatting tags balanced per line (B46/ch078).
+    text, findings["block_balance"] = _balance_block_tags(text)
+
+    # Crossed/unclosed <em>/<strong>/<b>/<i> repaired by the whole-text
+    # stack walk (JHR lesson, fix 6) — content untouched.
+    text, findings["crossed_tags"] = _repair_crossed_inline_tags(text)
+
+    return text, findings
 
 
 def _ensure_mathml_props(epub_file: Path) -> int:
@@ -780,6 +863,19 @@ def _normalize_img(m: re.Match) -> str:
            or re.search(r'\balt\s*=\s*"(.*)', tag))
     a = _clean_ocr_alt(alt.group(1)) if alt else ""
     return f"*{a}*" if a else ""
+
+
+def _normalize_img_tags(text: str) -> tuple[str, int]:
+    """Normalise raw <img> tags in ``text``; return (text, repaired count).
+
+    Per-tag matching ends at the tag's '>' or the line end — the old lazy
+    match crossed newlines and swallowed real content (ch078), and grabbing
+    to EOL left later tags on the same line unprocessed (ch021 tables).
+    Classification is ``_normalize_img`` (B46). Shared by the markdown and
+    the XHTML repair engines (roadmap 71/72) — one owner, both paths.
+    """
+    return _count_changed(r"<img\b[^\n>]*(?:>|(?=\n|$))", _normalize_img,
+                          text, flags=re.IGNORECASE)
 
 
 def _sanitize_and_chapterize(build_file: Path) -> Path:

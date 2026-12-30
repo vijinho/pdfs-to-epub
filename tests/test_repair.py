@@ -1,17 +1,26 @@
-"""Hermetic tests for the on-demand repair modes (roadmap 71).
+"""Hermetic tests for the on-demand repair modes (roadmap 71/72).
 
-No OCR, no pandoc — the markdown fixtures are written directly. Covers:
-resolve_markdown_targets (single file, recursive walk, non-.md, missing,
+No OCR, no pandoc, no real epubcheck — the markdown fixtures are written
+directly and the EPUB fixtures are written directly as zip archives; the
+epubcheck probe is monkeypatched for determinism (the same convention as
+test_corpus_verify.py). Covers: resolve_markdown_targets /
+resolve_epub_targets (single file, recursive walk, wrong suffix, missing,
 empty dir), backup_path_for (default/override/dot-strip/blank),
 repair_markdown_file (backup-before-repair write, dry-run no-write, clean
 no-backup, existing backup wins, --no-backup, idempotency, unreadable),
-run_fix_markdown (summary counts + table output + dry-run) and its exit-code
-mapping, plus the CLI wiring (--fix-markdown with --dry-run/--backup/
---no-backup/--json, bare-path cwd default, validation exits 2) and the
-GUI-bridge ignore.
+run_fix_markdown (summary counts + table output + dry-run) and its
+exit-code mapping, plus the CLI wiring (--fix-markdown with --dry-run/
+--backup/--no-backup/--json, bare-path cwd default, validation exits 2)
+and the GUI-bridge ignore. Item 72 mirrors all of it for --fix-epub:
+repair_epub_file (xhtml repairs in place, zip ordering preserved, non-xhtml
+entries untouched, epubcheck before/after counts, corrupt zip unreadable),
+run_fix_epub (summary + epubcheck residual in the exit code), and the CLI
+surface.
 """
 
 import json
+import zipfile
+from pathlib import Path
 
 import pytest
 import yaml
@@ -306,11 +315,11 @@ def test_cli_fix_markdown_bad_path(tmp_path, capsys):
 
 
 def test_cli_backup_flag_validation(tmp_path, capsys):
-    """--backup/--no-backup require --fix-markdown; the two conflict."""
+    """--backup/--no-backup require a repair mode; the two conflict."""
     assert main(["--backup=orig"]) == 2
-    assert "require --fix-markdown" in capsys.readouterr().err
+    assert "require --fix-markdown or --fix-epub" in capsys.readouterr().err
     assert main(["--no-backup"]) == 2
-    assert "require --fix-markdown" in capsys.readouterr().err
+    assert "require --fix-markdown or --fix-epub" in capsys.readouterr().err
     assert main(["--fix-markdown", str(tmp_path), "--backup=orig",
                  "--no-backup"]) == 2
     assert "conflicts" in capsys.readouterr().err
@@ -338,3 +347,481 @@ def test_gui_bridge_fix_markdown_ignored(tmp_path, capsys):
     bridge(["--fix-markdown", str(tmp_path)], settings_file=str(cfg))
     assert yaml.safe_load(cfg.read_text()) == {"dpi": 300}      # settings untouched
     assert "--fix-markdown" in capsys.readouterr().err
+
+
+# ── item 72: --fix-epub fixtures and helpers ───────────────────────────────
+
+# A dirty XHTML chapter: bare <br> (JHR fix 5), crossed em/strong (JHR fix
+# 6), and an unclosed <p> (B46) — four findings across three categories.
+DIRTY_CHAPTER = (
+    "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head>"
+    "<body><p>a<br>b</p>\n<em>x<strong>y</em></strong>\n<p>unclosed\n"
+    "</body></html>")
+# A clean chapter: one closed paragraph, no artifacts.
+CLEAN_CHAPTER = (
+    "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head>"
+    "<body><p>Clean body.</p></body></html>")
+_CONTAINER = ("<?xml version=\"1.0\"?>\n<container version=\"1.0\" "
+              "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">"
+              "<rootfiles><rootfile full-path=\"content.opf\" "
+              "media-type=\"application/oebps-package+xml\"/></rootfiles>"
+              "</container>")
+
+
+def _build_epub(path: Path, chapter: str = CLEAN_CHAPTER, *, corrupt: bool = False,
+                extra: bytes | None = None) -> Path:
+    """Write a minimal EPUB fixture (mimetype + container + OPF + one chapter).
+
+    Mimetype is stored uncompressed first (the EPUB rule); the rest deflate
+    (the default writer compression) so ordering/compression preservation is
+    observable. ``corrupt`` writes garbage bytes; ``extra`` adds a non-xhtml
+    entry that must survive repair byte-identical.
+    """
+    if corrupt:
+        path.write_bytes(b"this is not a zip archive, just bytes")
+        return path
+    opf = ("<?xml version=\"1.0\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" "
+           "version=\"3.0\"><manifest><item id=\"c1\" href=\"ch1.xhtml\" "
+           "media-type=\"application/xhtml+xml\"/></manifest>"
+           "<spine><itemref idref=\"c1\"/></spine></package>")
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("mimetype", "application/epub+zip",
+                   compress_type=zipfile.ZIP_STORED)
+        z.writestr("META-INF/container.xml", _CONTAINER)
+        z.writestr("content.opf", opf)
+        if extra is not None:
+            z.writestr("OEBPS/style.css", extra)
+        z.writestr("ch1.xhtml", chapter)
+    return path
+
+
+def _no_epubcheck(monkeypatch):
+    """Force the epubcheck probe to report unavailable (deterministic tests).
+
+    Patches repair's own reference — _epubcheck_count resolves run_epubcheck
+    from this module's globals at call time (the test_corpus_verify B77
+    lesson: patch the module's reference, not the shared stdlib/shutil).
+    """
+    monkeypatch.setattr(rp, "run_epubcheck", lambda path, **kw: (False, [], []))
+
+
+def _fake_epubcheck(monkeypatch, counts: list[int]):
+    """Fake probe returning one ERROR/FATAL count per consecutive call.
+
+    Each call returns ``counts[i]`` fake ERROR lines (last value repeats
+    once exhausted). Makes the before/after count propagation observable
+    without the real binary.
+    """
+    calls = {"n": 0}
+
+    def probe(path, **kw):
+        i = min(calls["n"], len(counts) - 1)
+        calls["n"] += 1
+        return True, [], [f"ERROR({i})"] * counts[i]
+
+    monkeypatch.setattr(rp, "run_epubcheck", probe)
+
+
+# ── resolve_epub_targets ───────────────────────────────────────────────────
+
+def test_resolve_single_epub_file(tmp_path):
+    """A single .epub file resolves to itself."""
+    ep = _build_epub(tmp_path / "a.epub")
+    assert rp.resolve_epub_targets(ep) == [ep]
+
+
+def test_resolve_rejects_non_epub_file(tmp_path):
+    """A non-.epub file is a usage error (ValueError → CLI exit 2)."""
+    md = tmp_path / "notes.md"
+    md.write_text("x")
+    with pytest.raises(ValueError, match="not an EPUB file"):
+        rp.resolve_epub_targets(md)
+
+
+def test_resolve_walks_directory_sorted_epub(tmp_path):
+    """A directory is walked recursively; results sorted; dirs not files."""
+    (tmp_path / "sub").mkdir()
+    _build_epub(tmp_path / "b.epub")
+    _build_epub(tmp_path / "sub" / "a.epub")
+    (tmp_path / "notes.txt").write_text("x")
+    (tmp_path / "dir.epub").mkdir()  # a directory, not a file — excluded
+    targets = rp.resolve_epub_targets(tmp_path)
+    assert targets == [tmp_path / "b.epub", tmp_path / "sub" / "a.epub"]
+
+
+def test_resolve_epub_empty_dir_and_missing_raise(tmp_path):
+    """An empty directory and a missing path are usage errors."""
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with pytest.raises(ValueError, match="no EPUB files"):
+        rp.resolve_epub_targets(empty)
+    with pytest.raises(ValueError, match="does not exist"):
+        rp.resolve_epub_targets(tmp_path / "missing")
+
+
+# ── repair_epub_file ───────────────────────────────────────────────────────
+
+def test_fix_epub_writes_backup_then_file(tmp_path, monkeypatch):
+    """Dirty EPUB: the backup holds the original bytes, the EPUB is repaired."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    original = ep.read_bytes()
+    rec = rp.repair_epub_file(ep, backup_ext="bak")
+    assert rec["status"] == "repaired"
+    assert rec["backup"] == "written"
+    assert rec["documents"] == 1
+    assert rec["findings"]["br_void"] == 1
+    assert rec["findings"]["crossed_tags"] == 1
+    assert rec["findings"]["block_balance"] == 2
+    assert (tmp_path / "book.bak").read_bytes() == original   # original preserved
+    with zipfile.ZipFile(ep) as z:
+        text = z.read("ch1.xhtml").decode()
+    assert "<br>" not in text and "<br />" in text
+    assert "<em>x<strong>y</strong></em>" in text
+    assert "<p>unclosed</p>" in text
+
+
+def test_fix_epub_preserves_zip_ordering(tmp_path, monkeypatch):
+    """Re-zip keeps entry order and per-entry compression (mimetype first,
+    stored uncompressed; the rest keep their deflate)."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    rp.repair_epub_file(ep, backup_ext=None)
+    with zipfile.ZipFile(ep) as z:
+        infos = z.infolist()
+        assert [i.filename for i in infos] == [
+            "mimetype", "META-INF/container.xml", "content.opf", "ch1.xhtml"]
+        assert infos[0].compress_type == zipfile.ZIP_STORED      # mimetype
+        assert all(i.compress_type == zipfile.ZIP_DEFLATED for i in infos[1:])
+
+
+def test_fix_epub_non_xhtml_entries_untouched(tmp_path, monkeypatch):
+    """Only *.xhtml documents are repaired; mimetype/container/OPF/CSS are
+    byte-identical after the rewrite."""
+    _no_epubcheck(monkeypatch)
+    css = b"body { color: black; }\n"
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER, extra=css)
+    before = {}
+    with zipfile.ZipFile(ep) as z:
+        for zi in z.infolist():
+            if not zi.filename.lower().endswith(".xhtml"):
+                before[zi.filename] = z.read(zi.filename)
+    rp.repair_epub_file(ep, backup_ext=None)
+    with zipfile.ZipFile(ep) as z:
+        for name, data in before.items():
+            assert z.read(name) == data
+
+
+def test_fix_epub_dry_run_writes_nothing(tmp_path, monkeypatch):
+    """Dry run computes the repairs but writes neither backup nor EPUB."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    original = ep.read_bytes()
+    rec = rp.repair_epub_file(ep, backup_ext="bak", dry_run=True)
+    assert rec["status"] == "would-change"
+    assert rec["backup"] == "would-write"
+    assert any(rec["findings"].values())
+    assert ep.read_bytes() == original
+    assert not (tmp_path / "book.bak").exists()
+
+
+def test_fix_epub_clean_no_backup(tmp_path, monkeypatch):
+    """A clean EPUB gets no backup and no write; status clean."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "clean.epub")
+    original = ep.read_bytes()
+    rec = rp.repair_epub_file(ep, backup_ext="bak")
+    assert rec["status"] == "clean"
+    assert rec["backup"] == "—"
+    assert not any(rec["findings"].values())
+    assert ep.read_bytes() == original
+    assert not (tmp_path / "clean.bak").exists()
+
+
+def test_fix_epub_existing_backup_wins(tmp_path, monkeypatch):
+    """An existing backup is never overwritten — the true original survives."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    (tmp_path / "book.bak").write_bytes(b"THE TRUE ORIGINAL")
+    rec = rp.repair_epub_file(ep, backup_ext="bak")
+    assert rec["status"] == "repaired"
+    assert rec["backup"] == "kept"
+    assert (tmp_path / "book.bak").read_bytes() == b"THE TRUE ORIGINAL"
+    with zipfile.ZipFile(ep) as z:
+        assert "<br />" in z.read("ch1.xhtml").decode()   # still repaired
+
+
+def test_fix_epub_no_backup_flag(tmp_path, monkeypatch):
+    """backup_ext None disables the backup; the EPUB is still repaired."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    rec = rp.repair_epub_file(ep, backup_ext=None)
+    assert rec["status"] == "repaired"
+    assert rec["backup"] == "off"
+    assert not (tmp_path / "book.bak").exists()
+
+
+def test_fix_epub_backup_extension_override(tmp_path, monkeypatch):
+    """--backup=orig writes <stem>.orig instead of <stem>.bak."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    original = ep.read_bytes()
+    rec = rp.repair_epub_file(ep, backup_ext="orig")
+    assert rec["backup"] == "written"
+    assert (tmp_path / "book.orig").read_bytes() == original
+    assert not (tmp_path / "book.bak").exists()
+
+
+def test_fix_epub_is_idempotent(tmp_path, monkeypatch):
+    """A second repair run finds nothing — every pass is stable."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    first = rp.repair_epub_file(ep, backup_ext="bak")
+    second = rp.repair_epub_file(ep, backup_ext="bak")
+    assert first["status"] == "repaired"
+    assert second["status"] == "clean"
+    assert not any(second["findings"].values())
+
+
+def test_fix_epub_unreadable(tmp_path, monkeypatch):
+    """A corrupt archive is recorded, not raised — status unreadable."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "bad.epub", corrupt=True)
+    rec = rp.repair_epub_file(ep, backup_ext="bak")
+    assert rec["status"] == "unreadable"
+    assert rec["backup"] == "—"
+    assert rec["documents"] == 0
+
+
+def test_fix_epub_epubcheck_counts(tmp_path, monkeypatch):
+    """epubcheck before/after counts propagate from the shared probe; a
+    clean file reports after == before (nothing rewritten)."""
+    _fake_epubcheck(monkeypatch, [3, 1])
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    rec = rp.repair_epub_file(ep, backup_ext=None)
+    assert rec["epubcheck_before"] == 3
+    assert rec["epubcheck_after"] == 1
+
+
+def test_fix_epub_epubcheck_clean_file(tmp_path, monkeypatch):
+    """A clean file records the residual count on both sides."""
+    _fake_epubcheck(monkeypatch, [0])
+    ep = _build_epub(tmp_path / "clean.epub")
+    rec = rp.repair_epub_file(ep, backup_ext="bak")
+    assert rec["status"] == "clean"
+    assert rec["epubcheck_before"] == 0
+    assert rec["epubcheck_after"] == 0
+
+
+def test_fix_epub_epubcheck_unavailable(tmp_path, monkeypatch):
+    """Absent binary → counts None (recorded, never fatal)."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    rec = rp.repair_epub_file(ep, backup_ext=None)
+    assert rec["epubcheck_before"] is None
+    assert rec["epubcheck_after"] is None
+
+
+def test_fix_epub_epubcheck_failed_run_recorded(tmp_path, monkeypatch):
+    """A failed epubcheck run (the probe raises) is recorded as None —
+    never fatal; the repair itself still succeeds."""
+    def probe(path, **kw):
+        raise RuntimeError("epubcheck exploded")
+
+    monkeypatch.setattr(rp, "run_epubcheck", probe)
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    rec = rp.repair_epub_file(ep, backup_ext=None)
+    assert rec["status"] == "repaired"          # the repair pass is unaffected
+    assert rec["epubcheck_before"] is None
+    assert rec["epubcheck_after"] is None
+
+
+# ── run_fix_epub + exit codes ──────────────────────────────────────────────
+
+def test_run_fix_epub_summary(tmp_path, monkeypatch):
+    """Folder run: per-file records, summary counts, table, epubcheck
+    residual summed across files."""
+    _fake_epubcheck(monkeypatch, [2, 0])
+    _build_epub(tmp_path / "a.epub", DIRTY_CHAPTER)
+    _build_epub(tmp_path / "b.epub", DIRTY_CHAPTER)
+    _build_epub(tmp_path / "c.epub")
+    lines: list[str] = []
+    summary = rp.run_fix_epub(tmp_path, backup_ext="bak", emit=lines.append)
+    assert summary["files"] == 3
+    assert summary["repaired"] == 2
+    assert summary["clean"] == 1
+    assert summary["unreadable"] == 0
+    # br_void 1 + block_balance 2 + crossed_tags 1 = 4 per dirty file.
+    assert summary["findings_total"] == 8
+    assert summary["backups_written"] == 2
+    assert summary["backups_kept"] == 0
+    # a.epub: before 2, after 0; b.epub: before 0, after 0; c.epub: 0/0.
+    assert summary["epubcheck_residual"] == 0
+    assert any("FILE" in ln and "EPUBCHECK" in ln for ln in lines)     # header
+    assert any("a.epub" in ln and "repaired" in ln for ln in lines)    # dirty row
+    assert any("c.epub" in ln and "clean" in ln for ln in lines)       # clean row
+    assert any("Summary:" in ln and "epubcheck residual" in ln for ln in lines)
+
+
+def test_run_fix_epub_residual_drives_exit_code(tmp_path, monkeypatch):
+    """A nonzero after-repair epubcheck residual exits 1 even when the
+    repair pass itself found nothing."""
+    _fake_epubcheck(monkeypatch, [5])
+    _build_epub(tmp_path / "stuck.epub")   # clean markup, stubborn epubcheck
+    lines: list[str] = []
+    summary = rp.run_fix_epub(tmp_path, backup_ext="bak", emit=lines.append)
+    assert summary["clean"] == 1
+    assert summary["epubcheck_residual"] == 5
+    assert rp.exit_code_for(summary) == 1
+    assert any("→" in ln for ln in lines)       # before→after column rendered
+
+
+def test_run_fix_epub_dry_run(tmp_path, monkeypatch):
+    """Dry run: nothing written, statuses would-change, summary agrees."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "a.epub", DIRTY_CHAPTER)
+    original = ep.read_bytes()
+    summary = rp.run_fix_epub(tmp_path, backup_ext="bak", dry_run=True,
+                              emit=lambda *a: None)
+    assert summary["dry_run"] is True
+    assert summary["records"][0]["status"] == "would-change"
+    assert ep.read_bytes() == original
+    assert not (tmp_path / "a.bak").exists()
+
+
+def test_exit_code_epub_residual():
+    """exit_code_for treats epubcheck_residual as findings (key absent for
+    the markdown summary — .get keeps that path at zero)."""
+    assert rp.exit_code_for({"findings_total": 0, "unreadable": 0}) == 0
+    assert rp.exit_code_for({"findings_total": 0, "unreadable": 0,
+                             "epubcheck_residual": 2}) == 1
+
+
+# ── CLI wiring: --fix-epub ─────────────────────────────────────────────────
+
+def test_cli_fix_epub_folder(tmp_path, monkeypatch, capsys):
+    """--fix-epub DIR repairs in place, backs up, exits 1 on findings."""
+    _no_epubcheck(monkeypatch)
+    _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    rc = main(["--fix-epub", str(tmp_path)])
+    assert rc == 1
+    out = capsys.readouterr().out
+    assert "repaired" in out and "book.epub" in out
+    assert (tmp_path / "book.bak").exists()
+    with zipfile.ZipFile(tmp_path / "book.epub") as z:
+        assert "<br />" in z.read("ch1.xhtml").decode()
+
+
+def test_cli_fix_epub_clean_exits_0(tmp_path, monkeypatch, capsys):
+    """A clean tree exits 0 (no findings, no residual)."""
+    _no_epubcheck(monkeypatch)
+    _build_epub(tmp_path / "book.epub")
+    assert main(["--fix-epub", str(tmp_path)]) == 0
+    assert "clean" in capsys.readouterr().out
+
+
+def test_cli_fix_epub_dry_run(tmp_path, monkeypatch, capsys):
+    """--dry-run computes and reports without writing."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    original = ep.read_bytes()
+    rc = main(["--fix-epub", str(tmp_path), "--dry-run"])
+    assert rc == 1
+    assert "would-change" in capsys.readouterr().out
+    assert ep.read_bytes() == original
+    assert not (tmp_path / "book.bak").exists()
+
+
+def test_cli_fix_epub_backup_override(tmp_path, monkeypatch):
+    """--backup=orig writes <stem>.orig; no .bak."""
+    _no_epubcheck(monkeypatch)
+    _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    assert main(["--fix-epub", str(tmp_path), "--backup=orig"]) == 1
+    assert (tmp_path / "book.orig").exists()
+    assert not (tmp_path / "book.bak").exists()
+
+
+def test_cli_fix_epub_no_backup(tmp_path, monkeypatch):
+    """--no-backup repairs without a backup file."""
+    _no_epubcheck(monkeypatch)
+    _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    assert main(["--fix-epub", str(tmp_path), "--no-backup"]) == 1
+    assert not (tmp_path / "book.bak").exists()
+
+
+def test_cli_fix_epub_existing_backup_kept(tmp_path, monkeypatch, capsys):
+    """An existing backup wins — the STATUS column reports 'backup-kept'
+    (same recorded decision as --fix-markdown)."""
+    _no_epubcheck(monkeypatch)
+    _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    (tmp_path / "book.bak").write_bytes(b"TRUE ORIGINAL")
+    assert main(["--fix-epub", str(tmp_path)]) == 1
+    assert "backup-kept" in capsys.readouterr().out
+    assert (tmp_path / "book.bak").read_bytes() == b"TRUE ORIGINAL"
+
+
+def test_cli_fix_epub_single_file(tmp_path, monkeypatch):
+    """PATH may be a single .epub file."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "note.epub", DIRTY_CHAPTER)
+    assert main(["--fix-epub", str(ep)]) == 1
+    with zipfile.ZipFile(ep) as z:
+        assert "<br />" in z.read("ch1.xhtml").decode()
+
+
+def test_cli_fix_epub_bare_uses_cwd(tmp_path, monkeypatch):
+    """Bare --fix-epub (no PATH) targets the working directory."""
+    _no_epubcheck(monkeypatch)
+    _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    monkeypatch.chdir(tmp_path)
+    assert main(["--fix-epub"]) == 1
+    assert (tmp_path / "book.bak").exists()
+
+
+def test_cli_fix_epub_bad_path(tmp_path, capsys):
+    """Missing path / non-.epub file / empty dir are usage errors (exit 2)."""
+    assert main(["--fix-epub", str(tmp_path / "missing")]) == 2
+    assert "does not exist" in capsys.readouterr().err
+    md = tmp_path / "notes.md"
+    md.write_text("x")
+    assert main(["--fix-epub", str(md)]) == 2
+    assert "not an EPUB file" in capsys.readouterr().err
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert main(["--fix-epub", str(empty)]) == 2
+    assert "no EPUB files" in capsys.readouterr().err
+
+
+def test_cli_fix_epub_json(tmp_path, monkeypatch, capsys):
+    """--json emits the summary as JSON and suppresses the table."""
+    _no_epubcheck(monkeypatch)
+    _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    rc = main(["--fix-epub", str(tmp_path), "--json"])
+    assert rc == 1
+    out = capsys.readouterr().out
+    payload = json.loads(out)
+    assert payload["files"] == 1 and payload["repaired"] == 1
+    assert payload["findings_total"] == 4
+    assert "FILE" not in out  # table suppressed under --json
+
+
+def test_cli_backup_flag_with_fix_epub(tmp_path, monkeypatch):
+    """--backup/--no-backup are valid with --fix-epub (no --fix-markdown)."""
+    _no_epubcheck(monkeypatch)
+    _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    assert main(["--fix-epub", str(tmp_path), "--backup=orig"]) == 1
+    assert (tmp_path / "book.orig").exists()
+    _build_epub(tmp_path / "second.epub", DIRTY_CHAPTER)
+    assert main(["--fix-epub", str(tmp_path / "second.epub"),
+                 "--no-backup"]) == 1
+    assert not (tmp_path / "second.bak").exists()
+
+
+def test_gui_bridge_fix_epub_ignored(tmp_path, capsys):
+    """Roadmap 72: --fix-epub is CLI-only — the bridge reports it ignored
+    and writes nothing (the GUI has no repair surface)."""
+    cfg = tmp_path / "settings.yml"
+    cfg.write_text("dpi: 300\n")
+    bridge(["--fix-epub", str(tmp_path)], settings_file=str(cfg))
+    assert yaml.safe_load(cfg.read_text()) == {"dpi": 300}      # settings untouched
+    assert "--fix-epub" in capsys.readouterr().err
