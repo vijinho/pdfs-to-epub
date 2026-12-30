@@ -22,6 +22,28 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat: roadmap 65 — in-run progress heartbeat — `run_conversion` now runs a
+  timer thread alongside the main loop emitting one `[HEARTBEAT]` line every
+  `HEARTBEAT_INTERVAL_SECONDS` (600 s; `RunConfig.heartbeat_interval <= 0`
+  disables) through the emit seam — converted X/M · in flight K · queued J ·
+  EPUBs built N · failures F · ETA — so a healthy multi-day run that speaks
+  only at book boundaries (done marks land at drain only, item 27) reads as
+  progress instead of a stall; the loop blocks on the jobs semaphore while a
+  huge book converts, so an in-loop check cannot fire (production + k12
+  misreads verified 2026-12-29/30). Pure observability: writes nothing,
+  changes no counters, swallows its own read errors (debug log); daemon
+  thread stopped in the run's finally (Ctrl-C and loop exceptions too); the
+  ETA extrapolates the file rate from the run start, queued is an
+  approximation (total − dispatched − resume-skipped), EPUBs-built counts
+  existing EPUB files among the tracked ones (`EpubJobTracker` has no
+  completion counter). CLI default-on — no new flag; `--json` silences it
+  through the emit seam; the GUI worker is unchanged. design.md +
+  large-library-guide.md monitoring bullet synced; 1 new test (heartbeat
+  fires while the loop runs; interval 0 starts no thread). The stop Event
+  is named `_done`, not `_stop` — CPython <= 3.12's `Thread` has an
+  internal `_stop()` that `join()` calls on completion, so shadowing it
+  broke `join()` on 3.10/3.12 (CI-caught; 3.14/3.15 refactored it away).
+  Suite 946.
 - feat: roadmap 63 — per-file benchmark rows for long runs — `--benchmark` now
   appends one incremental history row per completed file (`scope: "file"`,
   pdfs/total 1, the file's duration, a best-effort page-count probe, no power
