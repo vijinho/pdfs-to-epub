@@ -56,7 +56,6 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## C. Medium
 
-- [ ] B68 (1/10). Poll-count coupling via sleep side effects — `test_gui_widgets.py:247`, `test_inbox.py:34/119/127`: a `time.sleep` callback mutates the fixture between polls. Repro: read — stability driven by sleep timing. Expected vs actual: expected count-driven stability; actual sleep side effects. Decision (2026-12-30): drive stability by count, not sleep side effects.
 - [ ] B69 (2/10). Env-dependent repo-root probe — `tests/test_benchlog.py:119` `find_repo_root(tmp_path/"elsewhere") is None` walks past `tmp_path` into the real tree. Repro: run inside a checkout — the walk finds a real ancestor. Expected vs actual: expected a sealed tree; actual the ancestor scan escapes tmp_path. Decision (2026-12-30): stub the ancestor scan or chdir into a sealed tree.
 - [ ] B70 (1/10). Tautology — `tests/test_new_features.py:38` expected rc recomputed from the same `report["tools"]`. Repro: read — the expectation mirrors the source. Expected vs actual: expected a hard-coded rc; actual recomputed from the same data. Decision (2026-12-30): hard-code the expected rc per fixture.
 - [ ] B71 (1/10). Unchecked second rc + missing no_conda — `tests/test_ocr_backend.py:189` assigns a second rc, never asserts; no `no_conda`. Repro: read — the second rc is dead. Expected vs actual: expected both rcs asserted under no_conda; actual one unchecked. Decision (2026-12-30): assert it; add `no_conda(monkeypatch)`.

@@ -39,6 +39,9 @@ QUARANTINE_DIRNAME = "quarantine"
 QUARANTINE_RECORD = ".quarantine.json"
 
 # Two polls this far apart decide size stability (decision (b): tool-agnostic).
+# The poll COUNT is explicit in stable_pdfs (B68); the spacing is the only
+# wall-clock input — tests zero it by patching this constant, never by
+# mutating fixtures inside a fake sleep.
 _STABILITY_POLL_S = 0.5
 
 
@@ -70,22 +73,32 @@ def is_quarantined(pdf: Path, source: Path) -> bool:
 
 
 def stable_pdfs(pdfs: list[Path],
-                poll_s: float = _STABILITY_POLL_S) -> tuple[list[Path], list[Path]]:
+                poll_s: float | None = None,
+                polls: int = 2) -> tuple[list[Path], list[Path]]:
     """Split PDFs into size-stable and still-changing (the partial-file guard).
 
-    Stability = size unchanged across two polls `poll_s` apart (decision (b):
-    tool-agnostic — rclone's temp-then-rename delivery already satisfies it).
-    A file that raced away (missing at either poll) counts as unstable and is
+    Stability = size unchanged across `polls` polls spaced `poll_s` apart —
+    the verdict is driven by the poll count, never by wall-clock timing or a
+    sleep side effect (B68). `poll_s` None resolves _STABILITY_POLL_S at call
+    time (the patchable seam tests use to zero the spacing). Tool-agnostic
+    (decision (b)): rclone's temp-then-rename delivery already satisfies it.
+    A file that raced away (missing at any poll) counts as unstable and is
     picked up by the next run. Returns (stable, unstable).
     """
-    first = {p: _size(p) for p in pdfs}
-    if pdfs and poll_s > 0:
-        time.sleep(poll_s)
+    if not pdfs:
+        return [], []
+    if poll_s is None:
+        poll_s = _STABILITY_POLL_S
+    sizes = [{p: _size(p) for p in pdfs}]
+    for _ in range(max(polls - 1, 0)):
+        if poll_s > 0:
+            time.sleep(poll_s)
+        sizes.append({p: _size(p) for p in pdfs})
     stable: list[Path] = []
     unstable: list[Path] = []
     for p in pdfs:
-        second = _size(p)
-        if second is not None and second == first[p]:
+        first = sizes[0][p]
+        if first is not None and all(s[p] == first for s in sizes):
             stable.append(p)
         else:
             unstable.append(p)
