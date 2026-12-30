@@ -1,6 +1,7 @@
 """Quality-gated LM post-correction of flagged books (roadmap 48).
 
-The reprocessing queue (``.reprocess.jsonl``, written by items 46/47) is the
+The reprocessing queue (``.reprocess.jsonl``, written by items 46/47 and by
+the repair-mode triage — roadmap 80: needs-reconversion verdicts) is the
 designed seam: a flagged book's Markdown is corrected by a small local LM,
 self-verified, and rebuilt to EPUB when the verification passes. The pass
 never polishes — it repairs OCR errors only (author's words sacred), and
@@ -372,6 +373,62 @@ def correct_book(text: str, generate: Callable[[str], str],
 
 # ── The queue consumer ───────────────────────────────────────────────────────
 
+def _resolve_queued_markdown(src: Path, output_dir: Path, source_dir: Path,
+                             preserve_folders: bool) -> Path | None:
+    """Resolve a reprocessing-queue record to its Markdown (roadmap 80).
+
+    Standard records (items 46/47) are keyed by the source PDF — the
+    ``md_path_for`` layout derivation as before. Repair-triage records
+    (roadmap 80) are keyed by the repaired file the repair pass saw: an
+    ``.md`` source IS the Markdown; an ``.epub`` source resolves through
+    the same layout derivation (the default layout keeps the EPUB beside
+    the source PDF) with the explicit-output convention (the EPUB sits
+    beside its Markdown) as the fallback. ``None`` when no Markdown can
+    be derived — the caller records missing-markdown, never raises. The
+    PDF path keeps its exact prior behaviour (a ``ValueError`` from the
+    layout derivation still reaches the caller's error verdict).
+    """
+    from .paths import md_path_for
+    if src.suffix == ".md":
+        return src
+    if src.suffix == ".epub":
+        try:
+            return md_path_for(output_dir, source_dir, src, preserve_folders)
+        except ValueError:
+            sibling = src.parent / f"{src.stem}.md"
+            return sibling if sibling.exists() else None
+    return md_path_for(output_dir, source_dir, src, preserve_folders)
+
+
+def _resolve_rebuild_target(src: Path, md: Path, source_dir: Path,
+                            output_dir: Path, explicit_output: bool,
+                            preserve_folders: bool) -> Path | None:
+    """Resolve the EPUB rebuild target for a queue record (roadmap 80).
+
+    Standard records are keyed by the source PDF — ``epub_path_for`` as
+    before. Repair-triage records: an ``.epub`` source rebuilds in place
+    (the record's source IS the EPUB the repair pass saw — exact, layout-
+    independent); an ``.md`` source follows the run's layout convention
+    (explicit output — the EPUB beside the Markdown; default — beside
+    the source PDF, derived by inverting the Markdown layout through the
+    source-relative relative path). ``None`` when it cannot be derived —
+    the corrected Markdown stands without a rebuild, never raises.
+    """
+    from .paths import epub_path_for
+    if src.suffix == ".epub":
+        return src
+    if src.suffix == ".md":
+        if explicit_output:
+            return md.parent / f"{md.stem}.epub"
+        try:
+            rel = md.parent.parent.relative_to(output_dir)
+        except ValueError:
+            return None          # Markdown outside the output layout
+        return source_dir / rel / f"{md.stem}.epub"
+    return epub_path_for(src, source_dir, output_dir, explicit_output,
+                         preserve_folders)
+
+
 def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
                       source_dir: Path, preserve_folders: bool = True,
                       explicit_output: bool = True, strict_epub: bool = False,
@@ -382,13 +439,21 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
     """Consume the reprocessing queue with LM correction (roadmap 48).
 
     Reads ``<output_dir>/.reprocess.jsonl`` (deduplicated by source), and
-    for each flagged book: resolves its Markdown, skips archaic-era
+    for each flagged book: resolves its Markdown (roadmap 80 — standard
+    records are keyed by the source PDF; repair-triage records are keyed
+    by the repaired Markdown/EPUB the repair pass saw, resolved through
+    the layout convention, best-effort — an undecidable target is a
+    recorded verdict, never a raise), skips archaic-era
     book-quality flags (item 57 — the word-form ratio is advisory for
     pre-1826 books, so there is nothing damaged to repair), corrects the
     text through ``generate``, verifies it, and on verification writes the
     corrected Markdown in place (the original preserved as
     ``<stem>.lm-original.md`` for review/diff — item 56's pattern review
-    consumes the pair) and rebuilds the EPUB. Rejected books keep their
+    consumes the pair) and rebuilds the EPUB (the rebuild target follows
+    the same accommodation — an ``.epub``-keyed record rebuilds in place,
+    an ``.md``-keyed record follows the layout convention; an
+    undecidable target skips the rebuild, the corrected Markdown stands).
+    Rejected books keep their
     original Markdown and stay flagged for human review. One record per
     book appends to ``<output_dir>/.lm-correction.jsonl`` (the queue's
     sibling convention). Returns a summary dict; never raises into the
@@ -400,7 +465,6 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
     library; best-effort, a failed push is recorded never fatal.
     """
     from .metadata import is_archaic_era
-    from .paths import epub_path_for, md_path_for
     from .text_quality import load_vocabulary
 
     say = emit if emit is not None else (lambda *a, **k: None)
@@ -489,9 +553,11 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
                 _append_result(report_path, result)
                 say(f"  [SKIP] {stem} — archaic era, word-form flag advisory")
                 continue
-            md = md_path_for(Path(output_dir), Path(source_dir), src,
-                             preserve_folders)
-            if not md.exists() or not md.read_text(encoding="utf-8").strip():
+            md = _resolve_queued_markdown(src, Path(output_dir),
+                                          Path(source_dir),
+                                          preserve_folders)
+            if (md is None or not md.exists()
+                    or not md.read_text(encoding="utf-8").strip()):
                 result["verdict"] = "missing-markdown"
                 summary["skipped_missing"] += 1
                 _append_result(report_path, result)
@@ -534,10 +600,16 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
             summary["corrected"] += 1
             # Rebuild the EPUB from the corrected Markdown (same path
             # conventions as the main run; cover resolved best-effort).
+            # Roadmap 80: repair-triage records are keyed by the repaired
+            # file — the rebuild target follows the layout convention
+            # (``None`` skips the rebuild; the corrected Markdown stands).
             try:
-                epub_file = epub_path_for(src, Path(source_dir),
-                                          Path(output_dir), explicit_output,
-                                          preserve_folders)
+                epub_file = _resolve_rebuild_target(src, md, Path(source_dir),
+                                                   Path(output_dir),
+                                                   explicit_output,
+                                                   preserve_folders)
+                if epub_file is None:
+                    raise ValueError("no rebuild target for the queue record")
                 builder = build_epub if build_epub is not None else _default_builder
                 ok = builder(md, epub_file, strict_epub, src, md.parent)
                 result["epub_rebuilt"] = bool(ok)

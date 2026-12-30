@@ -15,7 +15,11 @@ No GPU, no real LM — the correction pass injects a ``generate`` callable
   protection (verbatim, layout preserved),
   progress callback book-level chunk counts (roadmap 59),
   verified and rejected end-to-end outcomes,
-- run_lm_correction: queue consumption + dedupe, archaic-era skip (item 57
+- run_lm_correction: queue consumption + dedupe, queue-record keying
+  accommodation (roadmap 80 — repair-triage records keyed by the repaired
+  Markdown/EPUB: the md resolves directly, the EPUB rebuild goes in place
+  or follows the layout convention, an undecidable target skips the
+  rebuild), archaic-era skip (item 57
   advisory flag), agreement-fail corrected regardless of era, missing-markdown
   skip, already-corrected skip, crash-recovery retry (backup identical to the
   Markdown), original backup + in-place corrected write,
@@ -592,6 +596,144 @@ def test_run_lm_correction_crash_recovery_retries(tmp_path):
     assert summary["already_corrected"] == 0
     rec = json.loads((out / ".lm-correction.jsonl").read_text(encoding="utf-8"))
     assert rec["verdict"] == "corrected"
+
+
+def test_run_lm_correction_md_keyed_explicit_layout(tmp_path):
+    """Roadmap 80: a repair-triage record keyed by the repaired Markdown
+    — the md IS the correction target; the EPUB rebuild follows the
+    explicit-output convention (the EPUB beside the Markdown)."""
+    out = tmp_path / "out"
+    md = write_md(out, "book", _book_text())
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(md), "stem": "book",
+                    "reason": "repair-triage"}) + "\n", encoding="utf-8")
+    rebuilds: list[tuple] = []
+
+    def fake_build(md_path, epub_path, strict, pdf_path, out_dir):
+        rebuilds.append((md_path, epub_path))
+        return True
+
+    summary = run_lm_correction(
+        out, lambda p: p.split("---\n", 1)[1], source_dir=tmp_path / "src",
+        preserve_folders=True, explicit_output=True, strict_epub=True,
+        build_epub=fake_build, vocab=_VOCAB, emit=lambda *a: None)
+    assert summary["corrected"] == 1
+    assert rebuilds[0][0] == md
+    assert rebuilds[0][1] == md.parent / "book.epub"
+    assert md.read_text(encoding="utf-8") == _book_text()
+
+
+def test_run_lm_correction_md_keyed_default_layout(tmp_path):
+    """Roadmap 80: a repair-triage record keyed by the repaired Markdown
+    in the default layout — the EPUB rebuild target sits beside the
+    source PDF (derived by inverting the Markdown layout)."""
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    out = tmp_path / "out"
+    md = write_md(out, "book", _book_text())
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(md), "stem": "book",
+                    "reason": "repair-triage"}) + "\n", encoding="utf-8")
+    rebuilds: list[tuple] = []
+
+    def fake_build(md_path, epub_path, strict, pdf_path, out_dir):
+        rebuilds.append((md_path, epub_path))
+        return True
+
+    summary = run_lm_correction(
+        out, lambda p: p.split("---\n", 1)[1], source_dir=src_dir,
+        preserve_folders=True, explicit_output=False, strict_epub=True,
+        build_epub=fake_build, vocab=_VOCAB, emit=lambda *a: None)
+    assert summary["corrected"] == 1
+    assert rebuilds[0][1] == src_dir / "book.epub"
+
+
+def test_run_lm_correction_epub_keyed_default_layout(tmp_path):
+    """Roadmap 80: a repair-triage record keyed by the repaired EPUB —
+    the Markdown resolves through the layout derivation (the EPUB sits
+    beside the source PDF) and the rebuild goes in place."""
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    ep = src_dir / "book.epub"
+    ep.write_bytes(b"stub")
+    out = tmp_path / "out"
+    md = write_md(out, "book", _book_text())
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(ep), "stem": "book",
+                    "reason": "repair-triage"}) + "\n", encoding="utf-8")
+    rebuilds: list[tuple] = []
+
+    def fake_build(md_path, epub_path, strict, pdf_path, out_dir):
+        rebuilds.append((md_path, epub_path))
+        return True
+
+    summary = run_lm_correction(
+        out, lambda p: p.split("---\n", 1)[1], source_dir=src_dir,
+        preserve_folders=True, explicit_output=False, strict_epub=True,
+        build_epub=fake_build, vocab=_VOCAB, emit=lambda *a: None)
+    assert summary["corrected"] == 1
+    assert summary["epub_rebuilt"] == 1
+    assert rebuilds[0][0] == md                   # the derived Markdown
+    assert rebuilds[0][1] == ep                   # rebuilt in place
+
+
+def test_run_lm_correction_epub_keyed_explicit_layout(tmp_path):
+    """Roadmap 80: a repair-triage record keyed by an EPUB in the
+    explicit-output layout (no source PDF under the source dir) — the
+    Markdown resolves through the sibling convention and the rebuild
+    goes in place."""
+    out = tmp_path / "out"
+    md = write_md(out, "book", _book_text())
+    ep = md.parent / "book.epub"
+    ep.write_bytes(b"stub")
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(ep), "stem": "book",
+                    "reason": "repair-triage"}) + "\n", encoding="utf-8")
+    rebuilds: list[tuple] = []
+
+    def fake_build(md_path, epub_path, strict, pdf_path, out_dir):
+        rebuilds.append((md_path, epub_path))
+        return True
+
+    summary = run_lm_correction(
+        out, lambda p: p.split("---\n", 1)[1], source_dir=src_dir,
+        preserve_folders=True, explicit_output=True, strict_epub=True,
+        build_epub=fake_build, vocab=_VOCAB, emit=lambda *a: None)
+    assert summary["corrected"] == 1
+    assert rebuilds[0][0] == md                   # the sibling Markdown
+    assert rebuilds[0][1] == ep                   # rebuilt in place
+
+
+def test_run_lm_correction_md_keyed_no_rebuild_target(tmp_path):
+    """Roadmap 80: a repair-triage record whose Markdown sits outside
+    the output layout — the correction stands, the rebuild is skipped
+    (recorded, never fatal)."""
+    out = tmp_path / "out"
+    out.mkdir()
+    md = tmp_path / "loose" / "book.md"
+    md.parent.mkdir()
+    md.write_text(_book_text())
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(md), "stem": "book",
+                    "reason": "repair-triage"}) + "\n", encoding="utf-8")
+    rebuilds: list[tuple] = []
+
+    def fake_build(md_path, epub_path, strict, pdf_path, out_dir):
+        rebuilds.append((md_path, epub_path))
+        return True
+
+    summary = run_lm_correction(
+        out, lambda p: p.split("---\n", 1)[1], source_dir=src_dir,
+        preserve_folders=True, explicit_output=False, strict_epub=True,
+        build_epub=fake_build, vocab=_VOCAB, emit=lambda *a: None)
+    assert summary["corrected"] == 1
+    assert summary["epub_rebuilt"] == 0
+    assert rebuilds == []                          # the rebuild was skipped
+    assert md.read_text(encoding="utf-8") == _book_text()
 
 
 def test_run_lm_correction_epub_failure_recorded(tmp_path):

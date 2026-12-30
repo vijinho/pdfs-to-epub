@@ -148,7 +148,9 @@ def append_reprocess_queue(output_dir: Path, pdf_path: Path, metrics: dict,
     best-effort — an unwritable queue is logged, never fatal. The queue is
     consumed by item 48 (LM correction) and full-OCR reprocessing runs.
     ``reason`` records why the book was queued ("book-quality" from item 47,
-    "agreement-fail" from item 46); only the metric keys present in
+    "agreement-fail" from item 46, "repair-triage" from the repair-mode
+    triage — roadmap 80, which appends the same shape keyed by the
+    repaired file); only the metric keys present in
     ``metrics`` (word_form_ratio, distinct_forms, agreement) are recorded.
     """
     record: dict = {"source": str(pdf_path), "stem": pdf_path.stem, "reason": reason}

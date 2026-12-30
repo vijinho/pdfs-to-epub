@@ -474,6 +474,16 @@ structure from the source Markdown. Backup semantics
 as `--fix-markdown`. Exit 0 clean / 1 findings (including any residual
 epubcheck ERROR/FATAL lines after the repair) / 2 error.
 
+Both repair modes also feed the reprocessing queue: every
+needs-reconversion verdict appends one record (reason `repair-triage`) to
+`.reprocess.jsonl` beside the repair root — the queue `--lm-correct`
+consumes, so the quality-flag workflow acts on the verdict automatically
+instead of a script reading the JSON. A dry run reports the verdicts but
+never queues. Repair-triage records are keyed by the repaired file (the
+Markdown or EPUB path the mode saw); the correction pass resolves the
+book's Markdown and its rebuild target by the layout convention,
+best-effort — an undecidable target is recorded, never fatal.
+
 `--rebuild` (with `--fix-epub`) changes the per-file path: instead of
 patching the archive in place, each EPUB whose source `<stem>.md` exists
 beside it (the output-layout placement — run `--fix-markdown` on the tree

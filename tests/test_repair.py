@@ -15,7 +15,10 @@ and the GUI-bridge ignore. Item 72 mirrors all of it for --fix-epub:
 repair_epub_file (xhtml repairs in place, zip ordering preserved, non-xhtml
 entries untouched, epubcheck before/after counts, corrupt zip unreadable),
 run_fix_epub (summary + epubcheck residual in the exit code), and the CLI
-surface.
+surface. Roadmap 80 pins the needs-reconversion → reprocessing-queue
+wiring: one repair-triage record beside the repair root per verdict, a
+single-file PATH queues beside the file's own directory, dry runs never
+queue.
 """
 
 import json
@@ -1487,3 +1490,70 @@ def test_cli_fix_epub_structural(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "spine_dangling" in out                # the REPAIRS column
     assert (tmp_path / "book.bak").exists()
+
+
+# ── roadmap 80: triage → reprocessing queue ─────────────────────────────────
+
+def test_fix_markdown_queues_needs_reconversion(tmp_path):
+    """A needs-reconversion verdict appends one repair-triage record to
+    the reprocessing queue beside the repair root; other verdicts do not
+    (roadmap 80). The damaged fixture carries a markup finding (the
+    triage classifies repaired files — item 73) over unimprovable
+    lexical damage."""
+    (tmp_path / "damaged.md").write_text(
+        "# T\n\n" + _gibberish(120) + "\n\nx<br>y\n")
+    healthy = tmp_path / "healthy.md"
+    healthy.write_text("# T\n\n" + " ".join(_vocab_words(120)) + "\n\nx<br>y\n")
+    summary = rp.run_fix_markdown(tmp_path, backup_ext=None)
+    assert summary["queued"] == 1
+    assert summary["triage"][rp.TRIAGE_NEEDS_RECONVERSION] == 1
+    lines = (tmp_path / ".reprocess.jsonl").read_text(
+        encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    assert json.loads(lines[0]) == {
+        "source": str(tmp_path / "damaged.md"),
+        "stem": "damaged",
+        "reason": "repair-triage",
+    }
+
+
+def test_fix_markdown_dry_run_does_not_queue(tmp_path):
+    """A dry run reports the verdict but never writes the queue
+    (roadmap 80 — dry runs write nothing)."""
+    (tmp_path / "damaged.md").write_text(
+        "# T\n\n" + _gibberish(120) + "\n\nx<br>y\n")
+    summary = rp.run_fix_markdown(tmp_path, backup_ext=None, dry_run=True)
+    assert summary["queued"] == 0
+    assert summary["triage"][rp.TRIAGE_NEEDS_RECONVERSION] == 1
+    assert not (tmp_path / ".reprocess.jsonl").exists()
+
+
+def test_fix_epub_queues_needs_reconversion(tmp_path, monkeypatch):
+    """The epubcheck-residual needs-reconversion verdict queues the
+    EPUB beside the repair root (roadmap 80)."""
+    _fake_epubcheck(monkeypatch, [3, 3])
+    ep = _build_epub(tmp_path / "damaged.epub", DIRTY_CHAPTER)
+    summary = rp.run_fix_epub(tmp_path, backup_ext=None)
+    assert summary["queued"] == 1
+    lines = (tmp_path / ".reprocess.jsonl").read_text(
+        encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    assert json.loads(lines[0]) == {
+        "source": str(ep),
+        "stem": "damaged",
+        "reason": "repair-triage",
+    }
+
+
+def test_fix_epub_single_file_queues_beside_it(tmp_path, monkeypatch):
+    """A single-file PATH queues beside the file's own directory, not
+    a directory named after the file (roadmap 80)."""
+    _fake_epubcheck(monkeypatch, [3, 3])
+    (tmp_path / "sub").mkdir()
+    ep = _build_epub(tmp_path / "sub" / "damaged.epub", DIRTY_CHAPTER)
+    summary = rp.run_fix_epub(ep, backup_ext=None)
+    assert summary["queued"] == 1
+    assert (tmp_path / "sub" / ".reprocess.jsonl").exists()
+    lines = (tmp_path / "sub" / ".reprocess.jsonl").read_text(
+        encoding="utf-8").splitlines()
+    assert json.loads(lines[0])["source"] == str(ep)

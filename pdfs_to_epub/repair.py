@@ -46,6 +46,13 @@ pre-repair baseline. Advisory only — recorded per file, counted in the
 summary's fixed-shape ``triage`` map, and shown in the table's TRIAGE
 column; it never gates the repair or the exit codes.
 
+Reprocessing queue (roadmap 80): every ``needs-reconversion`` verdict
+appends one ``{source, stem, reason: "repair-triage"}` record to
+``<root>/.reprocess.jsonl`` beside the repair root — the queue shape the
+items 46/47 producers write and item 48's consumer reads (``source`` is
+the repaired file the pass saw; the consumer accommodates that keying).
+The tool both says it and queues it; best-effort, dry runs never queue.
+
 Rebuild mode (roadmap 74 — ``--fix-epub --rebuild``): each EPUB whose
 source ``<stem>.md`` exists beside it is re-derived through ``make_epub``
 (force — the freshness skip is bypassed; the cached ``cover-<stem>.png``
@@ -105,6 +112,7 @@ from .epub import (
     make_epub,
     run_epubcheck,
 )
+from .json_utils import append_jsonl
 from .text_quality import load_vocabulary
 
 logger = logging.getLogger(__name__)
@@ -300,6 +308,41 @@ def _epub_triage(had_findings: bool, before: int | None,
     return TRIAGE_NEEDS_RECONVERSION
 
 
+def _queue_reprocess(path: Path, records: list[dict]) -> int:
+    """Append one reprocessing-queue record per needs-reconversion
+    verdict (roadmap 80); return the number queued.
+
+    The record shape matches ``book_quality.append_reprocess_queue``
+    (``{source, stem, reason}``) with ``reason`` ``"repair-triage"`` —
+    ``source`` is the repaired file the pass saw (the Markdown or EPUB
+    path, not the source PDF); the queue consumer (``lm_correction.
+    run_lm_correction``) accommodates that keying (roadmap 80). The
+    queue lives beside the repair root (``<root>/.reprocess.jsonl``) —
+    a directory PATH's own directory, a single-file PATH's parent
+    directory. The standard consumer reads it from the conversion's
+    output directory, which is where ``--fix-markdown`` runs (and
+    ``--fix-epub`` over an explicit-output layout). Best-effort — an
+    unwritable queue is logged, never fatal (the item-47 convention);
+    the consumer dedupes by source, so repeated passes are safe.
+    """
+    path = Path(path)
+    root = path if path.is_dir() else path.parent
+    queued = 0
+    for r in records:
+        if r["triage"] != TRIAGE_NEEDS_RECONVERSION:
+            continue
+        src = Path(r["file"])
+        try:
+            append_jsonl(root / ".reprocess.jsonl",
+                         {"source": str(src), "stem": src.stem,
+                          "reason": "repair-triage"})
+            queued += 1
+        except OSError:
+            logger.warning("Reprocessing queue append failed for %s",
+                           src.name)
+    return queued
+
+
 def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
                          dry_run: bool = False) -> dict:
     """Repair one Markdown file in place; return its per-file record.
@@ -405,7 +448,10 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
     (roadmap 73) counts the per-file repairability verdicts across all
     five classes (fixed-shape keys, zeros included — the machine-readable
     surface for the quality-flag workflow: ``needs-reconversion`` means
-    re-convert, do not re-repair).
+    re-convert, do not re-repair). ``queued`` (roadmap 80) counts the
+    needs-reconversion records appended to ``<root>/.reprocess.jsonl``
+    beside the repair root (reason ``repair-triage`` — the queue the
+    item-48 consumer reads; zero on dry runs).
     """
     say = emit if emit is not None else (lambda *a, **k: None)
     targets = resolve_markdown_targets(path)
@@ -418,6 +464,10 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
     for r in records:
         triage_counts[r["triage"]] += 1
 
+    # Roadmap 80: needs-reconversion verdicts join the reprocessing queue
+    # beside the repair root (never on a dry run — it writes nothing).
+    queued = _queue_reprocess(path, records) if not dry_run else 0
+
     summary: dict = {
         "dry_run": dry_run,
         "files": len(records),
@@ -428,6 +478,7 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
         "backups_written": sum(1 for r in records if r["backup"] == "written"),
         "backups_kept": sum(1 for r in records if r["backup"] == "kept"),
         "triage": triage_counts,
+        "queued": queued,
         "records": records,
     }
 
@@ -456,6 +507,9 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
         line += (f"; backups: {summary['backups_written']} written, "
                  f"{summary['backups_kept']} kept")
     line += f"; triage: {_format_triage(triage_counts)}"
+    if queued:
+        line += (f"; {queued} queued for reprocessing "
+                 f"(.reprocess.jsonl)")
     say(line)
     return summary
 
@@ -781,7 +835,10 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
     (roadmap 73) counts the per-file repairability verdicts across all
     five classes (fixed-shape keys, zeros included) — ``needs-
     reconversion`` means the epubcheck residual did not improve: re-
-    convert, do not re-repair.
+    convert, do not re-repair. ``queued`` (roadmap 80) counts the
+    needs-reconversion records appended to ``<root>/.reprocess.jsonl``
+    beside the repair root (reason ``repair-triage`` — the queue the
+    item-48 consumer reads; zero on dry runs).
     """
     say = emit if emit is not None else (lambda *a, **k: None)
     targets = resolve_epub_targets(path)
@@ -807,6 +864,9 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
         triage_counts[r["triage"]] += 1
 
     residual = sum(r["epubcheck_after"] or 0 for r in records)
+    # Roadmap 80: needs-reconversion verdicts join the reprocessing
+    # queue beside the repair root (never on a dry run).
+    queued = _queue_reprocess(path, records) if not dry_run else 0
     summary: dict = {
         "dry_run": dry_run,
         "files": len(records),
@@ -819,6 +879,7 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
         "backups_kept": sum(1 for r in records if r["backup"] == "kept"),
         "epubcheck_residual": residual,
         "triage": triage_counts,
+        "queued": queued,
         "rebuilt": sum(1 for r in records if r["status"] == "rebuilt"),
         "no_source": no_source,
         "rebuild_failed": sum(1 for r in records
@@ -863,6 +924,9 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
                      f"(worse-than-before guard)")
     line += f"; epubcheck residual: {residual} ERROR/FATAL line(s)"
     line += f"; triage: {_format_triage(triage_counts)}"
+    if queued:
+        line += (f"; {queued} queued for reprocessing "
+                 f"(.reprocess.jsonl)")
     if rebuild:
         # Roadmap 74: report the rebuild outcomes (dry-run uses the
         # would-* status the records carry).

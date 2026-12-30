@@ -22,6 +22,35 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat(repair): repairability-triage → reprocessing-queue wiring
+  (roadmap 80) — the repair modes' needs-reconversion verdicts now both
+  say it and queue it: `repair._queue_reprocess` appends one
+  `{source, stem, reason: "repair-triage"}` record to
+  `<root>/.reprocess.jsonl` beside the repair root (a single-file PATH
+  queues beside the file's own directory) per needs-reconversion record
+  — the queue shape `book_quality.append_reprocess_queue` writes and
+  `run_lm_correction` reads — best-effort (an unwritable queue is logged,
+  never fatal), dry runs never queue, the consumer dedupes by source so
+  repeated passes are safe. Both repair summaries gain a fixed-shape
+  `queued` count + a summary-line segment; `exit_code_for` unchanged (the
+  verdict stays advisory). The queue consumer accommodates the new
+  keying (repair-triage records are keyed by the repaired file, not the
+  source PDF): `lm_correction._resolve_queued_markdown` resolves an
+  `.md` source directly and an `.epub` source through the layout
+  derivation with the explicit-output sibling convention as fallback;
+  `_resolve_rebuild_target` rebuilds an `.epub`-keyed record in place and
+  an `.md`-keyed record by the layout convention (explicit output —
+  beside the Markdown; default — beside the source PDF, inverted through
+  the source-relative relative path); an undecidable target is a recorded
+  verdict (missing-markdown / a skipped rebuild — the corrected Markdown
+  stands), never a raise; standard PDF-keyed records keep their exact
+  prior behaviour. `book_quality.append_reprocess_queue` docstring lists
+  the new reason. README flags + user-guide.md + design.md (both repair
+  modes, the LM post-correction entry, the queue description) synced.
+  9 new tests — 4 in tests/test_repair.py (producer: queue record shape,
+  dry-run no-queue, single-file root) + 5 in tests/test_lm_correction.py
+  (consumer: md/epub keying in both layouts, undecidable target skips
+  the rebuild).
 - feat(repair): structural EPUB doctor for the in-place repair path
   (roadmap 78) — `--fix-epub` now reconciles the EPUB package structure
   over every repaired archive, the one surface the content-document passes
