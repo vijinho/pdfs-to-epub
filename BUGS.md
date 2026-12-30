@@ -54,6 +54,10 @@ Fix committed; relevant tests pass; new bugs logged.
 > The refactor protocol forbids editing tests *for the refactor* — this
 > backlog is the separate test-quality workstream.
 
+## C. Medium
+
+- [ ] B83 (2/10). Ctrl-C during the dispatch semaphore wait skips the drain — `run_conversion`'s dispatch loop (run_state.py) sits outside the drain `try/finally`, and the SIGINT/SIGTERM handlers only cover the `--window` sleep (cli.py `_interruptible_sleep`, by design per refactor-findings D4), so a KeyboardInterrupt raised while the main thread blocks on `_sem.acquire()` — the common case during a huge book — propagates raw: daemon workers die unjoined, completed-but-unhandled jobs lose their done marks/bench rows until resume, and the progress flush is skipped, contradicting the docstring's "always join … even on Ctrl-C". Repro: `kill -INT` a running CLI mid-book → raw KeyboardInterrupt traceback, no drain `[CONVERT]` lines, done marks deferred. Expected vs actual: Ctrl-C drains (join + handle + flush) vs drain skipped (resume re-does the in-flight book via md-skip → EPUB-REBUILD — safe but wastes the work). Decision (2026-12-30): catch KeyboardInterrupt around `state.dispatch` and break to the existing drain (handler registration stays window-only per D4); a test pins drain-on-dispatch-interrupt.
+
 ## E. Not bugs (by design / out of scope)
 
 - `cli.py` `live_window = window_count + len(_handle_jobs)` — `_handle_jobs` is appended-only, but it is drained only in the post-loop drain phase, so during the loop it equals exactly "dispatched but unhandled"; the window math uses it only for the printed count. Display-only; not a logic defect.
