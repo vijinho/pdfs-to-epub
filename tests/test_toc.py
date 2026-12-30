@@ -16,9 +16,14 @@ def test_rare_headings_demoted():
     text = "# Rare\n\n# Common\n\n# Common\n\n# Rare\n\n# Common2\n"
     out = chapterize(text, max_chapters=1)
     # Rare and Common tie at frequency 2; first occurrence (Rare) wins
-    assert "# Rare" in out
-    assert "## Common" in out
-    assert "## Common2" in out
+    # B72: line equality, not substring — "## Common" is a prefix of
+    # "## Common2", and "# Rare" is a substring of "## Rare", so the old
+    # substring assertions passed even when the tie broke the wrong way
+    # (Common kept, Rare demoted). Counts pin each heading's exact fate.
+    lines = out.splitlines()
+    assert lines.count("# Rare") == 2       # kept as chapters, both occurrences
+    assert lines.count("## Common") == 2    # demoted, both occurrences
+    assert lines.count("## Common2") == 1   # demoted
 
 
 def test_no_headings_passthrough():

@@ -56,7 +56,6 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## C. Medium
 
-- [ ] B72 (1/10). Substring match too broad — `tests/test_toc.py:15` `"## Common" in out` also matches `"## Common2"`. Repro: emit `## Common2` — passes. Expected vs actual: expected the exact heading; actual a prefix match. Decision (2026-12-30): match on line equality.
 - [ ] B73 (2/10). cover_for cache untested — `pipeline.py:849` / `cover_for()` has no test; a stale `(pdf, out_dir)` entry undetected. Repro: grep the tests — none call it. Expected vs actual: expected the cache invalidated and re-resolved; actual no coverage. Decision (2026-12-30): add a test that invalidates the cover and re-resolves. (Production-function coverage gap.)
 - [ ] B74 (1/10). Module state leaked between tests — `tests/test_lm_correction.py:669-670/707-708` `_MLX_STATE` mutated directly, never restored; `mlx_generate` short-circuits on it. Repro: run in sequence — later tests see the mutated state. Expected vs actual: expected save/restore; actual direct mutation. Decision (2026-12-30): save/restore in a fixture.
 - [ ] B75 (1/10). Wide tolerance window — `tests/test_ocr_preprocess.py:141` `abs(abs(est)-1.72) <= 1.0` accepts `(0.72, 2.72)`. Repro: est 0.72 — passes. Expected vs actual: expected the measured tolerance; actual ±1.0. Decision (2026-12-30): tighten to the measured tolerance.
