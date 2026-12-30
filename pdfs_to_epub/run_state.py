@@ -90,8 +90,10 @@ class RunConfig:
     layout: bool = False       # opt-in layout-aware structure pass (roadmap 35)
     bench_file: Callable[[Path, str, float], None] | None = None
     # Per-file benchmark row recorder (roadmap 63): called as
-    # (pdf, rel_path, seconds) after each converted file completes; None = off
-    # (the default — the GUI worker and other callers do not record rows here).
+    # (pdf, rel_path, seconds) after each converted file completes — by the
+    # OCR worker at completion, not by handle() at drain (roadmap 69: the
+    # timing survives abnormal termination); None = off (the default — the
+    # GUI worker and other callers do not record rows here).
     heartbeat_interval: float = HEARTBEAT_INTERVAL_SECONDS
     # Progress-heartbeat period in seconds (roadmap 65); <= 0 disables the
     # heartbeat thread. The CLI keeps the default; tests inject a short period.
@@ -128,6 +130,10 @@ class RunState:
         self._threads: list[threading.Thread] = []
         self._handle_jobs: list[tuple] = []  # (pdf, key) in dispatch order
         self._sem = threading.Semaphore(max(1, config.jobs) if config.jobs else 1)
+        # Serialises per-file benchmark-row appends across concurrent workers
+        # (roadmap 69 option (a): the worker records its row at completion, so
+        # with --jobs > 1 several workers can reach the recorder together).
+        self._bench_lock = threading.Lock()
 
     def dispatch(self, pdf: Path, key: str, process_pdf: Callable[..., dict]) -> None:
         """Spawn one OCR worker bounded by the jobs semaphore.
@@ -165,6 +171,20 @@ class RunState:
                 if res is not None:
                     res["seconds"] = round(time.time() - t0, 2)
                 self._sem.release()
+                # Roadmap 69 (option (a)): record the per-file benchmark row
+                # here — at worker completion, after the semaphore release so a
+                # raising recorder can never stall the pool — so per-file timing
+                # survives an abnormal termination (power cut, SIGKILL, OOM)
+                # that skips the drain. Policy unchanged (roadmap 63): converted
+                # files only, never skipped/failed/dry-run (their statuses are
+                # not "converted"); the recorder owns the error policy (the CLI
+                # seam is warn-only). The lock serialises appends across
+                # concurrent workers (--jobs > 1). handle() no longer records
+                # the row — it keeps the done mark + counters.
+                if (res is not None and cfg.bench_file is not None
+                        and res.get("status") == "converted"):
+                    with self._bench_lock:
+                        cfg.bench_file(pdf, res["rel_path"], res["seconds"])
 
         self._sem.acquire()  # block here until a worker slot is free
         t = threading.Thread(target=_work, daemon=True, name=f"ocr-{pdf.stem}")
@@ -267,14 +287,11 @@ class RunState:
         if secs is not None:
             line += f" ({secs:.1f}s)"
         cfg.emit(line)
-        if cfg.bench_file is not None and secs is not None:
-            # Per-file benchmark row (roadmap 63): record the completed file's
-            # duration as the run proceeds — multi-day runs carry per-file
-            # timing from the first book onward, and a crash loses only the
-            # in-flight file. The recorder owns its error policy (the CLI seam
-            # is warn-only); skipped/failed files record nothing — the run-end
-            # row carries them.
-            cfg.bench_file(pdf, rel_path, secs)
+        # The per-file benchmark row is recorded by the worker at completion
+        # (roadmap 69 option (a) — hard-crash-proof timing), not here: the
+        # done mark, counters, and EPUB tracking below are what the drain
+        # owns. Skipped/failed files record nothing — the run-end row carries
+        # them (roadmap 63 policy, unchanged).
         _proc = make_epub_bg(Path(md_file), Path(epub_file), cfg.strict_epub,
                              cover=cover_for(pdf, Path(md_file).parent))
         if _proc is not None:

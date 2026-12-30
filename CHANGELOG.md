@@ -22,6 +22,20 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat: roadmap 69 — per-file benchmark rows recorded by the OCR worker at
+  completion — the `--benchmark` per-file row is now written in the worker's
+  `finally` (`run_state.dispatch._work`, after the semaphore release so a
+  raising recorder can never stall the pool; lock-serialised for `--jobs` > 1
+  via `RunState._bench_lock`) instead of `handle()` at drain, so per-file
+  timing survives abnormal termination (power cut/SIGKILL/OOM) that skips the
+  drain — the "a crash loses only the in-flight file" claim now holds for
+  hard crashes, not just clean exits. Done marks stay at drain (resume
+  rebuilds them via md-skip → EPUB-REBUILD); `handle()` keeps counters/marks
+  only; policy unchanged (converted files only, never
+  skipped/failed/dry-run). Decision (2026-12-30): (a) — user choice via
+  interactive prompt. benchmarking.md §3 + design.md benchmarking entry
+  synced; 2 new tests (worker-time recording without drain; concurrent-
+  workers lock) + the converted-only bench test docstring updated.
 - docs: roadmap item 69 added — bench-row + done-mark hard-crash resilience
   (record at worker completion vs at drain; Decision PENDING — user choice
   pending). Motivation from the 2026-12-30 fleet session: B83 fixed the

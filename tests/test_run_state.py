@@ -123,7 +123,10 @@ def test_converted_path_counters_and_progress(tmp_path):
 def test_bench_file_fires_on_converted_only(tmp_path):
     """Roadmap 63: the per-file benchmark recorder fires as (pdf, rel_path,
     seconds) after each converted file; failed files record nothing (the
-    run-end row carries them). The None default (the other callers) stays
+    run-end row carries them). Since roadmap 69 (option (a)) the row is
+    recorded by the worker at completion, not by handle() at drain — this test
+    pins that a full run records exactly one row per converted file (no
+    double-write from handle()). The None default (the other callers) stays
     untouched — every other test in this file runs with it."""
     calls: list = []
     cfg, source, output, emit_lines = make_env(
@@ -199,6 +202,69 @@ def test_keyboard_interrupt_during_dispatch_still_drains(tmp_path):
     assert any("[CONVERT] a.pdf" in line for line in emit_lines)
     # b.pdf was marked pending before its dispatch and never ran.
     assert load_progress(output).get("b.pdf") == "pending"
+
+
+def test_bench_row_recorded_by_worker_without_drain(tmp_path):
+    """Roadmap 69 (option (a)): the per-file benchmark row is written by the
+    worker at completion — not by handle() at drain — so per-file timing
+    survives an abnormal termination (power cut, SIGKILL, OOM) that never
+    reaches the drain. Dispatch one file, let the worker finish, and assert
+    the row exists with no run_conversion/handle involved — and that no done
+    mark was written (that still lands at drain only)."""
+    calls: list = []
+    cfg, source, output, emit_lines = make_env(
+        tmp_path, bench_file=lambda p, r, s: calls.append((Path(p), r, s)))
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    epub = epub_path_for(pdf, source, output, False, True)
+
+    def result_factory(p):
+        """Test helper: result_factory — a converted result."""
+        return {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                "md_file": str(md), "epub_file": str(epub), "already_converted": False}
+
+    fake, _calls = fake_process(result_factory)
+    state = RunState(cfg)
+    state.dispatch(pdf, str(pdf), fake)
+    for t in state._threads:
+        t.join()
+    assert [r for _, r, _ in calls] == ["book.pdf"]
+    p, rel, secs = calls[0]
+    assert p == pdf and rel == "book.pdf" and isinstance(secs, float)
+    # No done mark — the drain (handle) never ran here.
+    assert load_progress(output).get("book.pdf") is None
+
+
+def test_bench_rows_recorded_for_concurrent_workers(tmp_path):
+    """Roadmap 69: with --jobs 2 every worker still records its row — the
+    bench lock serialises appends across concurrent workers, and handle()
+    adds no second row (exactly one row per converted file)."""
+    calls: list = []
+    cfg, source, output, emit_lines = make_env(
+        tmp_path, jobs=2, bench_file=lambda p, r, s: calls.append((Path(p), r, s)))
+    a = touch_pdf(source / "a.pdf")
+    b = touch_pdf(source / "b.pdf")
+    md_a = md_path_for(output, source, a, True)
+    epub_a = epub_path_for(a, source, output, False, True)
+    md_b = md_path_for(output, source, b, True)
+    epub_b = epub_path_for(b, source, output, False, True)
+
+    def result_factory(p):
+        """Test helper: result_factory — a converted result per file."""
+        md = md_a if p.name == "a.pdf" else md_b
+        epub = epub_a if p.name == "a.pdf" else epub_b
+        return {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                "md_file": str(md), "epub_file": str(epub), "already_converted": False}
+
+    fake, _calls = fake_process(result_factory)
+    state = RunState(cfg)
+    run_conversion(state, [a, b], {}, {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([]))
+    assert sorted(r for _, r, _ in calls) == ["a.pdf", "b.pdf"]  # exactly one row each
+    # Done marks land at drain for both files.
+    assert load_progress(output).get("a.pdf") == "done"
+    assert load_progress(output).get("b.pdf") == "done"
 
 
 def test_heartbeat_emits_progress_lines(tmp_path):
