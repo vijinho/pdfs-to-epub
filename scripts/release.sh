@@ -61,7 +61,11 @@ current="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' pyproject.toml)"
 # Unreleased section must exist and carry at least one substantive line.
 section="$(awk '/^## Unreleased/{found=1; next} /^## /{if(found) exit} found' CHANGELOG.md)"
 [[ -n "$section" ]] || { echo "Error: CHANGELOG.md has no '## Unreleased' section" >&2; exit 1; }
-echo "$section" | grep -qE '[^[:space:]]' || { echo "Error: CHANGELOG '## Unreleased' section is empty" >&2; exit 1; }
+# The match runs in bash (no pipe): piping a large section into `grep -q`
+# lets echo die of SIGPIPE while grep still writes, and pipefail turns the
+# pipeline into a failure — a false "empty" verdict on a big Unreleased
+# (measured: 117 KB > the 64 KB pipe buffer, v3.11.0 prep).
+[[ "$section" =~ [^[:space:]] ]] || { echo "Error: CHANGELOG '## Unreleased' section is empty" >&2; exit 1; }
 
 # ── compute next version (semver) ───────────────────────────────────────
 IFS=. read -r major minor patch <<< "$current"
