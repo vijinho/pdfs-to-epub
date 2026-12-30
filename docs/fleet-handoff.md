@@ -64,7 +64,7 @@ liveness; wedged → kill and relaunch (the 8082 slot was wedged and killed
 
 | Machine | Role | CLI / backend | Source → output | Launcher / log |
 |---|---|---|---|---|
-| macmini | production Calibre, 5,465 books | pid 76535 (nohup, restarted 15:42), MLX | `/Volumes/m1ssd/Calibre Library` → `/Volumes/m1ssd/calibre-epubs` | `~/run-calibre.sh` / `~/calibre-conversion.log`; `--order size`; pending ~1651 / done 41 |
+| macmini | production Calibre, 5,417 PDFs / 5,753 books (post-dedup, §2 note) | pid 76535 (nohup, restarted 15:42), MLX | `/Volumes/m1ssd/Calibre Library` → `/Volumes/m1ssd/calibre-epubs` | `~/run-calibre.sh` / `~/calibre-conversion.log`; `--order size`; pending ~1651 / done 41 |
 | k12 | share band, 183 books | pid 1626932 (screen 1626901.k12share), surya via llamacpp engine on RTX 5060 Ti | `/mnt/net/Calibre-Library` (fuse.rclone of macmini's rclone-serve share) → `~/k12-share` | `~/run-k12-share.sh` / `~/k12-share.log`; `--files-from ~/k12-share-files.txt`; first (1,187-page giant) book OCR finished — md landed, EPUB building |
 | m1pro | Samisdat wave, 83 books | pid 23602 (nohup), surya (verify engine with `--info`) | rclone mount `~/mnt/macmini` → `/Users/vijay/samisdat-ocr-out` | `~/run-samisdat-ocr.sh` / `~/samisdat-ocr.log` |
 | m1 | awake — idle spare | — | — | provisioned 2026-12-30: ollama auto-start (`dev.olama.serve`, keep-alive 1m, max 1 loaded), RANA imported (ctx 16384, 100% GPU), opencode 2.7.0 + fleet config + conversation DB; repo on main |
@@ -89,6 +89,25 @@ corpora and was rescued to ~61%. `~/k12-share` is now a symlink →
 `/Volumes/m2ssd/k12-share` (73G fleet corpus); same user pattern as the
 `~/.ollama`, `~/samisdat` and `~/Calibre Library` symlinks — existing paths
 keep working through it.
+
+Library dedup (2026-12-30, user policy + execution): 46 duplicate books
+removed from the macmini Calibre library — records and folders via
+`calibredb remove` (GUI closed for the operation; it routes folders to
+`.caltrash`, emptied on user direction — empty the trash to free disk).
+Policy (user decision, 2026-12-30): (1) byte-identical → keep the oldest-
+dated copy (any if dates tie); (2) high-probability duplicate (same title +
+same page count + <1% size spread — re-imports) → keep the least compressed
+(largest; size ties fall back to oldest); (3) different editions (page counts
+differ or spread ≥1%) → leave alone for judgment — 83 such sets listed in
+macmini `/tmp/dup-final.txt`. Scan facts: zero byte-identical pairs existed
+library-wide (md5 over size-collision groups); all 46 deletions were
+near-identical re-imports, none `done` — no EPUBs orphaned; 46/46 keepers
+verified (one PDF each). Post-state: 5,799 → 5,753 books; 5,463 → 5,417
+library PDFs; ~59 GB. The running CLI (pid 76535) holds the pre-deletion
+enumeration — it logs the 46 deleted paths as **failed** when it reaches them
+(expected noise from this operation, not a regression); any restart enumerates
+5,417 files cleanly. The Calibre GUI was closed at user direction and not
+relaunched.
 
 macmini's code currency: verify with `bash scripts/fleet-sync.sh` (it reports
 any running CLI that predates origin/main and recommends a restart).
@@ -206,6 +225,17 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   `/Volumes/m2ssd/k12-share` symlink); all checkouts verified at origin/main
   and clean (m1pro: one untracked `requirements-minimal.txt` dated Dec 27 —
   user's, left alone).
+- 2026-12-30 ~19:55 UTC — macmini library dedup executed (§2 policy): 46
+  duplicate books removed from Calibre (records + folders via `calibredb
+  remove`, GUI closed for the operation; `.caltrash` emptied on user
+  direction). Library: 5,799 → 5,753 books, 5,463 → 5,417 PDFs, ~59 GB.
+  Zero byte-identical pairs existed — all 46 were near-identical re-imports
+  (same pages, <1% size spread); keepers chosen least-compressed (ties →
+  oldest); no `done` members deleted (no EPUBs orphaned); 46/46 keepers
+  verified. 83 different-edition sets left for judgment (macmini
+  `/tmp/dup-final.txt`). Running CLI holds the old enumeration → 46 expected
+  'failed' entries as it reaches the deleted paths; restarts enumerate
+  cleanly. Calibre GUI closed at user direction, not relaunched.
 
 ## 5. Pointers
 

@@ -241,6 +241,19 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - feat: scripts/fleet-sync.sh — keeps every fleet host up to date with main while code is being updated. Per ssh alias: fetch origin, compare HEAD against `origin/main`, report drift (commits behind/ahead, and whether the gap touches runtime code — `pdfs_to_epub/` or `environment.lock` — or is docs-only); `--pull` applies `git pull --ff-only` per host. Production-box pull safety is reported (the running CLI keeps its loaded modules; EPUB builds pick up new code at spawn; OCR-path changes need a restart). Motivated by the 2026-12-29 observation that the production box sat 14 commits behind main, missing the B46 strict-epub fix — its EPUB builds would have failed on dense scans. Check-before-act and idempotent like the other fleet scripts; env-overridable config, no secrets/IPs. README §Project structure + large-library-guide §7 synced. bash -n clean; dry-run tested against the live fleet.
 
 ### Changed
+- fleet: macmini Calibre library dedup — 46 duplicate books removed
+  (records + folders via `calibredb remove` with the GUI closed; `.caltrash`
+  emptied on user direction). Policy (user decision, 2026-12-30, recorded in
+  docs/fleet-handoff.md §2): byte-identical → keep oldest-dated; high-
+  probability duplicate (same title + page count, <1% size spread) → keep the
+  least compressed (ties → oldest); different editions left for judgment
+  (83 sets listed in macmini `/tmp/dup-final.txt`). Scan found zero
+  byte-identical pairs library-wide; all 46 deletions were near-identical
+  re-imports, none `done` (no EPUBs orphaned; 46/46 keepers verified, one
+  PDF each). Post-state: 5,799 → 5,753 books, 5,463 → 5,417 library PDFs,
+  ~59 GB. The running CLI holds the pre-deletion enumeration and will log the
+  46 deleted paths as failed when it reaches them (expected noise, not a
+  regression); restarts enumerate cleanly.
 - docs+scripts: fleet launches moved off `screen` to `nohup` — the conversion
   job needs no terminal: detachment via `nohup` + `disown`, stopping via
   `kill -INT` (drains during conversion — B83), monitoring via log, progress
