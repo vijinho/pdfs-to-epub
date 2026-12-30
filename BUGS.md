@@ -62,9 +62,6 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## D. Low
 
-
-- [ ] B77 (1/10). Over-broad stdlib patch — `tests/test_corpus_verify.py:88` patches stdlib `shutil.which` for all libraries in-test. Repro: read — the patch leaks beyond the module under test. Expected vs actual: expected `cv.shutil` patched only; actual the stdlib module. Decision (2026-12-30): patch the `cv.shutil` reference only.
-
 - [ ] B79 (1/10). Floor instead of equality — `tests/test_corpus_verify.py:248` `findings_total >= 2` passes on inflation. Repro: three findings — passes. Expected vs actual: expected exactly the audited findings; actual a floor. Decision (2026-12-30): assert `== 2`.
 - [ ] B80 (1/10). Weak version check — `tests/test_check_latest_deps.py:165` `re.match(r"^\d", v)` only. Repro: any digit-leading string passes. Expected vs actual: expected exact pinned versions; actual a digit check. Decision (2026-12-30): assert exact pinned versions.
 
