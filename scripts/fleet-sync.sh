@@ -8,7 +8,9 @@
 # fetch origin, compare local HEAD against origin/main, and report drift —
 # commits behind, whether the gap touches code (pdfs_to_epub/ or
 # environment.lock) or is docs-only. --pull applies `git pull --ff-only`
-# per host.
+# per host. It also reports any running pdfs-to-epub CLI (pid + start time)
+# and recommends a restart when a running CLI on a drifted box faces a code
+# gap (roadmap 66, decided 2026-12-30 — report-only, never restarts).
 #
 # Pull safety on the production box mid-run (verified 2026-12-29): the
 # running CLI keeps its already-loaded modules, and EPUB build subprocesses
@@ -102,26 +104,54 @@ if [[ -z "$REMOTE" ]]; then
 fi
 
 # ── 3. Compare ─────────────────────────────────────────────────────────────
+UP_TO_DATE=0
+CODE=0
 if [[ "$LOCAL" == "$REMOTE" ]]; then
+    UP_TO_DATE=1
+else
+    BEHIND="$(git rev-list --count HEAD..origin/main 2>/dev/null || echo '?')"
+    AHEAD="$(git rev-list --count origin/main..HEAD 2>/dev/null || echo '?')"
+    echo "  INFO  $BRANCH: $BEHIND behind, $AHEAD ahead of origin/main"
+    echo "        newest behind: $(git log --oneline -1 HEAD..origin/main 2>/dev/null || echo unknown)"
+
+    # Classify the gap: runtime code (pdfs_to_epub/ or the dependency lock) needs
+    # attention; docs-only drift is cosmetic.
+    CODE="$(git diff --name-only HEAD..origin/main -- pdfs_to_epub/ environment.lock 2>/dev/null | wc -l | tr -d ' ')"
+    if [[ "$CODE" -gt 0 ]]; then
+        echo "        gap touches code ($CODE file(s) under pdfs_to_epub/ or environment.lock)"
+    else
+        echo "        gap is docs-only"
+    fi
+fi
+
+# ── 4. Running-CLI awareness (roadmap 66) ──────────────────────────────────
+# A running CLI keeps its already-loaded modules (EPUB-build subprocesses pick
+# up new code at spawn — header note above), so a running CLI on a drifted box
+# owes a restart for OCR-path changes. Report-only: never restarts; the exit
+# semantics stay with the drift check above. Pattern verified 2026-12-30:
+# 'pdfs_to_epub[.]cli' matches the `-m pdfs_to_epub.cli` invocations on the
+# production and wave boxes; keep-alives / multiprocessing children match only
+# via the conda env path and are excluded. No date math: a running process
+# never reloads regardless of when it started (the raw start time is shown for
+# context only). pgrep/ps absent → the block silently reports nothing.
+CLI_PIDS="$(pgrep -f 'pdfs_to_epub[.]cli' 2>/dev/null || true)"
+if [[ -n "$CLI_PIDS" ]]; then
+    for pid in $CLI_PIDS; do
+        START="$(ps -o lstart= -p "$pid" 2>/dev/null | sed 's/^ *//' || true)"
+        echo "  RUN   running CLI pid $pid since ${START:-unknown}"
+    done
+    if [[ "$UP_TO_DATE" == "0" && "$CODE" -gt 0 ]]; then
+        CODE_COMMITS="$(git rev-list --count HEAD..origin/main -- pdfs_to_epub/ environment.lock 2>/dev/null || echo '?')"
+        echo "        RESTART recommended: running CLI predates $CODE_COMMITS code commit(s) on origin/main — EPUB builds pick code up at spawn, OCR-path changes need a restart"
+    fi
+fi
+
+if [[ "$UP_TO_DATE" == "1" ]]; then
     echo "  PASS  up to date with origin/main ($(git log --oneline -1 2>/dev/null))"
     exit 0
 fi
 
-BEHIND="$(git rev-list --count HEAD..origin/main 2>/dev/null || echo '?')"
-AHEAD="$(git rev-list --count origin/main..HEAD 2>/dev/null || echo '?')"
-echo "  INFO  $BRANCH: $BEHIND behind, $AHEAD ahead of origin/main"
-echo "        newest behind: $(git log --oneline -1 HEAD..origin/main 2>/dev/null || echo unknown)"
-
-# Classify the gap: runtime code (pdfs_to_epub/ or the dependency lock) needs
-# attention; docs-only drift is cosmetic.
-CODE="$(git diff --name-only HEAD..origin/main -- pdfs_to_epub/ environment.lock 2>/dev/null | wc -l | tr -d ' ')"
-if [[ "$CODE" -gt 0 ]]; then
-    echo "        gap touches code ($CODE file(s) under pdfs_to_epub/ or environment.lock)"
-else
-    echo "        gap is docs-only"
-fi
-
-# ── 4. Pull (only with --pull) ─────────────────────────────────────────────
+# ── 5. Pull (only with --pull) ─────────────────────────────────────────────
 if [[ "$PULL" == "1" ]]; then
     if git pull --ff-only --quiet origin 2>/dev/null; then
         echo "  PASS  pulled to origin/main ($(git log --oneline -1 2>/dev/null))"

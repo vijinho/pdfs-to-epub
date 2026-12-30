@@ -337,7 +337,9 @@ builds would have failed). `scripts/fleet-sync.sh` checks every host against
 code or is docs-only; `--pull` updates each host. Pulling mid-run is safe: the
 running process keeps its loaded code, and EPUB builds pick up new code when
 they spawn — OCR-path changes need a restart to take effect, which the script
-reports.
+reports. It also reports any running pdfs-to-epub CLI (pid + start time) and
+recommends a restart when a running CLI on a drifted box faces a code gap —
+report-only; it never restarts anything.
 
 **Delegate (launch):**
 

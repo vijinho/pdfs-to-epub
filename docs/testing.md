@@ -308,6 +308,7 @@ installs). The isolated file also drives `env_nvidia_backend_fallback` and
 | `test_born_digital.py` | born-digital text-layer fast path |
 | `test_cli_list_backends.py` | `--list-backends` inventory |
 | `test_epub_retry.py` | `retry_failed_epubs` bounded retry + backoff + cancel |
+| `test_fleet_sync.py` | `scripts/fleet-sync.sh` — fleet checkout sync + running-CLI awareness (roadmap 66): stub ssh runs the remote body locally; stub pgrep/ps; fixture git repo with a bare origin; up-to-date/drift/pull regression + RUN/RESTART lines |
 | `test_gpu_warning.py` | GPU-detected-but-disabled warning |
 | `test_gui_bridge.py` | CLI-args → settings.yml bridge |
 | `test_imports.py` | CLI imports on a bare install — no optional extras |
