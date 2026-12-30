@@ -22,6 +22,18 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- docs: roadmap item 70 added — `--order pages` (page-count processing order;
+  Decision (a): defer until k12's boundary migration — the natural first user;
+  the scan showed the current size-ordering misordering is benign). Extend the
+  `--order` choices with `pages`: probe page counts at enumeration via the
+  shared `pdfinfo.pdf_page_count` owner, cache them in `.progress.json`, sort
+  ascending. Motivation from the 2026-12-30 fleet-watch library scan (5,463
+  PDFs): bytes is a poor OCR-cost proxy — the longest books are byte-light
+  born-digital transcripts (fast path), the scan-monsters are page-heavy AND
+  byte-heavy; the k12 band is 8× enriched in >1,000-page books (25/183).
+  Caveat recorded: page count alone over-ranks cheap digital transcripts — a
+  planning aid, not a magic ordering. Implementation-order note +
+  last-reviewed line updated.
 - docs: fleet-handoff.md — two user decisions recorded (2026-12-30): the
   samisdat matcher stays macmini-local (no repo move; the 1 unmatched book is
   handled ad-hoc when the samisdat copy-back script is built), and k12
