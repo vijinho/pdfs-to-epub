@@ -450,9 +450,13 @@ document (U+FFFE/FFFF strip, `<br>` → `<br />`, malformed `<img>`
 normalisation, unclosed block-tag balancing, crossed inline-tag repair —
 not the pandoc-specific Markdown-syntax passes), re-zips preserving EPUB
 ordering, and runs epubcheck before/after (counts shown per file; an absent
-binary records nothing, a failed run is recorded, never fatal). Backup
-semantics as `--fix-markdown`. Exit 0 clean / 1 findings (including any
-residual epubcheck ERROR/FATAL lines after the repair) / 2 error.
+binary records nothing, a failed run is recorded, never fatal). A repair
+that raises the ERROR/FATAL count above the pre-repair count is undone
+automatically — the file is restored to its pre-repair state and shown as
+`restored` (a repair never makes a book worse; an unavailable epubcheck
+leaves the repair in place). Backup semantics as `--fix-markdown`. Exit 0
+clean / 1 findings (including any residual epubcheck ERROR/FATAL lines
+after the repair) / 2 error.
 
 ## OCR backends
 

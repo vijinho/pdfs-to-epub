@@ -22,6 +22,27 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat(repair): repair safety bundle (roadmap 75) — two pure safety wins on
+  the on-demand repair modes. (1) `--fix-epub` worse-than-before guard: when
+  the after-repair epubcheck ERROR/FATAL count exceeds the pre-repair count
+  (both decidable), the repair is undone — the original zip entries held in
+  memory are re-zipped back (the exact pre-run state for every backup state,
+  including `--no-backup`, a failed backup copy, and a stale "kept" backup
+  this repair must not undo past), the record is flagged `status: "restored"`
+  with its after count re-aligned to the before count, the summary gains a
+  `restored` count, the STATUS column shows `restored` (outranking the
+  backup-kept display rule), and `exit_code_for` treats it as findings — a
+  repair must never make a book worse; improved/equal repairs stay and
+  undecidable probes (None counts) never fire the guard; the guard applies
+  to the real run only (dry runs report the counts for judgment). (2)
+  atomic Markdown writes: `repair_markdown_file` writes through
+  `_write_text_atomically` (tmp in the target directory + `os.replace`,
+  permission bits preserved — mkstemp creates 0600), so a crash mid-write
+  never leaves a half-written file (the `_write_repaired_zip` convention
+  applied to the Markdown path). README flags + user-guide.md + design.md
+  (both repair-mode entries) + roadmap.md (item removed; implementation-
+  order note + landed history) synced. 8 new tests in tests/test_repair.py
+  (hermetic — monkeypatched epubcheck probe + os.replace failure injection).
 - feat(cli): `--order pages` page-count processing order (roadmap 70) — the
   `--order` choices gain `pages` (fewest pages first): bytes is a poor
   OCR-cost proxy (the fleet scan found the size-ordering misordering benign,

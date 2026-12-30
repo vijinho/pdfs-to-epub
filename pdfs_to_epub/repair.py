@@ -25,6 +25,16 @@ wins: the true original is never overwritten by a later run (the record
 notes "kept"). Only files with findings are backed up — a clean file gets
 no backup.
 
+Repair safety (roadmap 75): Markdown writes are atomic (tmp in the target
+directory + ``os.replace`` — a crash mid-write never leaves a half-written
+file). ``--fix-epub`` carries a worse-than-before guard: when the
+after-repair epubcheck ERROR/FATAL count exceeds the pre-repair count
+(both decidable), the pre-repair state is restored — the original zip
+entries held in memory, exact for every backup state including
+``--no-backup`` — and the record is flagged ``status: "restored"``. A
+repair must never make a book worse; an undecidable probe (either count
+None) leaves the repair in place.
+
 Caveat: the Markdown repairs are designed for OCR-derived Markdown
 feeding pandoc — safe on hand-written Markdown (the legacy-emphasis gate
 keeps real emphasis raw) but not a general-purpose formatter.
@@ -193,7 +203,9 @@ def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
     and writes nothing — the shared code path with the real run (roadmap
     71). The backup is written before the repair write, preserving the
     original bytes exactly (``shutil.copy2``); a failed backup copy is
-    recorded but does not block the repair.
+    recorded but does not block the repair. The repair write itself is
+    atomic (``_write_text_atomically`` — roadmap 75): a crash mid-write
+    never leaves a half-written file.
     """
     record: dict = {"file": str(md_file), "findings": {}, "status": "clean",
                     "backup": "—"}
@@ -211,8 +223,33 @@ def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
     record["backup"] = _prepare_backup(md_file, backup_ext, dry_run)
     record["status"] = "would-change" if dry_run else "repaired"
     if not dry_run:
-        md_file.write_text(text, encoding="utf-8")
+        # Atomic write (roadmap 75): a crash mid-write must never leave a
+        # half-written Markdown file — tmp + os.replace in the target's
+        # directory, the same convention _write_repaired_zip uses.
+        _write_text_atomically(md_file, text)
     return record
+
+
+def _write_text_atomically(target: Path, text: str) -> None:
+    """Write ``text`` to ``target`` atomically — tmp + ``os.replace``
+    (roadmap 75).
+
+    The tmp file is created in the target's directory (same filesystem, so
+    the replace is atomic) and the target's permission bits are preserved
+    (``mkstemp`` creates 0600). A failure anywhere before the replace
+    leaves the original file untouched and the tmp cleaned up.
+    """
+    mode = target.stat().st_mode if target.exists() else None
+    fd, tmp_name = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        if mode is not None:
+            os.chmod(tmp, mode)
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def run_fix_markdown(path: Path, *, backup_ext: str | None,
@@ -301,16 +338,24 @@ def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
     ``*.xhtml`` content document (every key of XHTML_REPAIR_CATEGORIES
     present). ``status``/``backup`` follow the same semantics as
     ``repair_markdown_file`` — and the same display rule ("backup-kept"
-    in the STATUS column when an existing backup wins). ``epubcheck_before``
-    is the ERROR/FATAL count of the on-disk file; ``epubcheck_after`` of
-    the repaired result (the dry-run temp copy) — None when the file is
-    clean (nothing rewritten), the binary is unavailable, or the run
-    failed. ``documents`` is the count of XHTML content documents scanned.
+    in the STATUS column when an existing backup wins) — plus one extra
+    value (roadmap 75): "restored" when the worse-than-before guard
+    fired (the repair was undone; the guard outranks the backup-kept
+    display rule). ``epubcheck_before`` is the ERROR/FATAL count of the
+    on-disk file; ``epubcheck_after`` of the repaired result (the
+    dry-run temp copy) — None when the file is clean (nothing rewritten),
+    the binary is unavailable, or the run failed; on a restored record
+    ``epubcheck_after`` is re-aligned to ``epubcheck_before`` (the
+    restored file is the before state). ``documents`` is the count of
+    XHTML content documents scanned.
 
     The zip read is best-effort: a corrupt archive is "unreadable", never
     a raise (the verify_epub convention). The repaired zip is written
     atomically (tmp + os.replace) preserving EPUB ordering; the backup is
-    prepared before the repair write (existing backup wins).
+    prepared before the repair write (existing backup wins). The
+    worse-than-before guard (roadmap 75) applies to the real run only —
+    under ``dry_run`` the before/after counts are reported for judgment
+    and nothing is written either way.
     """
     record: dict = {"file": str(epub_file), "findings": {}, "status": "clean",
                     "backup": "—", "epubcheck_before": None,
@@ -363,7 +408,45 @@ def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
     else:
         _write_repaired_zip(epub_file, out)
         record["epubcheck_after"] = _epubcheck_count(epub_file)
+        # Worse-than-before guard (roadmap 75): a repair must never make
+        # the book worse — an after-repair ERROR/FATAL count above the
+        # pre-repair count (both decidable) restores the pre-repair state.
+        _maybe_restore_worse_repair(epub_file, entries, record)
     return record
+
+
+def _maybe_restore_worse_repair(epub_file: Path,
+                                entries: list[tuple[zipfile.ZipInfo, bytes]],
+                                record: dict) -> None:
+    """Undo a repair whose epubcheck counts regressed (roadmap 75 guard).
+
+    Fires only on evidence: both the before and after ERROR/FATAL counts
+    must be decidable (not None) and the after count must EXCEED the
+    before count. An improved or equal repair stays in place; an
+    undecidable probe (absent/failed epubcheck) leaves the repair in
+    place — the guard never guesses.
+
+    The restore re-zips the ORIGINAL entries held in memory (exact
+    pre-run content, EPUB ordering preserved) rather than copying the
+    backup file: the guard's contract is "never worse than before THIS
+    repair", and the in-memory original is that state for every backup
+    state — including ``--no-backup`` and a failed backup copy, where no
+    backup file exists, and a stale "kept" backup from an earlier run,
+    which could otherwise undo more than this repair did. The record is
+    flagged ``status: "restored"`` and the after count is re-aligned to
+    the before count (the restored file IS the before state), so the
+    residual total stays honest. Any backup file written by this run
+    remains beside the file for the user.
+    """
+    before = record["epubcheck_before"]
+    after = record["epubcheck_after"]
+    if before is None or after is None or after <= before:
+        return
+    logger.warning("repair made %s worse (epubcheck %d → %d) — restoring",
+                   epub_file, before, after)
+    _write_repaired_zip(epub_file, entries)
+    record["status"] = "restored"
+    record["epubcheck_after"] = before
 
 
 def run_fix_epub(path: Path, *, backup_ext: str | None,
@@ -377,14 +460,17 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
     through ``emit`` (the ``run_pattern_review`` seam convention — None is
     silent, used with ``--json``), and returns::
 
-        {"dry_run", "files", "repaired", "clean", "unreadable",
+        {"dry_run", "files", "repaired", "restored", "clean", "unreadable",
          "findings_total", "backups_written", "backups_kept",
          "epubcheck_residual", "records"}
 
     ``findings_total`` sums every repair count across every file;
     ``epubcheck_residual`` sums the after-repair ERROR/FATAL counts — the
     CLI's exit code treats a nonzero residual as findings (the triage
-    signal "this EPUB still isn't clean").
+    signal "this EPUB still isn't clean"). ``restored`` counts the files
+    whose repair was undone by the worse-than-before guard (roadmap 75 —
+    the record's status is "restored" and the guard outranks the
+    backup-kept display rule in the STATUS column).
     """
     say = emit if emit is not None else (lambda *a, **k: None)
     targets = resolve_epub_targets(path)
@@ -396,6 +482,7 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
         "dry_run": dry_run,
         "files": len(records),
         "repaired": sum(1 for r in records if r["status"] == "repaired"),
+        "restored": sum(1 for r in records if r["status"] == "restored"),
         "clean": sum(1 for r in records if r["status"] == "clean"),
         "unreadable": sum(1 for r in records if r["status"] == "unreadable"),
         "findings_total": sum(sum(r["findings"].values()) for r in records),
@@ -408,8 +495,9 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
     # Per-file table: file | repairs by category | status | backup |
     # epubcheck before→after. The STATUS column shows "backup-kept" when
     # an existing backup is preserved (the recorded decision — same rule
-    # as --fix-markdown); the summary counts stay keyed on the repair
-    # result (r["status"]).
+    # as --fix-markdown), EXCEPT a guard-restored record (roadmap 75)
+    # shows "restored" — the undo is the file's headline state; the
+    # summary counts stay keyed on the repair result (r["status"]).
     changed = sum(1 for r in records
                   if r["status"] in ("would-change", "repaired"))
     say("═" * 72)
@@ -417,7 +505,12 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
     say(f"  {'FILE':<36}  {'REPAIRS':<26}  {'STATUS':<13}  "
         f"{'BACKUP':<12}  EPUBCHECK")
     for r in records:
-        status = "backup-kept" if r["backup"] == "kept" else r["status"]
+        if r["status"] == "restored":
+            status = "restored"     # the guard flag outranks backup-kept
+        elif r["backup"] == "kept":
+            status = "backup-kept"
+        else:
+            status = r["status"]
         say(f"  {r['file']:<36}  {_format_repairs(r['findings']):<26}  "
             f"{status:<13}  {r['backup']:<12}  "
             f"{_format_epubcheck(r['epubcheck_before'], r['epubcheck_after'])}")
@@ -428,6 +521,9 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
     if not dry_run:
         line += (f"; backups: {summary['backups_written']} written, "
                  f"{summary['backups_kept']} kept")
+        if summary["restored"]:
+            line += (f"; {summary['restored']} restored "
+                     f"(worse-than-before guard)")
     line += f"; epubcheck residual: {residual} ERROR/FATAL line(s)"
     say(line)
     return summary
@@ -476,13 +572,17 @@ def _epubcheck_count(epub_file: Path) -> int | None:
 
 def exit_code_for(summary: dict) -> int:
     """Triage exit code for a repair summary: 1 when any findings or
-    unreadable files, else 0.
+    unreadable files (or a guard-restored EPUB — roadmap 75), else 0.
 
     The CLI maps usage errors (bad path, no Markdown files) to EXIT_ERROR
     itself before calling this — the ``corpus_verify.exit_code_for``
-    convention.
+    convention. A restored record always carried findings (the repair
+    pass changed something), so the findings term already covers it —
+    the explicit ``restored`` term keeps the triage signal honest if that
+    ever stops holding.
     """
     return (EXIT_FINDINGS if (summary["findings_total"]
                               or summary["unreadable"]
-                              or summary.get("epubcheck_residual"))
+                              or summary.get("epubcheck_residual")
+                              or summary.get("restored"))
             else EXIT_CLEAN)

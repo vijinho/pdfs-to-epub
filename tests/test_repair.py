@@ -825,3 +825,119 @@ def test_gui_bridge_fix_epub_ignored(tmp_path, capsys):
     bridge(["--fix-epub", str(tmp_path)], settings_file=str(cfg))
     assert yaml.safe_load(cfg.read_text()) == {"dpi": 300}      # settings untouched
     assert "--fix-epub" in capsys.readouterr().err
+
+
+# ── roadmap 75: worse-than-before guard + atomic Markdown writes ───────────
+
+def test_fix_epub_guard_restores_when_worse(tmp_path, monkeypatch):
+    """after > before → the repair is undone: status "restored", the
+    pre-repair content is back, and the after count is re-aligned to the
+    before count (the restored file IS the before state)."""
+    _fake_epubcheck(monkeypatch, [5, 9])
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    with zipfile.ZipFile(ep) as z:
+        original_chapter = z.read("ch1.xhtml")
+    rec = rp.repair_epub_file(ep, backup_ext="bak")
+    assert rec["status"] == "restored"
+    assert rec["epubcheck_before"] == 5
+    assert rec["epubcheck_after"] == 5          # re-aligned, not the worse 9
+    with zipfile.ZipFile(ep) as z:
+        assert z.read("ch1.xhtml") == original_chapter   # pre-repair content back
+    assert (tmp_path / "book.bak").exists()     # this run's backup remains
+
+
+def test_fix_epub_guard_fires_without_backup(tmp_path, monkeypatch):
+    """--no-backup: the guard still restores — the in-memory original is
+    the undo source, so no backup file is required."""
+    _fake_epubcheck(monkeypatch, [5, 9])
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    with zipfile.ZipFile(ep) as z:
+        original_chapter = z.read("ch1.xhtml")
+    rec = rp.repair_epub_file(ep, backup_ext=None)
+    assert rec["status"] == "restored"
+    assert rec["backup"] == "off"
+    with zipfile.ZipFile(ep) as z:
+        assert z.read("ch1.xhtml") == original_chapter
+
+
+def test_fix_epub_guard_keeps_equal_or_improved(tmp_path, monkeypatch):
+    """The guard fires only on regression evidence: an improved repair
+    (after < before) and an equal one (after == before) both stay."""
+    _fake_epubcheck(monkeypatch, [5, 1])
+    ep = _build_epub(tmp_path / "better.epub", DIRTY_CHAPTER)
+    rec = rp.repair_epub_file(ep, backup_ext="bak")
+    assert rec["status"] == "repaired"
+    assert rec["epubcheck_after"] == 1
+
+    _fake_epubcheck(monkeypatch, [5, 5])
+    ep2 = _build_epub(tmp_path / "same.epub", DIRTY_CHAPTER)
+    rec2 = rp.repair_epub_file(ep2, backup_ext="bak")
+    assert rec2["status"] == "repaired"
+    assert rec2["epubcheck_after"] == 5
+
+
+def test_fix_epub_guard_undecidable_keeps_repair(tmp_path, monkeypatch):
+    """An absent epubcheck (both counts None) never fires the guard —
+    the guard needs evidence, it does not guess."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    rec = rp.repair_epub_file(ep, backup_ext="bak")
+    assert rec["status"] == "repaired"
+    assert rec["epubcheck_before"] is None
+    assert rec["epubcheck_after"] is None
+
+
+def test_run_fix_epub_restored_counted(tmp_path, monkeypatch):
+    """The summary counts guard-restored files separately; the table's
+    STATUS column shows "restored"; the exit code stays 1."""
+    _fake_epubcheck(monkeypatch, [5, 9])
+    _build_epub(tmp_path / "a.epub", DIRTY_CHAPTER)
+    lines: list[str] = []
+    summary = rp.run_fix_epub(tmp_path, backup_ext="bak", emit=lines.append)
+    assert summary["restored"] == 1
+    assert summary["repaired"] == 0
+    assert summary["records"][0]["status"] == "restored"
+    assert rp.exit_code_for(summary) == 1
+    assert any("restored" in ln for ln in lines)                # table row
+    assert any("worse-than-before guard" in ln for ln in lines)  # summary line
+
+
+def test_exit_code_restored():
+    """exit_code_for treats a restored record as findings even if its
+    counts were somehow zeroed (the explicit triage signal)."""
+    assert rp.exit_code_for({"findings_total": 0, "unreadable": 0,
+                             "restored": 1}) == 1
+    assert rp.exit_code_for({"findings_total": 0, "unreadable": 0,
+                             "restored": 0}) == 0
+
+
+def test_fix_markdown_atomic_write_preserves_content_and_mode(tmp_path):
+    """The repaired Markdown write is atomic: correct content, the
+    original permission bits survive (mkstemp creates 0600), and no
+    .tmp residue is left behind."""
+    md = tmp_path / "a.md"
+    md.write_text(DIRTY)
+    md.chmod(0o640)
+    rec = rp.repair_markdown_file(md, backup_ext=None)
+    assert rec["status"] == "repaired"
+    assert "<br />" in md.read_text(encoding="utf-8")
+    assert (md.stat().st_mode & 0o777) == 0o640
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_fix_markdown_crash_mid_write_leaves_original(tmp_path, monkeypatch):
+    """A failure between the tmp write and the replace leaves the
+    original file untouched with no .tmp residue — the crash-safety
+    point of the atomic write (roadmap 75)."""
+    md = tmp_path / "a.md"
+    md.write_text(DIRTY)
+    original = md.read_bytes()
+
+    def boom(*a, **kw):
+        raise OSError("replace failed")
+
+    monkeypatch.setattr(rp.os, "replace", boom)
+    with pytest.raises(OSError):
+        rp.repair_markdown_file(md, backup_ext=None)
+    assert md.read_bytes() == original
+    assert not list(tmp_path.glob("*.tmp"))
