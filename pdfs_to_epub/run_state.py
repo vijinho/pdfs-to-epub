@@ -357,6 +357,9 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict, epub_done:
     rest, then drains: always joins the in-flight workers and processes every
     dispatched result (crash-resume must be exact), flushing progress in a
     finally so an exception still leaves a consistent .progress.json behind.
+    A Ctrl-C landing on the dispatch semaphore — the common case during a huge
+    book, since the signal handlers only cover the window sleep — breaks to
+    the same drain instead of propagating raw (B83).
 
     A progress-heartbeat thread (roadmap 65) runs alongside the loop — one
     [HEARTBEAT] line per `heartbeat_interval` seconds (default 600; <= 0
@@ -441,7 +444,20 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict, epub_done:
 
             if not cfg.dry_run:
                 set_status(cfg.output, rel_key(pdf, cfg.source), "pending")  # portable key (roadmap 64)
-            state.dispatch(pdf, key, process_pdf)
+            try:
+                state.dispatch(pdf, key, process_pdf)
+            except KeyboardInterrupt:
+                # B83: Ctrl-C while blocked on the jobs semaphore (the common
+                # case during a huge book — the SIGINT/SIGTERM handlers only
+                # cover the --window sleep, by design per refactor-findings
+                # D4) used to propagate raw and skip the drain below: daemon
+                # workers died unjoined, completed-but-unhandled jobs lost
+                # their done marks/bench rows until resume, and the progress
+                # flush was skipped. Break to the drain instead — in-flight
+                # workers are joined and every dispatched result is handled.
+                # The pdf above stays "pending" (its worker never started) —
+                # resume re-runs it from scratch.
+                break
             state._handle_jobs.append((pdf, key))
 
         # ── Drain: always join in-flight workers and process results, even on Ctrl-C

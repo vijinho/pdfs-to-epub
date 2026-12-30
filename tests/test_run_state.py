@@ -153,6 +153,54 @@ def test_bench_file_fires_on_converted_only(tmp_path):
     assert isinstance(secs, float)  # the worker-measured duration (item 20)
 
 
+def test_keyboard_interrupt_during_dispatch_still_drains(tmp_path):
+    """B83: a KeyboardInterrupt landing on the dispatch semaphore wait (Ctrl-C
+    during a huge book — the signal handlers only cover the window sleep) breaks
+    to the drain instead of propagating raw: the in-flight job keeps its done
+    mark + bench row + EPUB tracking, and progress is flushed. The interrupted
+    pdf stays pending — resume re-runs it from scratch."""
+    bench_calls: list = []
+    cfg, source, output, emit_lines = make_env(
+        tmp_path, bench_file=lambda p, r, s: bench_calls.append((Path(p), r, s)))
+    a = touch_pdf(source / "a.pdf")
+    b = touch_pdf(source / "b.pdf")
+    md = md_path_for(output, source, a, True)
+    epub = epub_path_for(a, source, output, False, True)
+
+    def result_factory(p):
+        """Test helper: result_factory — a converted result for a.pdf."""
+        return {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                "md_file": str(md), "epub_file": str(epub), "already_converted": False}
+
+    fake, _calls = fake_process(result_factory)
+    make_calls: list = []
+    state = RunState(cfg)
+    real_dispatch = state.dispatch
+    dispatch_n = {"n": 0}
+
+    def dispatch(pdf, key, fn):
+        """Test helper: dispatch — delegates the first call, then raises
+        KeyboardInterrupt on the second (simulating Ctrl-C on the semaphore
+        wait while the first book is in flight)."""
+        dispatch_n["n"] += 1
+        if dispatch_n["n"] == 2:
+            raise KeyboardInterrupt
+        real_dispatch(pdf, key, fn)
+
+    state.dispatch = dispatch
+    run_conversion(state, [a, b], {}, {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make(make_calls),
+                   wait_for_window=fake_wait([]))
+    # a.pdf went through the drain: done mark, bench row, EPUB tracking.
+    assert load_progress(output).get("a.pdf") == "done"
+    assert [r for _, r, _ in bench_calls] == ["a.pdf"]
+    assert state.tracked_epubs.get("a.pdf") == Path(epub)
+    assert len(make_calls) == 1
+    assert any("[CONVERT] a.pdf" in line for line in emit_lines)
+    # b.pdf was marked pending before its dispatch and never ran.
+    assert load_progress(output).get("b.pdf") == "pending"
+
+
 def test_heartbeat_emits_progress_lines(tmp_path):
     """Roadmap 65: the heartbeat thread emits progress lines through the
     emit seam while the loop runs; interval <= 0 disables the thread."""

@@ -224,6 +224,18 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - docs: README gains a "Show your appreciation" section (after Author) — a personal thanks with no transactional framing (nothing to unlock, no payment required): PayPal (vijay@yoyo.org), gift vouchers (UK preferred; international vouchers to the UK or emailed codes), and hardware donations (spare machines/drives, UK preferred, email to arrange collection or postage).
 
 ### Fixed
+- Drain skipped on Ctrl-C during dispatch (B83) — `run_conversion`'s dispatch
+  loop sat outside the drain `try/finally`, and the SIGINT/SIGTERM handlers only
+  cover the `--window` sleep (by design, refactor-findings D4), so a
+  KeyboardInterrupt raised while the main thread blocked on the jobs semaphore —
+  the common case during a huge book — propagated raw: daemon workers died
+  unjoined, completed-but-unhandled jobs lost their done marks/bench rows until
+  resume, and the progress flush was skipped. `run_state.py` now catches
+  KeyboardInterrupt around `state.dispatch` and breaks to the existing drain
+  (join + handle + flush); the interrupted pdf stays pending (its worker never
+  started) and resume re-runs it from scratch. The `run_conversion` docstring
+  synced. 1 new test in tests/test_run_state.py (red against the unfixed code,
+  green with the fix).
 - Consensus gate dead on macOS (B82) — Leptonica (inside tesseract) rewrites
   `/tmp`-prefixed paths on macOS (`/tmp` is a symlink to `/private/tmp`), so every
   consensus TSV call failed with "image file not found" when the temp dir sat under
