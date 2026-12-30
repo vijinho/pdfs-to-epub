@@ -35,6 +35,17 @@ entries held in memory, exact for every backup state including
 repair must never make a book worse; an undecidable probe (either count
 None) leaves the repair in place.
 
+Repairability triage (roadmap 73): every record carries a ``triage``
+verdict — clean / repaired / partial / needs-reconversion / undecidable —
+classifying whether the repair fixed the file, improved it, could not fix
+it (re-convert rather than re-repair), or the evidence is too small to
+judge. Markdown is rescored through the existing quality scoring
+(``book_quality.book_metrics`` word-form ratio against the bundled
+vocabulary); EPUB compares its epubcheck residual against the
+pre-repair baseline. Advisory only — recorded per file, counted in the
+summary's fixed-shape ``triage`` map, and shown in the table's TRIAGE
+column; it never gates the repair or the exit codes.
+
 Caveat: the Markdown repairs are designed for OCR-derived Markdown
 feeding pandoc — safe on hand-written Markdown (the legacy-emphasis gate
 keeps real emphasis raw) but not a general-purpose formatter.
@@ -65,12 +76,14 @@ import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
+from .book_quality import BOOK_FORM_RATIO_MIN, book_metrics
 from .epub import (
     XHTML_REPAIR_CATEGORIES,
     compute_markdown_repairs,
     compute_xhtml_repairs,
     run_epubcheck,
 )
+from .text_quality import load_vocabulary
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +94,20 @@ EXIT_ERROR = 2
 
 #: Default backup extension — ``<stem>.bak`` beside the repaired file.
 BACKUP_EXT_DEFAULT = "bak"
+
+#: Post-repair triage verdicts (roadmap 73) — the classification the
+#: quality-flag workflow consumes: "clean" (nothing to fix), "repaired"
+#: (the repair fixed it), "partial" (improved but still short of the bar),
+#: "needs-reconversion" (the repair cannot fix it — re-convert, do not
+#: re-repair), and "undecidable" (too little evidence to judge: a short
+#: book's word-form ratio, an absent/failed epubcheck, a missing
+#: vocabulary, or an unreadable file). Advisory — recorded per file and
+#: counted in the summary; the exit codes are unchanged.
+TRIAGE_CLEAN = "clean"
+TRIAGE_REPAIRED = "repaired"
+TRIAGE_PARTIAL = "partial"
+TRIAGE_NEEDS_RECONVERSION = "needs-reconversion"
+TRIAGE_UNDECIDABLE = "undecidable"
 
 
 def _resolve_targets(path: Path, suffix: str, *, file_label: str,
@@ -152,6 +179,16 @@ def _format_repairs(findings: dict[str, int]) -> str:
     return ", ".join(parts) if parts else "—"
 
 
+def _format_triage(counts: dict[str, int]) -> str:
+    """Render non-zero triage counts as "N class" pairs ("—" when empty).
+
+    The zero-suppressed summary-line form of the fixed-shape ``triage``
+    counts (roadmap 73) — "2 repaired, 1 needs-reconversion".
+    """
+    parts = [f"{n} {k}" for k, n in counts.items() if n]
+    return ", ".join(parts) if parts else "—"
+
+
 def _prepare_backup(target: Path, backup_ext: str | None,
                     dry_run: bool) -> str:
     """Create the pre-repair backup for ``target``; return its state.
@@ -178,6 +215,69 @@ def _prepare_backup(target: Path, backup_ext: str | None,
     return "written"
 
 
+def _md_triage(original: str, repaired: str) -> str:
+    """Classify a repaired Markdown file (roadmap 73 repairability triage).
+
+    Rescores the pre- and post-repair text with the existing quality
+    scoring — ``book_quality.book_metrics`` over the bundled vocabulary
+    (single-sourced with the pipeline's own gate, no new computation) —
+    and maps the word-form ratios to a verdict:
+
+    - no vocabulary → ``undecidable`` (nothing to score against);
+    - post ratio below ``MIN_BOOK_FORMS`` decidability (None) →
+      ``undecidable`` (a short book's form set is too small to judge —
+      the BookQualityRule convention);
+    - post at/above ``BOOK_FORM_RATIO_MIN`` → ``repaired`` (healthy);
+    - pre undecidable → ``undecidable`` (no baseline to compare);
+    - post above pre → ``partial`` (improved, still short of the bar);
+    - post at/below pre → ``needs-reconversion`` — the lexical damage
+      markup repair cannot fix; the quality-flag workflow re-converts
+      instead of re-repairing (the item's whole point).
+
+    Pure — no file I/O, never raises (``book_metrics`` is total).
+    """
+    vocab = load_vocabulary()
+    if vocab is None:
+        return TRIAGE_UNDECIDABLE
+    pre = book_metrics(original, vocab)["word_form_ratio"]
+    post = book_metrics(repaired, vocab)["word_form_ratio"]
+    if post is None:
+        return TRIAGE_UNDECIDABLE
+    if post >= BOOK_FORM_RATIO_MIN:
+        return TRIAGE_REPAIRED
+    if pre is None:
+        return TRIAGE_UNDECIDABLE
+    return (TRIAGE_PARTIAL if post > pre else TRIAGE_NEEDS_RECONVERSION)
+
+
+def _epub_triage(had_findings: bool, before: int | None,
+                 after: int | None) -> str:
+    """Classify a repaired EPUB (roadmap 73 repairability triage).
+
+    Compares the epubcheck ERROR/FATAL residual against the pre-repair
+    baseline (both counts come from the shared probe):
+
+    - no findings → ``clean``;
+    - either count undecidable (absent/failed binary) → ``undecidable``;
+    - after at 0 → ``repaired`` (the repair cleared it);
+    - after below before → ``partial`` (improved, residual remains);
+    - after at/above before → ``needs-reconversion`` — re-repairing
+      cannot help. A guard-restored record (roadmap 75 — the after count
+      re-aligned to the before) lands here by construction.
+
+    Pure — the caller supplies the measured counts.
+    """
+    if not had_findings:
+        return TRIAGE_CLEAN
+    if before is None or after is None:
+        return TRIAGE_UNDECIDABLE
+    if after == 0:
+        return TRIAGE_REPAIRED
+    if after < before:
+        return TRIAGE_PARTIAL
+    return TRIAGE_NEEDS_RECONVERSION
+
+
 def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
                          dry_run: bool = False) -> dict:
     """Repair one Markdown file in place; return its per-file record.
@@ -185,7 +285,7 @@ def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
     Record shape::
 
         {"file": str, "findings": {category: count}, "status": str,
-         "backup": str}
+         "backup": str, "triage": str}
 
     ``status`` (the repair result — what the summary counts): "would-change"
     (dry run) / "repaired" (real run) when repairs were found or applied,
@@ -198,6 +298,11 @@ def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
     the STATUS column when ``backup`` is "kept" (recorded decision
     2026-12-30 — regardless of the repair outcome; the REPAIRS column
     carries the counts); ``run_fix_markdown`` applies that display rule.
+    ``triage`` (roadmap 73 — the repairability verdict, ``_md_triage``):
+    "clean" / "repaired" / "partial" / "needs-reconversion" /
+    "undecidable" — whether the repair fixed the book, improved it, cannot
+    fix it (re-convert), or the evidence is too small to judge. Advisory:
+    recorded and counted in the summary, never gates the repair.
 
     ``dry_run`` computes the repairs through ``compute_markdown_repairs``
     and writes nothing — the shared code path with the real run (roadmap
@@ -208,11 +313,12 @@ def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
     never leaves a half-written file.
     """
     record: dict = {"file": str(md_file), "findings": {}, "status": "clean",
-                    "backup": "—"}
+                    "backup": "—", "triage": TRIAGE_CLEAN}
     try:
         original = md_file.read_text(encoding="utf-8", errors="replace")
     except OSError:
         record["status"] = "unreadable"
+        record["triage"] = TRIAGE_UNDECIDABLE
         return record
 
     text, findings = compute_markdown_repairs(original)
@@ -220,6 +326,11 @@ def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
     if not any(findings.values()):
         return record  # clean — no backup, no write
 
+    # Repairability triage (roadmap 73): rescore the pre/post text with
+    # the existing quality scoring so the record says whether the repair
+    # can fix this book or it needs re-conversion. Pure computation —
+    # never blocks the repair itself.
+    record["triage"] = _md_triage(original, text)
     record["backup"] = _prepare_backup(md_file, backup_ext, dry_run)
     record["status"] = "would-change" if dry_run else "repaired"
     if not dry_run:
@@ -264,15 +375,26 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
     silent, used with ``--json``), and returns::
 
         {"dry_run", "files", "repaired", "clean", "unreadable",
-         "findings_total", "backups_written", "backups_kept", "records"}
+         "findings_total", "backups_written", "backups_kept",
+         "triage", "records"}
 
     ``findings_total`` sums every repair count across every file; the CLI
-    maps the summary to its exit code via ``exit_code_for``.
+    maps the summary to its exit code via ``exit_code_for``. ``triage``
+    (roadmap 73) counts the per-file repairability verdicts across all
+    five classes (fixed-shape keys, zeros included — the machine-readable
+    surface for the quality-flag workflow: ``needs-reconversion`` means
+    re-convert, do not re-repair).
     """
     say = emit if emit is not None else (lambda *a, **k: None)
     targets = resolve_markdown_targets(path)
     records = [repair_markdown_file(t, backup_ext=backup_ext, dry_run=dry_run)
                for t in targets]
+
+    triage_counts = dict.fromkeys(
+        (TRIAGE_CLEAN, TRIAGE_REPAIRED, TRIAGE_PARTIAL,
+         TRIAGE_NEEDS_RECONVERSION, TRIAGE_UNDECIDABLE), 0)
+    for r in records:
+        triage_counts[r["triage"]] += 1
 
     summary: dict = {
         "dry_run": dry_run,
@@ -283,24 +405,27 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
         "findings_total": sum(sum(r["findings"].values()) for r in records),
         "backups_written": sum(1 for r in records if r["backup"] == "written"),
         "backups_kept": sum(1 for r in records if r["backup"] == "kept"),
+        "triage": triage_counts,
         "records": records,
     }
 
-    # Per-file table: file | repairs by category | status | backup state.
-    # Status semantics (recorded decision 2026-12-30): an existing backup
-    # preserved shows "backup-kept" in the STATUS column regardless of the
-    # repair outcome — the REPAIRS column carries the counts — otherwise
-    # dry-run shows would-change/clean and the real run repaired/clean.
-    # The summary counts stay keyed on the repair result (r["status"]).
+    # Per-file table: file | repairs by category | status | triage |
+    # backup state. Status semantics (recorded decision 2026-12-30): an
+    # existing backup preserved shows "backup-kept" in the STATUS column
+    # regardless of the repair outcome — the REPAIRS column carries the
+    # counts — otherwise dry-run shows would-change/clean and the real run
+    # repaired/clean. The summary counts stay keyed on the repair result
+    # (r["status"]); the TRIAGE column carries the roadmap-73 verdict.
     changed = sum(1 for r in records
                   if r["status"] in ("would-change", "repaired"))
     say("═" * 64)
     say(f"  Markdown repair ({'dry run' if dry_run else 'repair'}) — roadmap 71")
-    say(f"  {'FILE':<40}  {'REPAIRS':<30}  {'STATUS':<13}  BACKUP")
+    say(f"  {'FILE':<40}  {'REPAIRS':<30}  {'STATUS':<13}  "
+        f"{'TRIAGE':<18}  BACKUP")
     for r in records:
         status = "backup-kept" if r["backup"] == "kept" else r["status"]
         say(f"  {r['file']:<40}  {_format_repairs(r['findings']):<30}  "
-            f"{status:<13}  {r['backup']}")
+            f"{status:<13}  {r['triage']:<18}  {r['backup']}")
     verb = "would-change" if dry_run else "repaired"
     line = (f"  Summary: {summary['files']} file(s) — {changed} {verb}, "
             f"{summary['clean']} clean, {summary['unreadable']} unreadable — "
@@ -308,6 +433,7 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
     if not dry_run:
         line += (f"; backups: {summary['backups_written']} written, "
                  f"{summary['backups_kept']} kept")
+    line += f"; triage: {_format_triage(triage_counts)}"
     say(line)
     return summary
 
@@ -332,7 +458,7 @@ def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
 
         {"file": str, "findings": {category: count}, "status": str,
          "backup": str, "epubcheck_before": int | None,
-         "epubcheck_after": int | None, "documents": int}
+         "epubcheck_after": int | None, "documents": int, "triage": str}
 
     ``findings`` sums the ``compute_xhtml_repairs`` counts across every
     ``*.xhtml`` content document (every key of XHTML_REPAIR_CATEGORIES
@@ -347,7 +473,12 @@ def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
     the binary is unavailable, or the run failed; on a restored record
     ``epubcheck_after`` is re-aligned to ``epubcheck_before`` (the
     restored file is the before state). ``documents`` is the count of
-    XHTML content documents scanned.
+    XHTML content documents scanned. ``triage`` (roadmap 73 — the
+    repairability verdict, ``_epub_triage``): "clean" / "repaired" /
+    "partial" / "needs-reconversion" / "undecidable" — whether the repair
+    cleared the epubcheck residual, improved it, could not (re-convert),
+    or the probe is undecidable. Advisory: recorded and counted in the
+    summary, never gates the repair.
 
     The zip read is best-effort: a corrupt archive is "unreadable", never
     a raise (the verify_epub convention). The repaired zip is written
@@ -359,12 +490,14 @@ def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
     """
     record: dict = {"file": str(epub_file), "findings": {}, "status": "clean",
                     "backup": "—", "epubcheck_before": None,
-                    "epubcheck_after": None, "documents": 0}
+                    "epubcheck_after": None, "documents": 0,
+                    "triage": TRIAGE_CLEAN}
     try:
         with zipfile.ZipFile(epub_file) as zf:
             entries = [(zi, zf.read(zi.filename)) for zi in zf.infolist()]
     except (zipfile.BadZipFile, OSError):
         record["status"] = "unreadable"
+        record["triage"] = TRIAGE_UNDECIDABLE
         return record
 
     findings: dict[str, int] = dict.fromkeys(XHTML_REPAIR_CATEGORIES, 0)
@@ -412,6 +545,13 @@ def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
         # the book worse — an after-repair ERROR/FATAL count above the
         # pre-repair count (both decidable) restores the pre-repair state.
         _maybe_restore_worse_repair(epub_file, entries, record)
+    # Repairability triage (roadmap 73): the epubcheck residual compared
+    # against the pre-repair baseline — computed from the final record
+    # state, so a guard-restored record (after re-aligned to before)
+    # classifies as needs-reconversion by construction. Pure computation,
+    # never blocks the repair.
+    record["triage"] = _epub_triage(True, record["epubcheck_before"],
+                                    record["epubcheck_after"])
     return record
 
 
@@ -462,7 +602,7 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
 
         {"dry_run", "files", "repaired", "restored", "clean", "unreadable",
          "findings_total", "backups_written", "backups_kept",
-         "epubcheck_residual", "records"}
+         "epubcheck_residual", "triage", "records"}
 
     ``findings_total`` sums every repair count across every file;
     ``epubcheck_residual`` sums the after-repair ERROR/FATAL counts — the
@@ -470,12 +610,22 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
     signal "this EPUB still isn't clean"). ``restored`` counts the files
     whose repair was undone by the worse-than-before guard (roadmap 75 —
     the record's status is "restored" and the guard outranks the
-    backup-kept display rule in the STATUS column).
+    backup-kept display rule in the STATUS column). ``triage``
+    (roadmap 73) counts the per-file repairability verdicts across all
+    five classes (fixed-shape keys, zeros included) — ``needs-
+    reconversion`` means the epubcheck residual did not improve: re-
+    convert, do not re-repair.
     """
     say = emit if emit is not None else (lambda *a, **k: None)
     targets = resolve_epub_targets(path)
     records = [repair_epub_file(t, backup_ext=backup_ext, dry_run=dry_run)
                for t in targets]
+
+    triage_counts = dict.fromkeys(
+        (TRIAGE_CLEAN, TRIAGE_REPAIRED, TRIAGE_PARTIAL,
+         TRIAGE_NEEDS_RECONVERSION, TRIAGE_UNDECIDABLE), 0)
+    for r in records:
+        triage_counts[r["triage"]] += 1
 
     residual = sum(r["epubcheck_after"] or 0 for r in records)
     summary: dict = {
@@ -489,21 +639,23 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
         "backups_written": sum(1 for r in records if r["backup"] == "written"),
         "backups_kept": sum(1 for r in records if r["backup"] == "kept"),
         "epubcheck_residual": residual,
+        "triage": triage_counts,
         "records": records,
     }
 
     # Per-file table: file | repairs by category | status | backup |
-    # epubcheck before→after. The STATUS column shows "backup-kept" when
-    # an existing backup is preserved (the recorded decision — same rule
-    # as --fix-markdown), EXCEPT a guard-restored record (roadmap 75)
-    # shows "restored" — the undo is the file's headline state; the
-    # summary counts stay keyed on the repair result (r["status"]).
+    # epubcheck before→after | triage. The STATUS column shows
+    # "backup-kept" when an existing backup is preserved (the recorded
+    # decision — same rule as --fix-markdown), EXCEPT a guard-restored
+    # record (roadmap 75) shows "restored" — the undo is the file's
+    # headline state; the summary counts stay keyed on the repair result
+    # (r["status"]); the TRIAGE column carries the roadmap-73 verdict.
     changed = sum(1 for r in records
                   if r["status"] in ("would-change", "repaired"))
     say("═" * 72)
     say(f"  EPUB repair ({'dry run' if dry_run else 'repair'}) — roadmap 72")
     say(f"  {'FILE':<36}  {'REPAIRS':<26}  {'STATUS':<13}  "
-        f"{'BACKUP':<12}  EPUBCHECK")
+        f"{'BACKUP':<12}  {'EPUBCHECK':<10}  {'TRIAGE':<18}")
     for r in records:
         if r["status"] == "restored":
             status = "restored"     # the guard flag outranks backup-kept
@@ -513,7 +665,8 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
             status = r["status"]
         say(f"  {r['file']:<36}  {_format_repairs(r['findings']):<26}  "
             f"{status:<13}  {r['backup']:<12}  "
-            f"{_format_epubcheck(r['epubcheck_before'], r['epubcheck_after'])}")
+            f"{_format_epubcheck(r['epubcheck_before'], r['epubcheck_after']):<10}  "
+            f"{r['triage']}")
     verb = "would-change" if dry_run else "repaired"
     line = (f"  Summary: {summary['files']} file(s) — {changed} {verb}, "
             f"{summary['clean']} clean, {summary['unreadable']} unreadable — "
@@ -525,6 +678,7 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
             line += (f"; {summary['restored']} restored "
                      f"(worse-than-before guard)")
     line += f"; epubcheck residual: {residual} ERROR/FATAL line(s)"
+    line += f"; triage: {_format_triage(triage_counts)}"
     say(line)
     return summary
 

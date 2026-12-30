@@ -22,6 +22,28 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat(repair): repairability triage for both repair modes (roadmap 73) —
+  every file repaired by `--fix-markdown`/`--fix-epub` now carries a
+  `triage` verdict — clean / repaired / partial / needs-reconversion /
+  undecidable — so the tool says when it cannot fix a book and the
+  quality-flag workflow knows to re-convert instead of re-repair. Markdown
+  is rescored through the existing quality scoring (`book_quality.
+  book_metrics` word-form ratio against the bundled 10k vocabulary —
+  single-sourced with the pipeline's own gate, no new computation): at/above
+  `BOOK_FORM_RATIO_MIN` → repaired; improved but below the bar → partial;
+  not improved → needs-reconversion; short-book/missing-vocabulary/
+  unreadable → undecidable. EPUB compares its epubcheck ERROR/FATAL
+  residual against the pre-repair baseline (the shared probe): cleared →
+  repaired; improved → partial; not improved — including a guard-restored
+  record (roadmap 75, after count re-aligned to before) → needs-re-
+  conversion; undecidable probe → undecidable. Advisory throughout — the
+  verdict is recorded per file (the machine-readable `--json` surface),
+  counted in the summary's fixed-shape `triage` map, and shown in the
+  table's TRIAGE column + summary line; it never gates the repair or the
+  exit codes. README flags + user-guide.md + design.md (both repair-mode
+  entries) + roadmap.md (item removed; implementation-order note + landed
+  history) synced. 10 new tests in tests/test_repair.py (hermetic — pure
+  verdict mappers, monkeypatched epubcheck probe, vocabulary fixtures).
 - docs: roadmap — item 76 closed as moot — both repair modes already emit
   the JSON repair summary via the shared `emit_json` seam (verified
   end-to-end: `--fix-markdown --json` / `--fix-epub --json` print one

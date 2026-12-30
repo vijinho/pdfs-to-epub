@@ -439,9 +439,13 @@ single `.md` file or a folder walked for `*.md` (default: the working
 directory). It applies the same repairs the EPUB build runs, backs each file
 up first (`book.md` → `book.bak`; `--backup=orig` changes the extension,
 `--no-backup` skips it — an existing backup is never overwritten), and
-prints a per-file repairs table. Exit 0 clean / 1 findings / 2 error. The
-repairs target OCR output feeding pandoc — safe on hand-written Markdown
-(real emphasis stays raw) but not a general-purpose formatter.
+prints a per-file repairs table. Every file is also classified after repair
+(clean / repaired / partial / needs-reconversion / undecidable — the
+word-form rescore against the quality reference): needs-reconversion tells
+the quality-flag workflow to re-convert the book, not re-repair it. Exit 0
+clean / 1 findings / 2 error. The repairs target OCR output feeding pandoc
+— safe on hand-written Markdown (real emphasis stays raw) but not a
+general-purpose formatter.
 
 `--fix-epub [PATH]` repairs built EPUBs in place — PATH is a single `.epub`
 file or a folder walked for `*.epub` (default: the working directory). It
@@ -454,9 +458,12 @@ binary records nothing, a failed run is recorded, never fatal). A repair
 that raises the ERROR/FATAL count above the pre-repair count is undone
 automatically — the file is restored to its pre-repair state and shown as
 `restored` (a repair never makes a book worse; an unavailable epubcheck
-leaves the repair in place). Backup semantics as `--fix-markdown`. Exit 0
-clean / 1 findings (including any residual epubcheck ERROR/FATAL lines
-after the repair) / 2 error.
+leaves the repair in place). Every file is also classified after repair
+against the epubcheck baseline (clean / repaired / partial /
+needs-reconversion / undecidable): needs-reconversion means the residual
+did not improve — re-convert the book, not re-repair it. Backup semantics
+as `--fix-markdown`. Exit 0 clean / 1 findings (including any residual
+epubcheck ERROR/FATAL lines after the repair) / 2 error.
 
 ## OCR backends
 

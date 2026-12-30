@@ -941,3 +941,160 @@ def test_fix_markdown_crash_mid_write_leaves_original(tmp_path, monkeypatch):
         rp.repair_markdown_file(md, backup_ext=None)
     assert md.read_bytes() == original
     assert not list(tmp_path.glob("*.tmp"))
+
+
+# ── roadmap 73: repairability triage ───────────────────────────────────────
+
+def _vocab_words(n: int) -> list[str]:
+    """The first n distinct alphabetic vocabulary words (sorted —
+    deterministic; the bundled 10k reference is cached by text_quality)."""
+    vocab = rp.load_vocabulary()
+    assert vocab is not None
+    return sorted(w for w in vocab if w.isalpha())[:n]
+
+
+def _gibberish(n: int) -> str:
+    """n distinct letter-only gibberish forms (lexical noise — the first
+    n triples of the alphabet product, none a real word in practice)."""
+    import itertools
+    forms = ["".join(c)
+             for c in itertools.product("abcdefghijklmnopqrstuvwxyz", repeat=3)]
+    return " ".join(forms[:n])
+
+
+def test_epub_triage_unit():
+    """The pure verdict mapper covers all five classes (roadmap 73)."""
+    assert rp._epub_triage(False, 0, 0) == rp.TRIAGE_CLEAN
+    assert rp._epub_triage(True, None, None) == rp.TRIAGE_UNDECIDABLE
+    assert rp._epub_triage(True, 3, 0) == rp.TRIAGE_REPAIRED
+    assert rp._epub_triage(True, 3, 1) == rp.TRIAGE_PARTIAL
+    assert rp._epub_triage(True, 3, 3) == rp.TRIAGE_NEEDS_RECONVERSION
+    assert rp._epub_triage(True, 3, 5) == rp.TRIAGE_NEEDS_RECONVERSION
+
+
+def test_md_triage_verdicts():
+    """The pure verdict mapper (roadmap 73): a healthy post-repair text
+    triages repaired, an improved-but-below-bar text partial, an
+    unimproved text needs-reconversion, a short text undecidable."""
+    healthy = " ".join(_vocab_words(120))
+    damaged = _gibberish(120)
+    assert rp._md_triage(damaged, healthy) == rp.TRIAGE_REPAIRED
+    improved = damaged + " " + " ".join(_vocab_words(60))
+    assert rp._md_triage(damaged, improved) == rp.TRIAGE_PARTIAL
+    assert rp._md_triage(damaged, damaged) == rp.TRIAGE_NEEDS_RECONVERSION
+    assert rp._md_triage("hello world", "hello world") == rp.TRIAGE_UNDECIDABLE
+
+
+def test_md_triage_no_vocabulary(monkeypatch):
+    """A missing vocabulary makes every verdict undecidable — never a
+    crash, never a false verdict (the BookQualityRule convention)."""
+    monkeypatch.setattr(rp, "load_vocabulary", lambda: None)
+    assert rp._md_triage("x", "y") == rp.TRIAGE_UNDECIDABLE
+
+
+def test_fix_markdown_triage_records(tmp_path):
+    """Per-file records carry the triage verdict: a healthy book with
+    markup findings triages repaired, a short dirty file undecidable, a
+    clean file clean (roadmap 73)."""
+    words = " ".join(_vocab_words(120))
+    healthy = tmp_path / "healthy.md"
+    healthy.write_text("# T\n\n" + words + "\n\nx<br>y\n")
+    rec = rp.repair_markdown_file(healthy, backup_ext=None)
+    assert rec["status"] == "repaired"
+    assert rec["triage"] == rp.TRIAGE_REPAIRED
+
+    short = tmp_path / "short.md"
+    short.write_text(DIRTY)
+    rec = rp.repair_markdown_file(short, backup_ext=None)
+    assert rec["status"] == "repaired"
+    assert rec["triage"] == rp.TRIAGE_UNDECIDABLE   # too few forms to judge
+
+    clean = tmp_path / "clean.md"
+    clean.write_text(CLEAN)
+    rec = rp.repair_markdown_file(clean, backup_ext=None)
+    assert rec["triage"] == rp.TRIAGE_CLEAN
+
+
+def test_fix_markdown_triage_unreadable(tmp_path):
+    """An unreadable file is undecidable — recorded, never raised."""
+    missing = tmp_path / "gone.md"
+    missing.write_text("")
+    missing.unlink()  # read raises FileNotFoundError (an OSError)
+    rec = rp.repair_markdown_file(missing, backup_ext=None)
+    assert rec["status"] == "unreadable"
+    assert rec["triage"] == rp.TRIAGE_UNDECIDABLE
+
+
+def test_fix_epub_triage_verdicts(tmp_path, monkeypatch):
+    """The epubcheck residual maps to the triage verdict (roadmap 73):
+    after 0 → repaired, improved → partial, unchanged → needs-re-
+    conversion, undecidable probe → undecidable."""
+    _fake_epubcheck(monkeypatch, [2, 0])
+    ep = _build_epub(tmp_path / "a.epub", DIRTY_CHAPTER)
+    assert rp.repair_epub_file(ep, backup_ext=None)["triage"] == rp.TRIAGE_REPAIRED
+
+    _fake_epubcheck(monkeypatch, [3, 1])
+    ep = _build_epub(tmp_path / "b.epub", DIRTY_CHAPTER)
+    assert rp.repair_epub_file(ep, backup_ext=None)["triage"] == rp.TRIAGE_PARTIAL
+
+    _fake_epubcheck(monkeypatch, [3, 3])
+    ep = _build_epub(tmp_path / "c.epub", DIRTY_CHAPTER)
+    rec = rp.repair_epub_file(ep, backup_ext=None)
+    assert rec["status"] == "repaired"
+    assert rec["triage"] == rp.TRIAGE_NEEDS_RECONVERSION
+
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "d.epub", DIRTY_CHAPTER)
+    assert rp.repair_epub_file(ep, backup_ext=None)["triage"] == rp.TRIAGE_UNDECIDABLE
+
+
+def test_fix_epub_triage_restored_needs_reconversion(tmp_path, monkeypatch):
+    """A guard-restored record (roadmap 75) triages as needs-re-
+    conversion — the after count is re-aligned to the before, so the
+    comparison says "no improvement" by construction."""
+    _fake_epubcheck(monkeypatch, [5, 9])
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    rec = rp.repair_epub_file(ep, backup_ext=None)
+    assert rec["status"] == "restored"
+    assert rec["triage"] == rp.TRIAGE_NEEDS_RECONVERSION
+
+
+def test_fix_epub_triage_clean_and_unreadable(tmp_path, monkeypatch):
+    """A clean file triages clean; a corrupt archive undecidable."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "clean.epub")
+    assert rp.repair_epub_file(ep, backup_ext=None)["triage"] == rp.TRIAGE_CLEAN
+
+    bad = _build_epub(tmp_path / "bad.epub", corrupt=True)
+    rec = rp.repair_epub_file(bad, backup_ext=None)
+    assert rec["status"] == "unreadable"
+    assert rec["triage"] == rp.TRIAGE_UNDECIDABLE
+
+
+def test_run_fix_markdown_triage_counts(tmp_path):
+    """The summary carries the fixed-shape triage counts; the table
+    gains a TRIAGE column and the summary line a triage segment."""
+    words = " ".join(_vocab_words(120))
+    (tmp_path / "healthy.md").write_text("# T\n\n" + words + "\n\nx<br>y\n")
+    (tmp_path / "short.md").write_text(DIRTY)
+    lines: list[str] = []
+    summary = rp.run_fix_markdown(tmp_path, backup_ext=None, emit=lines.append)
+    assert summary["triage"][rp.TRIAGE_REPAIRED] == 1
+    assert summary["triage"][rp.TRIAGE_UNDECIDABLE] == 1
+    assert sum(summary["triage"].values()) == summary["files"]
+    assert any("TRIAGE" in ln for ln in lines)                     # header
+    assert any("triage:" in ln for ln in lines)                    # summary line
+    assert any("undecidable" in ln for ln in lines)                # verdict row
+
+
+def test_run_fix_epub_triage_counts(tmp_path, monkeypatch):
+    """Same surface for --fix-epub: fixed-shape counts, TRIAGE column,
+    summary-line segment (roadmap 73)."""
+    _fake_epubcheck(monkeypatch, [3, 1])
+    _build_epub(tmp_path / "a.epub", DIRTY_CHAPTER)
+    lines: list[str] = []
+    summary = rp.run_fix_epub(tmp_path, backup_ext=None, emit=lines.append)
+    assert summary["triage"][rp.TRIAGE_PARTIAL] == 1
+    assert sum(summary["triage"].values()) == summary["files"]
+    assert any("TRIAGE" in ln for ln in lines)
+    assert any("triage:" in ln and "partial" in ln for ln in lines)
