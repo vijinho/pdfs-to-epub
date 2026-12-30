@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import pytest
-from helpers import fake_backend
+from helpers import fake_backend, no_conda
 from helpers import touch_pdf as _touch
 
 from pdfs_to_epub.ocr import (
@@ -187,18 +187,25 @@ def test_backend_fallback_chain_unknown_then_surya(tmp_path):
 
 
 def test_cli_backend_flag_persists_and_exit_2(tmp_path, monkeypatch):
-    """--backend persists to settings.yml (single key, rest of file intact)."""
+    """--backend persists to settings.yml (single key, rest of file intact).
+
+    B71: both rcs are asserted under no_conda — the second main() run fails
+    on the missing source directory (exit 1), and that rc was previously
+    assigned but never checked (dead).
+    """
     import yaml
 
     import pdfs_to_epub.cli as cli
+    no_conda(monkeypatch)
     sfile = tmp_path / "settings.yml"
     sfile.write_text("parallel: 2\ndpi: 100\n")
     # unknown backend -> error path (exit 2), no persistence attempted
     rc = cli.main(["--backend", "bogus", str(tmp_path)])
     assert rc == 2
-    # known backend persists to the settings file
+    # known backend persists to the settings file; the pipeline run fails on
+    # the missing source dir — rc 1, pinned (B71), and the persist happened.
     rc = cli.main(["--backend", "surya", "--settings", str(sfile), str(tmp_path / "empty")])
-    # pipeline run will fail on missing source dir (exit 1) but the persist must have happened
+    assert rc == 1
     assert sfile.exists()
     raw = yaml.safe_load(sfile.read_text())
     assert raw["ocr_backend"] == "surya"
