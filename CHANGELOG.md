@@ -22,6 +22,19 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- docs: roadmap items 71–72 added — `--fix-markdown [PATH]` and `--fix-epub
+  [PATH]` on-demand repair modes (feature-design session 2026-12-30). 71
+  (3/10) reuses `epub.sanitize_markdown` on any markdown file/folder behind a
+  findings refactor so `--dry-run` and the real run share one code path; 72
+  (5/10) adds the post-hoc EPUB repair path (unzip → XHTML-level repairs on
+  content documents → re-zip with mimetype-first ordering → epubcheck
+  before/after), sequenced after 71. Backup design decided via interactive
+  prompts: default-on `.bak` backups, `--backup[=EXT]` extension override,
+  `--no-backup` disable, existing backup wins on collision (the true original
+  is never overwritten by a later run). Both modes follow the
+  `--corpus-verify` early-exit pattern (file-or-folder PATH resolution, exit
+  0 clean / 1 findings); `--dry-run` prints a repairs-by-category table.
+  Implementation-order note + last-reviewed line updated.
 - docs: roadmap item 70 added — `--order pages` (page-count processing order;
   Decision (a): defer until k12's boundary migration — the natural first user;
   the scan showed the current size-ordering misordering is benign). Extend the
