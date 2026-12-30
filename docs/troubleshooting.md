@@ -84,6 +84,16 @@ warns — adjust running-hours in the GUI settings or pass `--window`.
 **A killed run leaves `.run.lock` / `.progress.lock`** — every rerun says
 "already running"; remove them from the output dir.
 
+**The log went silent for an hour+ mid-run — is it stalled?** Not necessarily.
+A huge book keeps the log silent while it converts, and fresh-conversion done
+marks land at drain only — so a quiet log, an all-pending progress file, and 0
+EPUBs can all be healthy mid-run. Judge by worker activity instead: the CLI's
+OCR child and the inference server's CPU (on a split backend the client can sit
+near-idle while it waits on the server — the server's CPU is the processing
+evidence). Long runs also emit a `[HEARTBEAT]` line every 10 minutes; identical
+counters across consecutive beats are the stall signal. Details:
+[large-library-guide.md](large-library-guide.md) §Monitoring.
+
 ## EPUB & output
 
 **No EPUB produced / `[EPUB ✗]`** — check pandoc (`pandoc --version`). The
@@ -110,6 +120,16 @@ card's VRAM, so OCR runs under contention. On a 24 GB card leave **6–8 GB free
 for surya (peak 4.3–4.8 GB): keep the LLM's model + context + reserves
 ≤ 16–18 GB, and check `rocm-smi --showmeminfo vram` shows ≥ 6 GB free before
 converting. Per-machine budget: [surya.md](surya.md) §4.1.
+
+**VRAM too small, or the GPU better spent elsewhere** — don't fight over VRAM:
+keep the big LLM on the CPU (llama-server, CPU/mmap) and run the OCR through
+the vendor ggml backend — `SURYA_INFERENCE_BACKEND=llamacpp` with
+`libggml-cuda.so` (NVIDIA) or `libggml-hip.so` (AMD). The split is validated on
+an RX 7900 XTX: ~0.29 s/page on tail-class titles, EPUB clean — the k12 CUDA
+recipe's mechanism carries over to AMD. Measured numbers:
+[benchmarking.md](benchmarking.md) §19. On Apple Silicon the MLX backend is the
+per-machine choice instead — opt-in via `SURYA_INFERENCE_BACKEND=mlx` +
+`SURYA_MLX_MODEL`; measured findings per Mac: [surya.md](surya.md) §7.
 
 **Slower than expected — a stale `parallel` pin in settings.yml** — an explicit
 `parallel` override wins over auto-detection, so a pin set on an old machine can

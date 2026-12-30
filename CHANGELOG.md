@@ -22,6 +22,14 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- docs: troubleshooting.md (the FAQ) gains two folded operational tips —
+  VRAM-limited / GPU-committed machines: keep the LLM on the CPU and run the
+  OCR through the vendor ggml backend (`SURYA_INFERENCE_BACKEND=llamacpp` +
+  `libggml-cuda.so`/`libggml-hip.so`; the validated tail-offload split,
+  benchmarking.md §19; the MLX per-Mac alternative → surya.md §7); and the
+  silent-log-mid-run symptom: judge by worker/server CPU activity + the
+  `[HEARTBEAT]` line, not log silence (large-library-guide.md §Monitoring).
+  Folded into the existing homes per the canonical-home rule — no new tips.md.
 - docs: overnight-monitoring guidance refreshed from the production + wave
   runs (2026-12-30) — large-library-guide.md §Monitoring: split-backend CPU
   check (the client waits on the inference server; sample the server's CPU),
