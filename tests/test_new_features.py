@@ -1,6 +1,8 @@
 """Tests for v1.4.0 additions: --setup report, conda helper."""
 
 import json
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -23,10 +25,31 @@ def test_find_conda_sh_returns_path_or_none():
 
 
 def test_setup_json_exit_codes(tmp_path):
-    """--setup --json emits a machine-readable report; exit code reports missing requireds."""
+    """--setup --json emits a machine-readable report; exit code reports missing requireds.
+
+    B70: the probe environment is sealed so the fixture is deterministic
+    wherever the suite runs — a private HOME (no conda home-layout scan) and
+    a PATH carrying only the checked tools minus conda/surya_ocr (so
+    `conda info --base` cannot resolve either). surya_ocr (required) is then
+    missing by construction; the expected rc is hard-coded, not recomputed
+    from the same report["tools"] the CLI used to derive it.
+    """
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    # The sealed PATH carries the required tools that exist on this machine
+    # (python3/pandoc/epubcheck/llama-server) — conda and surya_ocr are
+    # deliberately absent, which is what makes the fixture deterministic.
+    for name in ("python3", "pandoc", "epubcheck", "llama-server"):
+        found = shutil.which(name)
+        if found:
+            (bin_dir / name).symlink_to(found)
+    env = dict(os.environ)
+    env["HOME"] = str(tmp_path)
+    env["PATH"] = str(bin_dir)
+
     proc = subprocess.run(
         [sys.executable, "-m", "pdfs_to_epub.cli", "--setup", "--json"],
-        capture_output=True, text=True, cwd=Path(__file__).parent.parent,
+        capture_output=True, text=True, cwd=Path(__file__).parent.parent, env=env,
     )
     report = json.loads(proc.stdout)
     from pdfs_to_epub.platform import detect_platform
@@ -37,9 +60,11 @@ def test_setup_json_exit_codes(tmp_path):
     assert isinstance(report["tools"], list) and report["tools"]
     for tool in report["tools"]:
         assert tool["status"] in ("ok", "missing")
-    # surya_ocr is expected missing in the test env → required missing → 1
-    required_missing = any(t["required"] and t["status"] != "ok" for t in report["tools"])
-    assert proc.returncode == (1 if required_missing else (2 if any(not t["required"] and t["status"] != "ok" for t in report["tools"]) else 0))
+    # B70: the sealed env pins the fixture — surya_ocr (required) is missing
+    # by construction, so the expected rc is hard-coded (1).
+    surya = next(t for t in report["tools"] if t["tool"] == "surya_ocr")
+    assert surya["status"] == "missing"
+    assert proc.returncode == 1
 
 
 def test_setup_report_prints_version_line(capsys):
