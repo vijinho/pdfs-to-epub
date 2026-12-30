@@ -56,7 +56,6 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## C. Medium
 
-- [ ] B70 (1/10). Tautology — `tests/test_new_features.py:38` expected rc recomputed from the same `report["tools"]`. Repro: read — the expectation mirrors the source. Expected vs actual: expected a hard-coded rc; actual recomputed from the same data. Decision (2026-12-30): hard-code the expected rc per fixture.
 - [ ] B71 (1/10). Unchecked second rc + missing no_conda — `tests/test_ocr_backend.py:189` assigns a second rc, never asserts; no `no_conda`. Repro: read — the second rc is dead. Expected vs actual: expected both rcs asserted under no_conda; actual one unchecked. Decision (2026-12-30): assert it; add `no_conda(monkeypatch)`.
 - [ ] B72 (1/10). Substring match too broad — `tests/test_toc.py:15` `"## Common" in out` also matches `"## Common2"`. Repro: emit `## Common2` — passes. Expected vs actual: expected the exact heading; actual a prefix match. Decision (2026-12-30): match on line equality.
 - [ ] B73 (2/10). cover_for cache untested — `pipeline.py:849` / `cover_for()` has no test; a stale `(pdf, out_dir)` entry undetected. Repro: grep the tests — none call it. Expected vs actual: expected the cache invalidated and re-resolved; actual no coverage. Decision (2026-12-30): add a test that invalidates the cover and re-resolves. (Production-function coverage gap.)
