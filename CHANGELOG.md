@@ -97,8 +97,11 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   docs/session-start-roadmap.md, the roadmap-item specialisation of
   docs/session-start.md: a fill-in template for item cycles (item number +
   recorded Decision reference, scope, sequencing, fleet access rules, push
-  policy, gates), with filling notes and the 71/72 repair-mode cycle named
-  as the worked precedent; pointer added to docs/session-start.md.
+  policy, gates), with filling notes, the 71/72 repair-mode cycle named
+  as the worked precedent, and an intake mode — a one-line new-session
+  instruction that makes the agent read the template and pop the blanks as
+  questions (question tool; recommended options where the repo already
+  constrains the answer); pointer added to docs/session-start.md.
 - docs: roadmap items 71–72 added — `--fix-markdown [PATH]` and `--fix-epub
   [PATH]` on-demand repair modes (feature-design session 2026-12-30). 71
   (3/10) reuses `epub.sanitize_markdown` on any markdown file/folder behind a

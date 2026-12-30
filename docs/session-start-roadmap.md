@@ -61,6 +61,29 @@ in this prompt against the code itself, not against other docs.
   squash-merged into `main` with docs synced and CI green. The CHANGELOG
   carries the full record; do not restate it in the prompt.
 
+## Intake mode — let the agent ask
+
+Instead of filling the template by hand, start the new session with the
+instruction below and let the agent pop the questions itself (opencode's
+question tool):
+
+> Use docs/session-start-roadmap.md as this session's intake: read the
+> template, then ask me to fill every blank with the question tool — one
+> question per blank, batching the independent ones, and offering a
+> recommended option wherever the repo already constrains the answer (the
+> item's recorded Decision line, the standing push exception, the gates).
+> After the last blank, restate the filled-in task prompt for my
+> confirmation, then run the orient step (git pull, git status, run the
+> suite) and start the item cycle.
+
+The questions map 1:1 to the template's blanks: machine(s), item(s) +
+title, scope (in/out), cycle/sequencing, fleet access rules, push policy,
+done-when extras. Where `docs/roadmap.md` already carries the answer
+(Decision line, difficulty tag), the agent should propose it as the
+recommended option rather than asking open-endedly — the human confirms or
+redirects, never re-types facts the repo knows (B24 lesson: a prompt claim
+the agent trusts becomes a stale fact for the session).
+
 ## What not to put in the prompt
 
 Same rules as [session-start.md](session-start.md) §What not to put in the
