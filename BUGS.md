@@ -62,7 +62,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## D. Low
 
-- [ ] B76 (1/10). Substring matches in docs-sync — `tests/test_docs_sync.py:35/47` `--v` satisfied by `--verbose`; same for settings keys. Repro: a flag sharing the prefix passes. Expected vs actual: expected whole tokens; actual substring. Decision (2026-12-30): match whole tokens.
+
 - [ ] B77 (1/10). Over-broad stdlib patch — `tests/test_corpus_verify.py:88` patches stdlib `shutil.which` for all libraries in-test. Repro: read — the patch leaks beyond the module under test. Expected vs actual: expected `cv.shutil` patched only; actual the stdlib module. Decision (2026-12-30): patch the `cv.shutil` reference only.
 
 - [ ] B79 (1/10). Floor instead of equality — `tests/test_corpus_verify.py:248` `findings_total >= 2` passes on inflation. Repro: three findings — passes. Expected vs actual: expected exactly the audited findings; actual a floor. Decision (2026-12-30): assert `== 2`.
