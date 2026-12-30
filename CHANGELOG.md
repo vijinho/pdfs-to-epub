@@ -119,6 +119,17 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - docs: README gains a "Show your appreciation" section (after Author) — a personal thanks with no transactional framing (nothing to unlock, no payment required): PayPal (vijay@yoyo.org), gift vouchers (UK preferred; international vouchers to the UK or emailed codes), and hardware donations (spare machines/drives, UK preferred, email to arrange collection or postage).
 
 ### Fixed
+- k12 split benchmark row reconstructed — the row for the 2026-12-29/30 k12 split
+  run (39 PDFs, 14,257 pages, wall 26395.2 s, 737.45 Wh, RTX 5060 Ti via the CUDA
+  llamacpp path) was lost to a transient ImportError at CLI exit (benchlog import
+  after the summary; not reproducible — the checkout verified sound). Reconstructed
+  from `~/k12-split.log` on k12: 38 per-file OCR durations (Secret Relationship
+  Vol2 took the EPUB-REBUILD path — its md already existed — so it carries no OCR
+  duration), version `v3.10.2-49-g69d5121` (the checkout at run start), the hardware
+  fingerprint re-probed on the host, and the power section rebuilt from the summary's
+  energy line (CPU 20.35 W + GPU 80.23 W avg over 26395.2 s — energy_wh recomputes
+  to exactly 737.45 Wh, pages_per_kwh 19332.8). Verified via `--bench-report`: the
+  k12 group now reports 3 runs.
 - EPUB language from the curated OPF, never the host locale (B83) — pandoc derives `xml:lang` from the front matter, falling back to the host locale when it carries no `lang` (measured: `LANG=C` → `xml:lang="C"`, invalid RFC 5646, OPF-092 ERROR under epubcheck 5.4.0 strict). `read_calibre_opf` now reads `dc:language`, and `front_matter_for` resolves the tag: an explicitly supplied lang (non-default) outranks auto-detection per the precedence chain (CLI > env > settings > auto-detect); otherwise the curated OPF `dc:language` is the source — read through the merged dict so it also arrives via `inject_metadata_for`'s OPF merge when the Markdown sits beside no OPF (the date path's pattern); absent → "en". Normalized through `clean_lang`; the tag is always written, so the host locale never leaks into the EPUB. 5 new tests (extraction, curated-OPF source, injected-merge path, explicit-override, normalization). Suite 927.
 - Audit summary asserts the exact finding count (B79) — `test_audit_corpus_summary_and_jsonl` used `findings_total >= 2`, so an inflated count (an extra finding class firing on the bad fixture) would pass. The bad fixture yields exactly two findings (U+FFFD + literal emphasis); the assertion is now `== 2`, verified against the live audit. Suite 922.
 - Dependency pins asserted exactly (B80) — `test_real_repo_files_parse` checked each pin value with `re.match(r"^\d", v)` — any digit-leading string passed ("1abc"). The pins are now asserted as an exact dict (PySide6 6.12.1, PyYAML 6.0.5, epubcheck 5.4.0, pandoc 3.15, pypdfium2 5.16.1, surya_ocr 0.24.1, tomli 2.5.0, watchdog 6.0.0); a dependency bump edits the dict — the recorded trade-off over the old "structure only" docstring. Suite 922.
