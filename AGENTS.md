@@ -33,7 +33,7 @@ Follow [docs/security.md](docs/security.md) during any audit, review, or code ch
 
 ## Git workflow
 
-**Pushing:** commits stay local until the user asks — standing exception for roadmap/bug-fix work: §Boundaries. When asked, push to `origin` (`main`) — the remote is `https://github.com/vijinho/pdfs-to-epub.git` (HTTPS); use `git push` for the branch (or `gh` for GitHub-side inspection and PRs). See Boundaries.
+**Pushing:** commits stay local until the user asks — standing exception for roadmap/bug-fix work: §Boundaries. When asked, push to `origin` (`main`) — the remote is `https://github.com/vijinho/pdfs-to-epub.git` (HTTPS); use `git push` for the branch (or `gh` for GitHub-side inspection and PRs). Sync before pushing: `git pull --rebase` from a clean tree (docs/git-workflow.md §Sync before pushing). See Boundaries.
 
 **Remote work with GitHub: use `gh`.** if brew is installed, `gh` maybe at `/home/linuxbrew/.linuxbrew/bin/gh` (not on PATH) — prepend it to PATH or use the full path. Inspect via `gh pr view` / `gh issue view` / `gh run list` / `gh release list`; pushes (`git push`) and [GitHub](https://github.com) writes (`gh pr create`, etc.) are permitted when the user asks. When the user asks to push, run `git push` (or the `gh` write) after the commit and report the result.
 

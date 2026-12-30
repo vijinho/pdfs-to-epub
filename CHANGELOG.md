@@ -22,6 +22,16 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- docs: git-workflow sync-before-push rule — `git pull --rebase` before
+  pushing so the push lands first try (fleet drift: multiple machines and
+  sessions write the same repo — item 66's fleet-sync exists because of it);
+  clean tree required (checkpoint first; never `--autostash` — it hides
+  uncommitted work from the rebase); a pre-push rebase replays only unpushed
+  local commits, so it never needs a force-push to `main`; pulling mid-run on
+  a box with a live conversion is acceptable (the running CLI picks up new
+  code at its next subprocess spawn); a post-sync rejection still follows the
+  existing reactive resolve-and-repush rule. AGENTS.md §Git workflow summary
+  line added. Full rule: docs/git-workflow.md §Sync before pushing.
 - docs: roadmap items 71–72 added — `--fix-markdown [PATH]` and `--fix-epub
   [PATH]` on-demand repair modes (feature-design session 2026-12-30). 71
   (3/10) reuses `epub.sanitize_markdown` on any markdown file/folder behind a

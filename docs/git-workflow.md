@@ -65,6 +65,19 @@ Push only when the user asks (push `main` after the merge). Agents never open
 PRs; for review-before-landing work the human owner may push the branch and
 `gh pr create` instead.
 
+### Sync before pushing
+
+`git pull --rebase` before pushing, so the push lands first try — fleet drift
+is the reason (multiple machines and sessions write the same repo; item 66's
+fleet-sync exists because of it). Rebase against a clean tree: checkpoint
+uncommitted work first; never `--autostash` (it hides uncommitted work from
+the rebase). A rebase before push replays only *unpushed local* commits, so
+it never needs a force-push to `main`. On a box with a live conversion
+running, pulling mid-run is acceptable — the running CLI picks up new code at
+its next subprocess spawn (known, accepted precedent). If the push is still
+rejected after syncing (race between fetch and push), rebase onto
+`origin/main` and push again (§After pushing: verify, don't assume).
+
 ### Everything else (direct or optional branch)
 
 Trivial fixes and ad-hoc chores may be committed directly to `main`. Isolated
