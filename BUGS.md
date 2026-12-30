@@ -60,10 +60,6 @@ Fix committed; relevant tests pass; new bugs logged.
 - [ ] B83 (3/10). pandoc derives xml:lang from the host locale — with no `lang` in the front matter, the EPUB language follows the host locale. Measured: LANG unset → en-US (valid); LANG=C → `xml:lang="C"` (invalid RFC 5646; OPF-092 ERROR under epubcheck 5.4.0 strict — the CI runner's locale reddened the B82 integration test; the golden fixture pins `lang: en`, which is why it survived). Repro: LANG=C make_epub --strict-epub. Expected vs actual: expected the book's language; actual the host locale on degenerate hosts. Decision (2026-12-30): inject `lang:` into the front matter from the curated metadata.opf dc:language; absent → `en` (corpus default) — never the host locale. Production exposure: none observed (macmini LANG unset; the Gulag Archipelago strict build passed).
 
 
-## D. Low
-
-- [ ] B79 (1/10). Floor instead of equality — `tests/test_corpus_verify.py:248` `findings_total >= 2` passes on inflation. Repro: three findings — passes. Expected vs actual: expected exactly the audited findings; actual a floor. Decision (2026-12-30): assert `== 2`.
-
 ## E. Not bugs (by design / out of scope)
 
 - `cli.py` `live_window = window_count + len(_handle_jobs)` — `_handle_jobs` is appended-only, but it is drained only in the post-loop drain phase, so during the loop it equals exactly "dispatched but unhandled"; the window math uses it only for the printed count. Display-only; not a logic defect.
