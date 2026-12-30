@@ -20,8 +20,28 @@ def _read(rel: str) -> str:
     return (REPO / rel).read_text(encoding="utf-8")
 
 
+def _has_whole_token(text: str, token: str) -> bool:
+    """True when `token` appears as a whole token in `text` (B76).
+
+    Substring matching lets a short name hide inside a longer one —
+    `--v` satisfied by `--verbose`, a key `v` inside `verbose` — so a
+    prefix-sharing flag/key could pass undocumented. Hyphens and
+    underscores count as name characters: flags and keys contain them,
+    and `--strict` must not be satisfied by `--strict-epub`.
+    """
+    return re.search(
+        r"(?<![A-Za-z0-9_-])" + re.escape(token) + r"(?![A-Za-z0-9_-])",
+        text,
+    ) is not None
+
+
 def test_cli_flags_documented_in_readme():
-    """Every long --flag defined in cli.py appears in README.md (B20 class)."""
+    """Every long --flag defined in cli.py appears in README.md (B20 class).
+
+    B76: whole-token matching — a prefix-sharing flag (`--v` vs
+    `--verbose`, `--cleanup` vs `--cleanup-dry-run`) must appear as
+    itself, not hide inside a longer flag's name.
+    """
     tree = ast.parse(_read("pdfs_to_epub/cli.py"))
     flags: set[str] = set()
     for node in ast.walk(tree):
@@ -32,19 +52,23 @@ def test_cli_flags_documented_in_readme():
                         and arg.value.startswith("--")):
                     flags.add(arg.value)
     readme = _read("README.md")
-    missing = sorted(f for f in flags if f not in readme)
+    missing = sorted(f for f in flags if not _has_whole_token(readme, f))
     assert not missing, f"README.md is missing flags: {missing}"
 
 
 def test_settings_keys_documented_in_design():
-    """Every settings.DEFAULTS key appears in design.md's key list (B16 class)."""
+    """Every settings.DEFAULTS key appears in design.md's key list (B16 class).
+
+    B76: whole-token matching — a key sharing a prefix with another (`v`
+    vs `verbose`) must appear as itself, not hide inside a longer name.
+    """
     from pdfs_to_epub.settings import DEFAULTS
 
     text = _read("docs/design.md")
     m = re.search(r"\*\*Full key list for `settings\.yml`:\*\*(.*?)(?:\n\s*\n)",
                   text, re.DOTALL)
     assert m, "docs/design.md: no 'Full key list' paragraph found"
-    missing = sorted(k for k in DEFAULTS if k not in m.group(1))
+    missing = sorted(k for k in DEFAULTS if not _has_whole_token(m.group(1), k))
     assert not missing, f"design.md key list is missing: {missing}"
 
 
