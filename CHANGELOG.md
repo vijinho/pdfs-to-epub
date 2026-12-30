@@ -22,6 +22,13 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- docs: roadmap triage decisions recorded (2026-12-30, user via interactive prompts) —
+  63: (a) per-file benchmark rows with a scope marker on each book's completion (run-end
+  row unchanged, `--bench-report` groups them); 65: (a) periodic heartbeat line through
+  the existing emit seam (~10 min: converted/in-flight/queued/EPUBs/failures/ETA), pure
+  observability; 67: (b) skip — the two-computer plan runs correction locally on the LLM
+  host, revisit only if that changes. Implementation-order note updated — cycles start at
+  Implement in the order 63, 65, 64; Last-reviewed line synced.
 - docs: benchmarking.md §19 — tail-offload bake-off (ryzen HIP, 2026-12-30): the
   two-computer migration plan's mechanism (A) validated — a Fomenko tail window
   (pages 1300–1500, 201 pp) on the RX 7900 XTX via `SURYA_INFERENCE_BACKEND=llamacpp`
