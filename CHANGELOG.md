@@ -22,6 +22,13 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- docs: roadmap item 69 added — bench-row + done-mark hard-crash resilience
+  (record at worker completion vs at drain; Decision PENDING — user choice
+  pending). Motivation from the 2026-12-30 fleet session: B83 fixed the
+  Ctrl-C drain gap (clean exits always drain), so only abnormal termination
+  (power cut/SIGKILL/OOM) still loses per-file timing rows and done marks —
+  resume rebuilds them via md-skip (OCR-safe, timing lost); the empty
+  macmini bench file observed in the session is the no-drain-reached case.
 - docs: fleet-split accuracy pass from the 2026-12-30 shared-conversion work —
   large-library-guide.md §6 gains the size-band split variant (slower machine
   takes the largest-N% band via `--files-from`, both run `--order size`, they
