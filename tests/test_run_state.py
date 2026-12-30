@@ -8,6 +8,7 @@ behaviour pinned here is the former cli.main() loop body — the CLI
 integration tests pin the same behaviour end-to-end through main().
 """
 
+import time
 from pathlib import Path
 
 from helpers import touch_pdf
@@ -150,6 +151,58 @@ def test_bench_file_fires_on_converted_only(tmp_path):
     p, rel, secs = calls[0]
     assert p == good and rel == "book.pdf"
     assert isinstance(secs, float)  # the worker-measured duration (item 20)
+
+
+def test_heartbeat_emits_progress_lines(tmp_path):
+    """Roadmap 65: the heartbeat thread emits progress lines through the
+    emit seam while the loop runs; interval <= 0 disables the thread."""
+    cfg, source, output, emit_lines = make_env(tmp_path, heartbeat_interval=0.05)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    epub = epub_path_for(pdf, source, output, False, True)
+
+    def result_factory(p):
+        """Test helper: result_factory — a slow converted result (the
+        heartbeat must fire while it runs)."""
+        time.sleep(0.35)
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# Hello\n")
+        return {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                "md_file": str(md), "epub_file": str(epub), "already_converted": False}
+
+    fake, _calls = fake_process(result_factory)
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([]))
+    lines = [ln for ln in emit_lines if "[HEARTBEAT]" in ln]
+    assert lines, "the heartbeat must fire while the loop runs"
+    line = lines[0]
+    assert "converted " in line and "/1" in line  # 0/1 mid-flight, 1/1 at the seam
+    assert "in flight" in line and "queued" in line
+    assert "EPUBs built" in line and "failures 0" in line and "ETA" in line
+
+    # Disabled: interval <= 0 starts no thread — no lines at all.
+    (tmp_path / "off").mkdir()
+    cfg2, source2, output2, emit2 = make_env(tmp_path / "off", heartbeat_interval=0)
+    pdf2 = touch_pdf(source2 / "book.pdf")
+    md2 = md_path_for(output2, source2, pdf2, True)
+    epub2 = epub_path_for(pdf2, source2, output2, False, True)
+
+    def result_factory2(p):
+        """Test helper: result_factory2 — the same slow converted result."""
+        time.sleep(0.35)
+        md2.parent.mkdir(parents=True, exist_ok=True)
+        md2.write_text("# Hello\n")
+        return {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                "md_file": str(md2), "epub_file": str(epub2), "already_converted": False}
+
+    fake2, _ = fake_process(result_factory2)
+    state2 = RunState(cfg2)
+    run_conversion(state2, [pdf2], {}, {}, is_stopped=lambda: False,
+                   process_pdf=fake2, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([]))
+    assert not [ln for ln in emit2 if "[HEARTBEAT]" in ln]
 
 
 def test_failed_path_records_failure_with_seconds(tmp_path):

@@ -6,7 +6,11 @@ behaviour is unchanged — this module is the former loop body, verbatim in
 intent: the jobs-semaphore dispatch, the per-result handling (dry-run /
 skipped / epub-rebuild / failed / converted), the window wait with the live
 window count, the resume checks, and the drain that always joins and
-processes dispatched work even on Ctrl-C.
+processes dispatched work even on Ctrl-C. A progress heartbeat (roadmap 65)
+runs alongside: a timer thread emitting one [HEARTBEAT] progress line per
+interval through the emit seam, stopped in the run's finally — the loop can
+block on the jobs semaphore for hours while a huge book converts, so an
+in-loop check cannot fire.
 
 The extraction is the test seam (roadmap 27's motivation): run_conversion
 takes the loop's external dependencies as injected callables — process_pdf,
@@ -43,6 +47,12 @@ from .progress import load_progress, resolve_resume, save_progress, set_status
 
 logger = logging.getLogger(__name__)
 
+# Progress-heartbeat period for long runs (roadmap 65) — seconds between
+# [HEARTBEAT] lines. Pure observability: the overnight watch reads stalled
+# runs by worker activity; the heartbeat gives it a periodic human-readable
+# progress line instead of inferring health from log silence.
+HEARTBEAT_INTERVAL_SECONDS = 600.0
+
 
 @dataclass
 class RunConfig:
@@ -75,6 +85,9 @@ class RunConfig:
     # Per-file benchmark row recorder (roadmap 63): called as
     # (pdf, rel_path, seconds) after each converted file completes; None = off
     # (the default — the GUI worker and other callers do not record rows here).
+    heartbeat_interval: float = HEARTBEAT_INTERVAL_SECONDS
+    # Progress-heartbeat period in seconds (roadmap 65); <= 0 disables the
+    # heartbeat thread. The CLI keeps the default; tests inject a short period.
 
 
 class RunState:
@@ -89,6 +102,8 @@ class RunState:
     def __init__(self, config: RunConfig) -> None:
         """Initialise counters, collectors, and worker bookkeeping (zeroed)."""
         self.cfg = config
+        # Run-start anchor for the heartbeat ETA (roadmap 65).
+        self._t0 = time.time()
         # Counters (the former nonlocal count/skipped/window_count/total_converted)
         self.count = 0
         self.skipped = 0
@@ -261,6 +276,67 @@ class RunState:
         self.generated_markdowns.append(Path(md_file))
 
 
+class _Heartbeat(threading.Thread):
+    """Periodic progress line for long runs (roadmap 65).
+
+    The main loop blocks on the jobs semaphore while huge books convert —
+    an in-loop check cannot fire for hours — so the heartbeat is a timer
+    thread that reads the RunState counters and emits one line per interval
+    through the emit seam. Pure observability: it writes nothing, changes no
+    counters, and swallows its own read errors (a malformed counter is
+    logged, never fatal). Queued approximates total − dispatched −
+    resume-skipped; EPUBs-built counts existing EPUB files among the
+    tracked ones (EpubJobTracker has no completion counter); the ETA
+    extrapolates the file rate from the run start (state._t0).
+    """
+
+    def __init__(self, state: RunState, total: int, interval: float) -> None:
+        """Initialise over the run state, the PDF count, and the period."""
+        super().__init__(daemon=True, name="heartbeat")
+        self._state = state
+        self._total = total
+        self._interval = interval
+        # Named `_done`, NOT `_stop`: CPython <= 3.12's Thread defines an
+        # internal `_stop()` method that join() -> _wait_for_tstate_lock()
+        # calls on completion — an instance attribute of that name shadows
+        # it and join() then calls the Event (TypeError). CI-caught:
+        # 3.10/3.12 red, 3.14/3.15 green (the internals were refactored).
+        self._done = threading.Event()
+
+    def run(self) -> None:
+        """Emit one progress line per interval until stopped."""
+        while not self._done.wait(self._interval):
+            try:
+                self._emit_line()
+            except Exception:
+                logger.debug("heartbeat emission failed", exc_info=True)
+
+    def stop(self) -> None:
+        """Signal the thread to exit and wait for it (bounded)."""
+        self._done.set()
+        self.join(timeout=5)
+
+    def _emit_line(self) -> None:
+        """Build and emit the progress line from the current counters."""
+        st = self._state
+        in_flight = sum(1 for t in st._threads if t.is_alive())
+        queued = max(0, self._total - len(st._handle_jobs) - st.skipped)
+        epubs = sum(1 for p in st.tracked_epubs.values() if epub_exists_nonempty(p))
+        elapsed = time.time() - st._t0
+        completed = st.skipped + st.total_converted + len(st.failures)
+        if completed >= self._total:
+            eta = "ETA 0.0h"
+        elif completed > 0 and elapsed > 0:
+            eta = f"ETA ~{(self._total - completed) * elapsed / completed / 3600:.1f}h"
+        else:
+            eta = "ETA —"
+        st.cfg.emit(
+            f"[HEARTBEAT] converted {st.total_converted}/{self._total} · "
+            f"in flight {in_flight} · queued {queued} · "
+            f"EPUBs built {epubs} · failures {len(st.failures)} · {eta}"
+        )
+
+
 def run_conversion(state: RunState, pdfs: list[Path], progress: dict, epub_done: dict,
                    *, is_stopped: Callable[[], bool],
                    process_pdf: Callable[..., dict],
@@ -275,83 +351,101 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict, epub_done:
     dispatched result (crash-resume must be exact), flushing progress in a
     finally so an exception still leaves a consistent .progress.json behind.
 
+    A progress-heartbeat thread (roadmap 65) runs alongside the loop — one
+    [HEARTBEAT] line per `heartbeat_interval` seconds (default 600; <= 0
+    disables) through the emit seam, stopped in the run's finally. It exists
+    because the loop blocks on the jobs semaphore while huge books convert —
+    an in-loop check cannot fire for hours.
+
     The injectables are the extraction's test seam: is_stopped probes the CLI's
     Ctrl-C flag; process_pdf / make_epub_bg / wait_for_window are the real
     callables in production (cli.main() passes them), fakes in tests.
     """
     cfg = state.cfg
     total = len(pdfs)
-
-    for pdf in pdfs:
-        state.rel_to_pdf[str(pdf.relative_to(cfg.source))] = pdf
-        # Live window count: window_count only advances in the rebuild branch
-        # (synchronously) and in the drain phase, so add the already-dispatched
-        # jobs that haven't reached the drain yet.
-        live_window = state.window_count + len(state._handle_jobs)
-        wait_for_window(cfg.window_end_hour, cfg.dry_run, live_window, total,
-                        state.skipped, cfg.settings_start)
-        if is_stopped():
-            # User hit Ctrl-C during the window wait — exit the loop.
-            cfg.emit("\nInterrupted — exiting.")
-            break
-
-        # Resume: skip PDFs marked done; retry pending/failed;
-        # fall back to the Markdown-existence check for untracked PDFs
-        key = str(pdf)
-        status = progress.get(key)
-        resume = resolve_resume(cfg.output, cfg.source, pdf, cfg.explicit_output,
-                                status, epub_done.get(key), cfg.preserve_folders)
-        epub_file_early = resume["epub_file"]
-        if resume["done_skip"]:
-            # Fully done already — skip this PDF.
-            state.skipped += 1
-            state.per_pdf.append({"pdf": str(pdf.relative_to(cfg.source)), "status": "skipped"})
-            cfg.emit()
-            cfg.emit("━" * 64)
-            cfg.emit(f"  [SKIPPED] {pdf.relative_to(cfg.source)} (already done)")
-            continue
-        epub_rebuild_needed = resume["rebuild"]
-        # Skip the rebuild branch entirely in dry-run mode — process_pdf handles
-        # the dry-run accounting itself; counting here would double-count.
-        if epub_rebuild_needed and not cfg.dry_run:
-            # Markdown exists but the EPUB is missing/stale — keep OCR skipped,
-            # re-run the EPUB stage only.
-            rel_early = str(pdf.relative_to(cfg.source))
-            state.count += 1
-            state.window_count += 1
-            state.total_converted += 1
-            if not cfg.dry_run:
-                set_status(cfg.output, key, "done")
-            state.per_pdf.append({"pdf": rel_early, "status": "epub-rebuilt"})
-            cfg.emit()
-            cfg.emit("━" * 64)
-            cfg.emit(f"  [EPUB-REBUILD] {rel_early} (OCR skipped — md exists)")
-            if not cfg.dry_run:
-                _md = md_path_for(cfg.output, cfg.source, pdf, cfg.preserve_folders)
-                _proc = make_epub_bg(_md, epub_file_early, cfg.strict_epub,
-                                     cover=cover_for(pdf, _md.parent))
-                if _proc is not None:
-                    state.epub_tracker.add(_proc, rel_early)
-                state.tracked_epubs[rel_early] = epub_file_early
-            continue
-        # Done-marked but the deliverable is gone (stale progress file) — fall
-        # through and re-run; process_pdf re-checks Markdown existence too.
-
-        if not cfg.dry_run:
-            set_status(cfg.output, key, "pending")
-        state.dispatch(pdf, key, process_pdf)
-        state._handle_jobs.append((pdf, key))
-
-    # ── Drain: always join in-flight workers and process results, even on Ctrl-C
-    #    (crash-resume must be exact). Flush progress in finally so an exception
-    #    still leaves a consistent .progress.json behind.
+    # Progress heartbeat (roadmap 65): the loop blocks on the jobs semaphore
+    # while huge books convert — an in-loop check cannot fire for hours — so
+    # the heartbeat is a timer thread reading the counters through the emit
+    # seam. Started here, stopped in the finally below (also on Ctrl-C and on
+    # a loop exception; the daemon flag bounds any leak).
+    heartbeat = (_Heartbeat(state, total, cfg.heartbeat_interval)
+                 if total and cfg.heartbeat_interval > 0 else None)
+    if heartbeat is not None:
+        heartbeat.start()
     try:
-        for t in state._threads:
-            t.join()
-        for pdf, key in state._handle_jobs:
-            state.handle(pdf, key, make_epub_bg)
-    finally:
+        for pdf in pdfs:
+            state.rel_to_pdf[str(pdf.relative_to(cfg.source))] = pdf
+            # Live window count: window_count only advances in the rebuild branch
+            # (synchronously) and in the drain phase, so add the already-dispatched
+            # jobs that haven't reached the drain yet.
+            live_window = state.window_count + len(state._handle_jobs)
+            wait_for_window(cfg.window_end_hour, cfg.dry_run, live_window, total,
+                            state.skipped, cfg.settings_start)
+            if is_stopped():
+                # User hit Ctrl-C during the window wait — exit the loop.
+                cfg.emit("\nInterrupted — exiting.")
+                break
+
+            # Resume: skip PDFs marked done; retry pending/failed;
+            # fall back to the Markdown-existence check for untracked PDFs
+            key = str(pdf)
+            status = progress.get(key)
+            resume = resolve_resume(cfg.output, cfg.source, pdf, cfg.explicit_output,
+                                    status, epub_done.get(key), cfg.preserve_folders)
+            epub_file_early = resume["epub_file"]
+            if resume["done_skip"]:
+                # Fully done already — skip this PDF.
+                state.skipped += 1
+                state.per_pdf.append({"pdf": str(pdf.relative_to(cfg.source)), "status": "skipped"})
+                cfg.emit()
+                cfg.emit("━" * 64)
+                cfg.emit(f"  [SKIPPED] {pdf.relative_to(cfg.source)} (already done)")
+                continue
+            epub_rebuild_needed = resume["rebuild"]
+            # Skip the rebuild branch entirely in dry-run mode — process_pdf handles
+            # the dry-run accounting itself; counting here would double-count.
+            if epub_rebuild_needed and not cfg.dry_run:
+                # Markdown exists but the EPUB is missing/stale — keep OCR skipped,
+                # re-run the EPUB stage only.
+                rel_early = str(pdf.relative_to(cfg.source))
+                state.count += 1
+                state.window_count += 1
+                state.total_converted += 1
+                if not cfg.dry_run:
+                    set_status(cfg.output, key, "done")
+                state.per_pdf.append({"pdf": rel_early, "status": "epub-rebuilt"})
+                cfg.emit()
+                cfg.emit("━" * 64)
+                cfg.emit(f"  [EPUB-REBUILD] {rel_early} (OCR skipped — md exists)")
+                if not cfg.dry_run:
+                    _md = md_path_for(cfg.output, cfg.source, pdf, cfg.preserve_folders)
+                    _proc = make_epub_bg(_md, epub_file_early, cfg.strict_epub,
+                                         cover=cover_for(pdf, _md.parent))
+                    if _proc is not None:
+                        state.epub_tracker.add(_proc, rel_early)
+                    state.tracked_epubs[rel_early] = epub_file_early
+                continue
+            # Done-marked but the deliverable is gone (stale progress file) — fall
+            # through and re-run; process_pdf re-checks Markdown existence too.
+
+            if not cfg.dry_run:
+                set_status(cfg.output, key, "pending")
+            state.dispatch(pdf, key, process_pdf)
+            state._handle_jobs.append((pdf, key))
+
+        # ── Drain: always join in-flight workers and process results, even on Ctrl-C
+        #    (crash-resume must be exact). Flush progress in finally so an exception
+        #    still leaves a consistent .progress.json behind.
         try:
-            save_progress(cfg.output, load_progress(cfg.output))
-        except Exception:
-            logger.debug("progress flush failed", exc_info=True)
+            for t in state._threads:
+                t.join()
+            for pdf, key in state._handle_jobs:
+                state.handle(pdf, key, make_epub_bg)
+        finally:
+            try:
+                save_progress(cfg.output, load_progress(cfg.output))
+            except Exception:
+                logger.debug("progress flush failed", exc_info=True)
+    finally:
+        if heartbeat is not None:
+            heartbeat.stop()

@@ -487,9 +487,15 @@ always-drain-on-interrupt — and it is the loop's test seam: `run_conversion`
 takes its external dependencies (`process_pdf`, `make_epub_bg`,
 `wait_for_window`, `is_stopped`) as injected callables, so tests drive the
 loop hermetically with fakes (no monkeypatching); `cli.main()` passes the real
-ones and reads the results back off the state object. Pinned by
-`tests/test_run_state.py` (orchestrator) plus the unchanged
-`tests/test_cli_integration.py` (end-to-end through `main()`).
+ones and reads the results back off the state object. A progress heartbeat
+(roadmap 65) runs alongside the loop — a timer thread emitting one
+`[HEARTBEAT]` line per `HEARTBEAT_INTERVAL_SECONDS` (600 s;
+`heartbeat_interval` <= 0 disables) through the emit seam, stopped in the
+run's finally — reporting converted/in-flight/queued/EPUBs-built/failures +
+ETA, because done marks land at drain only and the loop blocks on the jobs
+semaphore while huge books convert, so healthy multi-day runs otherwise read
+as stalls. Pinned by `tests/test_run_state.py` (orchestrator) plus the
+unchanged `tests/test_cli_integration.py` (end-to-end through `main()`).
 
 Everything else — PDF discovery, skip logic, OCR, metadata injection, EPUB path
 computation, hardware auto-detection, summary — lives in `pdfs_to_epub/pipeline.py`

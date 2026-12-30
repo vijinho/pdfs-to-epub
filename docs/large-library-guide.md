@@ -503,7 +503,11 @@ quality gates, editing, orchestration — stays inside your home.
   tags explicitly, and validate on a real book before trusting the pass.
 - **A silent log is the weakest monitoring surface.** A multi-day batch pass
   that speaks only at book boundaries is unwatchable; per-unit progress
-  (n/m, elapsed, rate, ETA) is what an overnight watch can read.
+  (n/m, elapsed, rate, ETA) is what an overnight watch can read — the CLI's
+  `[HEARTBEAT]` line (every 10 minutes on long runs — converted, in flight,
+  queued, EPUBs built, failures, ETA) is that surface; judge a stall by
+  repeated identical counters across consecutive beats, not by the absence
+  of CONVERT lines.
 - **Share the GPU, not the memory.** On a 16 GB machine one small correction
   model coexists with the OCR server; a second copy OOMs. Concurrency
   budgets are memory budgets.
