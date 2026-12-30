@@ -273,6 +273,15 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   re-OCR); GPU 67% busy post-relaunch. Fleet-handoff §2 updated (pid +
   snapshot + pre-B82/B83 note removed); CHANGELOG entry added. Watch
   automation prompt updated (migration marked done — health-only from now).
+- 2026-12-30 ~21:45 UTC — item 70 (`--order pages`) landed on ryzen (branch
+  `roadmap/70-order-pages` → squash-merged into main as 50ce932, CI green on
+  the main push; branch deleted). k12 is the natural first user — switching
+  its launcher to `--order pages` is a user decision at its next restart
+  boundary (§2 follow-up note; k12 mid-book on `--order size`, not touched).
+  fleet-sync --pull: k12/m1/m1pro/macmini all pulled to 50ce932 (no
+  environment.lock changes in any gap; running CLIs unaffected — the gap is
+  CLI-only modes + ordering choices, OCR path untouched, EPUB builds pick
+  code up at spawn; no restarts needed).
 
 ## 5. Pointers
 
