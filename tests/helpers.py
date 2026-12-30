@@ -205,6 +205,33 @@ def touch_pdf(path, data=b"%PDF-1.4"):
     return path
 
 
+def count_driven_size(monkeypatch, module, script):
+    """Drive inbox size-stability by poll count (B68): patch module._size with
+    a per-file sequence of scripted sizes.
+
+    Entry N is the size reported at poll N; after the sequence is exhausted the
+    last entry sticks, so a poll-count change cannot silently flip the verdict.
+    Files absent from `script` read real sizes. Stability verdicts then come
+    from the sequence — never from a sleep side effect.
+
+    `module` is the pdfs_to_epub.inbox module object; `script` maps Path ->
+    list[int | None] (None simulates a raced-away file at that poll).
+    """
+    real = module._size
+    counts: dict[Path, int] = {}
+
+    def scripted(p: Path) -> int | None:
+        """Return the scripted size for this file's next poll (sticky tail)."""
+        seq = script.get(p)
+        if seq is None:
+            return real(p)
+        n = counts.get(p, 0)
+        counts[p] = n + 1
+        return seq[min(n, len(seq) - 1)]
+
+    monkeypatch.setattr(module, "_size", scripted)
+
+
 def layout(tmp_path, names=("a.pdf", "b.pdf")):
     """Create src/ + out/ under tmp_path with one placeholder PDF each; return (src, out, [pdfs])."""
     src = tmp_path / "src"

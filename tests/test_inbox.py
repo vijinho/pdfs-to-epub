@@ -11,7 +11,7 @@ import threading
 import time
 from pathlib import Path
 
-from helpers import fake_hw, no_conda, no_epubs, touch_pdf
+from helpers import count_driven_size, fake_hw, no_conda, no_epubs, touch_pdf
 
 import pdfs_to_epub.inbox as inbox
 import pdfs_to_epub.pipeline as pipeline
@@ -32,18 +32,24 @@ from pdfs_to_epub.inbox import (
 # --- partial-file guard ---------------------------------------------------
 
 def test_stable_pdfs_splits_stable_from_growing(monkeypatch, tmp_path):
-    """Size-stability: unchanged size across two polls = stable; growing = unstable."""
+    """Size-stability is count-driven (B68): the scripted _size sequence decides
+    stable/growing/raced across polls — no sleep side effect drives the verdict."""
     stable_file = touch_pdf(tmp_path / "stable.pdf")
     growing_file = touch_pdf(tmp_path / "growing.pdf")
     raced_file = touch_pdf(tmp_path / "raced.pdf")
 
-    def _sleep_then_mutate(_s):
-        """Test helper: _sleep_then_mutate — mutate files between the two polls."""
-        growing_file.write_bytes(growing_file.read_bytes() + b"x")  # size grows
-        raced_file.unlink()  # raced away between polls
-
-    monkeypatch.setattr(inbox.time, "sleep", _sleep_then_mutate)
-    stable, unstable = stable_pdfs([stable_file, growing_file, raced_file], poll_s=0.05)
+    # Per-poll size scripts: stable = equal sizes; growing = a size change;
+    # raced = None at the later polls (file gone). polls=3 pins the count
+    # parameter — the verdict follows the sequence at every poll.
+    count_driven_size(monkeypatch, inbox, {
+        stable_file: [5, 5, 5],
+        growing_file: [5, 6],
+        raced_file: [5, None],
+    })
+    # Keep the wall clock out of the decision: zero spacing (verdict is the
+    # sequence, B68) — real sleeps would only add latency, not meaning.
+    monkeypatch.setattr(inbox, "_STABILITY_POLL_S", 0.0)
+    stable, unstable = stable_pdfs([stable_file, growing_file, raced_file], polls=3)
     assert stable == [stable_file]
     assert sorted(p.name for p in unstable) == ["growing.pdf", "raced.pdf"]
 
@@ -117,14 +123,20 @@ def test_quarantine_pdf_supersedes_existing(tmp_path):
 # --- re-drop policy -------------------------------------------------------
 
 def test_apply_inbox_policy_excludes_quarantine_and_skips_unstable(tmp_path, monkeypatch):
-    """Quarantined files are not re-scanned; unstable files are skipped with a note."""
+    """Quarantined files are not re-scanned; unstable files are skipped with a
+    note. Stability is count-driven (B68): the scripted _size sequence marks
+    the growing file — no sleep side effect."""
     source = tmp_path / "inbox"
     source.mkdir()
     qpdf = touch_pdf(quarantine_dir(source) / "q.pdf")
     in_pdf = touch_pdf(source / "in.pdf")
     unstable = touch_pdf(source / "up.pdf")
 
-    monkeypatch.setattr(inbox.time, "sleep", lambda _s: unstable.write_bytes(unstable.read_bytes() + b"y"))
+    # Count-driven stability (B68): up.pdf's scripted size grows between the
+    # two polls; in.pdf/q.pdf read real sizes. Zero spacing for speed — the
+    # verdict comes from the sequence, not the timing.
+    count_driven_size(monkeypatch, inbox, {unstable: [7, 8]})
+    monkeypatch.setattr(inbox, "_STABILITY_POLL_S", 0.0)
     convert, notes = apply_inbox_policy([qpdf, in_pdf, unstable], source)
     assert convert == [in_pdf]
     assert any(n["rel"] == "up.pdf" and n["reason"] == "partial file" for n in notes)

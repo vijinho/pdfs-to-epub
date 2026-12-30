@@ -7,7 +7,7 @@ are never started here.
 """
 
 import pytest
-from helpers import load_gui_module, touch_pdf
+from helpers import count_driven_size, load_gui_module, touch_pdf
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QFileDialog, QWidget
@@ -232,7 +232,7 @@ def test_set_inbox_folder_populates_queue_and_status(gui, tmp_path, monkeypatch)
     """Choosing an inbox folder scans it: the queue mirrors the inbox, the
     quarantine folder is excluded, and the status line reports the counts."""
     import pdfs_to_epub.inbox as inbox_mod
-    monkeypatch.setattr(inbox_mod.time, "sleep", lambda _s: None)  # instant stability polls
+    monkeypatch.setattr(inbox_mod, "_STABILITY_POLL_S", 0.0)  # speed only — verdict is the polled sizes (B68)
     module, win = gui
     inbox = tmp_path / "inbox"
     inbox.mkdir()
@@ -251,19 +251,21 @@ def test_set_inbox_folder_populates_queue_and_status(gui, tmp_path, monkeypatch)
 
 def test_inbox_scan_skips_partial_files_with_note(gui, tmp_path, monkeypatch):
     """The size-stability guard applies at scan time: a growing file is
-    skipped and counted in the status line (Refresh re-checks later)."""
+    skipped and counted in the status line (Refresh re-checks later).
+    Stability is count-driven (B68): the scripted _size sequence marks the
+    growing file — no sleep side effect."""
     import pdfs_to_epub.inbox as inbox_mod
     module, win = gui
     inbox = tmp_path / "inbox"
     inbox.mkdir()
     touch_pdf(inbox / "stable.pdf")
-    growing = touch_pdf(inbox / "growing.pdf")
+    touch_pdf(inbox / "growing.pdf")
 
-    def _grow(_s):
-        """Test helper: _grow — the file grows between the two stability polls."""
-        growing.write_bytes(growing.read_bytes() + b"x")
-
-    monkeypatch.setattr(inbox_mod.time, "sleep", _grow)
+    # Count-driven stability (B68): growing.pdf's scripted size changes
+    # between the two polls; stable.pdf reads real sizes. Zero spacing for
+    # speed — the verdict comes from the sequence, not the timing.
+    count_driven_size(monkeypatch, inbox_mod, {(inbox / "growing.pdf"): [7, 8]})
+    monkeypatch.setattr(inbox_mod, "_STABILITY_POLL_S", 0.0)
     win._set_inbox_folder(inbox)
     assert win.file_list.count() == 1  # only the stable file queued
     assert "1 skipped" in win.inbox_status_label.text()
@@ -272,7 +274,7 @@ def test_inbox_scan_skips_partial_files_with_note(gui, tmp_path, monkeypatch):
 def test_pick_inbox_folder_sets_folder_via_dialog(gui, tmp_path, monkeypatch):
     """The Choose… button drives the directory dialog into the same scan path."""
     import pdfs_to_epub.inbox as inbox_mod
-    monkeypatch.setattr(inbox_mod.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(inbox_mod, "_STABILITY_POLL_S", 0.0)  # speed only — verdict is the polled sizes (B68)
     module, win = gui
     inbox = tmp_path / "inbox"
     inbox.mkdir()
@@ -290,7 +292,7 @@ def test_quarantine_failed_moves_files_and_records(gui, tmp_path, monkeypatch):
     with the fingerprint record, and prunes queue + Failed listing."""
     import pdfs_to_epub.inbox as inbox_mod
     from pdfs_to_epub.inbox import load_record
-    monkeypatch.setattr(inbox_mod.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(inbox_mod, "_STABILITY_POLL_S", 0.0)  # speed only — verdict is the polled sizes (B68)
     module, win = gui
     inbox = tmp_path / "inbox"
     inbox.mkdir()
@@ -312,7 +314,7 @@ def test_retry_failed_requeues_and_starts_drain(gui, tmp_path, monkeypatch):
     """Retry Failed re-queues the failed files and starts the drain immediately
     (one-shot retry — pinned via the conversion entry point)."""
     import pdfs_to_epub.inbox as inbox_mod
-    monkeypatch.setattr(inbox_mod.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(inbox_mod, "_STABILITY_POLL_S", 0.0)  # speed only — verdict is the polled sizes (B68)
     module, win = gui
     inbox = tmp_path / "inbox"
     inbox.mkdir()
@@ -332,7 +334,7 @@ def test_inbox_actions_disabled_without_folder_or_failures(gui, tmp_path, monkey
     """Quarantine/retry stay disabled until an inbox folder is set AND a
     failure exists (both conditions required)."""
     import pdfs_to_epub.inbox as inbox_mod
-    monkeypatch.setattr(inbox_mod.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(inbox_mod, "_STABILITY_POLL_S", 0.0)  # speed only — verdict is the polled sizes (B68)
     module, win = gui
     assert win.btn_inbox_quarantine.isEnabled() is False
     assert win.btn_inbox_retry.isEnabled() is False
