@@ -119,6 +119,17 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - docs: README gains a "Show your appreciation" section (after Author) — a personal thanks with no transactional framing (nothing to unlock, no payment required): PayPal (vijay@yoyo.org), gift vouchers (UK preferred; international vouchers to the UK or emailed codes), and hardware donations (spare machines/drives, UK preferred, email to arrange collection or postage).
 
 ### Fixed
+- Flat-layout same-stem collision resolved (B84) — user decision: option (a).
+  `preserve_folders: true` flipped on macmini, k12 and m1pro; `move-flat-to-folded.py`
+  v3 moved the flat artifact dirs of done AND pending books to foldered paths
+  (moved=350, already-foldered=40, sibling-skipped=10, no-flat-artifact=3,
+  verify-missing=0, done=41, tracked=403); the production CLI restarted at the
+  Montanus boundary (old pid 99014 → new pid 15015, `--order size` + foldered layout
+  active). Montanus (910 pages, OCR complete at kill): its md moved to the foldered
+  path → B31 skip → EPUB-REBUILD — no OCR redo. Secret Relationship Vol2's stale done
+  mark does not skip (done_skip requires both deliverables; both absent) → full
+  re-conversion at dispatch; its macmini done entry + copy-back re-run follow the
+  re-conversion. The corpus's 180 same-stem groups no longer collide.
 - k12 split benchmark row reconstructed — the row for the 2026-12-29/30 k12 split
   run (39 PDFs, 14,257 pages, wall 26395.2 s, 737.45 Wh, RTX 5060 Ti via the CUDA
   llamacpp path) was lost to a transient ImportError at CLI exit (benchlog import
