@@ -107,11 +107,13 @@ _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 def read_calibre_opf(pdf_path: Path) -> dict:
     """Read Calibre's metadata.opf beside a PDF; {} when absent/unparseable.
 
-    Returns any of {"title", "author", "date"} from the DC elements — the
-    curated library copy outranks the PDF's embedded metadata. Only
-    dc:creator feeds author (dc:contributor carries the calibre backer
+    Returns any of {"title", "author", "date", "language"} from the DC
+    elements — the curated library copy outranks the PDF's embedded metadata.
+    Only dc:creator feeds author (dc:contributor carries the calibre backer
     role, not people); multiple creators join with ", ". The date is
-    truncated to ISO YYYY-MM-DD.
+    truncated to ISO YYYY-MM-DD. dc:language (B83) feeds the EPUB front
+    matter's lang tag — the book's own library metadata outranks the corpus
+    default; normalization happens at the front-matter build (clean_lang).
     """
     opf = Path(pdf_path).parent / _CALIBRE_OPF
     if not opf.is_file():
@@ -129,6 +131,9 @@ def read_calibre_opf(pdf_path: Path) -> dict:
         m = _ISO_DATE_RE.match((root.findtext(f".//{_DC_NS}date") or "").strip())
         if m:
             out["date"] = m.group(0)
+        language = (root.findtext(f".//{_DC_NS}language") or "").strip()
+        if language:
+            out["language"] = language
         return out
     except Exception:
         logger.debug("calibre metadata.opf unreadable for %s", pdf_path, exc_info=True)
@@ -211,7 +216,14 @@ def front_matter_for(pdf_path: Path, metadata: dict | None = None, lang: str = "
     Calibre's metadata.opf beside the PDF outranks the PDF's embedded dict
     for title/author/date (read_calibre_opf — best-effort; {} off-library).
     Title fallback: OPF/PDF title → filename stem → "Untitled".
-    Date: OPF curated date → CreationDate/ModDate → today.
+    Date: OPF curated date → any date already merged into the dict →
+    CreationDate/ModDate when parseable → today.
+    Lang (B83): an explicitly supplied lang (anything other than the corpus
+    default "en") outranks auto-detection per the precedence chain
+    (CLI > env > settings > auto-detect); otherwise the curated OPF's
+    dc:language is the source; absent → "en". The tag is always written,
+    so pandoc never falls back to the host locale (LANG=C emitted
+    xml:lang="C" — invalid RFC 5646, OPF-092 under epubcheck strict).
     """
     pdf_path = Path(pdf_path)
     if metadata is None:
@@ -224,8 +236,14 @@ def front_matter_for(pdf_path: Path, metadata: dict | None = None, lang: str = "
     # Title fallback chain: OPF/PDF title → stem with separators → "Untitled"
     title = merged.get("title") or stem.replace("_", " ").replace("-", " ") or "Untitled"
     title = _clean_text(title)
-    # Sanitize title via text_utils (strips HTML spans/markdown links); normalize lang tag
-    front = {"title": title, "lang": _clean_lang(lang, "en")}
+    # B83 lang resolution: explicit lang (non-default) wins; else the curated
+    # dc:language — read from the merge so it also arrives via inject_metadata_for's
+    # OPF merge when the Markdown sits in a different folder than the source PDF
+    # (same pattern as the date chain below); else the passed lang / "en".
+    curated_lang = (merged.get("language") or "").strip()
+    explicit_lang = bool(lang) and lang != "en"
+    front = {"title": title,
+             "lang": _clean_lang(lang if explicit_lang else (curated_lang or lang), "en")}
     # Date: curated OPF publication date wins; then any date already merged
     # into the dict (inject_metadata_for merges the OPF before calling in —
     # the Markdown may sit in a different folder than the source PDF, so the

@@ -176,6 +176,46 @@ def test_read_calibre_opf_extracts_curated_fields(tmp_path):
                    "date": "1934-11-09"}
 
 
+def test_read_calibre_opf_extracts_language(tmp_path):
+    """B83: dc:language is read as the curated language source."""
+    write_opf(tmp_path, language="fra")
+    out = read_calibre_opf(tmp_path / "book.pdf")
+    assert out["language"] == "fra"
+
+
+def test_front_matter_for_lang_from_curated_opf(tmp_path):
+    """B83: the curated dc:language feeds the front matter — the corpus
+    default does not override the book's own library metadata."""
+    write_opf(tmp_path, language="fra")
+    front = front_matter_for(tmp_path / "book.pdf", {})
+    assert front["lang"] == "fra"
+
+
+def test_front_matter_for_lang_from_injected_opf_merge(tmp_path):
+    """B83: the curated language survives inject_metadata_for's OPF merge —
+    the Markdown sits in the output folder (no OPF beside it), so the value
+    must arrive through the merged dict, exactly like the date path."""
+    front = front_matter_for(tmp_path / "book.md", {"language": "fr"})
+    assert front["lang"] == "fr"
+
+
+def test_front_matter_for_explicit_lang_outranks_curated(tmp_path):
+    """B83: an explicitly supplied lang (non-default) outranks auto-detection
+    — the documented precedence chain (CLI > env > settings > auto-detect)."""
+    write_opf(tmp_path, language="fra")
+    front = front_matter_for(tmp_path / "book.pdf", {}, lang="de")
+    assert front["lang"] == "de"
+
+
+def test_front_matter_for_lang_normalized(tmp_path):
+    """B83: the curated tag is normalized through clean_lang (case-folded,
+    invalid values fall back to the corpus default)."""
+    write_opf(tmp_path, language="EN")
+    assert front_matter_for(tmp_path / "book.pdf", {})["lang"] == "en"
+    write_opf(tmp_path, language="??")
+    assert front_matter_for(tmp_path / "book.pdf", {})["lang"] == "en"
+
+
 def test_read_calibre_opf_missing_file_returns_empty(tmp_path):
     """Tests read calibre opf returns empty when no opf beside the PDF."""
     assert read_calibre_opf(tmp_path / "book.pdf") == {}

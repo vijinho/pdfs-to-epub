@@ -524,8 +524,10 @@ Settings persist to `settings.yml`.
 
 Note on the `lang` key (BCP-47, e.g. "fr"): it feeds the EPUB front-matter
 language tag only — the **surya** backend does not use it for OCR (no language
-flag; OCR language is auto-detected by the backend, 90+ languages). Detail:
-[docs/design.md](design.md) §OCR backend abstraction.
+flag; OCR language is auto-detected by the backend, 90+ languages). For books
+in a Calibre library the curated `metadata.opf` `dc:language` outranks the
+default ("en"); an explicitly set `lang` still wins. Detail:
+[docs/design.md](design.md) §Metadata injection.
 
 ## Help & troubleshooting
 

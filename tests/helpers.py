@@ -250,12 +250,13 @@ def write_md(out, stem, text="# done\n"):
     return md
 
 
-def write_opf(book_dir, title=None, creators=(), date=None):
+def write_opf(book_dir, title=None, creators=(), date=None, language=None):
     """Write a minimal Calibre metadata.opf (DC elements) beside the PDF; return its path.
 
     Shared by the metadata tests (front-matter merge) and the stage-chain tests
     (MetadataStage routing) — same curated-library shape real Calibre writes:
-    dc:title, one dc:creator per author (opf:role="aut"), optional dc:date.
+    dc:title, one dc:creator per author (opf:role="aut"), optional dc:date,
+    optional dc:language (B83 — the curated language source).
     """
     lines = [
         "<?xml version='1.0' encoding='utf-8'?>",
@@ -269,6 +270,8 @@ def write_opf(book_dir, title=None, creators=(), date=None):
         lines.append(f'<dc:creator opf:file-as="{c}" opf:role="aut">{c}</dc:creator>')
     if date:
         lines.append(f"<dc:date>{date}</dc:date>")
+    if language:
+        lines.append(f"<dc:language>{language}</dc:language>")
     lines += ["</metadata>", "</package>"]
     opf = Path(book_dir) / "metadata.opf"
     opf.write_text("\n".join(lines), encoding="utf-8")
