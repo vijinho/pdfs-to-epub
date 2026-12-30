@@ -67,7 +67,6 @@ Fix committed; relevant tests pass; new bugs logged.
 
 - [ ] B79 (1/10). Floor instead of equality — `tests/test_corpus_verify.py:248` `findings_total >= 2` passes on inflation. Repro: three findings — passes. Expected vs actual: expected exactly the audited findings; actual a floor. Decision (2026-12-30): assert `== 2`.
 - [ ] B80 (1/10). Weak version check — `tests/test_check_latest_deps.py:165` `re.match(r"^\d", v)` only. Repro: any digit-leading string passes. Expected vs actual: expected exact pinned versions; actual a digit check. Decision (2026-12-30): assert exact pinned versions.
-- [ ] B81 (1/10). QApplication singleton leak — `tests/helpers.py:402` `qapp()` `_APP` + `setdefault("QT_QPA_PLATFORM")` never unset. Repro: run gui tests then others — the env stays set. Expected vs actual: expected env restored in teardown; actual persistent. Decision (2026-12-30): restore env in teardown.
 
 ## E. Not bugs (by design / out of scope)
 
