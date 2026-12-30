@@ -334,6 +334,15 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - feat: scripts/fleet-sync.sh — keeps every fleet host up to date with main while code is being updated. Per ssh alias: fetch origin, compare HEAD against `origin/main`, report drift (commits behind/ahead, and whether the gap touches runtime code — `pdfs_to_epub/` or `environment.lock` — or is docs-only); `--pull` applies `git pull --ff-only` per host. Production-box pull safety is reported (the running CLI keeps its loaded modules; EPUB builds pick up new code at spawn; OCR-path changes need a restart). Motivated by the 2026-12-29 observation that the production box sat 14 commits behind main, missing the B46 strict-epub fix — its EPUB builds would have failed on dense scans. Check-before-act and idempotent like the other fleet scripts; env-overridable config, no secrets/IPs. README §Project structure + large-library-guide §7 synced. bash -n clean; dry-run tested against the live fleet.
 
 ### Changed
+- fleet: k12 migrated to current code at the book boundary (user decision
+  executed by the watch tick) — checkout pulled 1c5772d → 70177b4 (9 commits:
+  B82/B83/item-69 + roadmap 71/72 `--fix-markdown`/`--fix-epub` repair modes);
+  old CLI pid 1626932 SIGINT-exited promptly (pre-B83 lost the in-flight
+  Principles of Psychology — bounded one-time loss per the decision),
+  relaunched under nohup as pid 2009840; resume verified (183 enumerated,
+  15 already converted via the md-existence rule — Vol XXIX EPUB-rebuilds
+  from its landed md without re-OCR). fleet-handoff.md §2 (pid + snapshot +
+  pre-B82/B83 note removed) and §4 log updated.
 - fleet: macmini Calibre library dedup — 46 duplicate books removed
   (records + folders via `calibredb remove` with the GUI closed; `.caltrash`
   emptied on user direction). Policy (user decision, 2026-12-30, recorded in

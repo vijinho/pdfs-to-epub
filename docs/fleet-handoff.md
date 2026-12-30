@@ -60,29 +60,30 @@ check `/metrics` `tokens_predicted_total` deltas over ~10 s instead of process
 liveness; wedged → kill and relaunch (the 8082 slot was wedged and killed
 2026-12-30).
 
-## 2. Fleet state (snapshot 2026-12-30 ~18:30 UTC — update on material change)
+## 2. Fleet state (snapshot 2026-12-30 ~21:25 UTC — update on material change)
 
 | Machine | Role | CLI / backend | Source → output | Launcher / log |
 |---|---|---|---|---|
-| macmini | production Calibre, 5,417 PDFs / 5,753 books (post-dedup, §2 note) | pid 76535 (nohup, restarted 15:42), MLX | `/Volumes/m1ssd/Calibre Library` → `/Volumes/m1ssd/calibre-epubs` | `~/run-calibre.sh` / `~/calibre-conversion.log`; `--order size`; pending ~1651 / done 41 |
-| k12 | share band, 183 books | pid 1626932 (screen 1626901.k12share), surya via llamacpp engine on RTX 5060 Ti | `/mnt/net/Calibre-Library` (fuse.rclone of macmini's rclone-serve share) → `~/k12-share` | `~/run-k12-share.sh` / `~/k12-share.log`; `--files-from ~/k12-share-files.txt`; first (1,187-page giant) book OCR finished — md landed, EPUB building |
+| macmini | production Calibre, 5,417 PDFs / 5,753 books (post-dedup, §2 note) | pid 76535 (nohup, restarted 15:42), MLX | `/Volumes/m1ssd/Calibre Library` → `/Volumes/m1ssd/calibre-epubs` | `~/run-calibre.sh` / `~/calibre-conversion.log`; `--order size`; pending ~1942 / done 41 / 0 failures |
+| k12 | share band, 183 books | pid 2009840 (nohup, migrated 2026-12-30 ~21:25 UTC), surya via llamacpp engine on RTX 5060 Ti | `/mnt/net/Calibre-Library` (fuse.rclone of macmini's rclone-serve share) → `~/k12-share` | `~/run-k12-share.sh` / `~/k12-share.log`; `--files-from ~/k12-share-files.txt`; giant book + Vol XXIX (1039pp) done — md landed, resume EPUB-rebuilds them; Principles of Psychology re-OCRing (bounded-loss decision) |
 | m1pro | Samisdat wave, 83 books | pid 23602 (nohup), surya (verify engine with `--info`) | rclone mount `~/mnt/macmini` → `/Users/vijay/samisdat-ocr-out` | `~/run-samisdat-ocr.sh` / `~/samisdat-ocr.log` |
 | m1 | awake — idle spare | — | — | provisioned 2026-12-30: ollama auto-start (`dev.olama.serve`, keep-alive 1m, max 1 loaded), RANA imported (ctx 16384, 100% GPU), opencode 2.7.0 + fleet config + conversation DB; repo on main |
 | ryzen (this machine) | LLM host + **new third conversion machine** (§3) | no conversion CLI yet; `pdfs-to-epub` conda env ready (surya-ocr 0.24.1 + pypdfium2, no torch — the llama.cpp engine path needs none), `llama-server` at `/usr/sbin/llama-server`, surya HF cache present, rclone `macmini` sftp remote, /home 487 GB free | — | launcher to be created (§3) |
 
-k12 runs **pre-B82/B83/item-69 code in memory** — it picks all of that up at
-its next restart. Migration recipe (when its giant book finishes or on a watch
-tick): `kill -INT` the CLI pid (drains per B83), quit screen 1626901.k12share,
-then `nohup bash -lc "$HOME/run-k12-share.sh" </dev/null >/dev/null 2>&1 & disown`.
-Decision (2026-12-30, user): **migrate at the next book boundary** — the watch
-tick runs the recipe as soon as the in-flight book is no longer "The laws of
-England - 29 - Volume XXIX" (its OCR finished; the giant book is done). The
-boundary is the safe point because pre-B83 code loses the in-flight book on a
-mid-book SIGINT; tick granularity can lose up to one watch interval of the
-following book's progress (bounded, one-time — resume redoes it). Leave the
-k12-bakeoff screen and any user-attached screens alone. Do not touch
-macmini screen 2517.ttys001.macmini (user's); do not kill the surya server on
-port 57814.
+k12 **migrated to current code at the book boundary** (2026-12-30 ~21:25 UTC,
+watch tick — user decision executed): the in-flight book changed from "The laws
+of England - 29 - Volume XXIX" (1039pp — OCR finished, md landed) to
+"Principles of Psychology (5500)", so the recorded recipe ran: checkout pulled
+1c5772d → 70177b4 from origin/main (9 commits — picks up B82/B83/item-69 plus
+the roadmap 71/72 `--fix-markdown`/`--fix-epub` repair modes), `kill -INT` on
+pid 1626932 (exited promptly; pre-B83 code lost the in-flight Principles of
+Psychology — bounded one-time loss per the decision, resume redoes it), screen
+1626901.k12share quit, relaunched under nohup as **pid 2009840**. Resume
+verified: 183 PDFs enumerated, 15 already converted via the md-existence rule
+(Vol XXIX EPUB-rebuilds from its landed md — no re-OCR). The k12-bakeoff screen
+(33921) and the user's attached screen (3743.pts-0.k12) were left alone. Do not
+touch macmini screen 2517.ttys001.macmini (user's); do not kill the surya
+server on port 57814.
 
 macmini disk (2026-12-30): the startup disk hit 100% from task-generated
 corpora and was rescued to ~61%. `~/k12-share` is now a symlink →
@@ -256,6 +257,20 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   fleet ssh, no GPU/conda touched; macmini/k12/m1pro unaffected (running CLIs
   pick the change up at their next subprocess spawn). No open implementable
   roadmap items remain (67 skipped, 70 deferred to the k12 boundary).
+- 2026-12-30 ~21:25 UTC — **k12 migrated at the book boundary** (user
+  decision executed by the watch tick): the in-flight book changed from
+  Vol XXIX (1039pp — OCR finished, md landed) to "Principles of Psychology
+  (5500)", so the recorded recipe ran: checkout pulled 1c5772d → 70177b4
+  from origin/main (9 commits — B82/B83/item-69 + roadmap 71/72
+  `--fix-markdown`/`--fix-epub` repair modes), `kill -INT` 1626932 exited
+  promptly (pre-B83 — in-flight Principles of Psychology lost, bounded
+  one-time loss per the decision, resume redoes it), screen 1626901.k12share
+  quit (user screen 3743.pts-0.k12 + k12-bakeoff 33921 left alone),
+  relaunched nohup → pid 2009840. Resume verified: 183 enumerated, 15
+  already converted via the md rule (Vol XXIX EPUB-rebuilds without
+  re-OCR); GPU 67% busy post-relaunch. Fleet-handoff §2 updated (pid +
+  snapshot + pre-B82/B83 note removed); CHANGELOG entry added. Watch
+  automation prompt updated (migration marked done — health-only from now).
 
 ## 5. Pointers
 
