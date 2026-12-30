@@ -1279,6 +1279,21 @@ def test_run_fix_epub_rebuild_summary_line(tmp_path, monkeypatch):
     assert any("rebuild:" in ln and "rebuilt" in ln for ln in lines)
 
 
+def test_run_fix_epub_rebuild_heading_counts_rebuilt(tmp_path, monkeypatch):
+    """The heading Summary counts a rebuilt EPUB in the changed bucket —
+    symmetric with the dry run's would-rebuild (B85). Pre-fix the rebuilt
+    file fell out of every bucket, so the Summary read "0 repaired"."""
+    _no_epubcheck(monkeypatch)
+    _build_epub(tmp_path / "a.epub", DIRTY_CHAPTER)
+    (tmp_path / "a.md").write_text("# T\n\nBody.\n")
+    _fake_make_epub(monkeypatch)
+    lines: list[str] = []
+    rp.run_fix_epub(tmp_path, backup_ext=None, emit=lines.append, rebuild=True)
+    summary = next(ln for ln in lines if "Summary:" in ln)
+    # The rebuilt file counts as changed ("1 repaired"), not dropped ("0").
+    assert "1 file(s) — 1 repaired" in summary
+
+
 def test_exit_code_rebuild_failed():
     """exit_code_for treats a failed rebuild as findings (the key is
     absent for the markdown summary — .get keeps that path at zero)."""

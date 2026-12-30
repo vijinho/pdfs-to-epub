@@ -54,10 +54,6 @@ Fix committed; relevant tests pass; new bugs logged.
 > The refactor protocol forbids editing tests *for the refactor* — this
 > backlog is the separate test-quality workstream.
 
-## D. Low
-
-- [ ] B85 (1/10). Rebuild heading drops rebuilt EPUBs from the changed count — `run_fix_epub`'s heading "changed" tally keys on ("would-change", "repaired", "would-rebuild") (repair.py), but a real `--rebuild` run records "rebuilt" (`rebuild_epub_file`), so a successfully rebuilt EPUB counts as neither changed nor clean in the Summary line, while the rebuild segment right after it counts both — dry runs count "would-rebuild", real runs never count "rebuilt" (asymmetry introduced by 26572d3, roadmap 74). Repro: `--fix-epub DIR --rebuild` over an EPUB with a sibling source .md — the Summary reads "1 file(s) — 0 repaired" for the rebuilt file. Expected vs actual: the heading counts the rebuilt file as changed (symmetric with the dry run) vs it falls out of every bucket. Decision (2026-12-30): fix now — add "rebuilt" to the changed tuple; pin the heading count with a test.
-
 ## E. Not bugs (by design / out of scope)
 
 - `cli.py` `live_window = window_count + len(_handle_jobs)` — `_handle_jobs` is appended-only, but it is drained only in the post-loop drain phase, so during the loop it equals exactly "dispatched but unhandled"; the window math uses it only for the printed count. Display-only; not a logic defect.

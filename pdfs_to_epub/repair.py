@@ -894,9 +894,17 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
     # record (roadmap 75) shows "restored" — the undo is the file's
     # headline state; the summary counts stay keyed on the repair result
     # (r["status"]); the TRIAGE column carries the roadmap-73 verdict.
+    # The changed bucket counts every status that represents a real change
+    # to the file — both EPUB paths, both run kinds: in-place repair
+    # would-change/repaired plus rebuild would-rebuild/rebuilt.
+    # B85: the real-run rebuild status ("rebuilt") was missing, so a
+    # successfully rebuilt EPUB fell out of every heading bucket while the
+    # dry run counted "would-rebuild". Guard-restored ("restored") and
+    # failed-build ("rebuild-failed") records end at the original content,
+    # so they are not changes (reported separately).
     changed = sum(1 for r in records
                   if r["status"] in ("would-change", "repaired",
-                                     "would-rebuild"))
+                                     "would-rebuild", "rebuilt"))
     say("═" * 72)
     say(f"  EPUB repair ({'dry run' if dry_run else 'repair'}) — roadmap 72")
     say(f"  {'FILE':<36}  {'REPAIRS':<26}  {'STATUS':<13}  "
