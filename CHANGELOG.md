@@ -22,6 +22,13 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- docs: fleet-handoff.md driver-line correction — the session model is the
+  AMD engine (Qwen4-35B-A3B SC117, engine running, ~22.3 GB VRAM held), but
+  §0 still said Lemonade CPU 4B from the 18:30 switch; corrected in place +
+  §4 handoff log appended with the 19:30 fleet verification (macmini/k12/
+  m1pro all healthy, copy-back re-run merged 0 — k12 done marks land at its
+  drain, m1 pulled 20 commits to main, 30-min watch automation set up, k12
+  pre-B83 migration available but deferred).
 - docs: fleet-handoff.md — durable handoff for the 2026-12-30 model switch
   (AMD engine Qwen4-35B-A3B ⇄ Lemonade CPU Qwen3.8-4B-Uncensored via lemond)
   and the three-way fleet split adding ryzen as the third conversion machine

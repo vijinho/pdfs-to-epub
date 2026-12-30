@@ -1,6 +1,6 @@
 # Fleet handoff — model switch + ryzen as the third conversion machine
 
-**Current driver: LEMONADE-CPU-4B (Qwen3.8-4B-Uncensored, lemond CPU)** — the
+**Current driver: AMD-ENGINE-35B (Qwen4-35B-A3B SC117, rx7900 GPU)** — the
 model running the session. Update this line whenever the session's model
 changes (§1). Read this file at the start of any fleet-watch or model-switch
 session; append to §4 on every material change.
@@ -47,6 +47,19 @@ from the 35B MoE for multi-step agentic work (fleet fixes, git workflows). If
 a watch cycle or fix starts failing on tool-call quality, switch back (§1.2) —
 the cost is re-launching the engine, nothing else.
 
+Secondary CPU endpoints (on demand; both stopped 2026-12-30, RAM freed):
+- `:8082` CPU-35B — provider `llama-cpu/qwen4-sc117-cpu`, relaunch with
+  `~/src/rx7900xtx-local-llm/launch-cpu.sh`.
+- `:8083` RANA 9B+MTP — provider `llama-cpu-9b/qwen3.5-9b-cpu`, relaunch with
+  `~/src/rx7900xtx-local-llm/launch-cpu-9b.sh`.
+Verdict (2026-12-30): RANA 9B (~15 t/s live) is fine for light periodic watch
+cycles but too slow for multi-host orchestration turns (15–20 min each); keep
+orchestration on the 35B. Wedge health rule for these llama-server slots: a
+wedged slot spins CPU with zero token progress and no client connections —
+check `/metrics` `tokens_predicted_total` deltas over ~10 s instead of process
+liveness; wedged → kill and relaunch (the 8082 slot was wedged and killed
+2026-12-30).
+
 ## 2. Fleet state (snapshot 2026-12-30 ~18:30 UTC — update on material change)
 
 | Machine | Role | CLI / backend | Source → output | Launcher / log |
@@ -54,7 +67,7 @@ the cost is re-launching the engine, nothing else.
 | macmini | production Calibre, 5,465 books | pid 76535 (nohup, restarted 15:42), MLX | `/Volumes/m1ssd/Calibre Library` → `/Volumes/m1ssd/calibre-epubs` | `~/run-calibre.sh` / `~/calibre-conversion.log`; `--order size`; pending ~1651 / done 41 |
 | k12 | share band, 183 books | pid 1626932 (screen 1626901.k12share), surya via llamacpp engine on RTX 5060 Ti | `/mnt/net/Calibre-Library` (fuse.rclone of macmini's rclone-serve share) → `~/k12-share` | `~/run-k12-share.sh` / `~/k12-share.log`; `--files-from ~/k12-share-files.txt`; first (1,187-page giant) book OCR finished — md landed, EPUB building |
 | m1pro | Samisdat wave, 83 books | pid 23602 (nohup), surya (verify engine with `--info`) | rclone mount `~/mnt/macmini` → `/Users/vijay/samisdat-ocr-out` | `~/run-samisdat-ocr.sh` / `~/samisdat-ocr.log` |
-| m1 | asleep | — | — | SSH timeout expected, not a failure |
+| m1 | awake — idle spare | — | — | provisioned 2026-12-30: ollama auto-start (`dev.olama.serve`, keep-alive 1m, max 1 loaded), RANA imported (ctx 16384, 100% GPU), opencode 2.7.0 + fleet config + conversation DB; repo on main |
 | ryzen (this machine) | LLM host + **new third conversion machine** (§3) | no conversion CLI yet; `pdfs-to-epub` conda env ready (surya-ocr 0.24.1 + pypdfium2, no torch — the llama.cpp engine path needs none), `llama-server` at `/usr/sbin/llama-server`, surya HF cache present, rclone `macmini` sftp remote, /home 487 GB free | — | launcher to be created (§3) |
 
 k12 runs **pre-B82/B83/item-69 code in memory** — it picks all of that up at
@@ -142,6 +155,17 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
 - 2026-12-30 ~18:30 UTC — handoff written. Session switched to
   lemonade-ryzen/qwen3.8-4b; config default set to the same; AMD engine
   stopped (~22.3 GB VRAM freed). Ryzen band: not yet created.
+- 2026-12-30 ~19:30 UTC — fleet-watch session; model is back on the AMD
+  engine (Qwen4-35B SC117, engine running, ~22.3 GB VRAM held) — §0 driver
+  line corrected (it still said Lemonade CPU 4B). 30-min watch automation
+  set up. Fleet verified healthy: macmini pid 76535 (server 83% CPU, queue
+  draining, done 41 / pending 1836, 0 failures, 40 EPUBs + 1862 md on disk
+  from earlier interrupted runs); k12 pid 1626932 (GPU 68%, giant book
+  done — now on Laws of England Vol XXIX 1039pp; pre-B83 migration recipe
+  available, deferred — mid-book kill would lose the in-flight book); m1pro
+  pid 23602 (MLX server 37.5% CPU, Frenzied Finance 576pp in flight).
+  k12 copy-back re-run: merged 0 (k12 done marks land at its drain). m1
+  pulled 20 commits to main (idle spare). Ryzen band still ON HOLD.
 
 ## 5. Pointers
 
