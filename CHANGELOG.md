@@ -163,6 +163,17 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - feat: scripts/fleet-sync.sh — keeps every fleet host up to date with main while code is being updated. Per ssh alias: fetch origin, compare HEAD against `origin/main`, report drift (commits behind/ahead, and whether the gap touches runtime code — `pdfs_to_epub/` or `environment.lock` — or is docs-only); `--pull` applies `git pull --ff-only` per host. Production-box pull safety is reported (the running CLI keeps its loaded modules; EPUB builds pick up new code at spawn; OCR-path changes need a restart). Motivated by the 2026-12-29 observation that the production box sat 14 commits behind main, missing the B46 strict-epub fix — its EPUB builds would have failed on dense scans. Check-before-act and idempotent like the other fleet scripts; env-overridable config, no secrets/IPs. README §Project structure + large-library-guide §7 synced. bash -n clean; dry-run tested against the live fleet.
 
 ### Changed
+- docs+scripts: fleet launches moved off `screen` to `nohup` — the conversion
+  job needs no terminal: detachment via `nohup` + `disown`, stopping via
+  `kill -INT` (drains during conversion — B83), monitoring via log, progress
+  file, and the overnight check. `scripts/resume-fleet.sh` LAUNCH/WATCH
+  defaults relaunch detached (env-overridable config unchanged);
+  large-library-guide.md §7 + the troubleshooting rule + the tools table, and
+  power-cut.md §2 relaunch recipe synced. Fleet machines migrated
+  2026-12-30: macmini + m1pro relaunched under nohup, k12 at its next
+  restart; `.screenrc` btop/top auto-launch removed fleet-wide — orphaned
+  btop instances reparented to init and burned ~7 of macmini's 12 cores at
+  100% CPU (killed); screen remains for interactive use only.
 - refactor: cohesion pass step 24 — pipeline.main removal — the dead full-conversion `main` entry is removed after re-verification (no callers/tests/docs; `__main__` calls `cli_main`; helpers shared; OCR_ONLY_CHAIN survives via run_pipeline + tests). Module docstring documents `cli_main`'s surface. The cohesion pass is complete. Gates green: 912 tests, ruff, mypy.
 - refactor: cohesion pass step 23 — dead-code removal — the dead `ProgressStore` class and its two tests are removed (keep-rules verified: no production constructor; `set_status` is independent; the free-function tests retain the contracts). docs/testing.md inventory synced. Suite 914 → 912. Gates green.
 - refactor: cohesion pass step 22 — bridge validators — the three identical dpi/parallel/lang try/except override blocks in `gui_bridge.map_cli_args` collapse into one loop; same order, messages, and skip-own-key semantics. Findings A19 synced; the A-item set is complete. Gates green: 914 tests, ruff, mypy.

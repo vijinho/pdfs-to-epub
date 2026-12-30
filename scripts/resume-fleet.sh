@@ -37,8 +37,8 @@ HOSTS="${RESUME_FLEET_HOSTS:-${FLEET[*]}}"
 PRODUCTION="${RESUME_FLEET_PRODUCTION:-macmini}"
 LIB="${RESUME_FLEET_LIBRARY:-/Volumes/m1ssd}"
 OUT="${RESUME_FLEET_OUTPUT:-/Volumes/m1ssd/calibre-epubs}"
-LAUNCH="${RESUME_FLEET_LAUNCH:-screen -dmS calibre-mlx bash -lc ~/run-calibre.sh}"
-WATCH="${RESUME_FLEET_WATCH:-screen -S calibre-mlx -X screen bash -lc ~/calibre-watch.sh}"
+LAUNCH="${RESUME_FLEET_LAUNCH:-nohup bash -lc \"\$HOME/run-calibre.sh\" </dev/null >/dev/null 2>&1 &}"
+WATCH="${RESUME_FLEET_WATCH:-nohup bash -lc \"\$HOME/calibre-watch.sh\" </dev/null >/dev/null 2>&1 &}"
 
 # ── Argument parsing ───────────────────────────────────────────────────────
 DRY=0

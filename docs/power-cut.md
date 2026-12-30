@@ -69,12 +69,13 @@ agent authentication (see §Full rebuild below).
    hardcodes its paths. `df -h <library-mount>` must show the volume.
 2. **Confirm the resume state.** `<output-dir>/.progress.json` should exist
    and parse. (Atomic writes make a torn write unlikely, but check.)
-3. **Relaunch the detached session** (example values — adapt the session
-   name, launcher script, and paths):
+3. **Relaunch the detached job** (example values — adapt the launcher script
+   and paths):
 
    ```bash
-   screen -dmS <session> bash -lc "~/run-conversion.sh"
-   screen -S <session> -X screen bash -lc "~/watch.sh"
+   nohup bash -lc "~/run-conversion.sh" </dev/null >/dev/null 2>&1 &
+   disown
+   nohup bash -lc "~/watch.sh" </dev/null >/dev/null 2>&1 &   # status loop (optional)
    ```
 
    Resume skips finished files; the in-flight book restarts from scratch.

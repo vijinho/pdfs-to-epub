@@ -322,17 +322,24 @@ state and a log:
 **Do it yourself:**
 
 ```bash
-screen -dmS convert bash -lc "~/run-conversion.sh"   # conversion window
-screen -S convert -X screen bash -lc "~/watch.sh"    # status window (optional)
+# Detached launch — survives the ssh session, no terminal needed:
+nohup bash -lc "~/run-conversion.sh" </dev/null >/dev/null 2>&1 &
+disown
+nohup bash -lc "~/watch.sh" </dev/null >/dev/null 2>&1 &   # status loop (optional)
 ```
 
 The launcher script sets the backend environment and runs the CLI with an
 explicit source directory, an output directory, and a log (`2>&1 | tee`).
 Resume is automatic: finished files are skipped; the file in flight at any
-interruption restarts from scratch.
+interruption restarts from scratch. `screen` is not required — detachment
+comes from `nohup` + `disown`, monitoring from the log, the progress file,
+and the overnight check below. Stopping is `kill -INT`: during a window
+pause the run exits at once; during conversion it drains first — the
+in-flight book finishes and its done mark lands before the run exits
+(B83).
 
-**Monitoring — the reliable way.** Do not judge job health by looking at a
-screen; screens lag and scroll. Check instead:
+**Monitoring — the reliable way.** Do not judge job health by a single glance
+at the log; it can sit quiet for minutes on a huge book. Check instead:
 
 1. **Processes** — the CLI and the OCR worker are alive (`pgrep`). On a split
    backend (a client process plus a separate inference server, e.g. MLX), the
@@ -570,9 +577,9 @@ panicking over symptoms that are normal.
 - **After a power cut the count looks wrong.** Compare the resume count to the
   pre-cut count — it must be at least as high (§9). If it dropped, the resume
   state was lost; spot-check one book before walking away.
-- **My terminal session dropped.** The job runs detached and outlives your
-  session (§7). Reattach (e.g. `screen -x`) or just check the processes — the
-  work is not lost.
+- **My terminal session dropped.** The job runs detached (`nohup`, §7) and
+  outlives your session — there is no terminal to reattach to; just check the
+  processes or tail the log — the work is not lost.
 - **Two machines produced the same book.** The split overlapped. Make the
   subsets disjoint (§6) and exclude each machine's folders from the other's
   job.
@@ -585,7 +592,7 @@ panicking over symptoms that are normal.
   is contention, not a hang.
 
 The general rule behind all of these: judge job health by processes, the
-progress file, and disk — not by how a screen looks (§7, §11).
+progress file, and disk — not by a single glance at the log (§7, §11).
 
 ---
 
@@ -652,7 +659,7 @@ workflow tools.
 | **epubcheck** | Optional EPUB validation gate | [github.com/w3c/epubcheck](https://github.com/w3c/epubcheck) |
 | **[miniconda](https://docs.conda.io/en/latest/miniconda.html)** | Python environment manager — `setup.sh` creates the `pdfs-to-epub` conda env | [docs.conda.io/miniconda](https://docs.conda.io/en/latest/miniconda.html) |
 | **[OCRmyPDF](https://ocrmypdf.readthedocs.io)** | Not required at runtime — used in the layer calibration pilot (scan → PDF with an invisible text layer); the typical source of pre-OCR'd layers | [ocrmypdf.readthedocs.io](https://ocrmypdf.readthedocs.io) |
-| **[GNU screen](https://www.gnu.org/software/screen/)** | Detached conversion sessions that outlive your SSH session | [gnu.org/software/screen](https://www.gnu.org/software/screen/) |
+| **[GNU screen](https://www.gnu.org/software/screen/)** | Optional — detached conversion sessions that outlive your SSH session; `nohup` achieves the same detachment with no terminal (§7) | [gnu.org/software/screen](https://www.gnu.org/software/screen/) |
 | **[GitHub CLI](https://cli.github.com) (`gh`)** | CI checks and fleet operations in the workflow — not part of conversion | [cli.github.com](https://cli.github.com) |
 
 Notes:
