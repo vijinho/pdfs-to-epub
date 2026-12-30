@@ -22,6 +22,33 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat(repair): `--fix-epub --rebuild` re-derives EPUBs from the source
+  Markdown (roadmap 74) — an opt-in modifier on `--fix-epub` (CLI-only; the
+  GUI bridge reports it ignored; `--rebuild` without `--fix-epub` is a usage
+  error, exit 2). Each EPUB whose source `<stem>.md` exists beside it (the
+  output-layout placement — run `--fix-markdown` on the tree first) is
+  re-derived through `epub.make_epub` with the pipeline conventions
+  (`use_resource_path=True`, defaults; `force=True` — `make_epub` gains the
+  keyword, default False, every existing call site unchanged — so an
+  explicit rebuild bypasses the freshness skip); the cached
+  `cover-<stem>.png` beside the Markdown (the `cover.cover_image`
+  convention) is embedded when present, otherwise the book is built
+  cover-less. The original zip entries are held in memory and restored when
+  the build fails (status `rebuild-failed`, after count re-aligned — a
+  failed rebuild never leaves the book broken, missing, or partial) or when
+  the worse-than-before guard undoes a regressed rebuild (status `restored`
+  — roadmap 75 reuse). EPUBs with no source Markdown fall back to the
+  in-place patching path (summary `no_source` count). Records keep the
+  `repair_epub_file` shape (fixed-shape zero findings); triage (roadmap 73):
+  clean baseline stays clean, undecidable probe undecidable, otherwise the
+  standard epubcheck mapping. Summaries gain fixed-shape `rebuilt`,
+  `no_source`, `rebuild_failed` keys (zeros without `--rebuild`);
+  `exit_code_for` treats `rebuild_failed` as findings; the summary line gains
+  a `rebuild:` segment. README flag table + user-guide.md (example + rebuild
+  section + CLI-only list) + design.md + settings.md (CLI-only list) synced.
+  12 new tests (tests/test_repair.py — hermetic fake `make_epub` seam, zip
+  fixtures, monkeypatched epubcheck probe; tests/test_epub.py — force bypasses
+  the freshness skip).
 - feat(repair): repairability triage for both repair modes (roadmap 73) —
   every file repaired by `--fix-markdown`/`--fix-epub` now carries a
   `triage` verdict — clean / repaired / partial / needs-reconversion /

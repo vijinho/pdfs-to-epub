@@ -667,7 +667,8 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
         try:
             summary = run_fix_epub(target, backup_ext=_backup_ext(args),
                                    dry_run=args.dry_run,
-                                   emit=None if args.json else print)
+                                   emit=None if args.json else print,
+                                   rebuild=args.rebuild)
         except ValueError as e:
             # Bad path / non-.epub file / no EPUB found — usage error.
             print(f"Error: {e}", file=sys.stderr)
@@ -940,10 +941,19 @@ def main(argv: list[str] | None = None) -> int:
                               "against the epubcheck baseline (clean / repaired / partial / "
                               "needs-reconversion / undecidable) — needs-reconversion means "
                               "re-convert, not re-repair. Backup semantics as --fix-markdown. "
+                              "--rebuild re-derives each EPUB from the source <stem>.md beside it "
+                              "instead (see --rebuild). "
                               "--dry-run computes the repairs "
                               "and prints a table plus epubcheck counts before/after without "
                               "writing; exit 0 clean / 1 findings (incl. residual epubcheck "
                               "ERROR/FATAL lines) / 2 error")
+    parser.add_argument("--rebuild", action="store_true",
+                        help="With --fix-epub: re-derive each EPUB from the source <stem>.md "
+                              "beside it through the pandoc build path (make_epub, force — the "
+                              "freshness skip is bypassed; the cached cover-<stem>.png beside the "
+                              "Markdown is embedded when present), producing a structurally clean "
+                              "book; a failed or regressed build restores the original. EPUBs with "
+                              "no source Markdown fall back to in-place patching (reported)")
     parser.add_argument("--backup", nargs="?", const="", default=None, metavar="EXT",
                         help="With --fix-markdown/--fix-epub: override the pre-repair backup "
                               "extension (default .bak — book.md backs up to book.bak, book.epub "
@@ -993,6 +1003,11 @@ def main(argv: list[str] | None = None) -> int:
             print("Error: --backup conflicts with --no-backup.",
                   file=sys.stderr)
             return 2
+
+    # --rebuild (roadmap 74) is a modifier on --fix-epub only.
+    if args.rebuild and args.fix_epub is None:
+        print("Error: --rebuild requires --fix-epub.", file=sys.stderr)
+        return 2
 
     # Validate every user-specified option value that reaches the pipeline/subprocess
     try:

@@ -46,6 +46,15 @@ pre-repair baseline. Advisory only — recorded per file, counted in the
 summary's fixed-shape ``triage`` map, and shown in the table's TRIAGE
 column; it never gates the repair or the exit codes.
 
+Rebuild mode (roadmap 74 — ``--fix-epub --rebuild``): each EPUB whose
+source ``<stem>.md`` exists beside it is re-derived through ``make_epub``
+(force — the freshness skip is bypassed; the cached ``cover-<stem>.png``
+is embedded when present) instead of patched in place — the EPUB built
+from stale Markdown becomes a structurally clean book. A failed or
+regressed build restores the in-memory original (statuses "rebuild-failed"
+/ "restored"); EPUBs with no source Markdown fall back to the in-place
+patching path (counted in the summary's ``no_source``).
+
 Caveat: the Markdown repairs are designed for OCR-derived Markdown
 feeding pandoc — safe on hand-written Markdown (the legacy-emphasis gate
 keeps real emphasis raw) but not a general-purpose formatter.
@@ -81,6 +90,7 @@ from .epub import (
     XHTML_REPAIR_CATEGORIES,
     compute_markdown_repairs,
     compute_xhtml_repairs,
+    make_epub,
     run_epubcheck,
 )
 from .text_quality import load_vocabulary
@@ -589,9 +599,124 @@ def _maybe_restore_worse_repair(epub_file: Path,
     record["epubcheck_after"] = before
 
 
+def _cached_cover(md_file: Path) -> Path | None:
+    """The pipeline's cached cover beside the Markdown (roadmap 74).
+
+    The pipeline renders ``cover-<stem>.png`` next to the Markdown
+    (``cover.cover_image`` convention — out_dir is the Markdown's parent).
+    A rebuild re-uses it when present and builds cover-less otherwise:
+    the repair context has no source PDF to re-render from, and the
+    cached bitmap IS the cover the book was built with.
+    """
+    cover = md_file.parent / f"cover-{md_file.stem}.png"
+    return cover if cover.is_file() else None
+
+
+def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
+                      dry_run: bool = False) -> dict:
+    """Re-derive one EPUB from the source Markdown beside it (roadmap 74).
+
+    Record shape (same keys as ``repair_epub_file`` — findings all zero:
+    the rebuild applies no in-place XHTML repairs; ``documents`` stays 0)::
+
+        {"file": str, "findings": {category: 0, ...}, "status": str,
+         "backup": str, "epubcheck_before": int | None,
+         "epubcheck_after": int | None, "documents": 0, "triage": str}
+
+    ``status``: "would-rebuild" (dry run) / "rebuilt" (real run) when the
+    EPUB was re-derived through ``make_epub``; "rebuild-failed" when the
+    build failed (the original zip entries held in memory are restored —
+    a failed rebuild never leaves the book broken, missing, or partial,
+    and ``epubcheck_after`` is re-aligned to ``epubcheck_before``);
+    "restored" when the worse-than-before guard (roadmap 75) undid a
+    regressed rebuild; "unreadable" for a corrupt archive. ``backup``
+    follows the same semantics as ``repair_epub_file``.
+
+    The source Markdown is ``<stem>.md`` beside the EPUB — the fleet
+    workflow fixes it with ``--fix-markdown`` first. ``make_epub`` runs
+    with ``force=True`` (an explicit rebuild never skips on the freshness
+    heuristic) and the cached ``cover-<stem>.png`` beside the Markdown is
+    embedded when present (``_cached_cover``). The restore-on-failure and
+    the regression guard both re-zip the in-memory original entries —
+    exact for every backup state, including ``--no-backup`` and a failed
+    or stale "kept" backup (the roadmap 75 contract).
+
+    ``triage`` (roadmap 73, advisory): a clean baseline (before 0) stays
+    "clean"; an undecidable probe is "undecidable"; otherwise the standard
+    epubcheck mapping — cleared → "repaired", improved → "partial", not
+    improved (including a guard-restored or rebuild-failed record, whose
+    after count is re-aligned to the before) → "needs-reconversion".
+
+    The caller (``run_fix_epub`` under ``rebuild=True``) dispatches on
+    source presence: EPUBs with no source Markdown fall back to
+    ``repair_epub_file`` (today's in-place patching).
+    """
+    record: dict = {"file": str(epub_file),
+                    "findings": dict.fromkeys(XHTML_REPAIR_CATEGORIES, 0),
+                    "status": "clean",
+                    "backup": "—", "epubcheck_before": None,
+                    "epubcheck_after": None, "documents": 0,
+                    "triage": TRIAGE_CLEAN}
+    md_file = epub_file.with_suffix(".md")
+    try:
+        with zipfile.ZipFile(epub_file) as zf:
+            entries = [(zi, zf.read(zi.filename)) for zi in zf.infolist()]
+    except (zipfile.BadZipFile, OSError):
+        record["status"] = "unreadable"
+        record["triage"] = TRIAGE_UNDECIDABLE
+        return record
+
+    record["backup"] = _prepare_backup(epub_file, backup_ext, dry_run)
+    record["status"] = "would-rebuild" if dry_run else "rebuilt"
+    record["epubcheck_before"] = _epubcheck_count(epub_file)
+
+    cover = _cached_cover(md_file)
+    if dry_run:
+        # Build on a temp copy — the EPUB itself is never written.
+        fd, tmp_name = tempfile.mkstemp(suffix=".epub")
+        os.close(fd)
+        tmp = Path(tmp_name)
+        try:
+            ok, _messages = make_epub(md_file, tmp, use_resource_path=True,
+                                      force=True, cover=cover)
+            if ok:
+                record["epubcheck_after"] = _epubcheck_count(tmp)
+            else:
+                record["status"] = "rebuild-failed"
+        finally:
+            tmp.unlink(missing_ok=True)
+    else:
+        ok, _messages = make_epub(md_file, epub_file, use_resource_path=True,
+                                  force=True, cover=cover)
+        if not ok:
+            # Build failed — restore the in-memory original so a failed
+            # rebuild never leaves the book broken or missing.
+            _write_repaired_zip(epub_file, entries)
+            record["status"] = "rebuild-failed"
+            record["epubcheck_after"] = record["epubcheck_before"]
+        else:
+            record["epubcheck_after"] = _epubcheck_count(epub_file)
+            # Worse-than-before guard (roadmap 75): a regressed rebuild is
+            # undone — the in-memory original is restored, status "restored".
+            _maybe_restore_worse_repair(epub_file, entries, record)
+
+    # Triage from the final record state (the guard/restore re-aligns the
+    # after count to the before, so those records classify by the baseline).
+    before = record["epubcheck_before"]
+    if before is None:
+        record["triage"] = TRIAGE_UNDECIDABLE      # probe absent — no evidence
+    elif before == 0:
+        record["triage"] = TRIAGE_CLEAN            # nothing was wrong
+    else:
+        record["triage"] = _epub_triage(
+            True, before, record["epubcheck_after"])
+    return record
+
+
 def run_fix_epub(path: Path, *, backup_ext: str | None,
                  dry_run: bool = False,
-                 emit: Callable[..., None] | None = None) -> dict:
+                 emit: Callable[..., None] | None = None,
+                 rebuild: bool = False) -> dict:
     """Run the --fix-epub mode over PATH; return the summary.
 
     Resolves the targets (``resolve_epub_targets`` — a ``ValueError``
@@ -602,7 +727,20 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
 
         {"dry_run", "files", "repaired", "restored", "clean", "unreadable",
          "findings_total", "backups_written", "backups_kept",
-         "epubcheck_residual", "triage", "records"}
+         "epubcheck_residual", "triage", "rebuilt", "no_source",
+         "rebuild_failed", "records"}
+
+    ``rebuild=True`` (the ``--rebuild`` modifier, roadmap 74) changes the
+    per-file path: each EPUB whose source ``<stem>.md`` exists beside it
+    is re-derived through ``make_epub`` (``rebuild_epub_file`` — the
+    status becomes "rebuilt"/"would-rebuild", or "rebuild-failed" when the
+    build fails and the in-memory original is restored, or "restored" when
+    the worse-than-before guard undoes a regressed rebuild); EPUBs with no
+    source Markdown fall back to ``repair_epub_file`` (today's in-place
+    patching) and are counted in ``no_source``. The ``rebuilt``,
+    ``no_source``, and ``rebuild_failed`` summary counts are fixed-shape
+    keys (zeros when ``rebuild`` is False). ``exit_code_for`` treats a
+    ``rebuild_failed`` record as findings.
 
     ``findings_total`` sums every repair count across every file;
     ``epubcheck_residual`` sums the after-repair ERROR/FATAL counts — the
@@ -618,8 +756,20 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
     """
     say = emit if emit is not None else (lambda *a, **k: None)
     targets = resolve_epub_targets(path)
-    records = [repair_epub_file(t, backup_ext=backup_ext, dry_run=dry_run)
-               for t in targets]
+    records: list[dict] = []
+    no_source = 0
+    for t in targets:
+        # Roadmap 74: --rebuild re-derives each EPUB from the source
+        # Markdown beside it; EPUBs with no source fall back to the
+        # in-place patching path and are counted (reported).
+        if rebuild and t.with_suffix(".md").is_file():
+            records.append(rebuild_epub_file(t, backup_ext=backup_ext,
+                                             dry_run=dry_run))
+        else:
+            if rebuild:
+                no_source += 1
+            records.append(repair_epub_file(t, backup_ext=backup_ext,
+                                            dry_run=dry_run))
 
     triage_counts = dict.fromkeys(
         (TRIAGE_CLEAN, TRIAGE_REPAIRED, TRIAGE_PARTIAL,
@@ -640,6 +790,10 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
         "backups_kept": sum(1 for r in records if r["backup"] == "kept"),
         "epubcheck_residual": residual,
         "triage": triage_counts,
+        "rebuilt": sum(1 for r in records if r["status"] == "rebuilt"),
+        "no_source": no_source,
+        "rebuild_failed": sum(1 for r in records
+                              if r["status"] == "rebuild-failed"),
         "records": records,
     }
 
@@ -651,7 +805,8 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
     # headline state; the summary counts stay keyed on the repair result
     # (r["status"]); the TRIAGE column carries the roadmap-73 verdict.
     changed = sum(1 for r in records
-                  if r["status"] in ("would-change", "repaired"))
+                  if r["status"] in ("would-change", "repaired",
+                                     "would-rebuild"))
     say("═" * 72)
     say(f"  EPUB repair ({'dry run' if dry_run else 'repair'}) — roadmap 72")
     say(f"  {'FILE':<36}  {'REPAIRS':<26}  {'STATUS':<13}  "
@@ -679,6 +834,15 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
                      f"(worse-than-before guard)")
     line += f"; epubcheck residual: {residual} ERROR/FATAL line(s)"
     line += f"; triage: {_format_triage(triage_counts)}"
+    if rebuild:
+        # Roadmap 74: report the rebuild outcomes (dry-run uses the
+        # would-* status the records carry).
+        w = sum(1 for r in records
+                if r["status"] in ("would-rebuild", "rebuilt"))
+        line += (f"; rebuild: {w} "
+                 f"{'would-rebuild' if dry_run else 'rebuilt'}, "
+                 f"{summary['no_source']} without source, "
+                 f"{summary['rebuild_failed']} failed")
     say(line)
     return summary
 
@@ -726,7 +890,8 @@ def _epubcheck_count(epub_file: Path) -> int | None:
 
 def exit_code_for(summary: dict) -> int:
     """Triage exit code for a repair summary: 1 when any findings or
-    unreadable files (or a guard-restored EPUB — roadmap 75), else 0.
+    unreadable files (or a guard-restored EPUB — roadmap 75, or a failed
+    rebuild — roadmap 74), else 0.
 
     The CLI maps usage errors (bad path, no Markdown files) to EXIT_ERROR
     itself before calling this — the ``corpus_verify.exit_code_for``
@@ -738,5 +903,6 @@ def exit_code_for(summary: dict) -> int:
     return (EXIT_FINDINGS if (summary["findings_total"]
                               or summary["unreadable"]
                               or summary.get("epubcheck_residual")
-                              or summary.get("restored"))
+                              or summary.get("restored")
+                              or summary.get("rebuild_failed"))
             else EXIT_CLEAN)

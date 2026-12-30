@@ -1098,3 +1098,211 @@ def test_run_fix_epub_triage_counts(tmp_path, monkeypatch):
     assert sum(summary["triage"].values()) == summary["files"]
     assert any("TRIAGE" in ln for ln in lines)
     assert any("triage:" in ln and "partial" in ln for ln in lines)
+
+
+# ── roadmap 74: --fix-epub --rebuild ───────────────────────────────────────
+
+def _fake_make_epub(monkeypatch, *, result: bool = True,
+                    write: bytes | None = None,
+                    captured: list[dict] | None = None):
+    """Replace the repair module's ``make_epub`` seam (roadmap 74 tests).
+
+    Records every call as ``{"md", "epub", "kw"}`` in ``captured`` and
+    writes ``write`` bytes to the target EPUB when given. The repair code
+    resolves ``make_epub`` from this module's globals at call time, so
+    patching ``rp.make_epub`` intercepts the rebuild path (the
+    _no_epubcheck convention).
+    """
+    def fake(md_file, epub_file, **kw):
+        if captured is not None:
+            captured.append({"md": md_file, "epub": epub_file, "kw": kw})
+        if write is not None:
+            epub_file.write_bytes(write)
+        return result, []
+    monkeypatch.setattr(rp, "make_epub", fake)
+
+
+def test_rebuild_epub_file_happy_path(tmp_path, monkeypatch):
+    """A rebuild re-derives the EPUB through make_epub with the pipeline
+    conventions (force, resource path), records the epubcheck counts, and
+    triages from the baseline (roadmap 74)."""
+    _fake_epubcheck(monkeypatch, [3, 0])
+    ep = _build_epub(tmp_path / "a.epub", DIRTY_CHAPTER)
+    (tmp_path / "a.md").write_text("# T\n\nBody.\n")
+    captured: list[dict] = []
+    _fake_make_epub(monkeypatch, write=ep.read_bytes(), captured=captured)
+
+    rec = rp.rebuild_epub_file(ep, backup_ext="bak")
+    assert rec["status"] == "rebuilt"
+    assert rec["epubcheck_before"] == 3 and rec["epubcheck_after"] == 0
+    assert rec["triage"] == rp.TRIAGE_REPAIRED
+    assert rec["backup"] == "written"
+    assert rec["documents"] == 0
+    assert set(rec["findings"].values()) == {0}   # no in-place repairs
+    call = captured[0]
+    assert call["md"] == tmp_path / "a.md"        # source beside the EPUB
+    assert call["epub"] == ep                     # real target, not a temp
+    assert call["kw"]["force"] is True            # freshness skip bypassed
+    assert call["kw"]["use_resource_path"] is True
+
+
+def test_rebuild_epub_file_embeds_cached_cover(tmp_path, monkeypatch):
+    """The cached cover-<stem>.png beside the Markdown is embedded when
+    present; otherwise the build is cover-less (roadmap 74)."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "a.epub")
+    (tmp_path / "a.md").write_text("# T\n\nBody.\n")
+    captured: list[dict] = []
+    _fake_make_epub(monkeypatch, captured=captured)
+
+    rp.rebuild_epub_file(ep, backup_ext=None)
+    assert captured[0]["kw"]["cover"] is None     # no cover cached
+
+    cover = tmp_path / "cover-a.png"             # the pipeline's naming
+    cover.write_bytes(b"\x89PNG\r\n\x1a\n")
+    rp.rebuild_epub_file(ep, backup_ext=None)
+    assert captured[1]["kw"]["cover"] == cover
+
+
+def test_rebuild_build_failure_restores_original(tmp_path, monkeypatch):
+    """A failed build restores the in-memory original — the book is never
+    left broken, missing, or partial; the record is flagged and the after
+    count re-aligned (roadmap 74 + 75 convention)."""
+    _fake_epubcheck(monkeypatch, [2, 7])
+    ep = _build_epub(tmp_path / "a.epub", DIRTY_CHAPTER)
+    (tmp_path / "a.md").write_text("# T\n\nBody.\n")
+    original = ep.read_bytes()
+    # The "build" writes garbage, then reports failure.
+    _fake_make_epub(monkeypatch, result=False, write=b"garbage-not-an-epub")
+
+    rec = rp.rebuild_epub_file(ep, backup_ext=None)
+    assert rec["status"] == "rebuild-failed"
+    assert ep.read_bytes() == original
+    assert rec["epubcheck_after"] == rec["epubcheck_before"] == 2
+    assert rec["triage"] == rp.TRIAGE_NEEDS_RECONVERSION  # baseline unchanged
+
+
+def test_rebuild_regression_guard_restores(tmp_path, monkeypatch):
+    """A rebuild whose epubcheck count regresses is undone by the
+    worse-than-before guard (roadmap 75 reuse) — status "restored", the
+    original restored, triage needs-reconversion by construction."""
+    _fake_epubcheck(monkeypatch, [2, 9])
+    ep = _build_epub(tmp_path / "a.epub", DIRTY_CHAPTER)
+    (tmp_path / "a.md").write_text("# T\n\nBody.\n")
+    original = ep.read_bytes()
+    _fake_make_epub(monkeypatch, write=b"regressed-epub")
+
+    rec = rp.rebuild_epub_file(ep, backup_ext=None)
+    assert rec["status"] == "restored"
+    assert ep.read_bytes() == original
+    assert rec["epubcheck_after"] == rec["epubcheck_before"] == 2
+    assert rec["triage"] == rp.TRIAGE_NEEDS_RECONVERSION
+
+
+def test_rebuild_dry_run_writes_nothing(tmp_path, monkeypatch):
+    """Dry run builds on a temp copy — the EPUB is untouched, the backup
+    is only announced, and the status is would-rebuild (roadmap 74)."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "a.epub", DIRTY_CHAPTER)
+    (tmp_path / "a.md").write_text("# T\n\nBody.\n")
+    original = ep.read_bytes()
+    captured: list[dict] = []
+    _fake_make_epub(monkeypatch, captured=captured)
+
+    rec = rp.rebuild_epub_file(ep, backup_ext="bak", dry_run=True)
+    assert rec["status"] == "would-rebuild"
+    assert rec["backup"] == "would-write"
+    assert ep.read_bytes() == original            # nothing written
+    assert not (tmp_path / "a.bak").exists()
+    assert captured[0]["epub"] != ep              # built on a temp copy
+
+
+def test_rebuild_triage_clean_and_undecidable(tmp_path, monkeypatch):
+    """A clean baseline (before 0) stays clean; an absent probe is
+    undecidable; a corrupt archive is unreadable (roadmap 74 + 73)."""
+    _fake_epubcheck(monkeypatch, [0, 0])
+    ep = _build_epub(tmp_path / "clean.epub")
+    (tmp_path / "clean.md").write_text("# T\n\nBody.\n")
+    _fake_make_epub(monkeypatch)
+    rec = rp.rebuild_epub_file(ep, backup_ext=None)
+    assert rec["status"] == "rebuilt"
+    assert rec["triage"] == rp.TRIAGE_CLEAN       # nothing was wrong
+
+    _no_epubcheck(monkeypatch)
+    ep2 = _build_epub(tmp_path / "probe.epub")
+    (tmp_path / "probe.md").write_text("# T\n\nBody.\n")
+    rec2 = rp.rebuild_epub_file(ep2, backup_ext=None)
+    assert rec2["status"] == "rebuilt"
+    assert rec2["triage"] == rp.TRIAGE_UNDECIDABLE
+
+    bad = _build_epub(tmp_path / "bad.epub", corrupt=True)
+    (tmp_path / "bad.md").write_text("# T\n")
+    rec3 = rp.rebuild_epub_file(bad, backup_ext=None)
+    assert rec3["status"] == "unreadable"
+    assert rec3["triage"] == rp.TRIAGE_UNDECIDABLE
+
+
+def test_run_fix_epub_rebuild_falls_back_without_source(tmp_path, monkeypatch):
+    """Without --rebuild every file is patched (fixed-shape zero keys);
+    with --rebuild a source-less EPUB falls back to patching and is
+    counted in no_source (roadmap 74)."""
+    _fake_epubcheck(monkeypatch, [1, 1])
+    _build_epub(tmp_path / "lonely.epub", DIRTY_CHAPTER)
+
+    plain = rp.run_fix_epub(tmp_path, backup_ext=None, emit=lambda *a: None)
+    assert (plain["rebuilt"], plain["no_source"], plain["rebuild_failed"]) == (0, 0, 0)
+    assert plain["records"][0]["status"] == "repaired"   # patching path
+
+    _build_epub(tmp_path / "lonely.epub", DIRTY_CHAPTER)  # re-dirty (the plain run repaired it)
+    _build_epub(tmp_path / "with-source.epub", DIRTY_CHAPTER)
+    (tmp_path / "with-source.md").write_text("# T\n\nBody.\n")
+    _fake_make_epub(monkeypatch)
+    mixed = rp.run_fix_epub(tmp_path, backup_ext=None, emit=lambda *a: None,
+                            rebuild=True)
+    assert mixed["no_source"] == 1                # lonely.epub fell back
+    assert mixed["rebuilt"] == 1                  # with-source.epub rebuilt
+    assert mixed["records"][0]["status"] == "repaired"    # sorted: lonely first
+    assert mixed["records"][1]["status"] == "rebuilt"
+
+
+def test_run_fix_epub_rebuild_summary_line(tmp_path, monkeypatch):
+    """The summary line gains a rebuild segment under --rebuild (roadmap 74)."""
+    _no_epubcheck(monkeypatch)
+    _build_epub(tmp_path / "a.epub", DIRTY_CHAPTER)
+    (tmp_path / "a.md").write_text("# T\n\nBody.\n")
+    _fake_make_epub(monkeypatch)
+    lines: list[str] = []
+    rp.run_fix_epub(tmp_path, backup_ext=None, emit=lines.append, rebuild=True)
+    assert any("rebuild:" in ln and "rebuilt" in ln for ln in lines)
+
+
+def test_exit_code_rebuild_failed():
+    """exit_code_for treats a failed rebuild as findings (the key is
+    absent for the markdown summary — .get keeps that path at zero)."""
+    assert rp.exit_code_for({"findings_total": 0, "unreadable": 0}) == 0
+    assert rp.exit_code_for({"findings_total": 0, "unreadable": 0,
+                             "rebuild_failed": 1}) == 1
+
+
+def test_cli_rebuild_requires_fix_epub(tmp_path, monkeypatch, capsys):
+    """--rebuild without --fix-epub is a usage error (exit 2)."""
+    rc = main(["--rebuild", str(tmp_path)])
+    assert rc == 2
+    assert "--rebuild requires --fix-epub" in capsys.readouterr().err
+
+
+def test_cli_fix_epub_rebuild_end_to_end(tmp_path, monkeypatch, capsys):
+    """--fix-epub --rebuild DIR re-derives the EPUB from the source
+    Markdown, backs it up first, and exits 0 on a clean rebuild."""
+    _fake_epubcheck(monkeypatch, [2, 0])
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    (tmp_path / "book.md").write_text("# T\n\nBody.\n")
+    captured: list[dict] = []
+    _fake_make_epub(monkeypatch, write=ep.read_bytes(), captured=captured)
+
+    rc = main(["--fix-epub", str(tmp_path), "--rebuild"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "rebuilt" in out and "book.epub" in out
+    assert captured[0]["kw"]["force"] is True
+    assert (tmp_path / "book.bak").exists()

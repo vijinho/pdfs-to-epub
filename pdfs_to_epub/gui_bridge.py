@@ -46,7 +46,7 @@ WINDOW_SETTINGS: dict[str, dict[str, int | bool]] = {
 CLI_ONLY_FLAGS = (
     "jobs", "pages", "force_ocr", "files_from", "consensus", "layout", "lm_correct",
     "benchmark", "bench_report", "order",
-    "corpus_verify", "pattern_review", "fix_markdown", "fix_epub",
+    "corpus_verify", "pattern_review", "fix_markdown", "fix_epub", "rebuild",
     "backup", "no_backup",
     "json", "verbose", "version", "dry_run", "setup", "info", "list_backends",
     "watch", "check", "cleanup", "cleanup_dry_run", "snapshot", "verify",

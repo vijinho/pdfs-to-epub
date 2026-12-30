@@ -711,6 +711,7 @@ def make_epub(
     split_level: int = 1,
     strict_epub: bool = False,
     cover: Path | None = None,
+    force: bool = False,
 ) -> tuple[bool, list[str]]:
     """Convert a Markdown file to EPUB3 using Pandoc.
 
@@ -724,6 +725,8 @@ def make_epub(
             Default False — epubcheck findings are logged as warnings.
         cover: Optional cover image (B3). Rendered next to the Markdown and
             embedded via Pandoc `cover-image` metadata (epub3; B15).
+        force: Rebuild even when the EPUB looks fresh (roadmap 74 — the
+            ``--fix-epub --rebuild`` path bypasses the freshness skip).
 
     Returns:
         Tuple of (success: bool, messages: list of log messages).
@@ -739,7 +742,9 @@ def make_epub(
     # Skip if the EPUB already exists, is non-empty (a zero-byte file left
     # behind by a killed build must not be treated as done), and is not older
     # than the Markdown it was built from (a stale EPUB must be rebuilt).
-    if (epub_file.exists() and epub_file.stat().st_size > 0
+    # ``force`` bypasses the heuristic (roadmap 74): an explicit rebuild
+    # re-derives the EPUB even when it looks fresh.
+    if (not force and epub_file.exists() and epub_file.stat().st_size > 0
             and epub_file.stat().st_mtime > md_file.stat().st_mtime):
         # Fresh, non-empty EPUB newer than source: skip the expensive rebuild.
         logger.info(f"[EPUB SKIP] {epub_file.name}")

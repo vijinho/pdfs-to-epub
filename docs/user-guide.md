@@ -432,6 +432,7 @@ pdfs-to-epub --fix-markdown --dry-run ./books   # preview Markdown repairs
 pdfs-to-epub --fix-markdown ./books             # repair in place (.bak backups)
 pdfs-to-epub --fix-epub --dry-run ./books       # preview EPUB repairs + epubcheck counts
 pdfs-to-epub --fix-epub ./books                 # repair in place (.bak backups)
+pdfs-to-epub --fix-epub --rebuild ./books       # rebuild from the source Markdown
 ```
 
 `--fix-markdown [PATH]` repairs OCR-derived Markdown in place — PATH is a
@@ -464,6 +465,20 @@ needs-reconversion / undecidable): needs-reconversion means the residual
 did not improve — re-convert the book, not re-repair it. Backup semantics
 as `--fix-markdown`. Exit 0 clean / 1 findings (including any residual
 epubcheck ERROR/FATAL lines after the repair) / 2 error.
+
+`--rebuild` (with `--fix-epub`) changes the per-file path: instead of
+patching the archive in place, each EPUB whose source `<stem>.md` exists
+beside it (the output-layout placement — run `--fix-markdown` on the tree
+first) is re-derived through the pandoc build path (`make_epub`, forced —
+the freshness skip is bypassed), producing a structurally clean book. The
+cached `cover-<stem>.png` beside the Markdown (the pipeline's cover
+convention) is embedded when present; otherwise the book is built
+cover-less. A build that fails, or whose epubcheck count regresses above
+the pre-repair count, restores the original (`rebuild-failed` /
+`restored`) — a rebuild never leaves the book worse. EPUBs with no source
+Markdown fall back to the in-place patching path and are reported in the
+summary (`no source` count). The fleet workflow: `--fix-markdown` the
+tree, then `--fix-epub --rebuild` it.
 
 ## OCR backends
 
@@ -501,7 +516,7 @@ is the only channel that reaches it):
 - **CLI-only flags warn once and are ignored:** `--jobs`, `--pages`,
   `--force-ocr`, `--files-from`, `--consensus`, `--layout`, `--lm-correct`,
   `--benchmark`,
-  `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--fix-markdown`, `--fix-epub`, `--backup`, `--no-backup`, `--json`, `--verbose`, `--version`,
+  `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--backup`, `--no-backup`, `--json`, `--verbose`, `--version`,
   `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,
   `--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`,
   `--verify-restore`, `--lock`, `--gui`.

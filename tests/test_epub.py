@@ -298,6 +298,42 @@ def test_pandoc_build_missing_cover_skips_metadata(tmp_path, monkeypatch):
     assert not any(k == "--metadata" for k, _ in pairs)
 
 
+def test_make_epub_force_bypasses_freshness_skip(tmp_path, monkeypatch):
+    """Roadmap 74: ``force=True`` re-derives the EPUB even when it looks
+    fresh (newer than the Markdown); the default keeps the skip heuristic.
+
+    The freshness guard exists to skip expensive rebuilds in the pipeline;
+    an explicit ``--fix-epub --rebuild`` must never skip.
+    """
+    import os
+    import time
+
+    import pdfs_to_epub.epub as epub_mod
+
+    md = tmp_path / "book.md"
+    md.write_text("# T\n\nBody.\n")
+    epub = tmp_path / "book.epub"
+    epub.write_bytes(b"old-epub")
+    # Make the EPUB NEWER than the Markdown — the skip condition's state.
+    now = time.time()
+    os.utime(md, (now - 10, now - 10))
+    os.utime(epub, (now, now))
+
+    captured: list[list[str]] = []
+    monkeypatch.setattr(epub_mod.subprocess, "run", _fake_pandoc_run(captured))
+
+    # Default: the fresh-looking EPUB is skipped — pandoc never runs.
+    ok, messages = epub_mod.make_epub(md, epub)
+    assert ok, messages
+    assert any("[EPUB SKIP]" in m for m in messages)
+    assert captured == []
+
+    # force=True: the rebuild always runs.
+    ok, messages = epub_mod.make_epub(md, epub, force=True)
+    assert ok, messages
+    assert captured, "force=True must bypass the freshness skip"
+
+
 def test_sanitize_math_classification(tmp_path):
     """B46: <math> content is classified — LaTeX-only → $...$; pure MathML →
     namespaced; mixed → unwrapped with LaTeX runs wrapped."""
