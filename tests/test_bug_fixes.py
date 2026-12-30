@@ -1,4 +1,4 @@
-"""Regression tests for the B1/B2/B3 audit fixes."""
+"""Regression tests for audit fixes (B1/B2/B3, B81)."""
 import sys
 from pathlib import Path
 
@@ -84,3 +84,31 @@ def test_gui_flat_layout_namespaces_by_parent(monkeypatch, tmp_path):
     assert mb.parent.parent == tmp_path / "out" / "other"
     assert worker._ocr_out_dir(pdf_a) == tmp_path / "out" / "sub"
     assert worker._ocr_out_dir(pdf_b) == tmp_path / "out" / "other"
+
+
+def test_qt_env_guard_restores_platform(monkeypatch):
+    """B81: the guard restores QT_QPA_PLATFORM to its pre-test state.
+
+    qapp()'s os.environ.setdefault is a plain write no monkeypatch can undo —
+    the first GUI test used to leak the platform variable process-wide. The
+    autouse fixture in conftest.py now restores it after every test; this
+    pins the guard both ways (absent before → absent after; value before →
+    exact value back).
+    """
+    import os
+
+    from helpers import qt_env_guard
+
+    # Absent before: a qapp()-style write must be removed on restore.
+    monkeypatch.delenv("QT_QPA_PLATFORM", raising=False)
+    restore = qt_env_guard()
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    restore()
+    assert "QT_QPA_PLATFORM" not in os.environ
+
+    # Present before: the exact prior value must come back.
+    monkeypatch.setenv("QT_QPA_PLATFORM", "xcb")
+    restore = qt_env_guard()
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    restore()
+    assert os.environ["QT_QPA_PLATFORM"] == "xcb"

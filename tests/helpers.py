@@ -464,3 +464,28 @@ def qapp():
         # Reuse an existing instance if one was created elsewhere (e.g. by another test).
         _APP = QApplication.instance() or QApplication(sys.argv)
     return _APP
+
+
+def qt_env_guard():
+    """Snapshot QT_QPA_PLATFORM; return a callable that restores it (B81).
+
+    qapp() writes os.environ.setdefault directly — no monkeypatch can undo a
+    plain env write, so the first GUI test leaves the variable set for the
+    whole process and every later test sees it. The autouse fixture in
+    tests/conftest.py takes a guard before each test and calls the returned
+    restore in teardown, so the pre-test state comes back either way. The
+    QApplication singleton itself persists by design (see qapp()).
+    """
+    import os
+    key = "QT_QPA_PLATFORM"
+    had = key in os.environ
+    prev = os.environ.get(key)
+
+    def restore():
+        """Restore the snapshotted platform setting (absent or exact value)."""
+        if had:
+            os.environ[key] = prev
+        else:
+            os.environ.pop(key, None)
+
+    return restore
