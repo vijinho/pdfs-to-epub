@@ -1276,11 +1276,13 @@ def main(argv: list[str] | None = None) -> int:
                 failures.append({"pdf": rel, "error": msg})
 
         # Record the EPUB outcome per file so resume can tell a missing EPUB
-        # apart from an EPUB that failed to build.
+        # apart from an EPUB that failed to build. The key is the source-
+        # relative path (roadmap 64 — portable across hosts), which is what
+        # epub_status is keyed by and what rel_to_pdf resolves from.
         for rel, st in epub_status.items():
             done_pdf = rel_to_pdf.get(rel)
             if done_pdf is not None:
-                set_epub_done(output, str(done_pdf), st == "built")
+                set_epub_done(output, rel, st == "built")
 
         # Item 41: on-complete hook — fire once per successfully built EPUB
         # (initial builds and successful retries alike; failures never fire).

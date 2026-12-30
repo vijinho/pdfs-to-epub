@@ -139,6 +139,8 @@ class ConversionWorker(QThread):
             epub_rebuild_due,
             fresh_deliverables,
             init_resume,
+            map_get,
+            rel_key,
             set_epub_done,
             set_status,
         )
@@ -218,14 +220,14 @@ class ConversionWorker(QThread):
 
                 # Resume strategy: skip PDFs already done; retry pending/failed;
                 # fall back to the Markdown-existence check for untracked PDFs
-                key = str(pdf)
-                status = progress.get(key)
+                key = str(pdf)  # internal bookkeeping; progress keys are portable
+                status = map_get(progress, pdf, src_dir)  # relative first, legacy absolute fallback (roadmap 64)
                 md_file = self._md_path_for(pdf)
                 md_exists = md_exists_nonempty(md_file)
                 epub_file_early = self._epub_path_for(pdf)
                 epub_ok = epub_exists_nonempty(epub_file_early)
 
-                epub_done_val = epub_done.get(key)
+                epub_done_val = map_get(epub_done, pdf, src_dir)  # portable key (roadmap 64)
 
                 if self.dry_run:
                     # Dry-run plan (item 42): mirror this loop's own three resume
@@ -258,7 +260,7 @@ class ConversionWorker(QThread):
                 if epub_rebuild_due(md_exists, epub_ok, epub_done_val, status):
                     # Markdown exists but EPUB is missing/stale — do NOT re-run OCR;
                     # only rebuild the EPUB. status None = untracked but md exists.
-                    set_status(self.output_dir, key, "pending")
+                    set_status(self.output_dir, rel_key(pdf, src_dir), "pending")  # portable key (roadmap 64)
                     converted += 1
                     self.log.emit(f"  [EPUB-REBUILD] {pdf.name} (OCR skipped — md exists)")
                     t0 = time.time()
@@ -278,7 +280,7 @@ class ConversionWorker(QThread):
                     self.overall_progress.emit(idx, total)
                     continue
                 # Done-marked but deliverable is gone (stale progress) — fall through and re-run
-                set_status(self.output_dir, key, "pending")
+                set_status(self.output_dir, rel_key(pdf, src_dir), "pending")  # portable key (roadmap 64)
                 self.file_started.emit(str(pdf), idx)
                 self.log.emit(f"  [START] {pdf.name}")
 
@@ -304,7 +306,7 @@ class ConversionWorker(QThread):
                 if result is None:
                     failed += 1
                     reason = reason or f"OCR failed ({backend.name} returned no result)"
-                    set_status(self.output_dir, key, "failed", reason)
+                    set_status(self.output_dir, rel_key(pdf, src_dir), "failed", reason)  # portable key (roadmap 64)
                     # Benchmark bookkeeping (item 26): failed files carry their
                     # measured wall time + failure reason — the CLI's row shape.
                     durations[self._rel_key(pdf)] = elapsed
@@ -390,9 +392,13 @@ class ConversionWorker(QThread):
             for key, _epub_file in pending_done:
                 # Final outcome: initial success, or a successful retry (item 25).
                 ok = initial_ok[key] or retry_ok.get(key, False)
-                set_epub_done(self.output_dir, key, ok)
+                # Progress keys are source-relative (roadmap 64 — portable
+                # across hosts); `key` stays absolute for the internal maps,
+                # the retry paths, and the signals below.
+                rk = rel_key(Path(key), src_dir)
+                set_epub_done(self.output_dir, rk, ok)
                 if ok:
-                    set_status(self.output_dir, key, "done")
+                    set_status(self.output_dir, rk, "done")
                     self.epub_outcome.emit(key, True)
                     if hook_script:
                         warn = run_completion_hook(
@@ -401,7 +407,7 @@ class ConversionWorker(QThread):
                         if warn:
                             self.log.emit(warn)
                 else:
-                    set_status(self.output_dir, key, "failed", "EPUB build failed")
+                    set_status(self.output_dir, rk, "failed", "EPUB build failed")
                     self.epub_outcome.emit(key, False)
                     self.failed.emit(key, "EPUB build failed")
                     # Benchmark bookkeeping (item 26): EPUB failures ride the

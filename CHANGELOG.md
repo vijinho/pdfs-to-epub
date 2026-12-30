@@ -22,6 +22,21 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat: roadmap 64 — path-portable resume state — `.progress.json` keys are
+  now source-relative PDF paths (`progress.rel_key`; a PDF outside the source
+  root keeps its absolute path as a degraded key), so a done mark written
+  under one source root matches the same file discovered under a different
+  root — resume survives a host migration (gates the two-computer
+  macmini→ryzen plan). Reads fall back to legacy absolute keys
+  (`progress.map_get` — relative first, absolute second), and `init_resume`
+  normalizes legacy absolute keys under the source to the relative form once
+  at run start (step 0, locked, saved only on change, corrupt files skipped,
+  the relative form wins in a mixed file); `reconcile_progress`/`prune_stale`
+  resolve relative keys against the source. CLI + GUI write sites moved to
+  `rel_key` (the GUI keeps absolute keys for internal maps, signals, and the
+  retry path). design.md progress-file section + README output layout synced;
+  5 new tests (rel_key, map_get, cross-host init_resume, normalization,
+  cross-host run resume) + 13 updated to the relative key form.
 - docs: troubleshooting.md (the FAQ) gains two folded operational tips —
   VRAM-limited / GPU-committed machines: keep the LLM on the CPU and run the
   OCR through the vendor ggml backend (`SURYA_INFERENCE_BACKEND=llamacpp` +

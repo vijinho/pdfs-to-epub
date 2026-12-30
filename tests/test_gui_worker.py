@@ -78,7 +78,7 @@ def test_worker_converts_and_records_done(worker_setup):
     assert finished == [(1, 0, 0)]
     assert len(calls) == 1
     from pdfs_to_epub.progress import load_progress
-    assert load_progress(out_dir) == {str(pdf.resolve()): "done"}
+    assert load_progress(out_dir) == {"book.pdf": "done"}  # portable rel key (roadmap 64)
 
 
 def test_worker_skips_done_pdf(worker_setup):
@@ -122,7 +122,7 @@ def test_worker_records_failure(worker_setup, monkeypatch):
 
     assert finished == [(0, 0, 1)]
     from pdfs_to_epub.progress import load_progress
-    assert load_progress(out_dir) == {str(pdf.resolve()): "failed"}
+    assert load_progress(out_dir) == {"book.pdf": "failed"}  # portable rel key (roadmap 64)
 
 
 def test_worker_emits_file_done_with_elapsed(worker_setup):
@@ -168,7 +168,7 @@ def test_worker_captures_exception_as_reason(worker_setup, monkeypatch):
     assert len(failed) == 1
     assert "surya exploded" in failed[0][1]
     from pdfs_to_epub.progress import load_failures, load_progress
-    key = str(pdf.resolve())
+    key = "book.pdf"  # portable rel key (roadmap 64)
     assert load_progress(out_dir) == {key: "failed"}
     assert load_failures(out_dir) == {key: "surya exploded"}
 
@@ -320,7 +320,7 @@ def test_worker_retries_failed_epub(monkeypatch, tmp_path):
     assert finished == [(1, 0, 0)]  # converted stands — the retry built the EPUB
     assert any("[EPUB-RETRY" in m for m in logs)
     from pdfs_to_epub.progress import load_epub_done, load_progress
-    key = str(pdf.resolve())
+    key = "book.pdf"  # portable rel key (roadmap 64)
     assert load_progress(out_dir)[key] == "done"
     assert load_epub_done(out_dir)[key] is True
 
@@ -336,7 +336,7 @@ def test_worker_epub_retry_exhausted_marks_failed(monkeypatch, tmp_path):
     assert finished == [(0, 0, 1)]  # EPUB failed after retries — not converted
     assert any("still failing after 3 attempts" in m for m in logs)
     from pdfs_to_epub.progress import load_epub_done, load_progress
-    key = str(pdf.resolve())
+    key = "book.pdf"  # portable rel key (roadmap 64)
     assert load_progress(out_dir)[key] == "failed"
     # epub_done: True = built, absent = not built — a failed build clears the marker.
     assert key not in load_epub_done(out_dir)

@@ -518,8 +518,9 @@ The window is time-based, not quota-based — it caps runtime hours, not files p
 **Main processing loop:**
 
 ```
-load .progress.json (key = absolute PDF path)
-  init_resume (run start): done marks whose deliverables are gone are dropped
+load .progress.json (key = source-relative PDF path — portable across hosts)
+  init_resume (run start): legacy absolute keys are normalized to the relative
+  form (locked, saved only on change); done marks whose deliverables are gone are dropped
   in one pass — treated as untracked, a WARNING count is emitted
 resolve source (a single PDF file resolves to its parent folder) and output folder
 compute hardware defaults + settings defaults (precedence: see Re-implementation guide)
@@ -733,8 +734,8 @@ emit finished(converted, skipped, failed)
 
 **Crash-resume (`.progress.json`) — canonical resume logic:**
 - A `.progress.json` file in the output folder records each PDF's status: `pending` / `done` / `failed`.
-- Failures also record a short reason string in a `failures` map (key = absolute PDF path); setting any other status clears the reason. Keys whose status is invalid are ignored on load.
-- Key = absolute PDF path. The file is loaded at the start of a run and updated after each PDF.
+- Failures also record a short reason string in a `failures` map (key = the same source-relative PDF path); setting any other status clears the reason. Keys whose status is invalid are ignored on load.
+- Key = source-relative PDF path (relative under the run's source root; a PDF outside the root keeps its absolute path as a degraded key). This is what makes resume portable across hosts — a done mark written under one source root matches the same file discovered under a different root (roadmap 64; gates the macmini→ryzen migration). Legacy files written before roadmap 64 carry absolute keys: reads fall back to the absolute form (`map_get` — relative first, absolute fallback), and `init_resume` rewrites absolute keys under the source to the relative form once at run start (locked, saved only on change, relative form wins in a mixed file). The file is loaded at the start of a run and updated after each PDF.
 - All writes are single load-modify-save under an exclusive `flock` on `.progress.lock`, committed as a tmp-file + atomic rename (see Implementation notes) — no partial or torn `.progress.json` on crash, no lost middle updates across concurrent CLI/GUI writers.
 - The GUI pre-populates its Failed listing from the `failures` map at the start of each run, so stale failures from previous runs are visible (and re-queueable) immediately.
 - Resume logic (GUI and CLI): PDFs marked `done` are skipped entirely; PDFs marked `failed` or `pending` are retried; PDFs with no status fall back to the Markdown check — non-empty Markdown means the PDF is treated as done and marked `done` (a zero-byte Markdown from a crash mid-write is re-OCRed, never skipped).

@@ -43,7 +43,14 @@ from typing import Any
 from .epub_jobs import EpubJobTracker
 from .paths import epub_exists_nonempty, md_exists_nonempty, md_path_for
 from .pipeline import cover_for
-from .progress import load_progress, resolve_resume, save_progress, set_status
+from .progress import (  # map_get/rel_key: portable keys (roadmap 64)
+    load_progress,
+    map_get,
+    rel_key,
+    resolve_resume,
+    save_progress,
+    set_status,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -206,7 +213,7 @@ class RunState:
             if epub_ok_skip:
                 # Fully done — count as skipped and record EPUB for the Calibre pass.
                 self.skipped += 1
-                set_status(cfg.output, key, "done")
+                set_status(cfg.output, rel_path, "done")  # portable key (roadmap 64)
                 self.per_pdf.append({"pdf": rel_path, "status": "skipped"})
                 cfg.emit(f"  [SKIPPED] {rel_path}")
                 self.tracked_epubs[rel_path] = epub_file_path
@@ -216,7 +223,7 @@ class RunState:
             self.window_count += 1
             self.total_converted += 1
             if not cfg.dry_run:
-                set_status(cfg.output, key, "done")
+                set_status(cfg.output, rel_path, "done")  # portable key (roadmap 64)
             self.per_pdf.append({"pdf": rel_path, "status": "epub-rebuilt"})
             cfg.emit(f"  [EPUB-REBUILD] {rel_path} (OCR skipped — md exists)")
             if not cfg.dry_run:
@@ -229,7 +236,7 @@ class RunState:
 
         if status == "failed":
             # OCR failed — record failure and move on; no EPUB is produced.
-            set_status(cfg.output, key, "failed")
+            set_status(cfg.output, rel_path, "failed")  # portable key (roadmap 64)
             entry = {"pdf": rel_path, "status": "failed"}
             # Attach the measured wall time when the worker recorded one
             # (item 20) — missing when the worker thread died before timing.
@@ -248,7 +255,7 @@ class RunState:
         self.count += 1
         self.window_count += 1
         self.total_converted += 1
-        set_status(cfg.output, key, "done")
+        set_status(cfg.output, rel_path, "done")  # portable key (roadmap 64)
         entry = {"pdf": rel_path, "status": "converted"}
         # Per-file duration (item 20) — feeds --json, the human summary,
         # and the --benchmark history row.
@@ -389,9 +396,13 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict, epub_done:
             # Resume: skip PDFs marked done; retry pending/failed;
             # fall back to the Markdown-existence check for untracked PDFs
             key = str(pdf)
-            status = progress.get(key)
+            # Portable resume keys (roadmap 64): relative first, legacy
+            # absolute fallback — a run resumed under a different source
+            # root still matches its done marks.
+            status = map_get(progress, pdf, cfg.source)
             resume = resolve_resume(cfg.output, cfg.source, pdf, cfg.explicit_output,
-                                    status, epub_done.get(key), cfg.preserve_folders)
+                                    status, map_get(epub_done, pdf, cfg.source),
+                                    cfg.preserve_folders)
             epub_file_early = resume["epub_file"]
             if resume["done_skip"]:
                 # Fully done already — skip this PDF.
@@ -412,7 +423,7 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict, epub_done:
                 state.window_count += 1
                 state.total_converted += 1
                 if not cfg.dry_run:
-                    set_status(cfg.output, key, "done")
+                    set_status(cfg.output, rel_early, "done")  # portable key (roadmap 64)
                 state.per_pdf.append({"pdf": rel_early, "status": "epub-rebuilt"})
                 cfg.emit()
                 cfg.emit("━" * 64)
@@ -429,7 +440,7 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict, epub_done:
             # through and re-run; process_pdf re-checks Markdown existence too.
 
             if not cfg.dry_run:
-                set_status(cfg.output, key, "pending")
+                set_status(cfg.output, rel_key(pdf, cfg.source), "pending")  # portable key (roadmap 64)
             state.dispatch(pdf, key, process_pdf)
             state._handle_jobs.append((pdf, key))
 

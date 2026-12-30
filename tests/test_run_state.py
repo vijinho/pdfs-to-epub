@@ -14,7 +14,7 @@ from pathlib import Path
 from helpers import touch_pdf
 
 from pdfs_to_epub.paths import epub_path_for, md_path_for
-from pdfs_to_epub.progress import load_progress
+from pdfs_to_epub.progress import init_resume, load_progress, set_status
 from pdfs_to_epub.run_state import RunConfig, RunState, run_conversion
 
 
@@ -115,7 +115,7 @@ def test_converted_path_counters_and_progress(tmp_path):
     assert isinstance(entry["seconds"], float)  # measured around the worker (item 20)
     assert state.tracked_epubs["book.pdf"] == Path(epub)
     assert state.generated_markdowns == [Path(md)]
-    assert load_progress(output).get(str(pdf)) == "done"
+    assert load_progress(output).get("book.pdf") == "done"  # portable rel key (roadmap 64)
     assert len(make_calls) == 1  # the EPUB job was launched for the converted file
     assert any("[CONVERT] book.pdf" in line for line in emit_lines)
 
@@ -228,7 +228,7 @@ def test_failed_path_records_failure_with_seconds(tmp_path):
     assert state.failures == [{"pdf": "bad.pdf", "error": "OCR boom"}]
     entry = state.per_pdf[0]
     assert entry["status"] == "failed" and "seconds" in entry
-    assert load_progress(output).get(str(pdf)) == "failed"
+    assert load_progress(output).get("bad.pdf") == "failed"  # portable rel key (roadmap 64)
     assert make_calls == []  # no EPUB for a failed file
     assert any("[WARN]" in line and "OCR failed" in line for line in emit_lines)
 
@@ -279,7 +279,7 @@ def test_early_epub_rebuild_branch(tmp_path):
                    wait_for_window=fake_wait([]))
     assert state.count == 1 and state.window_count == 1 and state.total_converted == 1
     assert state.per_pdf == [{"pdf": "book.pdf", "status": "epub-rebuilt"}]
-    assert load_progress(output).get(str(pdf)) == "done"
+    assert load_progress(output).get("book.pdf") == "done"  # portable rel key (roadmap 64)
     assert len(make_calls) == 1  # the EPUB stage relaunched
     assert calls == []  # OCR was skipped entirely
     assert any("[EPUB-REBUILD]" in line for line in emit_lines)
@@ -342,7 +342,7 @@ def test_window_interrupt_breaks_loop_and_drains(tmp_path):
     assert len(make_calls) == 1  # a.pdf's EPUB was dispatched (drained)
     assert make_calls[0][1].stem == "a"
     progress = load_progress(output)
-    assert progress.get(str(a)) == "done"  # drain flushed progress for a.pdf
+    assert progress.get("a.pdf") == "done"  # drain flushed progress for a.pdf (rel key, roadmap 64)
 
 
 def test_drain_processes_all_dispatched_in_order(tmp_path):
@@ -368,7 +368,7 @@ def test_drain_processes_all_dispatched_in_order(tmp_path):
     assert [e["pdf"] for e in state.per_pdf] == ["a.pdf", "b.pdf"]
     assert state.count == 2 and state.window_count == 2 and state.total_converted == 2
     progress = load_progress(output)
-    assert progress.get(str(a)) == "done" and progress.get(str(b)) == "done"
+    assert progress.get("a.pdf") == "done" and progress.get("b.pdf") == "done"  # rel keys (roadmap 64)
 
 
 def test_empty_pdfs_run_clean(tmp_path):
@@ -380,3 +380,37 @@ def test_empty_pdfs_run_clean(tmp_path):
                    make_epub_bg=fake_make([]), wait_for_window=fake_wait([]))
     assert state.count == 0 and state.skipped == 0 and state.window_count == 0
     assert state.per_pdf == [] and state.failures == []
+
+
+def test_resume_matches_across_source_roots(tmp_path):
+    """Roadmap 64: a done mark written under one source root skips a PDF
+    discovered under a different root — the source-relative key matches
+    regardless of the root (the cross-host resume contract)."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+    # The mark was written on "another host" under the same relative key —
+    # the key carries no root, so it matches here unchanged.
+    set_status(output, "book.pdf", "done")
+    # Deliverables exist so the done-skip is a true skip (resolve_resume
+    # checks md + epub existence against the CURRENT source root).
+    md = md_path_for(output, source, pdf, True)
+    md.parent.mkdir(parents=True, exist_ok=True)
+    md.write_text("# Hello\n")
+    epub = epub_path_for(pdf, source, output, False, True)
+    epub.parent.mkdir(parents=True, exist_ok=True)
+    epub.write_bytes(b"epub")
+
+    resume = init_resume(output, source)  # normalizes + reconciles (real path)
+    assert resume["progress"].get("book.pdf") == "done"
+
+    def result_factory(p):
+        """Test helper: result_factory — must never run (the file is done)."""
+        raise AssertionError("the done PDF must not be processed")
+
+    fake, calls = fake_process(result_factory)
+    state = RunState(cfg)
+    run_conversion(state, [pdf], resume["progress"], resume["epub_done"],
+                   is_stopped=lambda: False, process_pdf=fake,
+                   make_epub_bg=fake_make([]), wait_for_window=fake_wait([]))
+    assert state.skipped == 1 and calls == []  # skipped, OCR never invoked
+    assert any("[SKIPPED]" in line for line in emit_lines)
