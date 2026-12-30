@@ -120,3 +120,83 @@ def test_stale_done_keys_clean_when_finished_at_present(tmp_path):
     set_status(tmp_path, "k", "pending")
     set_status(tmp_path, "k", "done")
     assert stale_done_keys(tmp_path, {"k": "done"}) == set()
+
+
+def test_rel_key_under_and_outside_source(tmp_path):
+    """rel_key (roadmap 64): source-relative under the source root; the
+    absolute path otherwise — a degenerate root degrades the key, never raises."""
+    from pdfs_to_epub.progress import rel_key
+    src = tmp_path / "src"
+    src.mkdir()
+    pdf = src / "Author" / "book.pdf"
+    pdf.parent.mkdir()
+    assert rel_key(pdf, src) == "Author/book.pdf"
+    outside = tmp_path / "other" / "x.pdf"
+    assert rel_key(outside, src) == str(outside)  # not under the root — absolute
+
+
+def test_map_get_relative_first_absolute_fallback(tmp_path):
+    """map_get (roadmap 64): the relative key wins; a legacy absolute key
+    still matches on the host that wrote it; a miss reads None."""
+    from pdfs_to_epub.progress import map_get
+    src = tmp_path / "src"
+    src.mkdir()
+    pdf = src / "book.pdf"
+    mapping = {"book.pdf": "done", str(pdf): "failed"}
+    assert map_get(mapping, pdf, src) == "done"          # relative form wins
+    assert map_get(mapping, src / "abs.pdf", src) is None  # miss
+    assert map_get({str(pdf): "failed"}, pdf, src) == "failed"  # legacy fallback
+
+
+def test_init_resume_cross_host_resume(tmp_path):
+    """Roadmap 64's point: a progress file written with relative keys on one
+    host resumes on another — a different source root still matches the done
+    mark, and the resume skips the file."""
+
+    from pdfs_to_epub.paths import epub_path_for, md_path_for
+    from pdfs_to_epub.progress import init_resume, map_get, resolve_resume, set_status
+    # Host B's source root — the file was written on host A under another root.
+    src_b = tmp_path / "host-b-library"
+    (src_b / "Author").mkdir(parents=True)
+    pdf_b = src_b / "Author" / "book.pdf"
+    pdf_b.write_bytes(b"x")
+    epub_b = epub_path_for(pdf_b, src_b, tmp_path / "out", False, True)
+    epub_b.parent.mkdir(parents=True, exist_ok=True)
+    epub_b.write_bytes(b"epub")  # default layout: EPUB beside the source PDF
+    out = tmp_path / "out"
+    out.mkdir()
+    md_b = md_path_for(out, src_b, pdf_b, True)
+    md_b.parent.mkdir(parents=True, exist_ok=True)
+    md_b.write_text("# t")
+    # Host A wrote the done mark under the source-relative key.
+    set_status(out, "Author/book.pdf", "done")
+
+    res = init_resume(out, src_b)
+    assert res["progress"] == {"Author/book.pdf": "done"}  # rel key survives
+    status = map_get(res["progress"], pdf_b, src_b)
+    assert status == "done"  # the different root still matches
+    resume = resolve_resume(out, src_b, pdf_b, status=status, epub_done=True)
+    assert resume["done_skip"] is True  # deliverables present → true skip
+
+
+def test_normalize_keeps_outside_keys_and_prefers_relative(tmp_path):
+    """Normalization (roadmap 64): absolute keys outside the source root are
+    untouched (no safe rewrite); when both forms name the same file the
+    relative form wins over the legacy absolute duplicate."""
+    import json
+
+    from pdfs_to_epub.progress import init_resume
+    src = tmp_path / "src"
+    src.mkdir()
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / ".progress.json").write_text(json.dumps({
+        "pdfs": {"/elsewhere/book.pdf": "done",     # outside the root — untouched
+                 str(src / "book.pdf"): "failed",   # legacy absolute under the root
+                 "book.pdf": "done"},               # new relative form — wins
+        "failures": {}, "timestamps": {}, "epub_done": {}}))
+    init_resume(out, src)
+    data = json.loads((out / ".progress.json").read_text())
+    assert data["pdfs"].get("/elsewhere/book.pdf") == "done"   # outside — kept
+    assert str(src / "book.pdf") not in data["pdfs"]           # normalized away
+    assert data["pdfs"].get("book.pdf") == "done"              # relative wins

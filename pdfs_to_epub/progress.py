@@ -15,10 +15,18 @@ or corrupt status.
 
 On-disk layout (`<output_dir>/.progress.json`)::
 
-    {"pdfs": {"<abs path or stable key>": "pending"|"done"|"failed", ...},
+    {"pdfs": {"<source-relative key>": "pending"|"done"|"failed", ...},
      "failures": {"<key>": "<short reason>", ...},
      "timestamps": {"<key>": {"created_at": "<iso>", "finished_at": "<iso>"}, ...},
      "epub_done": {"<key>": true, ...}}   # key present => EPUB build succeeded
+
+Keys are source-relative paths (roadmap 64 — portable across hosts: the same
+library resumed under a different source root still matches its done marks).
+Legacy files keyed by absolute paths still read: lookups try the relative
+key first and fall back to the absolute path (`map_get`), and `init_resume`
+rewrites absolute keys under the source root to the relative form on the
+first run (a save happens only when something changed). Keys outside the
+source root (hand-written or degenerate) keep their absolute form untouched.
 
 `epub_done` is the source of truth for EPUB build outcomes: a key is present
 when the EPUB build succeeded, absent otherwise. It is distinct from the
@@ -28,7 +36,7 @@ as "legacy fallback" (existing md+epub existence check only).
 Usage:
     >>> from pdfs_to_epub.progress import load_progress, set_status
     >>> load_progress(Path("output"))
-    {'/abs/path/book.pdf': 'done'}
+    {'Author/Book (123).pdf': 'done'}
 """
 
 import json
@@ -40,6 +48,34 @@ from .json_utils import load_json, save_json
 
 PROGRESS_FILE = ".progress.json"  # status/failure record kept in the output folder
 LOCK_FILE = ".progress.lock"      # flock target used to serialize read-modify-write cycles
+
+
+def rel_key(pdf: Path, source: Path) -> str:
+    """Source-relative key for `pdf` — the portable resume key (roadmap 64).
+
+    Relative to `source` when `pdf` is under it; the absolute path otherwise
+    (a degenerate source root degrades the key to the legacy form instead of
+    raising). Deterministic: the same (pdf, source) pair always yields the
+    same key, which is what makes writes and lookups agree.
+    """
+    try:
+        return str(Path(pdf).relative_to(Path(source)))
+    except ValueError:
+        return str(Path(pdf))
+
+
+def map_get(mapping: dict, pdf: Path, source: Path):
+    """Read `mapping` for `pdf`: relative key first, absolute-path fallback.
+
+    New writers store source-relative keys (portable across hosts — roadmap
+    64); legacy files store absolute paths, which still match on the host
+    that wrote them. Relative-first keeps the migrated form authoritative
+    when both forms are present.
+    """
+    hit = mapping.get(rel_key(pdf, source))
+    if hit is None:
+        return mapping.get(str(pdf))
+    return hit
 
 
 def progress_corrupt(output_dir: Path) -> bool:
@@ -240,6 +276,40 @@ def load_resume_progress(output_dir: Path) -> tuple[dict, list[str]]:
     return progress, sorted(stale)
 
 
+def _normalize_legacy_keys(data: dict, source: Path) -> bool:
+    """Rewrite absolute-path keys under `source` to source-relative keys.
+
+    Legacy writers (and hand-written files) key entries by absolute path;
+    the portable form (roadmap 64) is source-relative, so a resume on a
+    different host or under a moved source root still matches its done
+    marks. Keys already relative, and absolute keys outside `source` (no
+    safe rewrite), are untouched. When both forms name the same file the
+    relative form wins (it is the authoritative new form). Returns True
+    when any key changed, so the caller saves only when needed.
+    """
+    source = Path(source)
+    changed = False
+    for section in ("pdfs", "failures", "timestamps", "epub_done"):
+        sec = data.get(section)
+        if not isinstance(sec, dict):
+            continue
+        normalized: dict = {}
+        for key, value in sec.items():
+            if not Path(key).is_absolute():
+                normalized[key] = value  # already portable — keep
+                continue
+            try:
+                rk = str(Path(key).relative_to(source))
+            except ValueError:
+                normalized[key] = value  # outside the source root — keep legacy
+                continue
+            changed = True
+            if rk not in normalized:  # a relative key already names this file
+                normalized[rk] = value  # relative form wins over the duplicate
+        data[section] = normalized
+    return changed
+
+
 def fresh_deliverables(md_exists: bool, epub_ok: bool, epub_done: bool | None) -> bool:
     """True when both deliverables are present and the recorded EPUB outcome is not a failure.
 
@@ -331,7 +401,10 @@ def reconcile_progress(progress: dict, source: Path, output: Path,
             keep[key] = st
             continue
         try:
-            ok = deliverables_ok(Path(key), source, output, preserve_folders, explicit_output)
+            # Keys are source-relative (roadmap 64) or legacy absolute —
+            # resolve the relative form against the source root.
+            pdf = Path(key) if Path(key).is_absolute() else Path(source) / key
+            ok = deliverables_ok(pdf, source, output, preserve_folders, explicit_output)
         except Exception:
             ok = False
         if ok:
@@ -359,8 +432,13 @@ def prune_stale(output_dir: Path, source: Path | None = None,
         data = _read_all(output_dir)
         for key in list(failures):
             try:
-                pdf = Path(key)
-                src = Path(source) if source else Path(pdf).parent
+                # Relative keys (roadmap 64) resolve against the source root;
+                # legacy absolute keys are used directly.
+                if Path(key).is_absolute():
+                    pdf = Path(key)
+                else:
+                    pdf = Path(source) / key if source else Path(key)
+                src = Path(source) if source else pdf.parent
                 ok = deliverables_ok(pdf, src, output_dir, preserve_folders, explicit_output)
             except Exception:
                 ok = False
@@ -380,14 +458,25 @@ def init_resume(output_dir: Path, source_dir: Path,
                 explicit_output: bool = False) -> dict:
     """Run-start resume init shared by the CLI and the GUI (one sequence).
 
-    The same three steps both front ends run before converting: prune stale
-    failed entries, reconcile done-marks against the deliverables that exist
-    now, and load the epub_done map. The caller keeps its own warning
-    formatting; this only computes the state.
+    Four steps both front ends run before converting: migrate legacy
+    absolute-path keys to the portable source-relative form (roadmap 64 —
+    under the lock, saving only when a key changed), prune stale failed
+    entries, reconcile done-marks against the deliverables that exist now,
+    and load the epub_done map. The caller keeps its own warning formatting;
+    this only computes the state.
 
     Returns a dict: {"progress": {key: status}, "stale": [keys dropped by
     reconcile], "epub_done": {key: bool}, "corrupt": bool}.
     """
+    # Legacy-key migration (roadmap 64): rewrite absolute keys under the
+    # source root to the portable relative form once. A corrupt file is
+    # skipped — load_resume_progress treats it as untracked, and rewriting
+    # it would destroy the evidence; a missing file normalizes to nothing.
+    if not progress_corrupt(output_dir):
+        with _locked_progress(output_dir):
+            data = _read_all(output_dir)
+            if _normalize_legacy_keys(data, source_dir):
+                _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
     prune_stale(output_dir, source_dir, preserve_folders, explicit_output)
     progress, stale = reconcile_progress(
         load_resume_progress(output_dir)[0], source_dir, output_dir,

@@ -200,4 +200,4 @@ def test_gui_failed_epub_job_marks_failed(monkeypatch, tmp_path):
     worker.run()
 
     assert finished == [(0, 0, 1)]  # EPUB failed after retries — not converted
-    assert load_progress(out_dir)[str(pdf.resolve())] == "failed"
+    assert load_progress(out_dir)["book.pdf"] == "failed"  # portable rel key (roadmap 64)

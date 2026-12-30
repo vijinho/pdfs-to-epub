@@ -382,7 +382,9 @@ def test_init_resume_keeps_done_with_deliverables(tmp_path):
                                        "timestamps": {str(pdf): {"finished_at": "2026-01-01T00:00:00"}}})
     res = init_resume(tmp_path / "out", src)
     assert res["corrupt"] is False
-    assert res["progress"] == {str(pdf): "done"}
+    # Legacy abs keys are normalized to the portable source-relative form
+    # (roadmap 64) — the done mark survives under its rel key.
+    assert res["progress"] == {"book.pdf": "done"}
     assert res["stale"] == []
 
 
@@ -399,7 +401,7 @@ def test_init_resume_drops_done_without_deliverables(tmp_path):
                           "timestamps": {str(pdf): {"finished_at": "2026-01-01T00:00:00"}}})
     res = init_resume(out, src)
     assert res["progress"] == {}
-    assert res["stale"] == [str(pdf)]
+    assert res["stale"] == ["book.pdf"]  # normalized rel key (roadmap 64)
 
 
 def test_init_resume_prunes_failed_with_deliverables(tmp_path):
