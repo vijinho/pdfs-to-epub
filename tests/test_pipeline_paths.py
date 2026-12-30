@@ -7,7 +7,7 @@ from pathlib import Path
 
 from helpers import touch_pdf as _touch
 
-from pdfs_to_epub.paths import filter_pdfs_by_file_list
+from pdfs_to_epub.paths import filter_pdfs_by_file_list, order_pdfs
 from pdfs_to_epub.pipeline import cli_main, epub_path_for, find_pdfs, md_path_for, process_pdf
 
 
@@ -163,3 +163,42 @@ def test_cli_main_list_counts_nonempty_md_only(tmp_path, capsys):
     payload = json.loads(capsys.readouterr().out)
     assert payload["total"] == 2
     assert payload["already_converted"] == 1
+
+
+def test_order_pdfs_alpha_default(tmp_path):
+    """Roadmap 68: the default ordering is the path sort find_pdfs returns."""
+    _touch(tmp_path / "z.pdf")
+    _touch(tmp_path / "a.pdf")
+    found = find_pdfs(tmp_path)                     # [a, z] sorted
+    assert [p.name for p in order_pdfs(found)] == ["a.pdf", "z.pdf"]
+    assert order_pdfs(found, "alpha") == sorted(found)
+
+
+def test_order_pdfs_size_smallest_first(tmp_path):
+    """Roadmap 68: --order size sorts by file size ascending; equal sizes tie
+    by path (deterministic dispatch)."""
+    _touch(tmp_path / "big.pdf", data=b"%PDF-1.4" + b"x" * 200)
+    _touch(tmp_path / "mid.pdf", data=b"%PDF-1.4" + b"x" * 100)
+    _touch(tmp_path / "small.pdf", data=b"%PDF-1.4")
+    found = find_pdfs(tmp_path)
+    assert [p.name for p in order_pdfs(found, "size")] == \
+        ["small.pdf", "mid.pdf", "big.pdf"]
+    # Equal sizes tie-break by path.
+    _touch(tmp_path / "a-2.pdf", data=b"%PDF-1.4")
+    _touch(tmp_path / "a-1.pdf", data=b"%PDF-1.4")
+    ordered = [p.name for p in order_pdfs(find_pdfs(tmp_path), "size")]
+    assert ordered.index("a-1.pdf") < ordered.index("a-2.pdf")
+
+
+def test_order_pdfs_size_unreadable_last(tmp_path):
+    """Roadmap 68: unreadable sizes sort last (stat failure, never raises)."""
+    _touch(tmp_path / "small.pdf", data=b"%PDF-1.4")
+    ghost = tmp_path / "ghost.pdf"                  # listed but absent
+    assert [p.name for p in order_pdfs([ghost, tmp_path / "small.pdf"], "size")][-1] \
+        == "ghost.pdf"
+
+
+def test_order_pdfs_empty(tmp_path):
+    """Roadmap 68: empty input returns empty for every mode."""
+    assert order_pdfs([], "size") == []
+    assert order_pdfs([], "alpha") == []

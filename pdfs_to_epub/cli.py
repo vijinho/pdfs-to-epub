@@ -783,6 +783,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="Newline-separated list of source PDF paths (absolute, or relative "
                              "to the working directory); convert only those — fleet splits. "
                              "Resume state (.progress.json) unchanged.")
+    parser.add_argument("--order", choices=["alpha", "size"], default="alpha",
+                        help="Processing order: alpha (default, by path) or size (smallest first — "
+                             "large books last, restart-friendly; ties by path, unreadable last). "
+                             "Resume state unchanged — ordering steers dispatch only.")
     parser.add_argument("--consensus", action="store_true",
                         help="Opt-in cross-engine consensus: re-transcribe low-confidence/degenerate "
                              "pages with Tesseract and flag disagreements in quality.json "
@@ -934,7 +938,7 @@ def main(argv: list[str] | None = None) -> int:
     from .json_utils import emit_json
     from .ocr import backend_unavailable_warning
     from .paths import filter_pdfs_by_file_list
-    from .pipeline import find_pdfs, md_exists_nonempty, md_path_for, process_pdf
+    from .pipeline import find_pdfs, md_exists_nonempty, md_path_for, order_pdfs, process_pdf
     from .progress import (
         init_resume,
         set_epub_done,
@@ -1099,6 +1103,10 @@ def main(argv: list[str] | None = None) -> int:
         # listed paths (fleet splits, page-count-balanced partitions). Resume
         # state is keyed by source + relative path, so it is unaffected.
         pdfs = filter_pdfs_by_file_list(pdfs, args.files_from)
+    # Roadmap 68: processing order — applied after the subset restrictions so
+    # the requested order steers dispatch of the final list. Resume state is
+    # keyed by source path, so ordering never affects resume.
+    pdfs = order_pdfs(pdfs, args.order)
     # Inbox policies (roadmap 38): quarantine-folder exclusion, the size-
     # stability guard, and the re-drop policy. Notes are reported below; the
     # convert list feeds the unchanged batch loop.

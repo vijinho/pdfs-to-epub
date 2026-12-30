@@ -22,6 +22,15 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat(cli): `--order {alpha,size}` processing-order control (roadmap 68) — `paths.order_pdfs`
+  reorders discovered PDFs after the single-file and `--files-from` restrictions: `alpha`
+  (default) is the path sort unchanged; `size` sorts by file size ascending (smallest first,
+  ties by path, unreadable last) so huge books land at the end of the run and a restart
+  interrupts a small book instead of a 900-page one (Markdown writes at completion only — no
+  mid-book resume). Resume state keyed by source path — ordering steers dispatch only.
+  CLI-only — gui_bridge CLI_ONLY_FLAGS += order; README flags + design.md §CLI-specific +
+  settings.md/user-guide.md CLI-only lists synced; 6 new tests (4 unit + e2e dispatch order +
+  bridge ignore).
 - feat(fleet): fleet-sync.sh running-CLI awareness (roadmap 66) — each host now reports any
   running pdfs-to-epub CLI (pid + raw start time) and, when a running CLI on a drifted box
   faces a code gap (pdfs_to_epub/ or environment.lock), recommends a restart with the count

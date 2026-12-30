@@ -459,7 +459,7 @@ is the only channel that reaches it):
 - **CLI-only flags warn once and are ignored:** `--jobs`, `--pages`,
   `--force-ocr`, `--files-from`, `--consensus`, `--layout`, `--lm-correct`,
   `--benchmark`,
-  `--bench-report`, `--corpus-verify`, `--pattern-review`, `--json`, `--verbose`, `--version`,
+  `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--json`, `--verbose`, `--version`,
   `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,
   `--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`,
   `--verify-restore`, `--lock`, `--gui`.

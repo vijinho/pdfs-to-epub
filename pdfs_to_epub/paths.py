@@ -47,6 +47,27 @@ def find_pdfs(source_dir: Path) -> list[Path]:
     return sorted(pdfs)
 
 
+def order_pdfs(pdfs: list[Path], mode: str = "alpha") -> list[Path]:
+    """Reorder discovered PDFs for processing (roadmap 68).
+
+    ``alpha`` (default): sort by path — the order ``find_pdfs`` returns.
+    ``size``: file size ascending (smallest first), ties broken by path,
+    unreadable sizes last — huge books land at the end of the run, so a
+    restart interrupts a small book instead of a 900-page one (Markdown
+    files write at completion only; there is no mid-book resume). Pure
+    function of the source files — resume state is keyed by source path, so
+    ordering only steers dispatch, never resume.
+    """
+    if mode == "size":
+        def _key(p: Path) -> tuple[float, str]:
+            try:
+                return (float(p.stat().st_size), str(p))
+            except OSError:
+                return (float("inf"), str(p))
+        return sorted(pdfs, key=_key)
+    return sorted(pdfs)
+
+
 def filter_pdfs_by_file_list(pdfs: list[Path], files_from: Path) -> list[Path]:
     """Restrict discovered PDFs to those listed in a file (roadmap 54).
 
