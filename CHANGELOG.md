@@ -224,6 +224,17 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - docs: README gains a "Show your appreciation" section (after Author) — a personal thanks with no transactional framing (nothing to unlock, no payment required): PayPal (vijay@yoyo.org), gift vouchers (UK preferred; international vouchers to the UK or emailed codes), and hardware donations (spare machines/drives, UK preferred, email to arrange collection or postage).
 
 ### Fixed
+- Consensus gate dead on macOS (B82) — Leptonica (inside tesseract) rewrites
+  `/tmp`-prefixed paths on macOS (`/tmp` is a symlink to `/private/tmp`), so every
+  consensus TSV call failed with "image file not found" when the temp dir sat under
+  `/tmp` (fleet bash startup set `TMPDIR=/tmp/vijay`); the `--consensus` gate
+  silently recorded nothing while books still converted on the primary engine
+  (8,058/8,058 tesseract failures in the macmini production log). `consensus.py`
+  now hands tesseract a symlink-resolved temp path (`Path.resolve` strips the
+  component; no-op on Linux), pinned by a hermetic test; design.md +
+  troubleshooting.md updated. Fleet hardening: bash startup `TEMP`/`TMPDIR` moved
+  to `$HOME/tmp` on all machines; both Mac CLIs restarted (resume-safe). Upstream:
+  tesseract#4333, leptonica#735 (Leptonica's fix #896 not yet released).
 - Flat-layout same-stem collision resolved (B84) — user decision: option (a).
   `preserve_folders: true` flipped on macmini, k12 and m1pro; `move-flat-to-folded.py`
   v3 moved the flat artifact dirs of done AND pending books to foldered paths
