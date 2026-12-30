@@ -71,6 +71,10 @@ class RunConfig:
     emit: Callable[..., None]  # output sink (cli._emit; tests collect lines)
     consensus: bool = False    # opt-in cross-engine consensus gate (roadmap 37)
     layout: bool = False       # opt-in layout-aware structure pass (roadmap 35)
+    bench_file: Callable[[Path, str, float], None] | None = None
+    # Per-file benchmark row recorder (roadmap 63): called as
+    # (pdf, rel_path, seconds) after each converted file completes; None = off
+    # (the default — the GUI worker and other callers do not record rows here).
 
 
 class RunState:
@@ -241,6 +245,14 @@ class RunState:
         if secs is not None:
             line += f" ({secs:.1f}s)"
         cfg.emit(line)
+        if cfg.bench_file is not None and secs is not None:
+            # Per-file benchmark row (roadmap 63): record the completed file's
+            # duration as the run proceeds — multi-day runs carry per-file
+            # timing from the first book onward, and a crash loses only the
+            # in-flight file. The recorder owns its error policy (the CLI seam
+            # is warn-only); skipped/failed files record nothing — the run-end
+            # row carries them.
+            cfg.bench_file(pdf, rel_path, secs)
         _proc = make_epub_bg(Path(md_file), Path(epub_file), cfg.strict_epub,
                              cover=cover_for(pdf, Path(md_file).parent))
         if _proc is not None:

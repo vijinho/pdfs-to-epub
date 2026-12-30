@@ -1,8 +1,11 @@
-"""Benchmark history rows (roadmap item 20).
+"""Benchmark history rows (roadmap item 20; per-file rows item 63).
 
 Purpose: one shared row schema plus append/load/report helpers for the
 benchmark history (JSONL), so the CLI's `--benchmark` / `--bench-report`
-flags and the repo-root `bench.py` harness all write the same shape.
+flags and the repo-root `bench.py` harness all write the same shape. Rows
+carry a `scope` marker — "run" (one row per run) or "file" (roadmap 63 — one
+incremental row per completed file, so multi-day runs carry per-file timing
+from the first book onward); rows predating the key read as "run".
 
 Inputs: run statistics from the CLI or pipeline (counts, per-file durations,
 wall time, failures) plus hardware probes via hardware.py.
@@ -71,7 +74,7 @@ def build_row(*, version: str, backend: str, source: str, output: str, pages: st
               wall_seconds: float, total: int, converted: int, skipped: int,
               failed: int, failures: list[dict], hw: dict,
               iteration: int | None = None, machine: str | None = None,
-              power: dict | None = None) -> dict:
+              power: dict | None = None, scope: str = "run") -> dict:
     """Assemble one benchmark history row (pure — easy to test).
 
     Args:
@@ -95,6 +98,9 @@ def build_row(*, version: str, backend: str, source: str, output: str, pages: st
             total_w, the row's power section gains energy_wh and (with a
             known page_count) pages_per_kwh. The key is present either way
             for a stable schema.
+        scope: "run" (the default — one row per run) or "file" (roadmap 63 —
+            one incremental row per completed file; the run-end row keeps
+            "run"). Rows predating the key read as "run" (readers use .get).
 
     Returns:
         JSON-serializable dict — one line of the history JSONL.
@@ -119,6 +125,7 @@ def build_row(*, version: str, backend: str, source: str, output: str, pages: st
         "hw": hw,
         "iteration": iteration,
         "power": _power_section(power, page_count),
+        "scope": scope,
     }
 
 
@@ -227,6 +234,37 @@ def record_history_row(*, version: str, backend: str, source: str,
     return hist
 
 
+def record_file_row(*, version: str, backend: str, source: str,
+                    output_dir: Path, pdf: Path, rel: str, seconds: float,
+                    pages: str = "all", hw: dict | None = None,
+                    explicit: str | Path | None = None) -> Path:
+    """Resolve the history path, build one per-file row, append it; return the path.
+
+    Roadmap 63: the incremental counterpart of record_history_row — one row
+    per completed file (scope "file", pdfs=1, the file's duration in both
+    durations and wall_seconds) so a multi-day run carries per-file timing
+    from the first book onward and a crash loses only the in-flight file.
+    page_count probes the single PDF best-effort (pdfinfo.pdf_page_count —
+    None when unreadable; the duration still records). No power section: the
+    sampler is run-level (item 43), so per-file rows carry timing only. The
+    caller keeps the error policy — the CLI's per-file seam logs and
+    continues, never failing the run.
+    """
+    from .pdfinfo import pdf_page_count
+
+    hist = resolve_history_path(explicit=explicit, output_dir=output_dir)
+    row = build_row(
+        version=version, backend=backend, source=source, output=str(output_dir),
+        pages=pages, page_count=pdf_page_count(pdf),
+        pdfs=1, durations={rel: seconds}, wall_seconds=seconds,
+        total=1, converted=1, skipped=0, failed=0, failures=[],
+        hw=hw if hw is not None else fingerprint(),
+        iteration=None, scope="file",
+    )
+    append_row(hist, row)
+    return hist
+
+
 def load_rows(path: Path) -> list[dict]:
     """Load JSONL rows best-effort: blank and malformed lines are skipped."""
     try:
@@ -272,58 +310,84 @@ def page_count_for(pdfs: list[Path], page_range: list[int] | None = None) -> int
 def format_report(rows: list[dict]) -> str:
     """Render the trend report (pure formatting — no file access).
 
-    Groups rows by machine; per machine prints the latest run's identity and
-    outcome, the wall-time mean/min/max across that machine's rows, the
-    mean seconds/page throughput over rows with a known page count, and —
-    over rows that measured power (item 43) — the mean energy in Wh and
-    pages/kWh.
+    Groups rows by machine. Run rows (scope "run" — the default for rows
+    predating the key) print the latest run's identity and outcome, the
+    wall-time mean/min/max, the mean seconds/page throughput over rows with
+    a known page count, and — over rows that measured power (item 43) — the
+    mean energy in Wh and pages/kWh. Per-file rows (roadmap 63, scope
+    "file") are aggregated separately per machine — a count, the mean
+    s/page over rows with a known page count, and the total recorded
+    duration — and never enter the run-row statistics.
     """
     if not rows:
         return "(no rows)"
     machines: dict[str, list[dict]] = {}
     for r in rows:
         machines.setdefault(str(r.get("machine") or "(unknown)"), []).append(r)
-    lines = [
-        f"Benchmark report — {len(rows)} row(s) across {len(machines)} machine(s)",
-        "",
-    ]
+    n_file = sum(1 for r in rows if r.get("scope") == "file")
+    header = f"Benchmark report — {len(rows)} row(s) across {len(machines)} machine(s)"
+    if n_file:
+        header += f" ({len(rows) - n_file} run + {n_file} per-file)"
+    lines = [header, ""]
     for machine in sorted(machines):
         machine_rows = sorted(machines[machine], key=lambda r: str(r.get("ts") or ""))
-        latest = machine_rows[-1]
-        walls = [float(r["wall_seconds"]) for r in machine_rows
-                 if isinstance(r.get("wall_seconds"), (int, float))]
-        # Throughput is only meaningful when the row knows its page count.
-        throughput = [float(r["wall_seconds"]) / float(r["page_count"])
-                      for r in machine_rows
-                      if isinstance(r.get("wall_seconds"), (int, float))
-                      and isinstance(r.get("page_count"), (int, float))
-                      and float(r["page_count"]) > 0]
-        lines.append(f"{machine}: {len(machine_rows)} run(s)")
-        lines.append(
-            f"  latest: {latest.get('ts')} | backend {latest.get('backend')} | "
-            f"source {latest.get('source')} | pages {latest.get('pages')} "
-            f"({latest.get('page_count')}) | wall {latest.get('wall_seconds')} s | "
-            f"converted {latest.get('converted')}/{latest.get('total')} "
-            f"failed {latest.get('failed')}"
-        )
-        if walls:
+        run_rows = [r for r in machine_rows if r.get("scope", "run") != "file"]
+        file_rows = [r for r in machine_rows if r.get("scope") == "file"]
+        head = f"{machine}: {len(run_rows)} run(s)"
+        if file_rows:
+            head += f" + {len(file_rows)} per-file row(s)"
+        lines.append(head)
+        if run_rows:
+            latest = run_rows[-1]
             lines.append(
-                f"  wall: mean {sum(walls) / len(walls):.1f} s | "
-                f"min {min(walls):.1f} s | max {max(walls):.1f} s"
+                f"  latest: {latest.get('ts')} | backend {latest.get('backend')} | "
+                f"source {latest.get('source')} | pages {latest.get('pages')} "
+                f"({latest.get('page_count')}) | wall {latest.get('wall_seconds')} s | "
+                f"converted {latest.get('converted')}/{latest.get('total')} "
+                f"failed {latest.get('failed')}"
             )
-        if throughput:
-            lines.append(f"  throughput: mean {sum(throughput) / len(throughput):.1f} s/page")
-        # Energy view (item 43) — only rows that actually measured power.
-        energy = [float(r["power"]["energy_wh"]) for r in machine_rows
-                  if isinstance(r.get("power"), dict)
-                  and isinstance(r["power"].get("energy_wh"), (int, float))]
-        ppk = [float(r["power"]["pages_per_kwh"]) for r in machine_rows
-               if isinstance(r.get("power"), dict)
-               and isinstance(r["power"].get("pages_per_kwh"), (int, float))]
-        if energy:
-            line = f"  energy: mean {sum(energy) / len(energy):.2f} Wh"
-            if ppk:
-                line += f" | pages/kWh mean {sum(ppk) / len(ppk):.1f}"
+            walls = [float(r["wall_seconds"]) for r in run_rows
+                     if isinstance(r.get("wall_seconds"), (int, float))]
+            # Throughput is only meaningful when the row knows its page count.
+            throughput = [float(r["wall_seconds"]) / float(r["page_count"])
+                          for r in run_rows
+                          if isinstance(r.get("wall_seconds"), (int, float))
+                          and isinstance(r.get("page_count"), (int, float))
+                          and float(r["page_count"]) > 0]
+            if walls:
+                lines.append(
+                    f"  wall: mean {sum(walls) / len(walls):.1f} s | "
+                    f"min {min(walls):.1f} s | max {max(walls):.1f} s"
+                )
+            if throughput:
+                lines.append(f"  throughput: mean {sum(throughput) / len(throughput):.1f} s/page")
+            # Energy view (item 43) — only rows that actually measured power.
+            energy = [float(r["power"]["energy_wh"]) for r in run_rows
+                      if isinstance(r.get("power"), dict)
+                      and isinstance(r["power"].get("energy_wh"), (int, float))]
+            ppk = [float(r["power"]["pages_per_kwh"]) for r in run_rows
+                   if isinstance(r.get("power"), dict)
+                   and isinstance(r["power"].get("pages_per_kwh"), (int, float))]
+            if energy:
+                line = f"  energy: mean {sum(energy) / len(energy):.2f} Wh"
+                if ppk:
+                    line += f" | pages/kWh mean {sum(ppk) / len(ppk):.1f}"
+                lines.append(line)
+        if file_rows:
+            # Roadmap 63 aggregate — timing only (per-file rows carry no power).
+            f_through = [float(r["wall_seconds"]) / float(r["page_count"])
+                         for r in file_rows
+                         if isinstance(r.get("wall_seconds"), (int, float))
+                         and isinstance(r.get("page_count"), (int, float))
+                         and float(r["page_count"]) > 0]
+            f_secs = [float(r["wall_seconds"]) for r in file_rows
+                      if isinstance(r.get("wall_seconds"), (int, float))]
+            line = f"  per-file: {len(file_rows)} file(s)"
+            if f_through:
+                line += (f" | mean {sum(f_through) / len(f_through):.1f} s/page "
+                         f"({len(f_through)} with known pages)")
+            if f_secs:
+                line += f" | total {sum(f_secs):.0f} s ({sum(f_secs) / 3600:.2f} h)"
             lines.append(line)
         lines.append("")
     return "\n".join(lines).rstrip()

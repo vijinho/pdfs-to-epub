@@ -388,8 +388,8 @@ Schema: [docs/settings.md](docs/settings.md).
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--benchmark [PATH]` | Append one benchmark history row per run — per-file durations, wall time, hardware fingerprint, backend, page counts, failures. Optional explicit JSONL path; auto-resolves to the repo-root `benchmarks/history.jsonl` (in a checkout) or `<output_dir>/history.jsonl`, and logs the chosen location. Skipped on `--dry-run`. See [docs/benchmarking.md](docs/benchmarking.md) | off |
-| `--bench-report [PATH]` | Print a trend report over the benchmark history (per-machine latest run, wall-time mean/min/max, s/page throughput) and exit; optional explicit JSONL path, same auto-resolution | — |
+| `--benchmark [PATH]` | Append benchmark history rows — one per completed file during the run (`scope: "file"`) and one for the whole run at the end — per-file durations, wall time, hardware fingerprint, backend, page counts, failures. Optional explicit JSONL path; auto-resolves to the repo-root `benchmarks/history.jsonl` (in a checkout) or `<output_dir>/history.jsonl`, and logs the chosen location. Skipped on `--dry-run`. See [docs/benchmarking.md](docs/benchmarking.md) | off |
+| `--bench-report [PATH]` | Print a trend report over the benchmark history (per-machine latest run + per-file aggregates, wall-time mean/min/max, s/page throughput) and exit; optional explicit JSONL path, same auto-resolution | — |
 
 ```bash
 pdfs-to-epub /path/to/pdfs                               # all PDFs in a folder

@@ -29,6 +29,7 @@ from pdfs_to_epub.benchlog import (
     format_report,
     load_rows,
     page_count_for,
+    record_file_row,
     resolve_history_path,
 )
 from pdfs_to_epub.cli import main
@@ -56,7 +57,7 @@ def test_build_row_schema_and_rounding():
     assert set(row) == {
         "ts", "machine", "version", "backend", "source", "output", "pages",
         "page_count", "pdfs", "durations", "wall_seconds", "total", "converted",
-        "skipped", "failed", "failures", "hw", "iteration", "power",
+        "skipped", "failed", "failures", "hw", "iteration", "power", "scope",
     }
     assert row["machine"] == socket.gethostname()
     assert row["version"] == "9.9.9"
@@ -92,6 +93,12 @@ def test_build_row_iteration_for_bench():
     """bench.py rows carry the 1-based iteration field."""
     row = _sample_row(iteration=2)
     assert row["iteration"] == 2
+
+
+def test_build_row_scope():
+    """scope defaults to "run" (roadmap 63); an explicit "file" rides through."""
+    assert _sample_row()["scope"] == "run"
+    assert _sample_row(scope="file")["scope"] == "file"
 
 
 # ── append / load ───────────────────────────────────────────────────────
@@ -207,6 +214,35 @@ def test_page_count_for(tmp_path):
     assert page_count_for([touch_pdf(tmp_path / "stub.pdf")]) is None
 
 
+def test_record_file_row(tmp_path):
+    """record_file_row appends one scope-"file" row (roadmap 63): the file's
+    duration in both durations and wall_seconds, a probed page_count, and the
+    caller's hw fingerprint — no power section (the sampler is run-level)."""
+    pdf = _real_pdf(4, tmp_path / "src" / "book.pdf")
+    hist = tmp_path / "hist.jsonl"
+    hw = {"os": "linux", "cores": 8}
+    out = record_file_row(version="9.9.9", backend="surya", source="/src",
+                          output_dir=tmp_path / "out", pdf=pdf, rel="book.pdf",
+                          seconds=12.5, hw=hw, explicit=hist)
+    assert out == hist
+    rows = load_rows(hist)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["scope"] == "file"
+    assert row["pdfs"] == 1 and row["total"] == 1 and row["converted"] == 1
+    assert row["durations"] == {"book.pdf": 12.5}
+    assert row["wall_seconds"] == 12.5
+    assert row["page_count"] == 4  # probed from the real PDF
+    assert row["hw"] == hw  # the caller's fingerprint, not a re-probe
+    assert row["power"] is None  # per-file rows carry timing only
+    # An unreadable source still records the duration — page_count degrades to None.
+    stub = touch_pdf(tmp_path / "src" / "stub.pdf")
+    record_file_row(version="9.9.9", backend="surya", source="/src",
+                    output_dir=tmp_path / "out", pdf=stub, rel="stub.pdf",
+                    seconds=3.0, hw=hw, explicit=hist)
+    assert load_rows(hist)[1]["page_count"] is None
+
+
 # ── report formatting (pure) ────────────────────────────────────────────
 
 def test_format_report_groups_and_stats():
@@ -243,6 +279,43 @@ def test_format_report_energy_line():
     ]
     report = format_report(rows)
     assert "energy: mean 1.00 Wh | pages/kWh mean 10000.0" in report
+
+
+def test_format_report_scope_grouping():
+    """Per-file rows (roadmap 63) aggregate separately and never enter the
+    run-row statistics; rows predating the scope key read as "run"."""
+    run_a = _sample_row(machine="m1", wall_seconds=10.0, page_count=5)
+    run_b = _sample_row(machine="m1", wall_seconds=30.0, page_count=10)
+    file_a = _sample_row(machine="m1", wall_seconds=6.0, page_count=3,
+                         durations={"f1.pdf": 6.0}, scope="file")
+    file_b = _sample_row(machine="m1", wall_seconds=14.0, page_count=7,
+                         durations={"f2.pdf": 14.0}, scope="file")
+    # A machine with only per-file rows renders without a run segment.
+    only_file = _sample_row(machine="m2", wall_seconds=8.0, page_count=4,
+                            durations={"x.pdf": 8.0}, scope="file")
+    report = format_report([run_a, run_b, file_a, file_b, only_file])
+    assert "(2 run + 3 per-file)" in report  # header counts both scopes
+    m1_seg = report.split("m1:")[1].split("m2:")[0]
+    assert "m1: 2 run(s) + 2 per-file row(s)" in report
+    # The run stats ignore the file rows: mean (10+30)/2 = 20.0, not (10+30+6+14)/4.
+    assert "mean 20.0 s | min 10.0 s | max 30.0 s" in m1_seg
+    # Throughput over run rows only: 10/5 + 30/10 → mean 2.5 s/page.
+    assert "mean 2.5 s/page" in m1_seg
+    # The per-file aggregate: mean (6/3 + 14/7)/2 = 2.0 s/page; total 20 s.
+    assert "per-file: 2 file(s) | mean 2.0 s/page (2 with known pages) | total 20 s (0.01 h)" in m1_seg
+    m2_seg = report.split("m2:")[1]
+    assert "m2: 0 run(s) + 1 per-file row(s)" in report
+    assert "per-file: 1 file(s) | mean 2.0 s/page (1 with known pages) | total 8 s" in m2_seg
+    assert "latest:" not in m2_seg  # no run rows → no run identity line
+
+
+def test_format_report_scope_default_reads_as_run():
+    """Rows without a scope key (predating roadmap 63) are run rows."""
+    legacy = _sample_row(machine="m1", wall_seconds=12.0, page_count=6)
+    legacy.pop("scope")  # the pre-63 shape
+    report = format_report([legacy])
+    assert "m1: 1 run(s)" in report
+    assert "per-file" not in report
 
 
 def test_format_report_empty():
@@ -288,8 +361,16 @@ def test_cli_benchmark_appends_history_row(monkeypatch, bench_env, tmp_path, cap
     err = capsys.readouterr().err
     assert f"Benchmark: appended history row to {hist}" in err
     rows = load_rows(hist)
-    assert len(rows) == 1
-    row = rows[0]
+    # Roadmap 63: one per-file row (appended as the file completes) plus the
+    # run-end row — same file, distinguished by the scope marker.
+    assert len(rows) == 2
+    file_row = next(r for r in rows if r.get("scope") == "file")
+    row = next(r for r in rows if r.get("scope", "run") == "run")
+    assert file_row["scope"] == "file"
+    assert file_row["pdfs"] == 1 and file_row["total"] == 1 and file_row["converted"] == 1
+    assert set(file_row["durations"]) == {"a.pdf"}
+    assert file_row["wall_seconds"] >= 0.1  # the fake process slept 0.12 s
+    assert file_row["power"] is None  # per-file rows carry timing only
     assert row["backend"] == "surya"
     assert row["source"] == str(src)
     assert row["output"] == str(tmp_path / "out")
@@ -331,7 +412,12 @@ def test_cli_benchmark_row_carries_power(monkeypatch, bench_env, tmp_path, capsy
     monkeypatch.setattr(power_mod, "PowerSampler", FakeSampler)
     rc = main(["--benchmark", str(hist), "--settings", str(sf), str(src), str(tmp_path / "out")])
     assert rc == 0
-    row = load_rows(hist)[0]
+    rows = load_rows(hist)
+    file_row = next(r for r in rows if r.get("scope") == "file")
+    row = next(r for r in rows if r.get("scope", "run") == "run")
+    # The power sampler is run-level (item 43): the run-end row carries it,
+    # the per-file row (roadmap 63) does not.
+    assert file_row["power"] is None
     assert row["power"]["source"] == "rapl+nvidia"
     assert row["power"]["total_w"] == 50.0
     assert row["power"]["energy_wh"] == pytest.approx(50.0 * 42.0 / 3600.0, abs=0.01)

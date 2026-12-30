@@ -22,6 +22,25 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat: roadmap 63 — per-file benchmark rows for long runs — `--benchmark` now
+  appends one incremental history row per completed file (`scope: "file"`,
+  pdfs/total 1, the file's duration, a best-effort page-count probe, no power
+  section — the sampler is run-level) alongside the unchanged run-end row
+  (`scope: "run"`), so multi-day runs carry per-file timing from the first book
+  onward and a crash loses only the in-flight file (production-verified
+  motivation: the bench file had not materialised 1.5 days into the 5,465-book
+  run). The scope marker is a stable-schema key on every row (rows predating it
+  read as "run"); `--bench-report` groups by scope — run-row statistics
+  unchanged, per-file rows aggregate per machine (count, mean s/page over
+  known-page rows, total duration). The CLI's per-file seam is warn-only (an
+  append failure never fails the run — the run-end row keeps its error policy);
+  the fingerprint is probed once and the history path resolves with the
+  run-end row's arguments, so both land in the same file. `RunConfig.bench_file`
+  is the loop seam — run_state fires it after each converted file; the GUI
+  worker and bench.py keep run-only rows. README flags + benchmarking.md
+  §3/§4 + design.md CLI/GUI surfaces synced; 5 new tests (build_row scope,
+  record_file_row shape + page-count probe, report scope grouping + legacy
+  rows, run_state firing, CLI e2e updated to the two-row shape). Suite 945.
 - docs: roadmap triage decisions recorded (2026-12-30, user via interactive prompts) —
   63: (a) per-file benchmark rows with a scope marker on each book's completion (run-end
   row unchanged, `--bench-report` groups them); 65: (a) periodic heartbeat line through

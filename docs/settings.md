@@ -21,7 +21,7 @@ any manual edit.
 | `on_complete` | string | `""` (disabled) | User script path run after each EPUB build completes — receives the EPUB/Markdown/source paths as arguments (argv-list, no shell); warn-only on failure (item 41) |
 | `strict_epub` | bool | `false` | Fail EPUB job if [epubcheck](https://github.com/w3c/epubcheck) reports ERROR/FATAL |
 | `preserve_folders` | bool | `true` | Preserve source-relative layout in the output tree |
-| `benchmark` | bool | `false` | GUI: append one benchmark history row when the run completes (mirrors the CLI's `--benchmark`) |
+| `benchmark` | bool | `false` | GUI: append one benchmark history row when the run completes (the CLI's `--benchmark` additionally records per-file rows during the run — roadmap 63) |
 | `ocr_backend` | enum | `"[surya](https://github.com/datalab-to/surya)"` | One of `available_backends()` (`--list-backends`) |
 | `theme` | enum | `"dark"` | GUI only: `"dark"` or `"light"` |
 | `font_sans` | string | `""` (default) | GUI only: sans-serif family |
