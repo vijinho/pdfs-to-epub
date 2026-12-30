@@ -255,7 +255,7 @@ def test_audit_corpus_summary_and_jsonl(tmp_path, monkeypatch):
     assert summary["audited"] == 2
     assert summary["clean"] == 1
     assert summary["with_findings"] == 1
-    assert summary["findings_total"] >= 2          # U+FFFD + literal emphasis
+    assert summary["findings_total"] == 2           # U+FFFD + literal emphasis — exact (B79)
     lines = Path(summary["jsonl"]).read_text(encoding="utf-8").splitlines()
     assert len(lines) == 2
     books = {json.loads(ln)["book"] for ln in lines}
