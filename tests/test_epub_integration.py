@@ -170,7 +170,10 @@ def test_heading_math_strict_build(tmp_path):
     import zipfile
 
     md = tmp_path / "math.md"
-    md.write_text("---\ntitle: Math Book\n---\n\n"
+    # lang pinned like the golden fixture: pandoc derives xml:lang from the
+    # host locale otherwise (measured: LANG=C → xml:lang="C", invalid under
+    # epubcheck 5.4.0 strict — the CI runner's locale made this flaky).
+    md.write_text("---\ntitle: Math Book\nlang: en\n---\n\n"
                   "# The $E=mc^2$ chapter\n\nBody $a^2$.\n")
     epub = tmp_path / "math.epub"
     ok, messages = make_epub(md, epub, strict_epub=True)
