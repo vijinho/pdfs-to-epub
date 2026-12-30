@@ -78,6 +78,12 @@ Leave the k12-bakeoff screen and any user-attached screens alone. Do not touch
 macmini screen 2517.ttys001.macmini (user's); do not kill the surya server on
 port 57814.
 
+macmini disk (2026-12-30): the startup disk hit 100% from task-generated
+corpora and was rescued to ~61%. `~/k12-share` is now a symlink →
+`/Volumes/m2ssd/k12-share` (73G fleet corpus); same user pattern as the
+`~/.ollama`, `~/samisdat` and `~/Calibre Library` symlinks — existing paths
+keep working through it.
+
 macmini's code currency: verify with `bash scripts/fleet-sync.sh` (it reports
 any running CLI that predates origin/main and recommends a restart).
 
@@ -99,6 +105,12 @@ happened — verify health only. Expected noise (do not flag): "Book quality
 flag … 0.NNNN" advisories; "Agreement re-OCR flag" lines (consensus gate alive
 since B82); occasional "tesseract exit 1 on page N" (sustained 100% =
 regression). k12 "2 pending / in flight 1" is expected (jobs=1 serial).
+
+Scheduler and clone facts (ryzen): no cron daemon runs — schedule watch cycles
+via OpenCode automation tooling (the `~/.crontab` entries are uninstalled
+remnants). Two checkouts exist on ryzen: `~/src/pdfs-to-epub` (canonical;
+session cwd) and `/usr/local/src/pdfs-to-epub` (duplicate at the same commit —
+prefer the canonical one; replace the duplicate with a symlink when convenient).
 
 ## 3. Three-way split plan — ryzen joins as the third machine
 
@@ -166,6 +178,19 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   pid 23602 (MLX server 37.5% CPU, Frenzied Finance 576pp in flight).
   k12 copy-back re-run: merged 0 (k12 done marks land at its drain). m1
   pulled 20 commits to main (idle spare). Ryzen band still ON HOLD.
+- 2026-12-30 ~19:45 UTC — supervisor pass (opencode fleet maintenance):
+  configs unified on all five machines (9 providers each; defaults ryzen+k12 →
+  rx7900 GPU 35B, m1pro/macmini/m1 → local ollama RANA); conversation DBs
+  overwritten from the supervising instance; ollama LaunchAgents live on
+  m1pro/macmini/m1 (auto-start, keep-alive 1m, max-loaded 1); model
+  rationalisation across ryzen/k12/macs (redundant chat models removed,
+  embeddings kept; RANA deployed to all three Macs + k12 lemond on demand);
+  RANA judged too slow for orchestration → the watch session runs on the 35B
+  (see §1 secondary-endpoint verdict); wedged 8082 CPU-35B killed and 8083
+  unloaded (RAM freed); macmini startup disk rescued 100%→61% (`~/k12-share` →
+  `/Volumes/m2ssd/k12-share` symlink); all checkouts verified at origin/main
+  and clean (m1pro: one untracked `requirements-minimal.txt` dated Dec 27 —
+  user's, left alone).
 
 ## 5. Pointers
 

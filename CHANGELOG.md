@@ -29,6 +29,15 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   m1pro all healthy, copy-back re-run merged 0 — k12 done marks land at its
   drain, m1 pulled 20 commits to main, 30-min watch automation set up, k12
   pre-B83 migration available but deferred).
+- docs: fleet-handoff.md — secondary CPU endpoints (`:8082`/`:8083`) documented
+  with the 2026-12-30 verdict (RANA 9B fine for light watch cycles, too slow
+  for multi-host orchestration) and the llama-server wedge health rule
+  (verify `/metrics` token deltas, not process liveness); §2 updated: m1
+  provisioned (ollama auto-start + RANA + opencode), macmini disk rescue +
+  `~/k12-share` symlink, ryzen scheduler facts (no cron daemon — use OpenCode
+  automation) and the duplicate-checkout note; §4 handoff log appended with
+  the supervisor fleet-maintenance pass (config unification, DB overwrite,
+  LaunchAgents, model rationalisation, RANA verdict).
 - docs: fleet-handoff.md — durable handoff for the 2026-12-30 model switch
   (AMD engine Qwen4-35B-A3B ⇄ Lemonade CPU Qwen3.8-4B-Uncensored via lemond)
   and the three-way fleet split adding ryzen as the third conversion machine
