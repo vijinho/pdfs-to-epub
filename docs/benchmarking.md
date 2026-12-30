@@ -559,3 +559,48 @@ k12 CUDA 14.0 s/file (p6) — and on m1pro the MLX backend (49.4 s/file) is
 m1pro is pulled to the released code and passes `verify-fleet.sh` (0 failures;
 non-gated drift noted: active conda env `base` though the `pdfs-to-epub` env
 exists). It stays interactive — no long conversion job is scheduled on it.
+
+## 19. Tail-offload bake-off — ryzen HIP (2026-12-30)
+
+Feasibility bake-off for the tail-offload idea (two-computer migration plan,
+desktop-only): near the production endgame `--order size` (roadmap 68) puts the
+huge books last, so the tail is dominated by a few huge books — can ryzen's RX
+7900 XTX take them via mechanism (A) (parallel subset: `--files-from`, local
+output, copy-back merge)? §16's open question — whether the k12 llamacpp-CUDA
+result carries over to AMD — is what this answered.
+
+**Setup.** Book: Fomenko, *The Issue With Chronology* (4,591 pp) — a tail-class
+title; the window was pages 1300–1500 (201 pages) of a real huge book. Backend:
+`SURYA_INFERENCE_BACKEND=llamacpp` + `/usr/lib/ggml/libggml-hip.so` — the HIP
+library is AMD's CUDA-equivalent, so the k12 recipe's *mechanism* (llamacpp +
+vendor ggml shared library) carries over while the vendor library differs. The
+assistant was served by llama-server on CPU/mmap during the window (IQ3_XXS
+36 GB, `-ngl 0`, 64k ctx, port 8081) — the amd-engine Vulkan server stopped for
+the window, restored after it. Power: CPU+GPU package (`rapl+amd`).
+
+**Result — 201 pages in 57.8 s ≈ 0.29 s/page (per-file duration; 62.0 s wall);
+EPUB clean, 0 failures.** Energy 3.37 Wh (CPU 83.57 W + GPU 112.07 W avg ≈
+195.6 W over 62.0 s) → 59,655 pages/kWh for the window. The row is in
+`benchmarks/history.jsonl` (machine ryzen, pages "1300-1500", version
+`v3.10.2-90-gae20e62`).
+
+**What it proves.**
+- **Mechanism (A) is feasible today.** The HIP backend runs a tail-class window
+  on the 7900 XTX at ~0.29 s/page — vs the k12 huge-book bake-off's ~2.9 s/page
+  (§16-era, RTX 5060 Ti CUDA) and the macmini live anchor of 0.87 s/page overall
+  (§15). Different content mixes in all three (this window is pure OCR tail; the
+  macmini anchor includes the born-digital fast path; the k12 bake-off was other
+  huge books) — treat the spread as an order-of-magnitude feasibility signal, not
+  a throughput claim. n=1 window, one book class.
+- **The speed/power trade holds (§15).** ~196 W measured against the macmini's
+  ~27 W under load — roughly 7× the power for a faster page. Caveat: the CPU
+  figure includes the assistant server resident on CPU/mmap during the window;
+  the real offload hosts the assistant on the m1pro (migration plan), so
+  ryzen's OCR-only draw would sit below the measured window.
+- **Mechanism (B)** (full tail switchover) stays gated by roadmap 64
+  (path-portable resume state) — unchanged by this result.
+
+**Status.** Validated — no action until the tail approaches or the user
+green-lights the offload (the migration plan is plan-only). Remaining
+prerequisites for a real (A) run: disjoint assignment against the macmini's
+queue, `preserve_folders: true` on ryzen, and the copy-back merge pattern.

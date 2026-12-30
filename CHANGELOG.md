@@ -22,6 +22,16 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- docs: benchmarking.md §19 — tail-offload bake-off (ryzen HIP, 2026-12-30): the
+  two-computer migration plan's mechanism (A) validated — a Fomenko tail window
+  (pages 1300–1500, 201 pp) on the RX 7900 XTX via `SURYA_INFERENCE_BACKEND=llamacpp`
+  + `/usr/lib/ggml/libggml-hip.so` ran at 0.29 s/page with a clean EPUB (3.37 Wh,
+  59,655 pages/kWh); the k12 recipe's mechanism carries over to AMD (the vendor ggml
+  library differs), and the assistant ran on llama-server CPU/mmap during the window
+  (the LLM-off mode demonstrated; amd-engine restored after). The bake-off row is
+  appended to `benchmarks/history.jsonl` (machine ryzen — 27 rows); caveats recorded
+  (n=1 window, content mix differs from the §15 anchor, CPU figure includes the
+  resident assistant). Mechanism (B) stays gated by roadmap 64.
 - feat(cli): `--order {alpha,size}` processing-order control (roadmap 68) — `paths.order_pdfs`
   reorders discovered PDFs after the single-file and `--files-from` restrictions: `alpha`
   (default) is the path sort unchanged; `size` sorts by file size ascending (smallest first,
