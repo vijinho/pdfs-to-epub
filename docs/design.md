@@ -412,6 +412,7 @@ else:
 **EPUB generation** (pandoc):
 - Options: read Markdown as GitHub-flavored Markdown, write EPUB3, with a table of contents (depth 2) and one chapter per top-level heading (after chapterization).
 - Optional `epubcheck` validation: findings are logged as warnings (`epubcheck: <line>`), never fatal; with `--strict-epub`, ERROR/FATAL lines make the job fail and are surfaced as `[EPUB ✗]`.
+- Post-build structural pass (B82): after pandoc and before validation, every manifest item whose document contains `<math` gains `properties="mathml"` — heading math emits MathML into nav.xhtml and pandoc marks only the chapter items (OPF-014 under strict; the same gap the 2022 calibre export left on the samisdat archive). Skipped without a zip rewrite when no document carries math; an unreadable build result is best-effort — epubcheck reports it. Tag-only surgery; author text untouched.
 - Transient failures (disk full, temporary resource exhaustion) are retried with a bounded exponential backoff (see Implementation notes); deterministic failures (pandoc missing, invalid input, usage error) are not retried. Each attempt's stdout/stderr is deduplicated and empty lines are skipped.
 - Errors are logged but do not abort the entire pipeline.
 - `--strict-epub` (CLI flag / `strict_epub` setting) makes epubcheck ERROR/FATAL lines fail the EPUB job instead.
