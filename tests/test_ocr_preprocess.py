@@ -25,6 +25,7 @@ from helpers import make_pdf, tsv
 
 import pdfs_to_epub.consensus as consensus
 from pdfs_to_epub.ocr_preprocess import (
+    DESKEW_ANGLE_STEP,
     DESKEW_MIN_ANGLE_DEG,
     binarize,
     bitmap_to_gray,
@@ -132,13 +133,15 @@ def test_estimate_deskew_angle_recovers_skew():
     """A skewed page estimates a positive angle near the true skew.
 
     Slope 0.03 rows/column -> atan(0.03) ~= 1.72 deg. The probe's
-    nearest-neighbour sampling biases the estimate slightly low (measured:
-    ~1.0 deg on this fixture) — within one probe step; the deskew gate only
-    needs the sign and a coarse magnitude, and the sign tracks the skew.
+    nearest-neighbour sampling biases the estimate low (measured: 1.0 deg
+    on this fixture — a multiple of the 0.5-degree probe step).
+    B75: the tolerance is now one probe step (DESKEW_ANGLE_STEP) around
+    the measured estimate — the old +/- 1.0 window around the ideal 1.72
+    accepted (0.72, 2.72), a third of the whole probe range.
     """
     est = estimate_deskew_angle(_skewed_lines(160, 200, 0.03), 160, 200)
     assert est > 0                         # sign tracks the skew direction
-    assert abs(abs(est) - 1.72) <= 1.0     # within one probe step of truth
+    assert abs(abs(est) - 1.0) <= DESKEW_ANGLE_STEP   # one probe step of measured
     assert needs_deskew(est)               # the gate fires on this skew
 
 
