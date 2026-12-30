@@ -122,6 +122,41 @@ def test_files_from_restricts_conversion(monkeypatch, fake_pdf, settings_file, t
     assert not (out_dir / "c" / "c.md").exists()    # unlisted PDF untouched
 
 
+def test_order_size_steers_dispatch(monkeypatch, settings_file, tmp_path, capsys):
+    """Roadmap 68: --order size processes the smallest PDF first — huge
+    books land last (restart-friendly dispatch); serial default makes the
+    order deterministic."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
+    src = tmp_path / "src"
+    src.mkdir()
+    touch_pdf(src / "big.pdf", data=b"%PDF-1.4" + b"x" * 300)
+    touch_pdf(src / "small.pdf", data=b"%PDF-1.4")
+    out_dir = tmp_path / "out"
+
+    processed: list = []
+
+    def fake_process(pdf, source, output, *a, **k):
+        """Record the processing order and write a per-PDF Markdown file."""
+        processed.append(Path(pdf).name)
+        stem = Path(pdf).stem
+        md = output / stem / f"{stem}.md"
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# Hello\n")
+        return {"status": "converted", "rel_path": Path(pdf).name, "stem": stem,
+                "md_file": str(md), "epub_file": str(tmp_path / "book.epub"),
+                "already_converted": False}
+
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+    rc = main(["--json", "--settings", str(settings_file), "--order", "size",
+               str(src), str(out_dir)])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert data["converted"] == 2
+    assert processed == ["small.pdf", "big.pdf"]    # smallest dispatched first
+
+
 def test_failed_path_records_failure(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
     """Tests failed path records failure."""
     no_conda(monkeypatch)

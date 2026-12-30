@@ -55,6 +55,7 @@ from .paths import (
     find_pdfs,
     md_exists_nonempty,  # re-exported: cli imports pipeline.md_exists_nonempty
     md_path_for,
+    order_pdfs,  # noqa: F401  # re-exported: cli imports pipeline.order_pdfs
 )
 from .validation import add_ocr_args, check_cpu_cores, check_dpi, check_parallel
 
