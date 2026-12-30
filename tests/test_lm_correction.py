@@ -30,6 +30,7 @@ No GPU, no real LM — the correction pass injects a ``generate`` callable
 import json
 from pathlib import Path
 
+import pytest
 from helpers import touch_pdf, write_md
 
 import pdfs_to_epub.lm_correction as lm_correction
@@ -639,6 +640,23 @@ def test_run_lm_correction_malformed_lines_skipped(tmp_path):
 
 # ── MLX adapter (hermetic — fake mlx_lm module) ──────────────────────────────
 
+@pytest.fixture
+def fresh_mlx_state():
+    """Reset _MLX_STATE before the test and restore it afterwards (B74).
+
+    The adapter short-circuits on the cached model (lm_correction.py:645), so
+    a state leaked by one test makes later tests reuse the previous fake
+    "model" instead of exercising the load path. Save/restore keeps the
+    module-level cache hermetic per test.
+    """
+    saved = dict(lm_correction._MLX_STATE)
+    lm_correction._MLX_STATE["model"] = None
+    lm_correction._MLX_STATE["tokenizer"] = None
+    yield
+    lm_correction._MLX_STATE.clear()
+    lm_correction._MLX_STATE.update(saved)
+
+
 def test_mlx_backend_unavailable_without_package(monkeypatch):
     """Without mlx_lm installed the probe is False and the pass skips (None)."""
     monkeypatch.setitem(__import__("sys").modules, "mlx_lm", None)
@@ -646,7 +664,7 @@ def test_mlx_backend_unavailable_without_package(monkeypatch):
     assert make_mlx_generate() is None
 
 
-def test_mlx_generate_loads_once_and_renders_chat(monkeypatch):
+def test_mlx_generate_loads_once_and_renders_chat(monkeypatch, fresh_mlx_state):
     """The model loads once per process; the chat template wraps the prompt."""
     import sys
     import types
@@ -666,8 +684,7 @@ def test_mlx_generate_loads_once_and_renders_chat(monkeypatch):
     fake_mlx_lm.load = fake_load
     fake_mlx_lm.generate = fake_generate
     monkeypatch.setitem(sys.modules, "mlx_lm", fake_mlx_lm)
-    lm_correction._MLX_STATE["model"] = None
-    lm_correction._MLX_STATE["tokenizer"] = None
+    # State reset + restore via the fixture (B74) — no manual mutation left behind.
 
     assert mlx_backend_available() is True
     assert make_mlx_generate() is mlx_generate
@@ -688,7 +705,7 @@ class FakeTokenizer:
         return f"<chat>{messages[0]['content']}</chat>"
 
 
-def test_mlx_generate_env_override(monkeypatch):
+def test_mlx_generate_env_override(monkeypatch, fresh_mlx_state):
     """PDFS_EPUB_LM_MODEL overrides the default model id."""
     import sys
     import types
@@ -704,8 +721,7 @@ def test_mlx_generate_env_override(monkeypatch):
     fake_mlx_lm.generate = lambda m, t, p, max_tokens=None: "ok"
     monkeypatch.setitem(sys.modules, "mlx_lm", fake_mlx_lm)
     monkeypatch.setenv("PDFS_EPUB_LM_MODEL", "test/model-4bit")
-    lm_correction._MLX_STATE["model"] = None
-    lm_correction._MLX_STATE["tokenizer"] = None
+    # State reset + restore via the fixture (B74).
     mlx_generate("x")
     assert seen == ["test/model-4bit"]
 
