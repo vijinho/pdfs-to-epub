@@ -161,3 +161,25 @@ def test_make_epub_bold_in_b_stays_literal(tmp_path):
                          if n.endswith(".xhtml") and "/text/" in n)
     assert "<b>**-</b>seal" in text    # literal ** inside <b>, as authored
     assert "<b><strong>" not in text   # not parsed as emphasis
+
+
+def test_heading_math_strict_build(tmp_path):
+    """Heading math lands <math> in nav.xhtml; the mathml pass declares the
+    property so the strict gate passes (B82 — the samisdat OPF-014 gap)."""
+    import re
+    import zipfile
+
+    md = tmp_path / "math.md"
+    # lang pinned like the golden fixture: pandoc derives xml:lang from the
+    # host locale otherwise (measured: LANG=C → xml:lang="C", invalid under
+    # epubcheck 5.4.0 strict — the CI runner's locale made this flaky).
+    md.write_text("---\ntitle: Math Book\nlang: en\n---\n\n"
+                  "# The $E=mc^2$ chapter\n\nBody $a^2$.\n")
+    epub = tmp_path / "math.epub"
+    ok, messages = make_epub(md, epub, strict_epub=True)
+    assert ok, messages
+    with zipfile.ZipFile(epub) as z:
+        opf = next(z.read(n).decode() for n in z.namelist() if n.endswith(".opf"))
+    nav_item = next(m.group(0) for m in re.finditer(r"<item[^>]*>", opf)
+                    if "nav.xhtml" in m.group(0))
+    assert "mathml" in nav_item  # the nav item carries the property

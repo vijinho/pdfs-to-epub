@@ -1,8 +1,65 @@
 """Real tests for pdfs_to_epub.epub (sanitize_markdown transforms + pandoc cmd construction)."""
 
+import zipfile
 from pathlib import Path
 
-from pdfs_to_epub.epub import _is_legacy_emphasis, _repair_crossed_inline_tags, sanitize_markdown
+from pdfs_to_epub.epub import (
+    _ensure_mathml_props,
+    _is_legacy_emphasis,
+    _repair_crossed_inline_tags,
+    sanitize_markdown,
+)
+
+
+def _write_mathml_zip(epub: Path, opf: bytes, docs: dict) -> None:
+    """Test helper: _write_mathml_zip — a minimal EPUB-shaped zip (B82 fixture).
+
+    `docs` maps entry name -> bytes; the OPF and documents mirror the pandoc
+    shape the mathml pass sees (manifest items with hrefs into the zip).
+    """
+    with zipfile.ZipFile(epub, "w") as zf:
+        zf.writestr("mimetype", "application/epub+zip")
+        zf.writestr("EPUB/content.opf", opf)
+        for name, data in docs.items():
+            zf.writestr(name, data)
+
+
+def test_ensure_mathml_props_declares_missing(tmp_path):
+    """The nav item gains mathml when its document has <math> (B82);
+    already-declared items and math-free documents are untouched."""
+    epub = tmp_path / "book.epub"
+    opf = (b'<package><manifest>'
+           b'<item id="nav" href="nav.xhtml" properties="nav" />'
+           b'<item id="c1" href="text/ch001.xhtml" properties="mathml" />'
+           b'<item id="c2" href="text/ch002.xhtml" />'
+           b'</manifest></package>')
+    _write_mathml_zip(epub, opf, {
+        "EPUB/nav.xhtml": b"<html><math>x</math></html>",
+        "EPUB/text/ch001.xhtml": b"<html><math>y</math></html>",
+        "EPUB/text/ch002.xhtml": b"<html>plain</html>",
+    })
+    assert _ensure_mathml_props(epub) == 1
+    with zipfile.ZipFile(epub) as zf:
+        out = zf.read("EPUB/content.opf")
+        # The nav item extends its existing property list; the declared item
+        # and the math-free item keep their exact bytes.
+        assert b'properties="nav mathml"' in out
+        assert b'<item id="c1" href="text/ch001.xhtml" properties="mathml" />' in out
+        assert b'<item id="c2" href="text/ch002.xhtml" />' in out
+        assert zf.read("EPUB/nav.xhtml") == b"<html><math>x</math></html>"
+
+
+def test_ensure_mathml_props_no_math_leaves_zip_alone(tmp_path):
+    """No MathML anywhere → 0 and the file bytes are untouched (B82 fast path)."""
+    epub = tmp_path / "book.epub"
+    _write_mathml_zip(epub,
+                      b'<package><manifest>'
+                      b'<item id="nav" href="nav.xhtml" />'
+                      b'</manifest></package>',
+                      {"EPUB/nav.xhtml": b"<html>no math</html>"})
+    before = epub.read_bytes()
+    assert _ensure_mathml_props(epub) == 0
+    assert epub.read_bytes() == before
 
 
 def test_sanitize_strips_empty_src_image(tmp_path):

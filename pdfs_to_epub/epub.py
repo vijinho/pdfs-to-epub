@@ -20,10 +20,12 @@ Key guarantees:
 """
 
 import logging  # structured log lines for the build (CLI prints messages to stdout)
+import os  # atomic replace of the mathml-post-processed EPUB (B82)
 import re  # regex-based markdown/YAML front-matter cleaning
 import shutil  # used to check whether epubcheck is on PATH
 import subprocess  # run pandoc / epubcheck
 import time  # backoff sleep between pandoc retries
+import zipfile  # zip surgery for the mathml property pass (B82)
 from collections.abc import Callable  # injectable subprocess seam (run_epubcheck)
 from pathlib import Path  # path types for inputs/outputs
 from typing import Any  # untyped result type for the injectable seam
@@ -444,6 +446,87 @@ def sanitize_markdown(md_file: Path) -> bool:
     return True
 
 
+def _ensure_mathml_props(epub_file: Path) -> int:
+    """Add ``properties="mathml"`` to every manifest item whose document
+    contains ``<math`` (B82).
+
+    EPUB 3.0 requires it (epubcheck OPF-014); pandoc marks the chapter items
+    but misses nav.xhtml when a heading contains math — the same gap the 2022
+    calibre export left on the samisdat archive (measured). The zip rewrite is
+    skipped entirely when no document carries math (the common case), so the
+    batch path pays nothing. Tag-only surgery; author text untouched.
+    Returns the number of items fixed.
+    """
+    import posixpath
+
+    try:
+        with zipfile.ZipFile(epub_file) as zf:
+            entries = [(zi, zf.read(zi.filename)) for zi in zf.infolist()]
+    except zipfile.BadZipFile:
+        # Best-effort structural pass: an unreadable result is for epubcheck
+        # to report — this pass only declares properties, never fails a build.
+        logger.debug("mathml pass skipped — not a readable zip: %s", epub_file)
+        return 0
+
+    # Fast path: no MathML anywhere — nothing to declare, leave the file alone.
+    if not any(b"<math" in nd for zi, nd in entries
+               if zi.filename.lower().endswith((".xhtml", ".html"))):
+        return 0
+
+    opf_i = next((i for i, (zi, _) in enumerate(entries)
+                  if zi.filename.endswith(".opf")), None)
+    if opf_i is None:
+        return 0
+    opf_zi, opf_nd = entries[opf_i]
+    opf_dir = posixpath.dirname(opf_zi.filename)
+    content = {zi.filename: nd for zi, nd in entries}
+    n = 0
+
+    def item_repl(m: re.Match[bytes]) -> bytes:
+        """Declare the mathml property on one manifest item whose doc has <math>."""
+        nonlocal n
+        tag = m.group(0)
+        href_m = re.search(rb'href="([^"#]+)', tag)
+        if not href_m:
+            return tag
+        target = posixpath.normpath(
+            (opf_dir + "/" + href_m.group(1).decode("utf-8", "replace")).lstrip("/"))
+        if b"<math" not in content.get(target, b""):
+            return tag
+        pm = re.search(rb'properties="([^"]*)"', tag)
+        if pm:
+            if b"mathml" in pm.group(1).split():
+                return tag  # already declared
+            n += 1
+            return re.sub(
+                rb'properties="([^"]*)"',
+                lambda q: b'properties="' + q.group(1)
+                         + (b" mathml" if q.group(1) else b"mathml") + b'"',
+                tag, count=1)
+        n += 1
+        if tag.endswith(b" />"):
+            return tag[:-3] + b' properties="mathml" />'
+        if tag.endswith(b"/>"):
+            return tag[:-2] + b' properties="mathml"/>'
+        return tag[:-1] + b' properties="mathml">'
+
+    new_opf = re.sub(rb"<item\b[^>]*/?>", item_repl, opf_nd)
+    if n == 0:
+        return 0  # everything already declared — leave the file alone
+
+    tmp = epub_file.with_suffix(".tmp.epub")
+    with zipfile.ZipFile(tmp, "w") as zout:
+        for i, (zi, nd) in enumerate(entries):
+            data = new_opf if i == opf_i else nd
+            ni = zipfile.ZipInfo(zi.filename, date_time=zi.date_time)
+            ni.compress_type = zi.compress_type
+            ni.external_attr = zi.external_attr
+            zout.writestr(ni, data)
+    os.replace(tmp, epub_file)  # atomic — a failed rewrite never halves the EPUB
+    logger.info("mathml property added to %d manifest item(s): %s", n, epub_file.name)
+    return n
+
+
 def make_epub(
     md_file: Path,
     epub_file: Path,
@@ -713,6 +796,12 @@ def _pandoc_build(md_file: Path, epub_file: Path, use_resource_path: bool, toc_d
     if not epub_file.exists():
         logger.error(f"EPUB file not generated: {epub_file}")
         return False, messages
+
+    # B82: heading math lands <math> in nav.xhtml without the OPF mathml
+    # property (pandoc marks chapter items only) — OPF-014 under strict
+    # epubcheck. Declare the property on every item whose document has math;
+    # the pass is a no-op (no zip rewrite) when nothing carries math.
+    _ensure_mathml_props(epub_file)
 
     # Optionally validate with epubcheck. Epubcheck complaints are non-fatal
     # by default — surface them as warnings and ignore the outcome. With
