@@ -1,0 +1,151 @@
+# Fleet handoff — model switch + ryzen as the third conversion machine
+
+**Current driver: LEMONADE-CPU-4B (Qwen3.8-4B-Uncensored, lemond CPU)** — the
+model running the session. Update this line whenever the session's model
+changes (§1). Read this file at the start of any fleet-watch or model-switch
+session; append to §4 on every material change.
+
+Why this file exists: the session model switched from the AMD engine
+(Qwen4-35B-A3B, GPU) to the Lemonade CPU model (Qwen3.8-4B) on 2026-12-30 so
+the RX 7900 XTX VRAM (~22.3 GB held by the engine) is freed. The incoming
+model inherits the session context, but this file is the durable handoff:
+fleet state, the three-way split plan, and both switch directions.
+
+## 1. Model switch procedures (ryzen host)
+
+The session model is per-session; switching does not rewrite the config
+(default already points at the Lemonade model). Two switches exist:
+
+### To the Lemonade CPU model (Qwen3.8-4B-Uncensored) — the light model
+- Server: lemond manager at `http://127.0.0.1:13305/v1` → CPU llama-server on
+  `:8001` (system RAM, ~14.6 GB). Provider `lemonade-ryzen`, model
+  `qwen3.8-4b` in `~/.config/opencode/opencode.json` — capabilities verified
+  2026-12-30 (tool calls ✓, `reasoning_content` streaming ✓, ctx 262144 ✓).
+- Switch: TUI `/models` → pick it, or
+  `opencode api post /api/session/<sessionID>/model --data '{"model":{"id":"qwen3.8-4b","providerID":"lemonade-ryzen"}}'`.
+- The first turn after switching is slow (full-history CPU prefill, one-time);
+  later turns are fast (llama-server reuses the slot KV prefix).
+- Verify afterwards with any tool-call round-trip.
+
+### To the AMD engine model (Qwen4-35B-A3B SC117) — the strong model
+- If the engine is stopped, relaunch it detached:
+  `cd ~/src/rx7900xtx-local-llm && nohup python3 scripts/launch.py qwen4-sc117-amd --profile 262k </dev/null >/dev/null 2>&1 & disown`
+  and wait until `127.0.0.1:8081` answers (launch.py foreground mode does the
+  same with a console echo; Ctrl+C semantics differ — prefer the detached form).
+- Switch: `/models` → `local-262k/local-262k` (or the legacy alias
+  `rx7900/qwen4-sc117-amd`), or the API form above with those ids.
+- To stop the engine again (frees the VRAM):
+  `cd ~/src/rx7900xtx-local-llm && python3 scripts/launch.py --stop` — SIGINT
+  drain (in-flight requests finish), then exit; it reports freed VRAM. Never
+  SIGKILL mid-request.
+- VRAM fact: the engine holds ~22.3 GB of the RX 7900 XTX's 25.7 GB (model +
+  262k-context KV q8 + vision reserve). Stop it whenever the GPU is needed for
+  conversion or other work.
+
+Capability note: the 4B is verified for tool calling but is a large step down
+from the 35B MoE for multi-step agentic work (fleet fixes, git workflows). If
+a watch cycle or fix starts failing on tool-call quality, switch back (§1.2) —
+the cost is re-launching the engine, nothing else.
+
+## 2. Fleet state (snapshot 2026-12-30 ~18:30 UTC — update on material change)
+
+| Machine | Role | CLI / backend | Source → output | Launcher / log |
+|---|---|---|---|---|
+| macmini | production Calibre, 5,465 books | pid 76535 (nohup, restarted 15:42), MLX | `/Volumes/m1ssd/Calibre Library` → `/Volumes/m1ssd/calibre-epubs` | `~/run-calibre.sh` / `~/calibre-conversion.log`; `--order size`; pending ~1651 / done 41 |
+| k12 | share band, 183 books | pid 1626932 (screen 1626901.k12share), surya via llamacpp engine on RTX 5060 Ti | `/mnt/net/Calibre-Library` (fuse.rclone of macmini's rclone-serve share) → `~/k12-share` | `~/run-k12-share.sh` / `~/k12-share.log`; `--files-from ~/k12-share-files.txt`; first (1,187-page giant) book OCR finished — md landed, EPUB building |
+| m1pro | Samisdat wave, 83 books | pid 23602 (nohup), surya (verify engine with `--info`) | rclone mount `~/mnt/macmini` → `/Users/vijay/samisdat-ocr-out` | `~/run-samisdat-ocr.sh` / `~/samisdat-ocr.log` |
+| m1 | asleep | — | — | SSH timeout expected, not a failure |
+| ryzen (this machine) | LLM host + **new third conversion machine** (§3) | no conversion CLI yet; `pdfs-to-epub` conda env ready (surya-ocr 0.24.1 + pypdfium2, no torch — the llama.cpp engine path needs none), `llama-server` at `/usr/sbin/llama-server`, surya HF cache present, rclone `macmini` sftp remote, /home 487 GB free | — | launcher to be created (§3) |
+
+k12 runs **pre-B82/B83/item-69 code in memory** — it picks all of that up at
+its next restart. Migration recipe (when its giant book finishes or on a watch
+tick): `kill -INT` the CLI pid (drains per B83), quit screen 1626901.k12share,
+then `nohup bash -lc "$HOME/run-k12-share.sh" </dev/null >/dev/null 2>&1 & disown`.
+Leave the k12-bakeoff screen and any user-attached screens alone. Do not touch
+macmini screen 2517.ttys001.macmini (user's); do not kill the surya server on
+port 57814.
+
+macmini's code currency: verify with `bash scripts/fleet-sync.sh` (it reports
+any running CLI that predates origin/main and recommends a restart).
+
+Copy-back machinery already in place:
+- k12 → macmini: `~/k12-share-copyback.py` **on macmini** — overlays `~/k12-share`
+  into `/Volumes/m1ssd/calibre-epubs` at the mirrored relative path and merges
+  `done` entries; idempotent, races with the CLI's per-event progress rewrites,
+  re-run until every k12-done book has a done entry.
+- Samisdat matcher: `~/samisdat-match.py` on macmini (v3: 72 matched /
+  10 probable / 0 conflict / 1 unmatched of 83; report `~/samisdat-match-report.txt`;
+  `--json` is copy-back-ready). The copy-back script for samisdat gets built
+  when converted EPUBs land.
+
+Watch rules (all machines): health = processes + progress.json + logs, NOT log
+silence. Huge-book rule: restart only when the worker is dead/frozen ~0% AND
+the server is idle >45 min; judge by worker/GPU CPU, never by a quiet log.
+No-double-restart: `--order size` in the running cmdline = a restart already
+happened — verify health only. Expected noise (do not flag): "Book quality
+flag … 0.NNNN" advisories; "Agreement re-OCR flag" lines (consensus gate alive
+since B82); occasional "tesseract exit 1 on page N" (sustained 100% =
+regression). k12 "2 pending / in flight 1" is expected (jobs=1 serial).
+
+## 3. Three-way split plan — ryzen joins as the third machine
+
+Roles stay as-is for macmini and k12; ryzen is added, not substituted:
+- **macmini** — production, untouched (its run continues smallest-first).
+- **k12** — its 183-book share band + copy-back duty, unchanged.
+- **ryzen** — the **large tail band** of the Calibre library: the expensive
+  OCR-heavy books that serially block other machines. This is the "large PDFs
+  better processed on this machine" ask (24 GB VRAM after the engine stop,
+  12-core CPU).
+
+Mechanism — the §6 size-band split (docs/large-library-guide.md §6):
+1. **Band selection**: top ~30–35% of the library by bytes among books not
+   already done on macmini and not in `~/k12-share-files.txt`. Generate on
+   ryzen: walk the library over ssh (`macmini.local` alias, key
+   `~/.ssh/id_ed25519_vijay`), stat sizes, sort descending, take the top N%,
+   write source-relative paths to `~/ryzen-band-files.txt`.
+2. **Source access**: copy the band locally with rsync over ssh
+   (`rsync -a --files-from=~/ryzen-band-files.txt macmini.local:"/Volumes/m1ssd/Calibre Library/" ~/ryzen-src/`)
+   — local disk beats fuse/sftp random reads for OCR, and /home has 487 GB
+   free. (Alternative: replicate k12's rclone-serve mount — the pattern works,
+   the copy is simply safer for production reads.)
+3. **Launcher** `~/run-ryzen-band.sh` — clone the k12 pattern: conda env on
+   PATH; leave `SURYA_INFERENCE_BACKEND` unset on AMD (surya's native
+   ROCm llama.cpp path — verify with `--info` first; k12 forces `llamacpp`
+   only because of its NVIDIA-without-docker situation); source `~/ryzen-src`,
+   output `~/ryzen-band` (local disk); flags
+   `--layout --consensus --strict-epub --order size --files-from ~/ryzen-band-files.txt
+   --benchmark ~/ryzen-band-bench.jsonl --window off`; `tee -a ~/ryzen-band.log`;
+   launch under nohup (`</dev/null >/dev/null 2>&1 & disown`).
+4. **Dedup**: the band is disjoint from k12's list. macmini's running CLI has
+   the full library in memory and will eventually reach the tail — by then
+   ryzen's copy-back will have landed those books, and the md-exists fallback
+   (`resolve_resume` on an untracked book) skips them live (§6 duplicate-work
+   nuance: the skip works only when copy-back lands before the second machine
+   arrives; the tail is macmini's last work, so ryzen has hours of head start).
+5. **Copy-back ryzen → macmini**: runs **on macmini** (ryzen cannot write
+   `/Volumes/m1ssd` directly): pull from ryzen over ssh/rclone, overlay into
+   `/Volumes/m1ssd/calibre-epubs` at the mirrored relative path, merge `done`
+   entries, idempotent, re-run until complete — extend the
+   `~/k12-share-copyback.py` pattern as `~/ryzen-copyback.py` on macmini.
+6. **Balance**: after ryzen's first bench rows, rebalance the band % so ryzen's
+   wall time ≈ macmini's remaining time (§6). Accuracy outranks speed.
+7. **Giant-book escalation**: if a k12 giant book stalls (huge-book rule), its
+   book can be reassigned to ryzen — `kill -INT` k12's CLI, add the path to
+   ryzen's band list, restart ryzen's CLI.
+
+Once ryzen's CLI runs, the 30-min fleet-watch cycle covers it with the same
+health rules (§2). Improvement ideas learned from the ryzen run go to
+docs/roadmap.md §B with Decision PENDING, per the standing grant.
+
+## 4. Handoff log — append on every material change
+
+- 2026-12-30 ~18:30 UTC — handoff written. Session switched to
+  lemonade-ryzen/qwen3.8-4b; config default set to the same; AMD engine
+  stopped (~22.3 GB VRAM freed). Ryzen band: not yet created.
+
+## 5. Pointers
+
+- docs/large-library-guide.md — fleet operations canonical (split §6, monitoring, copy-back).
+- docs/git-workflow.md — commit rules incl. the pre-commit self-review rule.
+- AGENTS.md — project conventions; BUGS.md / docs/roadmap.md / CHANGELOG.md — open work.
+- scripts/fleet-sync.sh, scripts/resume-fleet.sh, scripts/verify-fleet.sh — fleet tooling.

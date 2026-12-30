@@ -10,6 +10,13 @@ lives in [docs/session-start.md](docs/session-start.md) — expect a prompt to
 name the machine, the task scope, and to verify the user's claims against the
 code before acting.
 
+**Fleet watch + model handoff:** the current fleet state, the three-way split
+plan (ryzen as the third conversion machine), and the model-switch procedures
+(AMD engine 35B ⇄ Lemonade CPU 4B) live in
+[docs/fleet-handoff.md](docs/fleet-handoff.md) — read it at the start of a
+fleet-watch or model-switch session and append to its handoff log on every
+material change.
+
 **Author:** Vijay Mahrra — [https://github.com/vijinho](https://github.com/vijinho) — vijay@yoyo.org
 
 ## Boundaries

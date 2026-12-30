@@ -22,6 +22,15 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- docs: fleet-handoff.md — durable handoff for the 2026-12-30 model switch
+  (AMD engine Qwen4-35B-A3B ⇄ Lemonade CPU Qwen3.8-4B-Uncensored via lemond)
+  and the three-way fleet split adding ryzen as the third conversion machine
+  (large tail band of the Calibre library per large-library-guide.md §6
+  size-band split; band selection, rsync source copy, launcher recipe,
+  copy-back on macmini, giant-book escalation, balance rule). Current-driver
+  marker + handoff log included; AGENTS.md pointer added; config default
+  switched to lemonade-ryzen/qwen3.8-4b (session switch via the API; the AMD
+  engine stopped, ~22.3 GB VRAM freed).
 - docs: pre-commit self-review rule — every commit gets a deliberate
   defect-review pass over the changed code AND its tests before staging:
   code edge/error paths (exceptions, signals, empty/missing/corrupt input),
