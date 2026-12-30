@@ -54,6 +54,10 @@ Fix committed; relevant tests pass; new bugs logged.
 > The refactor protocol forbids editing tests *for the refactor* — this
 > backlog is the separate test-quality workstream.
 
+## D. Low
+
+- [ ] B86 (1/10). EPUB repair write drops the file's permission bits — `_write_repaired_zip` (repair.py) mkstemp's a 0600 tmp and `os.replace` moves that inode onto the target, so a repaired or guard-restored EPUB ends at 0600 while fresh builds land at 0644 (umask) and the markdown repair path explicitly preserves mode (`_write_text_atomically`, the roadmap-75 convention). Repro: chmod 644 an EPUB, run `--fix-epub DIR` over a dirty chapter, `ls -l` — the repaired EPUB is 0600. Expected vs actual: the repaired EPUB keeps its original mode (symmetric with the markdown path) vs it drops to 0600. Decision (2026-12-30): fix now — preserve the target mode in `_write_repaired_zip` like the markdown sibling; pin with a test.
+
 ## E. Not bugs (by design / out of scope)
 
 - `cli.py` `live_window = window_count + len(_handle_jobs)` — `_handle_jobs` is appended-only, but it is drained only in the post-loop drain phase, so during the loop it equals exactly "dispatched but unhandled"; the window math uses it only for the printed count. Display-only; not a logic defect.
