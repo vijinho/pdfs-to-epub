@@ -22,6 +22,11 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- docs: testing.md fleet notes — k12 and ryzen share one `/etc/machine-id`
+  (k12's install cloned from the ryzen box), so machine-id does not
+  distinguish the two Linux hosts; identify fleet machines by
+  hostname/hardware, never machine-id (an identity check keyed on
+  machine-id conflated them during the 2026-12-30 fleet work).
 - feat: roadmap 64 — path-portable resume state — `.progress.json` keys are
   now source-relative PDF paths (`progress.rel_key`; a PDF outside the source
   root keeps its absolute path as a degraded key), so a done mark written

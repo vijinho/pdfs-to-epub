@@ -83,6 +83,11 @@ machine-local wall time for the full `pytest -q` run (GUI tests included,
 | macmini | macOS 27.3.0 (Mac mini 18,5) | Apple M6 (12C) | 16 GiB | Apple M6 (12-core GPU) | llamacpp / Metal | `/opt/homebrew/Caskroom/miniconda/base/envs/pdfs-to-epub` (py 3.12) |
 
 Notes:
+- **k12 and ryzen share one `/etc/machine-id`** — k12's install was cloned
+  from the ryzen box, so the machine-id does NOT distinguish the two Linux
+  hosts (verified 2026-12-30: identical `8dcf020e…` on both, hardware per the
+  table above). Identify fleet machines by hostname/hardware, never by
+  machine-id — an identity check keyed on machine-id conflates k12 and ryzen.
 - Linux machines run `pdfs_to_epub` via a `pdfs-to-epub` conda env named for the
   project; Macs use the same `pdfs-to-epub` env (see the Env column above).
 - Mac mini's brew-cask conda layout is only reachable via `conda info --base`
