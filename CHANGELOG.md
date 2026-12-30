@@ -127,6 +127,21 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   instruction that makes the agent read the template and pop the blanks as
   questions (question tool; recommended options where the repo already
   constrains the answer); pointer added to docs/session-start.md.
+- docs: roadmap items 73–79 added — the repair-tool improvement wave (fleet-watch
+  session 2026-12-30, post-item-70; user request after the --fix-markdown /
+  --fix-epub improvement analysis): 73 repairability triage (4/10 — a
+  clean/repaired/partial/needs-reconversion verdict so the tool says when it
+  cannot fix a book), 74 rebuild-from-Markdown `--fix-epub --rebuild` (5/10 —
+  re-derive the EPUB through the existing pandoc path), 75 safety bundle (2/10
+  — worse-than-before epubcheck guard + atomic Markdown writes), 76 `--json`
+  repair output (2/10 — honour the global flag via the shared emit seam), 77
+  corpus-scale repair performance (4/10 — batched epubcheck / parallel probes /
+  --no-epubcheck), 78 structural EPUB doctor (6/10), 79 repair-vocabulary
+  expansion loop (1/10). Decision lines recorded via interactive prompts
+  (user, 2026-12-30): 73/74/75/76 implement now (a), 77 defer until a
+  corpus-scale pass is planned (a), 78 decide after 74's outcome (a), 79
+  standing practice — moved to Section A (a); implementation-order note
+  updated — cycles start at Implement with 75.
 - docs: roadmap items 71–72 added — `--fix-markdown [PATH]` and `--fix-epub
   [PATH]` on-demand repair modes (feature-design session 2026-12-30). 71
   (3/10) reuses `epub.sanitize_markdown` on any markdown file/folder behind a
