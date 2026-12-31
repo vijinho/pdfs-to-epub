@@ -21,6 +21,26 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+### Changed
+- docs: roadmap candidates 85–87 added (post-v3.11.0 triage, decisions via
+  interactive prompts) — 85 (--reconvert, 5/10): CLI --reconvert consumes
+  the reprocessing queue (.reprocess.jsonl — items 46/47 quality flags +
+  item-80 repair-triage verdicts) and re-runs conversion on the queued
+  source PDFs (paths.filter_pdfs_by_file_list bridge + run_conversion
+  loop) — closes the full-OCR-reprocessing consumer gap item 47 designed;
+  Decision (a) implement now, defaults resolved (done-mark bypass for
+  queued sources, overwrite in place, all reasons trigger; --reasons
+  filter deferred). 86 (era-aware triage guard, 3/10): extend
+  lm_correction.py's archaic-era guard to repair-triage records
+  (skip-archaic verdict, same counter; era resolved through the original
+  source — curated OPF wins); Decision (a) implement now. 87 (cover
+  preservation on rebuild, 2/10): extract the cover from the original
+  EPUB's OPF when no cached cover PNG exists and pass it through
+  make_epub's cover kwarg (written beside the Markdown for reuse) —
+  closes item 74's cover-less rebuild fallback; Decision (a) implement
+  now. Implementation-order note + Last-reviewed updated — cycles start
+  at Implement with 87, then 86, then 85.
+
 ## v3.11.0 — tagged v3.11.0 (main) (2026-12-31)
 
 ### Added
