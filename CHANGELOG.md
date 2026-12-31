@@ -347,6 +347,16 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   at Implement with 87, then 86, then 85.
 
 ### Fixed
+- `--pages` validation covers only books the run will process (B93) — the
+  range was validated against EVERY discovered PDF before `init_resume`,
+  so a resumed run whose range exceeded a previously-converted
+  (done-skip) book's page count exited 2 even though that book was
+  untouched. The validation now runs below `init_resume` and skips
+  done-skip books through the shared `resolve_resume` owner (the
+  conversion loop's own check); `--reconvert` (force) bypasses the done
+  mark so those books validate like any other; best-effort probe
+  semantics unchanged. Pinned by two tests in tests/test_pages.py;
+  design.md synced.
 - entity-safe structural repair parsing (B91) — `_reconcile_opf` and
   `_repair_nav` skipped the whole document when an HTML named entity
   (`&nbsp;` etc., common in calibre-era EPUBs) made `ET.fromstring`

@@ -1506,20 +1506,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.inbox is not None:
         from .inbox import apply_inbox_policy
         pdfs, inbox_notes = apply_inbox_policy(pdfs, source)
-    # Validate the requested range against each PDF's page count (best-effort:
-    # skipped silently when pypdfium2 is unavailable — surya_ocr will reject it).
-    # Per-document probing is the shared pdfinfo.pdf_page_count owner
-    # (cohesion pass step 19 / A11); None (library absent or document
-    # unreadable) ends the check, exactly as the old whole-loop except did.
-    if args.pages:
-        from .pdfinfo import pdf_page_count
-        for p in pdfs:
-            n = pdf_page_count(p)
-            if n is None:
-                break
-            if max(args.pages) > n:
-                print(f"Error: --pages {args.pages_raw} exceeds {p.name} ({n} page(s))", file=sys.stderr)
-                return 2
     total = len(pdfs)
     # Corrupt progress file → empty map; done-marks whose deliverables are
     # gone are dropped in one pass (shared with the GUI resume path via
@@ -1527,6 +1513,32 @@ def main(argv: list[str] | None = None) -> int:
     preserve_folders = bool(settings.get("preserve_folders", True))
     resume = init_resume(output, source, preserve_folders, explicit_output)
     progress, stale = resume["progress"], resume["stale"]
+    # Validate the requested range against each PDF the run will actually
+    # process (B93): a resumed run's --pages must not exit 2 over a book the
+    # run skips untouched. The done-skip goes through the shared
+    # resolve_resume owner (the same check the conversion loop runs,
+    # run_state.py); --reconvert (force) bypasses the done mark, so those
+    # books are validated like any other. Best-effort: skipped silently when
+    # pypdfium2 is unavailable — surya_ocr will reject it. Per-document
+    # probing is the shared pdfinfo.pdf_page_count owner (cohesion pass step
+    # 19 / A11); None (library absent or document unreadable) ends the check,
+    # exactly as the old whole-loop except did.
+    if args.pages:
+        from .pdfinfo import pdf_page_count
+        from .progress import map_get, resolve_resume
+        for p in pdfs:
+            r = resolve_resume(output, source, p, explicit_output,
+                               map_get(resume["progress"], p, source),
+                               map_get(resume["epub_done"], p, source),
+                               preserve_folders)
+            if r["done_skip"] and not args.reconvert:
+                continue        # done-skip — this run leaves the book untouched
+            n = pdf_page_count(p)
+            if n is None:
+                break
+            if max(args.pages) > n:
+                print(f"Error: --pages {args.pages_raw} exceeds {p.name} ({n} page(s))", file=sys.stderr)
+                return 2
     if resume["corrupt"]:
         _emit("WARNING: .progress.json is corrupt — treating all PDFs as untracked.")
     elif stale:

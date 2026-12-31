@@ -55,6 +55,76 @@ def test_cli_rejects_bad_pages(monkeypatch, tmp_path, capsys):
     assert rc == 2
 
 
+def test_cli_pages_done_book_not_validated(monkeypatch, tmp_path, capsys, settings_file):
+    """B93: --pages validation covers only the books the run will process.
+    A resumed run whose range exceeds a done (done-skip) book does not exit
+    2 for it — the run skips that book untouched; the range still validates
+    against the book that will be processed."""
+    import json
+
+    from helpers import fake_hw, no_conda, no_epubs, touch_pdf
+
+    import pdfs_to_epub.pdfinfo as pdfinfo
+    import pdfs_to_epub.pipeline as pipeline
+    from pdfs_to_epub.cli import main
+    no_conda(monkeypatch)
+    no_epubs(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    # done.pdf: 2 pages — the range 3-5 exceeds it, but the run skips it
+    # untouched; todo.pdf: 10 pages — within the range.
+    monkeypatch.setattr(pdfinfo, "pdf_page_count",
+                        lambda p: {"done.pdf": 2, "todo.pdf": 10}.get(p.name, 10))
+    src = tmp_path / "src"
+    touch_pdf(src / "done.pdf")
+    touch_pdf(src / "todo.pdf")
+    out = tmp_path / "out"
+    # The done book: done mark + epub_done record + both deliverables present
+    # (explicit output → EPUB beside the Markdown; preserve_folders default →
+    # md and epub under out/done/).
+    (out / "done").mkdir(parents=True)
+    (out / "done" / "done.md").write_text("# Done\n")
+    touch_pdf(out / "done" / "done.epub")
+    (out / ".progress.json").write_text(json.dumps(
+        {"pdfs": {"done.pdf": "done"}, "failures": {},
+         "timestamps": {"done.pdf": {"created_at": "2026-12-30T00:00:00",
+                                     "finished_at": "2026-12-30T01:00:00"}},
+         "epub_done": {"done.pdf": True}, "page_counts": {}, "retry_attempts": {}}))
+
+    rc = main(["--dry-run", "--json", "--settings", str(settings_file),
+               "--pages", "3-5", str(src), str(out)])
+    captured = capsys.readouterr()
+    data = json.loads(captured.out)
+    assert rc == 0                       # no exit 2 over the done book
+    assert "exceeds" not in captured.err
+    assert data["total"] == 2
+    assert data["skipped"] == 1          # the done book is skipped untouched
+    statuses = {r["pdf"]: r["status"] for r in data["per_pdf"]}
+    assert statuses["done.pdf"] == "skipped"
+    assert statuses["todo.pdf"] == "pending"
+
+
+def test_cli_pages_processed_book_still_validated(monkeypatch, tmp_path, capsys, settings_file):
+    """B93 regression pin: the validation was narrowed, not removed — an
+    unprocessed book exceeding the range still exits 2 with the exceeds
+    error before any conversion starts."""
+    from helpers import fake_hw, no_conda, no_epubs, touch_pdf
+
+    import pdfs_to_epub.pdfinfo as pdfinfo
+    import pdfs_to_epub.pipeline as pipeline
+    from pdfs_to_epub.cli import main
+    no_conda(monkeypatch)
+    no_epubs(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    monkeypatch.setattr(pdfinfo, "pdf_page_count", lambda p: 3)
+    monkeypatch.setattr(pipeline, "process_pdf",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("must bail before conversion")))
+    touch_pdf(tmp_path / "src" / "a.pdf")
+    rc = main(["--settings", str(settings_file), "--pages", "1-5",
+               str(tmp_path / "src"), str(tmp_path / "out")])
+    assert rc == 2
+    assert "exceeds" in capsys.readouterr().err
+
+
 def test_remap_page_numbers_maps_results_to_original_pages():
     """surya renumbers pages 1..N in processed order; remap restores original numbers."""
     from pdfs_to_epub.surya_worker import _remap_page_numbers
