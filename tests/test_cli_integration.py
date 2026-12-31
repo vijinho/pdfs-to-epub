@@ -950,3 +950,57 @@ def test_abandoned_result_reported_without_failure(monkeypatch, fake_pdf, settin
     assert progress["pdfs"]["book.pdf"] == "abandoned"
     assert progress["abandon_caps"]["book.pdf"] == 3.0
     assert progress["retry_attempts"] == {}  # manager-kill semantics
+
+
+def test_deferred_result_reported_without_failure(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
+    """Roadmap 98: a deferred result is reported as deferred (summary +
+    JSON, code 6) — never as a failure — and the deferral records the status
+    with no retry event (the outage is not the book's fault)."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    fake_pdf("book.pdf")
+    out_dir = tmp_path / "out"
+
+    def deferred_process(pdf, source, output, *a, **k):
+        """Test helper: deferred_process — report a deferred result."""
+        return {"status": "deferred", "rel_path": "book.pdf", "stem": "book",
+                "md_file": "", "epub_file": "", "already_converted": False,
+                "error": "server unhealthy at dispatch"}
+
+    monkeypatch.setattr(pipeline, "process_pdf", deferred_process)
+    rc = main(["--json", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out_dir)])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 0  # a deferral is not a failure — the exit code is unaffected
+    assert data["deferred"] == 1
+    assert data["failed"] == 0
+    assert data["per_pdf"][0]["status"] == "deferred"
+    assert data["per_pdf"][0]["code"] == 6
+    progress = json.loads((out_dir / ".progress.json").read_text())
+    assert progress["pdfs"]["book.pdf"] == "deferred"
+    assert progress["retry_attempts"] == {}  # no retry event
+    assert progress["abandon_caps"] == {}    # not an abandonment
+
+
+def test_resume_retries_deferred_book(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
+    """Roadmap 98: a book deferred on the previous run resumes for free —
+    re-dispatched (never skipped), converted, and counted converted."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
+    fake_pdf("book.pdf")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / ".progress.json").write_text(json.dumps(
+        {"pdfs": {"book.pdf": "deferred"}, "failures": {}, "timestamps": {},
+         "epub_done": {}, "page_counts": {}, "retry_attempts": {},
+         "abandon_caps": {}}))
+    md = out_dir / "book" / "book.md"
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process_factory(md, tmp_path))
+    rc = main(["--json", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out_dir)])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert data["converted"] == 1  # re-attempted for free
+    assert data["deferred"] == 0
+    assert data["per_pdf"][0]["status"] == "converted"

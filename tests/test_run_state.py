@@ -855,3 +855,70 @@ def test_heartbeat_counts_abandoned_as_completed(tmp_path):
     hb._emit_line()
     lines = [ln for ln in emit_lines if "[HEARTBEAT]" in ln]
     assert lines and "ETA 0.0h" in lines[0]  # completed >= total -> no ETA
+
+# ── Roadmap 98: the surya server health guard (deferred status) ──────────────
+
+
+def test_deferred_result_records_without_retry_event(tmp_path):
+    """Roadmap 98: a deferred result records the deferral (status
+    "deferred", NO retry event — the outage is not the book's fault) with no
+    abandonment record either; the counter advances and the book never enters
+    the failures map."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+
+    def result_factory(p):
+        """Test helper: result_factory — a deferred result."""
+        return {"status": "deferred", "rel_path": p.name, "stem": p.stem,
+                "md_file": "", "epub_file": "", "already_converted": False,
+                "error": "server unhealthy at dispatch"}
+
+    fake, calls = fake_process(result_factory)
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([]))
+    assert state.deferred == 1
+    assert state.abandoned == 0
+    assert len(state.failures) == 0          # not a failure
+    assert state.per_pdf[0]["status"] == "deferred"
+    assert any("[DEFERRED]" in ln for ln in emit_lines)
+    # The status rides the portable key; neither owner records an event.
+    assert load_progress(output)["book.pdf"] == "deferred"
+    assert load_abandon_caps(output) == {}   # not an abandonment
+    assert load_retry_attempts(output) == {} # no retry event
+
+
+def test_resume_retries_deferred_book(tmp_path):
+    """Roadmap 98: a deferred book resumes for free — no cap check, no retry
+    event consumed (any non-done status is retried)."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+    set_status(output, "book.pdf", "deferred")  # deferred on the previous run
+
+    def result_factory(p):
+        """Test helper: result_factory — converted."""
+        return {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                "md_file": "", "epub_file": "", "already_converted": False}
+
+    fake, calls = fake_process(result_factory)
+    state = RunState(cfg)
+    run_conversion(state, [pdf], load_progress(output), {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([]))
+    assert state.deferred == 0
+    assert state.total_converted == 1
+    assert len(calls) == 1  # re-attempted for free
+
+
+def test_heartbeat_counts_deferred_as_completed(tmp_path):
+    """Roadmap 98: a deferred book moved on without an attempt — the
+    heartbeat counts it as completed (the ETA denominator includes it)."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    touch_pdf(source / "book.pdf")
+    state = RunState(cfg)
+    state.deferred = 1
+    hb = _Heartbeat(state, 1, 60)  # total 1 — the deferral is the whole queue
+    hb._emit_line()
+    lines = [ln for ln in emit_lines if "[HEARTBEAT]" in ln]
+    assert lines and "ETA 0.0h" in lines[0]  # completed >= total -> no ETA

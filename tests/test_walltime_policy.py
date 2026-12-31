@@ -145,7 +145,7 @@ def _timeout_raising_fake(seen_kw=None):
     wall-bound TimeoutExpired becomes WallTimeAbandoned; a per-call one is a
     normal failure (None).
     """
-    def fake(cmd, env, pdf_name, timeout=3600):
+    def fake(cmd, env, pdf_name, timeout=3600, health_probe=None):
         """Test helper: fake — record the timeout and raise TimeoutExpired."""
         if seen_kw is not None:
             seen_kw.append({"timeout": timeout})

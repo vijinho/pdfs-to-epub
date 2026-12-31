@@ -360,7 +360,7 @@ def fake_ocr_writing_results(out_dir, stem, results, seen=None, seen_kw=None,
     results.json is still written, so a failing rc is visible even when
     results exist (the success-only default pinned ("ok\\n", 0) everywhere).
     """
-    def fake(cmd, env, pdf_name, timeout=3600):
+    def fake(cmd, env, pdf_name, timeout=3600, health_probe=None):
         """Test helper: fake."""
         if seen is not None:
             seen.append(cmd)

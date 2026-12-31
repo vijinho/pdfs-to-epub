@@ -266,7 +266,7 @@ def test_run_surya_single_consensus_flags_disagreement(tmp_path, monkeypatch):
     pdf.write_bytes(make_pdf([{"text": None, "image": True}]))  # one image page -> OCR
     monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
     monkeypatch.setattr(surya_worker, "_run_ocr_subprocess",
-                        lambda cmd, env, pdf_name, timeout=3600: _fake_ocr(out, "book", tmp_path))
+                        lambda cmd, env, pdf_name, timeout=3600, health_probe=None: _fake_ocr(out, "book", tmp_path))
     monkeypatch.setattr(consensus, "tesseract_available", lambda: True)
     monkeypatch.setattr(consensus, "tesseract_transcribe",
                         lambda p, pno, dpi: "utterly different transcription here")
@@ -302,7 +302,7 @@ def test_run_surya_single_default_path_has_no_consensus(tmp_path, monkeypatch):
     pdf.write_bytes(make_pdf([{"text": None, "image": True}]))
     monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
     monkeypatch.setattr(surya_worker, "_run_ocr_subprocess",
-                        lambda cmd, env, pdf_name, timeout=3600: _fake_ocr(out, "book", tmp_path))
+                        lambda cmd, env, pdf_name, timeout=3600, health_probe=None: _fake_ocr(out, "book", tmp_path))
     # Even with tesseract available, the default path never runs the gate.
     monkeypatch.setattr(consensus, "tesseract_available", lambda: True)
 

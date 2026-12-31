@@ -44,9 +44,11 @@
 #                  quality-flag lines, which name the book being processed)
 #   LOG_MTIME      log mtime as epoch seconds (the §2 stall signal; GNU
 #                  stat -c / BSD stat -f both covered)
-#   PROGRESS       tracked/done/failed/retries-exhausted/abandoned counts
-#                  from .progress.json (missing → "none", corrupt →
-#                  "unreadable" — never a hard gate)
+#   PROGRESS       tracked/done/failed/retries-exhausted/abandoned/deferred
+#                  counts from .progress.json (missing → "none", corrupt →
+#                  "unreadable" — never a hard gate; deferred = roadmap 98
+#                  server-health deferrals — DEFERRED lines in a log tail are
+#                  a §2 watch-rule violation: the server is unhealthy)
 #   EPUBS / OUTPUT EPUB count under the output dir (symlinked output dirs
 #                  are followed — k12's ~/k12-share) and the dir itself
 #
@@ -227,12 +229,13 @@ for status in pdfs.values():
     counts[status] = counts.get(status, 0) + 1
 print(
     "PROGRESS=tracked={t} done={d} failed={f} "
-    "retries-exhausted={r} abandoned={a}".format(
+    "retries-exhausted={r} abandoned={a} deferred={df}".format(
         t=len(pdfs),
         d=counts.get("done", 0),
         f=counts.get("failed", 0),
         r=counts.get("retries-exhausted", 0),
         a=counts.get("abandoned", 0),
+        df=counts.get("deferred", 0),
     )
 )
 PY

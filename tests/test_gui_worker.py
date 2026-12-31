@@ -677,3 +677,25 @@ def test_worker_records_abandonment_on_wall_time(monkeypatch, tmp_path):
     assert load_abandon_caps(out_dir) == {"book.pdf": 3.0}
     assert load_retry_attempts(out_dir) == {}  # manager-kill semantics
     assert any("[ABANDONED]" in ln for ln in logs)
+
+
+def test_worker_records_deferral_on_server_unhealthy(monkeypatch, tmp_path):
+    """Roadmap 98: when run_single_pdf raises ServerUnhealthy the worker
+    records the deferral (status "deferred", NO retry event — the outage is
+    not the book's fault), counts it as skipped (never failed), and logs
+    [DEFERRED]."""
+    from pdfs_to_epub.server_health import ServerUnhealthy
+    worker, logs, calls, out_dir, _pdf = _abandon_worker_env(
+        monkeypatch, tmp_path, run_error=ServerUnhealthy("server unhealthy: /health unreachable"))
+
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+    worker.run()
+
+    assert finished == [(0, 1, 0)]  # skipped, not failed
+    assert len(calls) == 1          # OCR was attempted
+    from pdfs_to_epub.progress import load_abandon_caps, load_progress, load_retry_attempts
+    assert load_progress(out_dir) == {"book.pdf": "deferred"}
+    assert load_abandon_caps(out_dir) == {}   # not an abandonment
+    assert load_retry_attempts(out_dir) == {} # no retry event
+    assert any("[DEFERRED]" in ln for ln in logs)

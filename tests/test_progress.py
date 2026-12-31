@@ -51,10 +51,18 @@ def test_set_status_ignores_invalid_status(tmp_path):
 
 def test_all_valid_statuses_accepted(tmp_path):
     """Tests all valid statuses accepted."""
-    assert VALID_STATUSES == {"pending", "done", "failed", "retries-exhausted", "abandoned"}
+    assert VALID_STATUSES == {"pending", "done", "failed", "retries-exhausted",
+                              "abandoned", "deferred"}
     for i, status in enumerate(VALID_STATUSES):
         set_status(tmp_path, f"/p{i}.pdf", status)
     assert set(load_progress(tmp_path).values()) == VALID_STATUSES
+
+
+def test_deferred_status_round_trips(tmp_path):
+    """Roadmap 98: a deferred status (server-health deferral) is a valid
+    status — set_status records it and load_progress retains it."""
+    set_status(tmp_path, "/abs/a.pdf", "deferred")
+    assert load_progress(tmp_path) == {"/abs/a.pdf": "deferred"}
 
 
 def test_failed_status_records_reason(tmp_path):

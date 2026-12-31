@@ -1,0 +1,333 @@
+"""Hermetic tests for pdfs_to_epub.server_health (roadmap 98).
+
+The guard is stdlib-only and fully hermetic here: the sentinel cache dir,
+urlopen, the GPU-vendor probe, and the clock are all monkeypatched — no
+network, no filesystem outside tmp_path, no real server. The units pinned:
+backend resolution (env + auto), sentinel reads, URL resolution (external
+server + sentinel port), the /health probe, both token-progress formats
+(mlx JSON + Prometheus) with the absent-counter None, the one-shot
+pre-dispatch check (cold start, retry-once, verdict), and the in-book
+monitor (failure streak + token-wedge verdicts).
+"""
+
+import json
+
+import pytest
+
+from pdfs_to_epub import server_health
+from pdfs_to_epub.server_health import (
+    HEALTH_FAILURE_STREAK,
+    ServerMonitor,
+    resolve_backend,
+    resolve_server_url,
+    sentinel_pid,
+    server_health_check,
+)
+
+
+class _FakeResponse:
+    """A urlopen response stand-in (status + read + context manager)."""
+
+    def __init__(self, status=200, body=b""):
+        self.status = status
+        self._body = body
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _clean_env(monkeypatch):
+    """Clear every env var the guard reads (host-independence)."""
+    for var in ("SURYA_INFERENCE_BACKEND", "SURYA_INFERENCE_URL", "SURYA_INFERENCE_HOST"):
+        monkeypatch.delenv(var, raising=False)
+
+
+# ── Backend resolution ───────────────────────────────────────────────────────
+
+
+def test_resolve_backend_env_wins(monkeypatch):
+    """SURYA_INFERENCE_BACKEND wins over the auto path (surya's own rule)."""
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("SURYA_INFERENCE_BACKEND", "Mlx")
+    assert resolve_backend() == "mlx"  # lowercased like surya's own handling
+
+
+def test_resolve_backend_auto_nvidia(monkeypatch):
+    """No env: NVIDIA → vllm (surya's auto selection, mirrored)."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr("pdfs_to_epub.hardware.detect_gpu_vendor", lambda: "nvidia")
+    assert resolve_backend() == "vllm"
+
+
+def test_resolve_backend_auto_else_llamacpp(monkeypatch):
+    """No env: non-NVIDIA → llamacpp."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr("pdfs_to_epub.hardware.detect_gpu_vendor", lambda: None)
+    assert resolve_backend() == "llamacpp"
+
+
+# ── Sentinel reads ───────────────────────────────────────────────────────────
+
+
+def test_sentinel_round_trip(monkeypatch, tmp_path):
+    """The keep-alive sentinel carries {port, pid}; sentinel_pid reads it."""
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    (tmp_path / "llamacpp_server.json").write_text(
+        json.dumps({"port": 49653, "pid": 34112, "backend": "llamacpp"}))
+    assert sentinel_pid("llamacpp") == 34112
+
+
+def test_sentinel_missing_or_malformed(monkeypatch, tmp_path):
+    """Missing file, non-dict, and corrupt JSON all read as None (never raise)."""
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    assert sentinel_pid("llamacpp") is None               # missing
+    (tmp_path / "llamacpp_server.json").write_text("[not, a, dict]")
+    assert sentinel_pid("llamacpp") is None               # non-dict
+    (tmp_path / "mlx_server.json").write_text("{corrupt")
+    assert sentinel_pid("mlx") is None                    # corrupt
+
+
+# ── URL resolution ───────────────────────────────────────────────────────────
+
+
+def test_resolve_server_url_external_wins(monkeypatch):
+    """SURYA_INFERENCE_URL wins over the sentinel (surya skips the spawn)."""
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("SURYA_INFERENCE_URL", "http://host:9999/")
+    assert resolve_server_url() == "http://host:9999"  # trailing slash stripped
+
+
+def test_resolve_server_url_sentinel_port(monkeypatch, tmp_path):
+    """No external URL: the sentinel's port on the default host."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    monkeypatch.setenv("SURYA_INFERENCE_BACKEND", "mlx")
+    (tmp_path / "mlx_server.json").write_text(json.dumps({"port": 57814, "pid": 83277}))
+    assert resolve_server_url() == "http://127.0.0.1:57814"
+
+
+def test_resolve_server_url_host_override(monkeypatch, tmp_path):
+    """SURYA_INFERENCE_HOST overrides the default 127.0.0.1."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    monkeypatch.setenv("SURYA_INFERENCE_BACKEND", "mlx")
+    monkeypatch.setenv("SURYA_INFERENCE_HOST", "10.0.0.5")
+    (tmp_path / "mlx_server.json").write_text(json.dumps({"port": 57814}))
+    assert resolve_server_url() == "http://10.0.0.5:57814"
+
+
+def test_resolve_server_url_cold_start(monkeypatch, tmp_path):
+    """No env and no sentinel → None (cold start — the backend spawns one)."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    assert resolve_server_url() is None
+
+
+# ── /health probe ────────────────────────────────────────────────────────────
+
+
+def test_probe_health_semantics(monkeypatch):
+    """200 = healthy; non-200 and connection errors = unhealthy (never raise)."""
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: _FakeResponse(200))
+    assert server_health.probe_health("http://fake:1") is True
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: _FakeResponse(503))
+    assert server_health.probe_health("http://fake:1") is False
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: (_ for _ in ()).throw(ConnectionRefusedError()))
+    assert server_health.probe_health("http://fake:1") is False
+
+
+# ── Token progress (both server formats + absent) ───────────────────────────
+
+
+def test_token_progress_mlx_json(monkeypatch):
+    """mlx_vlm.server serves /metrics as JSON — summary.generated_tokens_total."""
+    body = json.dumps({"summary": {"generated_tokens_total": 42}}).encode()
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: _FakeResponse(200, body))
+    assert server_health.token_progress("http://fake:1") == 42.0
+
+
+def test_token_progress_prometheus(monkeypatch):
+    """llama.cpp/vllm with --metrics: Prometheus tokens_predicted_total."""
+    body = b"# HELP tokens_predicted_total ...\ntokens_predicted_total 42\n"
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: _FakeResponse(200, body))
+    assert server_health.token_progress("http://fake:1") == 42.0
+
+
+def test_token_progress_absent(monkeypatch):
+    """No endpoint (k12's llama-server without --metrics → 501) → None —
+    the health probe alone is the guard for that server."""
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: (_ for _ in ()).throw(ConnectionRefusedError()))
+    assert server_health.token_progress("http://fake:1") is None
+    # An endpoint serving neither format → None too.
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: _FakeResponse(200, b"no counters here"))
+    assert server_health.token_progress("http://fake:1") is None
+
+
+# ── One-shot pre-dispatch check ──────────────────────────────────────────────
+
+
+def test_health_check_cold_start_is_healthy(monkeypatch, tmp_path):
+    """No recorded server: healthy — the backend spawns one on demand."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    healthy, detail = server_health_check()
+    assert healthy is True
+    assert "cold start" in detail
+
+
+def test_health_check_healthy_server(monkeypatch):
+    """A healthy server reports healthy with its URL."""
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("SURYA_INFERENCE_URL", "http://fake:1")
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: _FakeResponse(200))
+    healthy, detail = server_health_check()
+    assert healthy is True
+    assert "healthy" in detail and "http://fake:1" in detail
+
+
+def test_health_check_unhealthy_retries_once(monkeypatch, tmp_path):
+    """A dead server is probed twice (a transient blip never defers a book);
+    the verdict carries the retry report + the sentinel pid state."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    monkeypatch.setattr("pdfs_to_epub.hardware.detect_gpu_vendor", lambda: None)
+    monkeypatch.setenv("SURYA_INFERENCE_URL", "http://fake:1")
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: (_ for _ in ()).throw(ConnectionRefusedError()))
+    pauses = []
+    monkeypatch.setattr(server_health.time, "sleep", lambda s: pauses.append(s))
+    healthy, detail = server_health_check()
+    assert healthy is False
+    assert "/health unreachable twice" in detail
+    assert "pid unknown" in detail  # no sentinel — pid state reported honestly
+    assert len(pauses) == 1         # exactly one retry pause
+
+
+def test_health_check_transient_blip_does_not_defer(monkeypatch):
+    """First probe fails, second succeeds → healthy (the retry saves the book)."""
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("SURYA_INFERENCE_URL", "http://fake:1")
+    attempts = []
+
+    def flaky(url, timeout=None):
+        attempts.append(url)
+        if len(attempts) == 1:
+            raise ConnectionRefusedError()
+        return _FakeResponse(200)
+
+    monkeypatch.setattr(server_health, "urlopen", flaky)
+    monkeypatch.setattr(server_health.time, "sleep", lambda s: None)
+    healthy, _detail = server_health_check()
+    assert healthy is True
+
+
+# ── In-book monitor ──────────────────────────────────────────────────────────
+
+
+def test_monitor_failure_streak(monkeypatch, tmp_path):
+    """The verdict needs a consecutive /health failure streak; a healthy
+    probe resets it (transient blips never condemn the server)."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    monkeypatch.setattr("pdfs_to_epub.hardware.detect_gpu_vendor", lambda: None)
+    monkeypatch.setenv("SURYA_INFERENCE_URL", "http://fake:1")
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: (_ for _ in ()).throw(ConnectionRefusedError()))
+    monitor = ServerMonitor()
+    for _ in range(HEALTH_FAILURE_STREAK - 1):
+        assert monitor.check() is None
+    verdict = monitor.check()
+    assert verdict is not None and "server unhealthy" in verdict
+
+    # Streak reset: F F T F F → still no verdict; the third consecutive one is.
+    results = [False, False, True, False, False]
+
+    def flaky(url, timeout=None):
+        ok = results.pop(0) if len(results) > 1 else results[0]
+        if ok:
+            return _FakeResponse(200)
+        raise ConnectionRefusedError()
+
+    monkeypatch.setattr(server_health, "urlopen", flaky)
+    monitor2 = ServerMonitor()
+    assert monitor2.check() is None
+    assert monitor2.check() is None
+    assert monitor2.check() is None   # healthy — streak reset
+    assert monitor2.check() is None   # F (streak 1)
+    assert monitor2.check() is None   # F (streak 2)
+    assert monitor2.check() is not None  # F (streak 3) → verdict
+
+
+def test_monitor_no_server_is_healthy(monkeypatch, tmp_path):
+    """No recorded server mid-book: None — the backend may spawn one."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    assert ServerMonitor().check() is None
+
+
+def test_monitor_token_wedge(monkeypatch):
+    """A token counter frozen across the wedge window is the fleet wedge
+    rule's zero token progress → verdict; a progressing counter never is."""
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("SURYA_INFERENCE_URL", "http://fake:1")
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: _FakeResponse(
+                            200, json.dumps({"summary": {"generated_tokens_total": 42}}).encode()))
+    clock = iter([0.0, server_health.TOKEN_WEDGE_SECONDS + 1])
+    monkeypatch.setattr(server_health.time, "monotonic", lambda: next(clock))
+    monitor = ServerMonitor()
+    assert monitor.check() is None  # baseline set
+    verdict = monitor.check()       # frozen past the wedge window
+    assert verdict is not None and "frozen" in verdict
+
+    # Progressing counter: the baseline moves — never a verdict.
+    clock2 = iter([0.0, server_health.TOKEN_WEDGE_SECONDS + 1])
+    monkeypatch.setattr(server_health.time, "monotonic", lambda: next(clock2))
+    counter = iter([42.0, 43.0])
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: _FakeResponse(
+                            200, json.dumps({"summary": {"generated_tokens_total": next(counter)}}).encode()))
+    monitor2 = ServerMonitor()
+    assert monitor2.check() is None  # baseline 42
+    assert monitor2.check() is None  # 43 ≠ 42 — progressing
+
+
+def test_monitor_no_token_counter_is_probe_only(monkeypatch):
+    """A server without a token counter (llama-server without --metrics) is
+    guarded by the health probe alone — a healthy probe is None."""
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("SURYA_INFERENCE_URL", "http://fake:1")
+
+    def fake(url, timeout=None):
+        """Healthy /health; /metrics without a counter (501, as on k12)."""
+        if url.endswith("/health"):
+            return _FakeResponse(200)
+        return _FakeResponse(501, b'{"error": {"code": 501}}')
+
+    monkeypatch.setattr(server_health, "urlopen", fake)
+    assert ServerMonitor().check() is None
+
+
+def test_server_unhealthy_carries_report():
+    """ServerUnhealthy carries the verdict string for every front end."""
+    err = server_health.ServerUnhealthy("server unhealthy: /health unreachable")
+    assert isinstance(err, Exception)
+    assert "server unhealthy" in str(err)
+
+
+if __name__ == "__main__":
+    pytest.main([__file__])

@@ -22,6 +22,34 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat(ocr): surya server health guard (roadmap 98) —
+  new `pdfs_to_epub/server_health.py` (stdlib only — no new dependency):
+  the inference server (user-managed, never blind-killed per the fleet
+  rules) is probed before each OCR dispatch (`/health`, two attempts with a
+  pause between — a transient blip never defers a book; a cold start is
+  healthy — the backend spawns one on demand) and periodically during a book
+  (`ServerMonitor`: a 3-failure `/health` streak or a token counter frozen
+  across the 10-minute wedge window — the fleet wedge rule's zero token
+  progress — condemns the server); server discovery mirrors surya's own
+  spawn lifecycle (`SURYA_INFERENCE_URL` wins, else the keep-alive
+  sentinel's port; backend via `SURYA_INFERENCE_BACKEND` env, else auto —
+  vllm on NVIDIA, else llamacpp — through `hardware.detect_gpu_vendor()`);
+  token progress read from mlx JSON `/metrics`
+  (`summary.generated_tokens_total`) or Prometheus
+  (`tokens_predicted_total`, absent on servers without `--metrics` — there
+  the health probe alone is the guard). A verdict raises `ServerUnhealthy`:
+  the OCR process group is killed and the book is DEFERRED — status
+  `deferred` (new `VALID_STATUSES` member), NO retry event (the outage is
+  not the book's fault), resumes for free; the guard never kills the server
+  (restart per the huge-book rule — roadmap 94). CLI `[DEFERRED]` lines +
+  `deferred` summary/JSON keys + per-file code 6 + heartbeat completion;
+  GUI counts it as skipped and logs `[DEFERRED]`; `run_pipeline` counts the
+  `deferred` result key — never failed; design.md + fleet-handoff §2 +
+  troubleshooting.md + user-guide.md + README + surya.md + testing.md
+  synced; tests/test_server_health.py new (hermetic) + extensions across
+  test_run_state/test_pipeline_run/test_progress/test_gui_worker/
+  test_cli_integration/test_fleet_status; the OCR-path test fakes accept
+  the health_probe kwarg + conftest gains an autouse healthy-server stub
 - feat(fleet): fleet watchdog tick procedure (roadmap 94) —
   docs/fleet-handoff.md §2 gains the "Watchdog tick" procedure (user
   decision (a): tick-based via the automation tooling + the item-93 status

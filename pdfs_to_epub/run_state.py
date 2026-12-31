@@ -143,6 +143,11 @@ class RunState:
         # Books deferred at resume because they were abandoned at or above the
         # current cap (roadmap 89) — skipped without a new abandonment; reported.
         self.abandoned_deferred = 0
+        # Books deferred this run because the inference server was unhealthy at
+        # dispatch (roadmap 98, status "deferred") — no retry event recorded
+        # (the outage is not the book's fault); the book resumes for free.
+        # Reported in the summary.
+        self.deferred = 0
         self.window_count = 0
         self.total_converted = 0
         # Collectors consumed by the downstream summary/EPUB/Calibre stages
@@ -303,6 +308,22 @@ class RunState:
             cfg.emit(line)
             return
 
+        if status == "deferred":
+            # Roadmap 98: the inference server was unhealthy at dispatch — a
+            # deferral with a clear report, NOT a failure: NO retry event is
+            # recorded (the outage is not the book's fault), and the book
+            # resumes for free on the next run. The status rides the portable
+            # key so the deferral is visible in .progress.json.
+            set_status(cfg.output, rel_path, "deferred")  # portable key (roadmap 64)
+            entry = {"pdf": rel_path, "status": "deferred"}
+            secs = self._results.get(key, {}).get("seconds")
+            if secs is not None:
+                entry["seconds"] = secs
+            self.per_pdf.append(entry)
+            self.deferred += 1
+            cfg.emit(f"  [DEFERRED] {rel_path} — {result.get('error', 'server unhealthy')}")
+            return
+
         if status == "failed":
             # OCR failed — record the terminal failure through the shared
             # retry-cap owner (roadmap 88) and move on; no EPUB is produced.
@@ -406,11 +427,12 @@ class _Heartbeat(threading.Thread):
         epubs = sum(1 for p in st.tracked_epubs.values() if epub_exists_nonempty(p))
         elapsed = time.time() - st._t0
         # completed counts every book that advanced the queue this run — done,
-        # EPUB-rebuilt, failed, AND abandoned (roadmap 89: an abandoned book
-        # consumed its full wall-time cap and moved on, so it is work done). The
-        # resume skips (retries-exhausted / abandoned-deferred) are instant and
-        # are NOT counted here.
-        completed = st.skipped + st.total_converted + st.abandoned + len(st.failures)
+        # EPUB-rebuilt, failed, abandoned (roadmap 89: it consumed its full
+        # wall-time cap and moved on), AND deferred (roadmap 98: the server
+        # verdict moved it on without an attempt). The resume skips
+        # (retries-exhausted / abandoned-deferred) are instant and are NOT
+        # counted here.
+        completed = st.skipped + st.total_converted + st.abandoned + st.deferred + len(st.failures)
         if completed >= self._total:
             eta = "ETA 0.0h"
         elif completed > 0 and elapsed > 0:
@@ -481,9 +503,11 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict, epub_done:
                 cfg.emit("\nInterrupted — exiting.")
                 break
 
-            # Resume: skip PDFs marked done; retry pending/failed; skip
-            # retries-exhausted (roadmap 88 — the cap is spent); fall back
-            # to the Markdown-existence check for untracked PDFs
+            # Resume: skip PDFs marked done; retry pending/failed/deferred
+            # (roadmap 98 — a deferred book resumes for free: no cap check, no
+            # retry event consumed); skip retries-exhausted (roadmap 88 — the
+            # cap is spent); fall back to the Markdown-existence check for
+            # untracked PDFs
             key = str(pdf)
             # Portable resume keys (roadmap 64): relative first, legacy
             # absolute fallback — a run resumed under a different source

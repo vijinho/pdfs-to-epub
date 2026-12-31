@@ -28,6 +28,22 @@ def restore_qt_platform_env():
     restore()
 
 
+@pytest.fixture(autouse=True)
+def healthy_server_stub(monkeypatch):
+    """Stub the roadmap 98 pre-dispatch server-health probe healthy.
+
+    Every test that drives run_surya_single through the OCR path would
+    otherwise probe the host's real keep-alive sentinel (an unreachable dev
+    box would defer every book). The guard's own units live in
+    tests/test_server_health.py (they call the module functions directly —
+    this stub patches the surya_worker reference only); tests that need a
+    different verdict re-stub it locally.
+    """
+    from pdfs_to_epub import surya_worker
+    monkeypatch.setattr(surya_worker, "server_health_check",
+                        lambda: (True, "healthy (test stub)"))
+
+
 @pytest.fixture
 def settings_file(tmp_path):
     """A minimal valid settings.yml under tmp_path; returns its path."""

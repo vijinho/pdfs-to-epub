@@ -100,7 +100,8 @@ def progress_corrupt(output_dir: Path) -> bool:
     except Exception:
         return True  # unreadable/invalid JSON
     return not (isinstance(data, dict) and isinstance(data.get("pdfs"), dict))
-VALID_STATUSES = {"pending", "done", "failed", "retries-exhausted", "abandoned"}  # the only statuses accepted
+VALID_STATUSES = {"pending", "done", "failed", "retries-exhausted", "abandoned",
+                  "deferred"}  # the only statuses accepted
 
 
 @contextmanager

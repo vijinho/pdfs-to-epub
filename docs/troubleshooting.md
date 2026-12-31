@@ -87,6 +87,13 @@ skipped, `failed`/`pending` are retried.
 CLI — delete the entry from `.progress.json` or re-run (failed files retry
 automatically).
 
+**Books marked "deferred"** — the inference server was unhealthy at dispatch
+(roadmap 98): the book is NOT failed — no retry is consumed and it re-attempts
+for free on the next run (the CLI prints `[DEFERRED]` lines and counts them in
+the summary; the GUI counts them as skipped). Repeated deferrals mean the
+server itself is dead/hung/wedged — restart it per the huge-book rule; the
+CLI guard probes the server (`/health` + token progress) but never kills it.
+
 **"Outside processing window"** — the CLI sleeps until the window next opens
 (named windows → midnight; settings windows → next window open). The GUI only
 warns — adjust running-hours in the GUI settings or pass `--window`.

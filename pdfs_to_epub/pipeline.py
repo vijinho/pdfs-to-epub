@@ -57,6 +57,7 @@ from .paths import (
     md_path_for,
     order_pdfs,  # noqa: F401  # re-exported: cli imports pipeline.order_pdfs
 )
+from .server_health import ServerUnhealthy  # inference-server health guard (roadmap 98)
 from .validation import add_ocr_args, check_cpu_cores, check_dpi, check_parallel
 from .walltime_policy import DEFAULT_MAX_HOURS, WallTimeAbandoned, make_deadline  # roadmap 89
 
@@ -111,6 +112,8 @@ def run_pipeline(
                 "skipped": <int>,
                 "failed": <int>,
                 "abandoned": <int>,  # wall-time cap abandonments (roadmap 89)
+                "deferred": <int>,   # server-health deferrals (roadmap 98) —
+                                    #   never a failure, no retry event
                 "durations": {<rel_path>: <seconds>},  # per-PDF wall time (item 20)
                 "failures": [{"pdf": <rel_path>, "error": <str>}],
             }
@@ -129,7 +132,7 @@ def run_pipeline(
     if not pdf_files:
         logger.warning("No PDFs found in %s", source_dir)
         return {"total": 0, "converted": 0, "skipped": 0, "failed": 0,
-                "abandoned": 0, "durations": {}, "failures": []}
+                "abandoned": 0, "deferred": 0, "durations": {}, "failures": []}
 
     logger.info("Found %d PDFs in %s", len(pdf_files), source_dir)
 
@@ -145,7 +148,7 @@ def run_pipeline(
     if skipped == len(pdf_files):
         logger.info("All PDFs already converted. Skipping.")
         return {"total": len(pdf_files), "converted": 0, "skipped": len(pdf_files),
-                "failed": 0, "abandoned": 0, "durations": {}, "failures": []}
+                "failed": 0, "abandoned": 0, "deferred": 0, "durations": {}, "failures": []}
 
     # B31: non-empty rule (md_exists_nonempty) — matches the pre-scan above.
     unconverted = [p for p in pdf_files if not md_exists_nonempty(md_path_for(output_dir, source_dir, p, preserve_folders))]
@@ -156,6 +159,7 @@ def run_pipeline(
     converted = 0
     failed = 0
     abandoned = 0  # wall-time cap abandonments (roadmap 89) — never a failure
+    deferred = 0   # server-health deferrals (roadmap 98) — never a failure
     # Per-PDF wall time and failure details (item 20) — keyed by relative path
     # so benchmark rows can report which file was slow without re-probing.
     durations: dict[str, float] = {}
@@ -181,10 +185,19 @@ def run_pipeline(
             durations[rel_path] = round(time.time() - t0, 2)
             abandoned += 1
             continue
+        except ServerUnhealthy:
+            # The inference server is unhealthy (roadmap 98) — run_single_pdf
+            # propagates the exception (run_full_pipeline converts it to a
+            # deferred dict). Count the deferral and move on: no retry event,
+            # never a failure (the book resumes for free).
+            durations[rel_path] = round(time.time() - t0, 2)
+            deferred += 1
+            continue
         durations[rel_path] = round(time.time() - t0, 2)
 
         # A None result means OCR failed outright; a dict with success=False is a handled failure.
-        # An abandoned result (roadmap 89) is neither — the cap bound, no retry event.
+        # An abandoned result (roadmap 89) or a deferred result (roadmap 98) is
+        # neither — the cap bound / the server verdict, no retry event.
         if result is None:
             failed += 1
             failures.append({"pdf": rel_path, "error": "OCR failed"})
@@ -192,6 +205,8 @@ def run_pipeline(
             converted += 1
         elif result.get("abandoned"):
             abandoned += 1
+        elif result.get("deferred"):
+            deferred += 1
         else:
             failed += 1
             failures.append({"pdf": rel_path, "error": str(result.get("error") or "failed")})
@@ -202,6 +217,7 @@ def run_pipeline(
         "skipped": skipped,
         "failed": failed,
         "abandoned": abandoned,
+        "deferred": deferred,
         "durations": durations,
         "failures": failures,
     }
@@ -407,7 +423,9 @@ def run_single_pdf(
     Returns:
         Dictionary with result or None if failed. Raises ``WallTimeAbandoned``
         when the per-book wall-time cap binds (roadmap 89 — an abandonment, not
-        a failure; the caller records it and moves to the next book).
+        a failure; the caller records it and moves to the next book) and
+        ``ServerUnhealthy`` when the inference server is unhealthy at dispatch
+        (roadmap 98 — the caller defers the book, never fails it).
     """
     deadline = make_deadline(max_hours)
     ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores,
@@ -422,6 +440,10 @@ def run_single_pdf(
     except WallTimeAbandoned:
         # Wall-time cap bound (roadmap 89) — propagate so the caller records an
         # abandonment (no retry event) instead of treating it as a plain failure.
+        raise
+    except ServerUnhealthy:
+        # Roadmap 98: the inference server is dead/hung/wedged — propagate so
+        # the caller defers the book (no retry event) instead of failing it.
         raise
     except Exception as e:
         logger.error("OCR stage failed for %s: %s", ctx.pdf_path.name, e)
@@ -458,7 +480,9 @@ def run_full_pipeline(
     Returns:
         Dictionary with conversion details. When the wall-time cap binds
         (roadmap 89) the dict carries ``"abandoned": True`` instead of a plain
-        OCR failure — an abandonment records no retry event.
+        OCR failure — an abandonment records no retry event. When the
+        inference server is unhealthy (roadmap 98) the dict carries
+        ``"deferred": True`` — a deferral records no retry event either.
     """
     ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores, backend=backend, lang=lang,
                     explicit_output=explicit_output, page_range=page_range, preserve_folders=preserve_folders,
@@ -479,6 +503,10 @@ def run_full_pipeline(
     except WallTimeAbandoned as e:
         # Wall-time cap bound (roadmap 89) — an abandonment, not a failure.
         return {"success": False, "abandoned": True, "error": str(e)}
+    except ServerUnhealthy as e:
+        # Roadmap 98: the inference server is unhealthy — a deferred book,
+        # never a failure (no retry event; it resumes for free).
+        return {"success": False, "deferred": True, "error": str(e)}
     except Exception as e:
         logger.error("Pipeline failed for %s: %s", ctx.pdf_path.name, e)
         return {"success": False, "error": str(e)}
@@ -673,9 +701,10 @@ def process_pdf(
         return result
 
     try:
-        # OCR then metadata injection via the shared stages. Only _OcrFailed
-        # and WallTimeAbandoned are handled here — any other exception
-        # propagates to the caller, matching the pre-refactor contract.
+        # OCR then metadata injection via the shared stages. Only _OcrFailed,
+        # WallTimeAbandoned, and ServerUnhealthy are handled here — any other
+        # exception propagates to the caller, matching the pre-refactor
+        # contract.
         _run_stages(ctx, (OcrStage, MetadataStage))
     except _OcrFailed:
         # Backend returned None during OCR; report failure to caller.
@@ -688,6 +717,13 @@ def process_pdf(
         # to the next book. The deadline was measured from this call (worker
         # start), so a queued book is never penalised for waiting.
         result["status"] = "abandoned"
+        result["error"] = str(e)
+        return result
+    except ServerUnhealthy as e:
+        # Roadmap 98: the inference server was unhealthy at dispatch — a
+        # deferral with a clear report, NOT a failure: no retry event, and
+        # the book resumes for free on the next run.
+        result["status"] = "deferred"
         result["error"] = str(e)
         return result
 

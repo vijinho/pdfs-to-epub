@@ -24,7 +24,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "fleet-status.sh"
 
 # A healthy up-to-date host: two books converted (b, c), one OCR failure (a),
-# one retries-exhausted (d), one abandoned (e), one pending (f).
+# one retries-exhausted (d), one abandoned (e), one pending (f), one deferred
+# (g — roadmap 98 server health).
 DEFAULT_PROGRESS = {
     "pdfs": {
         "a.pdf": "failed",
@@ -33,6 +34,7 @@ DEFAULT_PROGRESS = {
         "d.pdf": "retries-exhausted",
         "e.pdf": "abandoned",
         "f.pdf": "pending",
+        "g.pdf": "deferred",
     },
     "failures": {"a.pdf": "OCR failed"},
     "retry_attempts": {"a.pdf": 1, "d.pdf": 3},
@@ -208,16 +210,16 @@ def test_healthy_host_full_report(tmp_path):
     assert ("HEARTBEAT=converted 2/6 · in flight 1 · queued 2 · "
             "EPUBs built 1 · failures 1 · ETA ~1.5h") in r.stdout
     assert "LAST_ACTIVITY=  [CONVERT] c.pdf (45.6s)" in r.stdout
-    assert ("PROGRESS=tracked=6 done=2 failed=1 retries-exhausted=1 "
-            "abandoned=1") in r.stdout
+    assert ("PROGRESS=tracked=7 done=2 failed=1 retries-exhausted=1 "
+            "abandoned=1 deferred=1") in r.stdout
     assert f"EPUBS={DEFAULT_EPUBS + 1}" in r.stdout  # through the symlink (-H)
     assert f"OUTPUT={out}" in r.stdout
     mtime_lines = [line for line in r.stdout.splitlines() if line.startswith("LOG_MTIME=")]
     assert len(mtime_lines) == 1
     assert mtime_lines[0][len("LOG_MTIME="):].isdigit()
     assert "=== SUMMARY ===" in r.stdout
-    assert ("fake  cli=4242  git=up-to-date  tracked=6 done=2 failed=1 "
-            "retries-exhausted=1 abandoned=1") in r.stdout
+    assert ("fake  cli=4242  git=up-to-date  tracked=7 done=2 failed=1 "
+            "retries-exhausted=1 abandoned=1 deferred=1") in r.stdout
 
 
 def test_no_cli_reports_none(tmp_path):

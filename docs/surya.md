@@ -4,6 +4,8 @@
 
 This paper covers practical guidance for running [Surya](https://github.com/datalab-to/surya) OCR 2.5 on shared-GPU desktop workstations and Apple Silicon machines, with a focus on VRAM budgeting, concurrency tuning, and coexistence with other AI/LLM services.
 
+**Server resilience (roadmap 98).** The CLI guards the inference server: it probes `/health` before each OCR dispatch and periodically during a book (`pdfs_to_epub/server_health.py` — stdlib only). mlx servers expose a token counter (`/metrics` JSON, `summary.generated_tokens_total`) whose freeze across the wedge window is detected as zero token progress; llama.cpp/vllm servers expose `tokens_predicted_total` only when started with `--metrics` (absent → the health probe alone is the guard). A dead/hung/wedged server defers the affected book with a clear report instead of failing it — the guard never kills the server; restart it per the fleet rules (the huge-book rule — docs/fleet-handoff.md §2).
+
 ---
 
 ## 1. Understanding VRAM vs GPU Usage

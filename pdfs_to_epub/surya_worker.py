@@ -58,6 +58,12 @@ from .quality_rules import (  # quality-rules harness (roadmap 55)
     evaluate,
     merge_findings,
 )
+from .server_health import (  # inference-server health guard (roadmap 98)
+    HEALTH_CHECK_INTERVAL_SECONDS,
+    ServerMonitor,
+    ServerUnhealthy,
+    server_health_check,
+)
 from .structure import extract_structured  # structure-aware text layer (roadmap 34)
 from .text_quality import TextLayerRule  # intrinsic text-layer scoring (roadmap 45)
 from .textlayer import classify_page, probe_pages  # born-digital fast path (item 18)
@@ -95,6 +101,20 @@ def kill_current_ocr() -> None:
         except Exception:
             pass
     _set_current_proc(None)
+
+
+_WAIT_SLICE_SECONDS = 10.0  # wait granularity for the in-book health monitor (roadmap 98)
+
+
+def _kill_ocr_group(proc: subprocess.Popen) -> None:
+    """Kill the surya_ocr process group (fallback to a plain kill)."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
 
 
 def surya_ocr_path() -> str | None:
@@ -430,15 +450,20 @@ def _pdf_page_count(pdf_path: Path) -> int | None:
     return pdf_page_count(pdf_path)
 
 
-def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600):
+def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600, health_probe=None):
     """Spawn surya_ocr, drain stdout, kill on timeout.
 
     Returns (combined_output, exit_code) on a successful launch. Raises
     ``subprocess.TimeoutExpired`` when the subprocess exceeds `timeout` (killed
     and reaped inside, logged) so the caller can distinguish a timeout from a
     fast failure (roadmap 89: a wall-bound timeout abandons, a per-call timeout
-    is a normal failure). Returns None when the process could not be started /
-    died before exit (logged inside).
+    is a normal failure). When `health_probe` is given (the roadmap 98
+    server-health monitor — a callable returning a verdict string or None),
+    it runs every HEALTH_CHECK_INTERVAL_SECONDS while the subprocess is alive;
+    a verdict kills the process group (killed and reaped inside, logged) and
+    raises ``ServerUnhealthy`` so the caller defers the book instead of failing
+    it. Returns None when the process could not be started / died before exit
+    (logged inside).
     """
     proc = None
     try:
@@ -465,19 +490,44 @@ def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600):
 
         t = threading.Thread(target=_reader_thread, daemon=True)
         t.start()
-        try:
-            proc.wait(timeout=timeout)  # page-count-scaled cap (B45)
-        except subprocess.TimeoutExpired:
-            # Timeout: kill the whole process group (fallback to plain kill)
+        # Wait in bounded slices (roadmap 98) so the health monitor can run
+        # between them; the total budget matches a single wait(). A slice
+        # expiry is not the timeout — only the deadline is.
+        deadline = time.monotonic() + timeout
+        next_probe = time.monotonic() + HEALTH_CHECK_INTERVAL_SECONDS if health_probe else None
+        timed_out = False
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                break
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except Exception:
-                try:
-                    proc.kill()
-                except Exception:
-                    pass
+                proc.wait(timeout=min(remaining, _WAIT_SLICE_SECONDS))  # page-count-scaled cap (B45)
+                break
+            except subprocess.TimeoutExpired as slice_timeout:
+                # A slice expiry is not the timeout — only the deadline is.
+                # The chained exception is kept for context (B904).
+                if health_probe is not None and time.monotonic() >= next_probe:
+                    next_probe = time.monotonic() + HEALTH_CHECK_INTERVAL_SECONDS
+                    verdict = health_probe()
+                    if verdict:
+                        # Server unhealthy mid-book: kill the group, reap it,
+                        # and defer — the book is never failed for the server.
+                        _kill_ocr_group(proc)
+                        t.join(timeout=2)
+                        try:
+                            proc.wait(timeout=10)
+                        except Exception:
+                            pass
+                        t.join(timeout=5)
+                        logger.warning("surya_ocr for %s deferred — %s", pdf_name, verdict)
+                        _set_current_proc(None)
+                        raise ServerUnhealthy(verdict) from slice_timeout
+        if timed_out:
+            # Timeout: kill the whole process group (fallback to plain kill)
+            _kill_ocr_group(proc)
             # Timeout: output is discarded, so no drain — just reap the child
-            # and give the reader thread a chance to exit. Re-raise so the caller
+            # and give the reader thread a chance to exit. Raise so the caller
             # distinguishes the timeout from a fast failure (roadmap 89).
             t.join(timeout=2)
             try:
@@ -487,7 +537,7 @@ def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600):
             t.join(timeout=5)
             logger.warning("surya_ocr timed out after %ds for %s", timeout, pdf_name)
             _set_current_proc(None)
-            raise
+            raise subprocess.TimeoutExpired(cmd, timeout)
         t.join(timeout=5)
 
         _set_current_proc(None)
@@ -497,9 +547,10 @@ def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600):
         _set_current_proc(None)
         logger.error("Error: surya_ocr executable not found")
         return None
-    except subprocess.TimeoutExpired:
+    except (subprocess.TimeoutExpired, ServerUnhealthy):
         # Cleaned up + logged inside the wait block — propagate to the caller so
-        # it can distinguish a wall-bound abandonment from a per-call failure.
+        # it can distinguish a wall-bound abandonment from a per-call failure
+        # (roadmap 89) and a deferred book from either (roadmap 98).
         raise
     except Exception as e:
         _set_current_proc(None)
@@ -607,7 +658,10 @@ def run_surya_single(
 
     Returns:
         Path to the generated Markdown file, or None if OCR failed. Raises
-        ``WallTimeAbandoned`` when the per-book wall-time cap binds.
+        ``WallTimeAbandoned`` when the per-book wall-time cap binds (roadmap
+        89) and ``ServerUnhealthy`` when the inference server is unhealthy at
+        dispatch or wedges mid-attempt (roadmap 98 — the book is deferred,
+        never failed).
     """
     stem = pdf_path.stem
     _bbox_warned.clear()  # reset per-run warning dedup for this PDF's stem
@@ -755,8 +809,23 @@ def run_surya_single(
             raise WallTimeAbandoned(f"{pdf_path.name}: wall-time cap spent before OCR")
         timeout = min(base_timeout, wall_remaining) if wall_remaining is not None else base_timeout
         wall_bound = wall_remaining is not None and wall_remaining < base_timeout
+        # Roadmap 98: server health guard — probe the inference server before
+        # dispatch. A dead/hung server defers the book with a clear report
+        # instead of burning wall time on a doomed attempt; the guard never
+        # kills the server (the restart follows the huge-book rule, roadmap 94).
+        # A cold start (no keep-alive server recorded) is healthy — surya
+        # spawns one on demand and the first book absorbs the model-load cost.
+        healthy, detail = server_health_check()
+        if not healthy:
+            logger.warning("Surya server unhealthy — deferring %s: %s", pdf_path.name, detail)
+            raise ServerUnhealthy(f"{pdf_path.name}: {detail}")
+        # In-book monitor: the same guard runs periodically while the OCR
+        # subprocess is alive — a server that dies or wedges mid-book defers
+        # the attempt instead of failing it opaquely.
+        monitor = ServerMonitor()
         try:
-            output = _run_ocr_subprocess(cmd, env, pdf_path.name, timeout=timeout)
+            output = _run_ocr_subprocess(cmd, env, pdf_path.name, timeout=timeout,
+                                         health_probe=monitor.check)
         except subprocess.TimeoutExpired:
             # Wall-bound timeout -> abandon (roadmap 89, no retry event);
             # per-call timeout -> normal failure (the B45/B99 budget expired).
@@ -968,6 +1037,9 @@ class SuryaBackend:
 
         deadline is the absolute per-book wall-time cap (roadmap 89): the OCR
         attempt is bounded by it, raising ``WallTimeAbandoned`` when it binds.
+        The server health guard (roadmap 98) raises ``ServerUnhealthy`` when
+        the inference server is dead/hung at dispatch or wedges mid-attempt —
+        the book is deferred, never failed.
         """
         return run_surya_single(
             pdf_path,

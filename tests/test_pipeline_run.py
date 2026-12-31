@@ -104,7 +104,7 @@ def test_no_pdfs_returns_empty(monkeypatch, tmp_path):
     monkeypatch.setattr(pipeline, "run_full_pipeline", boom)
     result = pipeline.run_pipeline(src, out, 1, 96, 1)
     assert result == {"total": 0, "converted": 0, "skipped": 0, "failed": 0,
-                      "abandoned": 0, "durations": {}, "failures": []}
+                      "abandoned": 0, "deferred": 0, "durations": {}, "failures": []}
 
 
 def test_ocr_only_pipeline_uses_single_path(monkeypatch, layout):
@@ -166,3 +166,46 @@ def test_run_pipeline_catches_wall_time_from_single_path(monkeypatch, layout):
     assert result["failed"] == 0
     assert result["failures"] == []
     assert "b.pdf" in result["durations"]  # abandoned books still get a duration row
+
+
+def test_run_pipeline_counts_deferred_from_full_path(monkeypatch, layout):
+    """Tests the full path's deferred dict counts deferred, not failed (roadmap 98)."""
+    src, out, pdfs = layout
+    write_md(out, "a")  # already converted
+
+    def fake_full(pdf, output_dir, parallel, dpi, cores, pipeline_name, **kw):
+        """Test helper: fake_full — b deferred by the server guard, c converted."""
+        if pdf.stem == "b":
+            return {"success": False, "deferred": True, "error": "server unhealthy at dispatch"}
+        return {"success": True, "md_file": "x", "epub_file": "y"}
+
+    monkeypatch.setattr(pipeline, "run_full_pipeline", fake_full)
+    result = pipeline.run_pipeline(src, out, 1, 96, 1)
+    assert result["total"] == 3
+    assert result["converted"] == 1
+    assert result["deferred"] == 1
+    assert result["failed"] == 0
+    assert result["failures"] == []  # a deferral is never a failure
+
+
+def test_run_pipeline_catches_server_unhealthy_from_single_path(monkeypatch, layout):
+    """Tests the ocr-only path catches ServerUnhealthy and counts it (roadmap 98)."""
+    src, out, pdfs = layout
+    write_md(out, "a")  # already converted
+
+    from pdfs_to_epub.server_health import ServerUnhealthy
+
+    def fake_single(pdf, output_dir, parallel, dpi, cores, **kw):
+        """Test helper: fake_single — b raises the server exception, c converts."""
+        if pdf.stem == "b":
+            raise ServerUnhealthy("server unhealthy: /health unreachable")
+        return {"success": True, "path": "x"}
+
+    monkeypatch.setattr(pipeline, "run_single_pdf", fake_single)
+    result = pipeline.run_pipeline(src, out, 1, 96, 1, pipeline="ocr-only")
+    assert result["total"] == 3
+    assert result["converted"] == 1
+    assert result["deferred"] == 1
+    assert result["failed"] == 0
+    assert result["failures"] == []
+    assert "b.pdf" in result["durations"]  # deferred books still get a duration row

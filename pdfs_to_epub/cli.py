@@ -952,7 +952,9 @@ def main(argv: list[str] | None = None) -> int:
                              "failure stages record — an EPUB-build failure records an "
                              "'epub failed' reason through the same retry-cap owner, "
                              "separating it from an OCR failure) or "
-                             "quality-flagged (the items 46/47 queue flags). Replaces the "
+                             "quality-flagged (the items 46/47 queue flags). "
+                             "A deferred book (roadmap 98 — server health) records no "
+                             "reason — it resumes for free. Replaces the "
                              "--reconvert queue restriction when given (the reason is the "
                              "selector; --files-from still intersects); requires --reconvert; "
                              "resume state unchanged.")
@@ -1587,6 +1589,7 @@ def main(argv: list[str] | None = None) -> int:
     retries_exhausted = state.retries_exhausted  # roadmap 88: cap-exhausted resume skips
     abandoned = state.abandoned  # roadmap 89: books abandoned at the wall-time cap this run
     abandoned_deferred = state.abandoned_deferred  # roadmap 89: resume skips of abandoned books
+    deferred = state.deferred  # roadmap 98: books deferred on server health this run
 
     # Wait for background EPUB jobs
     _emit()
@@ -1751,6 +1754,8 @@ def main(argv: list[str] | None = None) -> int:
         _emit(f"   Abandoned (wall-time): {abandoned}")
     if abandoned_deferred:
         _emit(f"   Abandoned (deferred at resume): {abandoned_deferred}")
+    if deferred:
+        _emit(f"   Deferred (server unhealthy): {deferred}")
     _emit(f"   This window:       {window_count}")
     # Per-file durations (item 20): only the files this run actually processed
     # (converted/failed) — resume-skips and dry-runs carry no timing.
@@ -1800,6 +1805,7 @@ def main(argv: list[str] | None = None) -> int:
             "retries_exhausted": retries_exhausted,
             "abandoned": abandoned,
             "abandoned_deferred": abandoned_deferred,
+            "deferred": deferred,
             "failed": len(failures),
             "epub_failures": epub_failures,
             "window_count": window_count,
@@ -1835,7 +1841,10 @@ def main(argv: list[str] | None = None) -> int:
 
 def _pdf_code(status: str, epub: str) -> int:
     """Numeric per-PDF status code: 0 ok · 1 failed · 2 EPUB failed ·
-    3 skipped · 4 retries exhausted (roadmap 88) · 5 abandoned (roadmap 89)."""
+    3 skipped · 4 retries exhausted (roadmap 88) · 5 abandoned (roadmap 89) ·
+    6 deferred on server health (roadmap 98)."""
+    if status == "deferred":
+        return 6
     if status == "abandoned":
         return 5
     if status == "retries-exhausted":

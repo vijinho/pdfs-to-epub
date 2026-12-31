@@ -142,7 +142,11 @@ Watch rules (all machines): health = processes + progress.json + logs, NOT log
 silence. Huge-book rule: restart only when the worker is dead/frozen ~0% AND
 the server is idle >45 min; judge by worker/GPU CPU, never by a quiet log.
 No-double-restart: `--order size` in the running cmdline = a restart already
-happened — verify health only. Expected noise (do not flag): "Book quality
+happened — verify health only. Server health guard (roadmap 98): `[DEFERRED]`
+log lines and the `deferred=` PROGRESS count mean the inference server was
+unhealthy at dispatch — a violation (the server is dead/hung/wedged), not
+noise; restart it per the huge-book rule — the CLI guard probes the server
+but never kills it. Expected noise (do not flag): "Book quality
 flag … 0.NNNN" advisories; "Agreement re-OCR flag" lines (consensus gate alive
 since B82); occasional "tesseract exit 1 on page N" (sustained 100% =
 regression). k12 "2 pending / in flight 1" is expected (jobs=1 serial).
@@ -160,8 +164,11 @@ scripts/fleet-status.sh; no new daemon; the 30-min cycle):
    huge-book / frozen-worker rules: worker CPU (CLI_PCPU), progress trend
    (HEARTBEAT converted/queued + PROGRESS done), queue trend, surya
    reachability (in-flight + log activity). A violation = the CLI dead, the
-   worker dead or frozen ~0% AND the server idle >45 min, or a stuck file
-   >45 min without progress. Expected noise (never a violation):
+   worker dead or frozen ~0% AND the server idle >45 min, a stuck file
+   >45 min without progress, or a `[DEFERRED]` line (roadmap 98 — the
+   server health guard deferred the book: the inference server is
+   dead/hung/wedged; restart per the huge-book rule, the guard never
+   kills the server). Expected noise (never a violation):
    quality/agreement flags, tesseract exit 1, 0 EPUBs mid-run, low done
    counts (drain-only), k12 "2 pending / in flight 1". Drift findings are
    fleet-sync's concern (the freshness step), not violations.

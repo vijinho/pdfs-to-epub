@@ -146,6 +146,9 @@ class ConversionWorker(QThread):
             set_epub_done,
             set_status,
         )
+        from pdfs_to_epub.server_health import (
+            ServerUnhealthy,  # roadmap 98: the server health guard
+        )
         from pdfs_to_epub.walltime_policy import (  # roadmap 89: the wall-time cap
             DEFAULT_MAX_HOURS,
             WallTimeAbandoned,
@@ -325,6 +328,7 @@ class ConversionWorker(QThread):
                 t0 = time.time()
                 reason = None
                 abandoned_now = False
+                deferred_now = False  # roadmap 98: the server was unhealthy at dispatch
                 try:
                     result = run_single_pdf(
                         pdf, self._ocr_out_dir(pdf),
@@ -343,6 +347,13 @@ class ConversionWorker(QThread):
                     abandoned_now = True
                     result = None
                     reason = str(e)
+                except ServerUnhealthy as e:
+                    # Roadmap 98: the inference server is dead/hung/wedged —
+                    # a deferral, NOT a failure: the status rides the portable
+                    # key and the book resumes for free (no retry event).
+                    deferred_now = True
+                    result = None
+                    reason = str(e)
                 except Exception as e:
                     # Per-file failure: record and continue with the next PDF
                     result = None
@@ -356,6 +367,18 @@ class ConversionWorker(QThread):
                     skipped += 1
                     durations[self._rel_key(pdf)] = elapsed
                     self.log.emit(f"  [ABANDONED] {pdf.name} ({elapsed:.1f}s — wall-time cap {DEFAULT_MAX_HOURS:g}h)")
+                    self.file_done.emit(str(pdf), True, elapsed, idx)
+                    self.overall_progress.emit(idx, total)
+                    continue
+
+                if deferred_now:
+                    # Counted as skipped — never failed (the outage is not the
+                    # book's fault). The deferral status is what a later resume
+                    # re-attempts for free.
+                    set_status(self.output_dir, rel_key(pdf, src_dir), "deferred")
+                    skipped += 1
+                    durations[self._rel_key(pdf)] = elapsed
+                    self.log.emit(f"  [DEFERRED] {pdf.name} ({elapsed:.1f}s — {reason})")
                     self.file_done.emit(str(pdf), True, elapsed, idx)
                     self.overall_progress.emit(idx, total)
                     continue
