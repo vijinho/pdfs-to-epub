@@ -125,6 +125,23 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   text); two widget tests pin the far-right placement + the dialog content;
   design.md and the user guide document the Help dialog and (drift fixed in
   the same commit) the previously undocumented ✎ YAML settings.yml editor pane.
+- feat: GUI action-button icons + the YAML button relabelled "Config" —
+  each action button gains a leading icon to the left of its unchanged label
+  (📄 Add PDFs…, 📁 Add Folder…, "-" Remove, 🗑 Clear List, 📜 Show/Hide Log,
+  ⚠️ Re-queue Failed; the log toggle keeps the icon in both label states, its
+  fixed width raised for the icon); Cancel carries the themed dialog-cancel
+  icon (QStyle.SP_DialogCancelButton — the same icon the settings dialog's
+  standard Cancel button shows); the ✎ YAML header button reads "✎ Config"
+  (the pane still edits settings.yml; object names unchanged, width raised
+  for the longer label). README, user guide, troubleshooting, the testing.md
+  manual checklist, and design.md follow the label/icon surfaces; a widget
+  test pins every button label.
+- feat: icons for the remaining pane buttons — the inbox pane's 📂 Choose…,
+  🔄 Refresh, 🦠 Quarantine Failed, 🔁 Retry Failed and the config pane's
+  💾 Save, 🔄 Reload; the help button keeps its conventional "?" glyph, the
+  checkboxes and the Convert button's ▶ are unchanged, and the settings
+  dialog keeps its own buttons (separate window). The user guide and design.md
+  button references follow, and the widget test pins every label.
 
 ## v3.12.0 — tagged v3.12.0 (main) (2026-12-31)
 

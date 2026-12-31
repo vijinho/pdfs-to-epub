@@ -84,7 +84,7 @@ unaffected (`/tmp` is a real directory).
 in the output folder records `done`/`failed`/`pending` per PDF; `done` PDFs are
 skipped, `failed`/`pending` are retried.
 
-**A failed file stays "failed" forever** — re-queue it: GUI "Re-queue Failed";
+**A failed file stays "failed" forever** — re-queue it: GUI "⚠️ Re-queue Failed";
 CLI — delete the entry from `.progress.json` or re-run (failed files retry
 automatically).
 

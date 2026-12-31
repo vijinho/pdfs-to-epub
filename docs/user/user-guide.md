@@ -567,14 +567,14 @@ is the only channel that reaches it):
 
 Schema detail: [docs/user/settings.md](settings.md) §CLI-args → GUI bridge.
 
-1. Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…).
+1. Drag & drop PDFs/folders onto the drop zone (or 📄 Add PDFs… / 📁 Add Folder…).
 2. Press **Convert** — toggles ▶ Convert / Processing… / ▶ Resume / Cancel. Pause is between files only; Cancel stops immediately.
 3. Watch the overall bar + ETA and the per-file bar. Before a run, the ETA
    label shows an estimate for the queued files (from this machine's benchmark
    history, or hardware-tier defaults — best-effort, never blocks Convert);
    during the run it switches to the rolling average of the last 5 files. The
    Failed listing shows each failure with its reason;
-   **Re-queue Failed** returns the selected (or all) failed files to the queue.
+   **⚠️ Re-queue Failed** returns the selected (or all) failed files to the queue.
 
 **Help.** The **?** button at the far right of the header opens the Help
 dialog — app name + version, a link to the project page, the MIT license, the
@@ -602,26 +602,26 @@ CLI equivalent is `--lm-correct`.
 watched-folder pane (the GUI surface of the CLI's `--inbox` mode; drain-aligned,
 no resident process):
 
-1. **Choose…** picks the inbox folder; the pane scans it and the queue mirrors
+1. **📂 Choose…** picks the inbox folder; the pane scans it and the queue mirrors
    what the folder holds (the `quarantine/` subfolder is excluded, partial files
    are skipped until stable, unchanged re-drops are skipped — the same policies
    as the CLI `--inbox` mode). The status line reports ready/skipped counts.
-2. **Refresh** re-checks the folder — new arrivals are picked up; each scan is a
+2. **🔄 Refresh** re-checks the folder — new arrivals are picked up; each scan is a
    one-shot snapshot (cron-style delivery tools like `rclone sync` into the
    folder between scans).
 3. **Convert** drains the inbox in one shot — the existing conversion path, no
    new machinery.
-4. After a run with failures, **Quarantine Failed** moves the failed files to
+4. After a run with failures, **🦠 Quarantine Failed** moves the failed files to
    `<inbox>/quarantine` (fingerprint recorded; a re-dropped name converts again
-   only if its content changed) and **Retry Failed** re-queues them and starts
+   only if its content changed) and **🔁 Retry Failed** re-queues them and starts
    the drain immediately. Selection semantics match Re-queue Failed: selected
    files, or all when nothing is selected. In the GUI quarantine is your
    decision; the CLI `--inbox` mode quarantines automatically after the run.
 
-**settings.yml editor** — press the **✎ YAML** header button to open the
+**settings.yml editor** — press the **✎ Config** header button to open the
 `settings.yml` editor pane (hidden by default): edit the file directly,
-**Save** validates the YAML and reloads it into the running settings (the next
-conversion uses the new values), **Reload** discards unsaved edits and re-reads
+**💾 Save** validates the YAML and reloads it into the running settings (the next
+conversion uses the new values), **🔄 Reload** discards unsaved edits and re-reads
 the file.
 
 Settings dialog — each row and its default:

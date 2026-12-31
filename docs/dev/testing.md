@@ -278,7 +278,7 @@ filesystem, real progress file. `tmp_path` everywhere.
 | `test_text_quality.py` | Text-layer quality gate (roadmap 45) — page metrics (U+FFFD ratio, dictionary hit rate decidable/undecidable/no-vocab, short/long token shares, alphabetic ratio), verdict gates (garbled + lexical implausibility demote; suspect U+FFFD + artifacts flag; clean passes), TextLayerRule protocol conformance + per-page score recording + book-level Finding + empty pages, bundled vocabulary load + missing-file fallback, run_surya_single integration (damaged layer demoted to OCR + quality.json rules/text_scores; clean layer passes and skips OCR); hermetic via make_pdf + injected vocabulary |
 | `test_walltime_policy.py` | Per-book wall-time cap (roadmap 89 — `--max-hours`) — walltime_policy units (DEFAULT_MAX_HOURS 3, make_deadline 0 disables, abandon_retry_due truth table, WallTimeAbandoned type), progress abandon storage (record_abandonment round-trip, abandon_caps section survives other writers + numeric-only validation, legacy-key normalization, no retry event — manager-kill semantics), surya enforcement (effective timeout = min(per-call, remaining wall time); wall-bound timeout raises WallTimeAbandoned, per-call timeout stays a normal failure, spent cap raises before the call), pipeline abandonment (process_pdf status "abandoned", run_single_pdf re-raise, run_full_pipeline abandoned flag); hermetic via fake_backend run_error + fake OCR subprocess |
 
-**3. GUI widget tests (pytest-qt, the `gui` marker)** — `test_gui_widgets.py` (26
+**3. GUI widget tests (pytest-qt, the `gui` marker)** — `test_gui_widgets.py` (27
 tests). Drives the real `MainWindow`/`SettingsDialog` offscreen via the
 `qtbot` fixture and `QTest` clicks; widgets are located by `objectName`.
 Covers:
@@ -463,16 +463,16 @@ any step causes a traceback or a silent freeze, that is a bug.
 
 - [ ] **Add PDFs / Add Folder buttons.**
 **Steps to take:**
-- [ ] Click "Add PDFs…" and select several PDFs.
-- [ ] Click "Add Folder…" and select a folder.
+- [ ] Click "📄 Add PDFs…" and select several PDFs.
+- [ ] Click "📁 Add Folder…" and select a folder.
 **Expected Result:** selected PDFs appear in the list in the same order as the
   file dialog returns them; folders recurse like drag & drop.
 
 - [ ] **Remove / Clear / keyboard delete.**
 **Steps to take:**
-- [ ] Select one or more list entries (Ctrl/Shift-click) and click "Remove".
+- [ ] Select one or more list entries (Ctrl/Shift-click) and click "- Remove".
 - [ ] Select entries and press Delete or Backspace.
-- [ ] Click "Clear List".
+- [ ] Click "🗑 Clear List".
 **Expected Result:** Remove/Backspace remove only the selected entries and the
   status bar shows "Removed N file(s)". Clear List empties the list, resets both
   progress bars to 0, resets "No file selected" / "ETA: —", clears the Failed list,
@@ -572,11 +572,11 @@ any step causes a traceback or a silent freeze, that is a bug.
    non-PDF file renamed .pdf).
 **Expected Result:** a successful PDF turns green in the file list;
   a failed one is recorded in the "Failed" group (shows reason) with a red-ish
-  entry; "Re-queue Failed" becomes enabled.
+  entry; "⚠️ Re-queue Failed" becomes enabled.
 
 - [ ] **Re-queue failed.**
 **Steps to take:**
-- [ ] after a failure, select a failed entry and click "Re-queue Failed".
+- [ ] after a failure, select a failed entry and click "⚠️ Re-queue Failed".
 **Expected Result:** the entry moves back into the main file list (muted color),
   removed from the Failed list, and Re-queue Failed is disabled once empty.
   Re-queuing is also possible by simply clicking Convert again after failures
@@ -634,9 +634,9 @@ any step causes a traceback or a silent freeze, that is a bug.
 
 - [ ] **Show/Hide Log.**
 **Steps to take:**
-- [ ] click "Show Log", then "Hide Log".
+- [ ] click "📜 Show Log", then "📜 Hide Log".
 **Expected Result:** log console appears/disappears with the window resizing to
-  accommodate it; button text flips between "Show Log" and "Hide Log". Log lines
+  accommodate it; button text flips between "📜 Show Log" and "📜 Hide Log". Log lines
   remain readable and the view auto-scrolls to the newest line.
 
 - [ ] **Help.**

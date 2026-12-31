@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QStatusBar,
+    QStyle,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -86,7 +87,7 @@ class MainWindow(QMainWindow):
 
         # Header
         header = QHBoxLayout()
-        # Title + header buttons (theme toggle, settings, YAML pane, inbox, help —
+        # Title + header buttons (theme toggle, settings, Config pane, inbox, help —
         # help sits at the far right, conventional placement)
         self.title_label = QLabel("PDF → EPUB Converter")
         self.title_label.setObjectName("titleLabel")
@@ -106,13 +107,15 @@ class MainWindow(QMainWindow):
         self.btn_settings.clicked.connect(self._open_settings)
         header.addWidget(self.btn_settings)
 
-        self.btn_yaml = QPushButton("✎ YAML")
+        # "Config" (renamed from "YAML", 2026-12-31) — the pane still edits
+        # settings.yml; width raised for the longer label.
+        self.btn_yaml = QPushButton("✎ Config")
         self.btn_yaml.setObjectName("yamlButton")
-        self.btn_yaml.setFixedWidth(88)
+        self.btn_yaml.setFixedWidth(104)
         self.btn_yaml.clicked.connect(self._toggle_yaml_pane)
         header.addWidget(self.btn_yaml)
 
-        # Inbox watcher pane toggle (roadmap 40) — mirrors the YAML pane pattern
+        # Inbox watcher pane toggle (roadmap 40) — mirrors the Config pane pattern
         self.btn_inbox = QPushButton("📥 Inbox")
         self.btn_inbox.setObjectName("inboxButton")
         self.btn_inbox.setFixedWidth(88)
@@ -139,11 +142,12 @@ class MainWindow(QMainWindow):
         self.yaml_editor.setMaximumHeight(180)
         yaml_layout.addWidget(self.yaml_editor)
         yaml_btns = QHBoxLayout()
-        self.btn_yaml_save = QPushButton("Save")
+        # Pane buttons carry leading icons (2026-12-31 icon pass): 💾 save, 🔄 reload.
+        self.btn_yaml_save = QPushButton("💾 Save")
         self.btn_yaml_save.setObjectName("yamlSaveButton")
         self.btn_yaml_save.clicked.connect(self._save_yaml)
         yaml_btns.addWidget(self.btn_yaml_save)
-        self.btn_yaml_reload = QPushButton("Reload")
+        self.btn_yaml_reload = QPushButton("🔄 Reload")
         self.btn_yaml_reload.setObjectName("yamlReloadButton")
         self.btn_yaml_reload.clicked.connect(self._load_yaml)
         yaml_btns.addWidget(self.btn_yaml_reload)
@@ -155,7 +159,7 @@ class MainWindow(QMainWindow):
         # Inbox watcher pane (roadmap 40) — drain-aligned GUI surface for the
         # item-38 watcher: folder picker, queue status, and quarantine/retry
         # actions on failures. Hidden by default; toggled by the header button
-        # (same pattern as the YAML pane). No resident watcher — each scan is a
+        # (same pattern as the Config pane). No resident watcher — each scan is a
         # one-shot snapshot; Convert drains whatever the scan queued.
         self.inbox_group = QGroupBox("Inbox watcher")
         self.inbox_group.setObjectName("inboxGroup")
@@ -167,11 +171,11 @@ class MainWindow(QMainWindow):
         self._register_theme_widget(self.inbox_folder_label,
                                      lambda: f"color: {theme_colors(self.theme)['text']};")
         inbox_row1.addWidget(self.inbox_folder_label, stretch=1)
-        self.btn_inbox_folder = QPushButton("Choose…")
+        self.btn_inbox_folder = QPushButton("📂 Choose…")
         self.btn_inbox_folder.setObjectName("inboxFolderButton")
         self.btn_inbox_folder.clicked.connect(self._pick_inbox_folder)
         inbox_row1.addWidget(self.btn_inbox_folder)
-        self.btn_inbox_refresh = QPushButton("Refresh")
+        self.btn_inbox_refresh = QPushButton("🔄 Refresh")
         self.btn_inbox_refresh.setObjectName("inboxRefreshButton")
         self.btn_inbox_refresh.clicked.connect(self._scan_inbox)
         inbox_row1.addWidget(self.btn_inbox_refresh)
@@ -184,13 +188,15 @@ class MainWindow(QMainWindow):
         inbox_layout.addWidget(self.inbox_status_label)
         inbox_row2 = QHBoxLayout()
         # Failure actions — quarantine moves failed files out of the watched
-        # folder; retry re-queues them and starts the drain immediately.
-        self.btn_inbox_quarantine = QPushButton("Quarantine Failed")
+        # folder; retry re-queues them and starts the drain immediately. Icons
+        # (2026-12-31 icon pass): 🦠 quarantine, 🔁 retry; the picker/refresh
+        # pair carries 📂/🔄.
+        self.btn_inbox_quarantine = QPushButton("🦠 Quarantine Failed")
         self.btn_inbox_quarantine.setObjectName("inboxQuarantineButton")
         self.btn_inbox_quarantine.setEnabled(False)
         self.btn_inbox_quarantine.clicked.connect(self._quarantine_inbox_failures)
         inbox_row2.addWidget(self.btn_inbox_quarantine)
-        self.btn_inbox_retry = QPushButton("Retry Failed")
+        self.btn_inbox_retry = QPushButton("🔁 Retry Failed")
         self.btn_inbox_retry.setObjectName("inboxRetryButton")
         self.btn_inbox_retry.setEnabled(False)
         self.btn_inbox_retry.clicked.connect(self._retry_inbox_failures)
@@ -231,20 +237,25 @@ class MainWindow(QMainWindow):
 
         # Buttons row
         btn_row = QHBoxLayout()
-        # Add/Remove/Clear/Convert/Cancel/Show Log buttons
-        self.btn_add_files = QPushButton("Add PDFs…")
+        # Add/Remove/Clear/Convert/Cancel/Show Log buttons — each action button
+        # carries a leading icon to the left of its unchanged label (2026-12-31):
+        # 📄 add files, 📁 add folder, "-" remove, 🗑 clear, 📜 log,
+        # ⚠️ re-queue. Cancel carries the themed dialog-cancel icon
+        # (matches the settings dialog). The log toggle keeps its icon in
+        # both label states.
+        self.btn_add_files = QPushButton("📄 Add PDFs…")
         self.btn_add_files.setObjectName("addFilesButton")
         self.btn_add_files.clicked.connect(self._add_files)
         btn_row.addWidget(self.btn_add_files)
-        self.btn_add_folder = QPushButton("Add Folder…")
+        self.btn_add_folder = QPushButton("📁 Add Folder…")
         self.btn_add_folder.setObjectName("addFolderButton")
         self.btn_add_folder.clicked.connect(self._add_folder)
         btn_row.addWidget(self.btn_add_folder)
-        self.btn_remove = QPushButton("Remove")
+        self.btn_remove = QPushButton("- Remove")
         self.btn_remove.setObjectName("removeButton")
         self.btn_remove.clicked.connect(self._remove_selected)
         btn_row.addWidget(self.btn_remove)
-        self.btn_clear = QPushButton("Clear List")
+        self.btn_clear = QPushButton("🗑 Clear List")
         self.btn_clear.setObjectName("clearButton")
         self.btn_clear.clicked.connect(self._clear_list)
         btn_row.addWidget(self.btn_clear)
@@ -275,15 +286,20 @@ class MainWindow(QMainWindow):
         btn_row.addWidget(self.btn_convert)
         self.btn_cancel = QPushButton("Cancel")
         self.btn_cancel.setObjectName("cancelButton")
+        # Cancel icon matches the settings dialog's standard Cancel button:
+        # SP_DialogCancelButton is the themed "dialog-cancel" icon (replaces
+        # the earlier ⏹ emoji, 2026-12-31).
+        self.btn_cancel.setIcon(self.style().standardIcon(QStyle.SP_DialogCancelButton))
         self.btn_cancel.setEnabled(False)
         self.btn_cancel.clicked.connect(self._cancel_conversion)
         btn_row.addWidget(self.btn_cancel)
-        self.btn_toggle_log = QPushButton("Show Log")
+        self.btn_toggle_log = QPushButton("📜 Show Log")
         self.btn_toggle_log.setObjectName("toggleLogButton")
-        self.btn_toggle_log.setFixedWidth(110)
+        # Width raised for the icon (both label states keep it).
+        self.btn_toggle_log.setFixedWidth(130)
         self.btn_toggle_log.clicked.connect(self._toggle_log)
         btn_row.addWidget(self.btn_toggle_log)
-        self.btn_requeue = QPushButton("Re-queue Failed")
+        self.btn_requeue = QPushButton("⚠️ Re-queue Failed")
         self.btn_requeue.setObjectName("requeueButton")
         self.btn_requeue.setEnabled(False)
         self.btn_requeue.clicked.connect(self._requeue_failed)
@@ -606,7 +622,7 @@ class MainWindow(QMainWindow):
     def _toggle_yaml_pane(self) -> None:
         visible = not self.yaml_group.isVisible()
         self.yaml_group.setVisible(visible)
-        self.btn_yaml.setText("✎ YAML ✕" if visible else "✎ YAML")
+        self.btn_yaml.setText("✎ Config ✕" if visible else "✎ Config")
         if visible:
             self._load_yaml()
 
@@ -1143,7 +1159,7 @@ class MainWindow(QMainWindow):
         # Toggle the log console visibility and resize the window
         self.log_view_visible = not self.log_view_visible
         self.log_group.setVisible(self.log_view_visible)
-        self.btn_toggle_log.setText("Hide Log" if self.log_view_visible else "Show Log")
+        self.btn_toggle_log.setText("📜 Hide Log" if self.log_view_visible else "📜 Show Log")
         # Compute the height dynamically from the log group's preferred size
         log_h = self.log_group.sizeHint().height()
         if self.log_view_visible:

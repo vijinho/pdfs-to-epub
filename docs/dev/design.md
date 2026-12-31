@@ -667,14 +667,14 @@ App starts → MainWindow (gui/app.py):
     right and opens a compact About panel: name + version, project page link,
     MIT license, author, short usage summary; the feature/settings detail lives
     in the user guide, not the dialog)
-  settings.yml editor pane (hidden by default; ✎ YAML header toggle — edit the
+  settings.yml editor pane (hidden by default; ✎ Config header toggle — edit the
     file, Save validates the YAML and reloads it into the running settings)
   hardware info bar (QApplication.setFont; explicit-font widgets swap family only — title 20pt bold, drop label 13pt bold, Convert 12pt bold)
   drop zone (drag & drop, folders scanned recursively)
   file list (extended selection; color-coded: muted=queued, amber=active, green=done, red=failed)
-  controls (Add PDFs, Add Folder, Remove, Clear, Dry run, LM post-correction, Convert/Pause/Resume, Cancel, Re-queue Failed, Show Log)
+  controls (📄 Add PDFs, 📁 Add Folder, - Remove, 🗑 Clear, Dry run, LM post-correction, ▶ Convert/Pause/Resume, Cancel (themed cancel icon), ⚠️ Re-queue Failed, 📜 Show Log)
   inbox watcher pane (hidden by default; 📥 Inbox header toggle — roadmap 40:
-    folder picker + Refresh + queue status + Quarantine/Retry Failed actions)
+    folder picker + 🔄 Refresh + queue status + 🦠 Quarantine/🔁 Retry Failed actions)
   overall progress bar + ETA (rolling avg of last 5 durations × remaining; "ETA: —" with no timing yet)
   current-file label + per-file progress bar
   Failed listing (one entry per failed file + reason; Re-queue Failed resets to pending)
@@ -687,7 +687,7 @@ App starts → MainWindow (gui/app.py):
 
 **Inbox watcher pane (roadmap 40, drain-aligned):** the GUI surface for the item-38
 watcher — a collapsible pane (hidden by default, 📥 Inbox header toggle, same pattern
-as the YAML pane). Choosing a folder (`_set_inbox_folder`) or pressing Refresh runs a
+as the Config pane). Choosing a folder (`_set_inbox_folder`) or pressing 🔄 Refresh runs a
 **one-shot scan** (`_scan_inbox`): `find_pdfs` + the shared `apply_inbox_policy` (the
 same item-38 machinery the CLI `--inbox` mode runs — quarantine-folder exclusion,
 size-stability guard, re-drop policy), then the queue mirrors the inbox contents
@@ -695,9 +695,9 @@ size-stability guard, re-drop policy), then the queue mirrors the inbox contents
 ready/skipped counts. Convert drains whatever the scan queued through the existing
 `_start_conversion` path (source resolution, run lock, ConversionWorker — full reuse,
 no new worker code). Failures land in the existing Failed listing; the pane's two
-actions operate on it: **Quarantine Failed** moves each failed file still under the
+actions operate on it: **🦠 Quarantine Failed** moves each failed file still under the
 watched inbox to `<inbox>/quarantine` via the shared `quarantine_pdf` (fingerprint
-record) and prunes queue + listing; **Retry Failed** re-queues (shared `_requeue_failed`
+record) and prunes queue + listing; **🔁 Retry Failed** re-queues (shared `_requeue_failed`
 semantics) and starts the drain immediately. GUI-side quarantine is a user action —
 the CLI `--inbox` mode quarantines automatically after the run (deliberate divergence:
 the GUI surfaces the decision, the CLI automates it). No resident watcher: each scan
@@ -793,7 +793,7 @@ emit finished(converted, skipped, failed)
 - **Pre-run ETA (roadmap 39):** while idle, the same label shows an estimate for the queued files — `eta.pre_run_seconds(n, rate)` with the machine's own benchmark history when available (`eta.history_seconds_per_file` over `benchlog` rows: wall_seconds/pdfs, filtered to this machine's hostname, rolling window) and the hardware-tier default otherwise (`eta.tier_seconds_per_file`: fleet-measured 40 s/file macOS, 16 ≥20 GB VRAM, 18 12–20 GB, 30 else). Best-effort: no history is not an error, the lookup never raises into the UI, and it never blocks Convert; file-list changes refresh it via `_refresh_convert_button`, and the in-run ETA takes over during a run.
 - Per-file progress: `run_surya_single` emits `file_progress(path, 1.0)` once `results.json` parses and the Markdown is written (surya_ocr has no per-page stdout stream; the GUI bar jumps to 100% at OCR completion).
 - Per-file items in the queue list are color-coded (queued muted, active amber, done green, failed red).
-- Failed files are shown in a separate Failed listing with their reason; "Re-queue Failed" resets their status to `pending` in `.progress.json` and returns them to the queue (the worker retries pending/failed files).
+- Failed files are shown in a separate Failed listing with their reason; "⚠️ Re-queue Failed" resets their status to `pending` in `.progress.json` and returns them to the queue (the worker retries pending/failed files).
 
 **JSON output (`--json`, CLI only):**
 - The CLI's `--json` flag emits a single machine-readable summary to stdout: `{"summary": {machine, date, sample, pages, wall_seconds, backend, gpu, …}, "total", "converted", "skipped", "failed", "epub_failures", "window_count", "per_pdf": [{"pdf", "status", "epub", "code", "seconds" (converted/failed — per-file wall time)}], "failures": [{"pdf", "error", "code"}]}`.
@@ -832,8 +832,8 @@ Settings persist to `settings.yml` on save and on close; the schema and preceden
 
 **Drag & drop / file selection:**
 - **Drop zone:** accepts `.pdf` files and folders. Folders are recursively scanned.
-- **Add PDFs…:** multi-select file dialog.
-- **Add Folder…:** folder picker + recursive scan.
+- **📄 Add PDFs…:** multi-select file dialog.
+- **📁 Add Folder…:** folder picker + recursive scan.
 - **Duplicate handling:** resolved paths are checked against existing entries.
 - **Delete key:** removes the selected file(s) from the list.
 

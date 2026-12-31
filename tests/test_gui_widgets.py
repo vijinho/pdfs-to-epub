@@ -10,7 +10,7 @@ import pytest
 from helpers import count_driven_size, load_gui_module, touch_pdf
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QFileDialog, QWidget
+from PySide6.QtWidgets import QFileDialog, QStyle, QWidget
 
 pytestmark = pytest.mark.gui
 
@@ -84,6 +84,44 @@ def test_help_dialog_about_panel(gui, monkeypatch):
                   "MIT", "Vijay Mahrra", "vijay@yoyo.org",
                   "user-guide.md", "Dry run", "Inbox"):
         assert token in text, f"help dialog is missing {token!r}"
+
+
+def test_action_button_icons(gui):
+    """Action buttons carry leading icons (2026-12-31); the YAML button
+    reads "Config". Labels keep their text; the log toggle keeps the icon in
+    both of its states."""
+    module, win = gui
+    assert win.btn_add_files.text() == "📄 Add PDFs…"
+    assert win.btn_add_folder.text() == "📁 Add Folder…"
+    assert win.btn_remove.text() == "- Remove"
+    assert win.btn_clear.text() == "🗑 Clear List"
+    assert win.btn_toggle_log.text() == "📜 Show Log"
+    assert win.btn_cancel.text() == "Cancel"
+    # Cancel carries the themed dialog-cancel icon — the same icon source the
+    # settings dialog's standard Cancel button uses (SP_DialogCancelButton; on
+    # a real display both resolve to the themed "dialog-cancel" icon). The pin
+    # compares rendered content (QImage ==, a deep comparison), not cacheKey:
+    # QIcon cache keys are per-instance and differ across separate
+    # standardIcon() calls on the offscreen platform, and QPixmap == is
+    # identity-based, not content-based.
+    std = win.style().standardIcon(QStyle.SP_DialogCancelButton)
+    assert not win.btn_cancel.icon().isNull()
+    assert win.btn_cancel.icon().pixmap(16, 16).toImage() \
+        == std.pixmap(16, 16).toImage()
+    assert win.btn_requeue.text() == "⚠️ Re-queue Failed"
+    assert win.btn_yaml.text() == "✎ Config"
+    # The pane buttons carry the same icon treatment (2026-12-31 icon pass).
+    assert win.btn_inbox_folder.text() == "📂 Choose…"
+    assert win.btn_inbox_refresh.text() == "🔄 Refresh"
+    assert win.btn_inbox_quarantine.text() == "🦠 Quarantine Failed"
+    assert win.btn_inbox_retry.text() == "🔁 Retry Failed"
+    assert win.btn_yaml_save.text() == "💾 Save"
+    assert win.btn_yaml_reload.text() == "🔄 Reload"
+    # Both log-toggle states keep the icon (the fixed width covers both).
+    win._toggle_log()
+    assert win.btn_toggle_log.text() == "📜 Hide Log"
+    win._toggle_log()
+    assert win.btn_toggle_log.text() == "📜 Show Log"
 
 
 def test_convert_disabled_with_empty_list(gui):
