@@ -627,6 +627,16 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - docs: README gains a "Show your appreciation" section (after Author) — a personal thanks with no transactional framing (nothing to unlock, no payment required): PayPal (vijay@yoyo.org), gift vouchers (UK preferred; international vouchers to the UK or emailed codes), and hardware donations (spare machines/drives, UK preferred, email to arrange collection or postage).
 
 ### Fixed
+- Rebuild raise path restores the original like the failed path (B96) —
+  `rebuild_epub_file` restored the in-memory original only when `make_epub`
+  returned `ok=False`; when the build raised, the file was left in whatever
+  state the build left it (a partial write), and the raise propagated to the
+  B89 guard — against the documented contract "a failed rebuild never leaves
+  the book broken, missing, or partial". The real-run `make_epub` call is
+  now wrapped: any raise restores the same way (the in-memory entries are
+  re-zipped back) and re-raises into the runner's per-file failure record —
+  the contract holds on both paths; the docstring states it; 1 new test pins
+  the restore + "failed" record path.
 - Failed repair records keep the backup they already wrote (B95) —
   `_failed_record` hardcoded `backup: "—"`, but `_prepare_backup` runs
   before the failing write, so a write-path failure after a successful

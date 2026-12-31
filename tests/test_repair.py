@@ -1443,6 +1443,33 @@ def test_fix_epub_rebuild_decode_error_records_and_continues(tmp_path,
     assert rp.exit_code_for(summary) == 1
 
 
+def test_rebuild_raise_restores_original_and_records_failed(tmp_path,
+                                                             monkeypatch):
+    """B96: a build that raises after a partial write takes the same
+    in-memory restore path as the ok=False path — the original EPUB stands
+    byte-identical — and re-raises into the runner's B89 guard, so the
+    record is status "failed" (the backup state is reported, B95) and the
+    batch continues. Before the fix the partial write stood: the file was
+    left in whatever state the build left it."""
+    _no_epubcheck(monkeypatch)
+    _build_epub(tmp_path / "a.epub", DIRTY_CHAPTER)
+    before = (tmp_path / "a.epub").read_bytes()
+    (tmp_path / "a.md").write_text("# T\n\nBody.\n")
+
+    def partial_then_raise(md_file, epub_file, **kw):
+        epub_file.write_bytes(b"partial-not-an-epub")   # a partial write
+        raise PermissionError(13, "read-only file system")
+
+    monkeypatch.setattr(rp, "make_epub", partial_then_raise)
+    summary = rp.run_fix_epub(tmp_path, backup_ext="bak", rebuild=True,
+                              emit=lambda *a: None)
+    rec = summary["records"][0]
+    assert rec["status"] == "failed"
+    assert rec["backup"] == "written"                    # B95: reported
+    assert (tmp_path / "a.epub").read_bytes() == before  # the original stands
+    assert rp.exit_code_for(summary) == 1
+
+
 # ── roadmap 78: structural EPUB doctor ─────────────────────────────────────
 
 _STRUCT_CONTAINER = (

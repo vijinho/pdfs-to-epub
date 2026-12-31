@@ -780,10 +780,12 @@ def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
     EPUB was re-derived through ``make_epub``; "rebuild-failed" when the
     build failed (the original zip entries held in memory are restored —
     a failed rebuild never leaves the book broken, missing, or partial,
-    and ``epubcheck_after`` is re-aligned to ``epubcheck_before``);
-    "restored" when the worse-than-before guard (roadmap 75) undid a
-    regressed rebuild; "unreadable" for a corrupt archive. ``backup``
-    follows the same semantics as ``repair_epub_file``.
+    and ``epubcheck_after`` is re-aligned to ``epubcheck_before``); a
+    build that raises restores the same way and re-raises into the
+    runner's per-file failure record — the B89 guard (B96: the contract
+    holds on both paths); "restored" when the worse-than-before guard
+    (roadmap 75) undid a regressed rebuild; "unreadable" for a corrupt
+    archive. ``backup`` follows the same semantics as ``repair_epub_file``.
 
     The source Markdown is ``<stem>.md`` beside the EPUB — the fleet
     workflow fixes it with ``--fix-markdown`` first. ``make_epub`` runs
@@ -844,8 +846,18 @@ def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
         finally:
             tmp.unlink(missing_ok=True)
     else:
-        ok, _messages = make_epub(md_file, epub_file, use_resource_path=True,
-                                  force=True, cover=cover)
+        try:
+            ok, _messages = make_epub(md_file, epub_file, use_resource_path=True,
+                                      force=True, cover=cover)
+        except Exception:
+            # B96: a build that raises takes the same restore path as the
+            # ok=False path below — the in-memory original is re-zipped
+            # back so a failed rebuild never leaves the book broken,
+            # missing, or partial, on either path — then re-raises so the
+            # runner's B89 guard records a per-file failure and the batch
+            # continues (the recorded contract).
+            _write_repaired_zip(epub_file, entries)
+            raise
         if not ok:
             # Build failed — restore the in-memory original so a failed
             # rebuild never leaves the book broken or missing.
