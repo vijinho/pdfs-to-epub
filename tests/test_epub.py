@@ -4,6 +4,7 @@ import zipfile
 from pathlib import Path
 
 from pdfs_to_epub.epub import (
+    _balance_block_tags,
     _ensure_mathml_props,
     _is_legacy_emphasis,
     _repair_crossed_inline_tags,
@@ -476,6 +477,32 @@ def test_sanitize_balancer_skips_code_fences(tmp_path):
     text = md.read_text()
     assert "<p>unclosed\n```" in text  # no close injected inside the fence
     assert "<p>real</p>" in text
+
+
+def test_balance_gate_well_formed_multiline_untouched():
+    """B87: the document-wide balance gate — a well-formed multi-line
+    document (every tracked non-void tag's opens == closes) comes back
+    byte-identical. The per-line pass would churn it: an open on its own
+    line gets its close appended and the real closes on later lines are
+    stripped as orphans of the empty per-line stack."""
+    text = ("<table>\n<thead>\n<tr><th>a</th></tr>\n</thead>\n"
+            "<tbody>\n<tr><td>1</td></tr>\n</tbody>\n</table>\n")
+    out, n = _balance_block_tags(text)
+    assert out == text
+    assert n == 0
+
+
+def test_balance_gate_excludes_code_fences():
+    """B87: fence lines never enter the gate's counts — tags inside a
+    code fence do not touch the stack, so a fence carrying an unclosed
+    open must not disable the gate for the balanced document outside.
+    If fence tags counted, the gate would fall through to the per-line
+    pass and the well-formed table below would churn."""
+    text = ("```\n<td>1\n```\n"
+            "<table>\n<tr><td>1</td></tr>\n</table>\n")
+    out, n = _balance_block_tags(text)
+    assert out == text
+    assert n == 0
 
 
 def test_sanitize_legacy_emphasis_kept_raw(tmp_path):

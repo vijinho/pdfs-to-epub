@@ -258,6 +258,12 @@ def _balance_block_tags(text: str) -> tuple[str, int]:
     line, whose closes were just satisfied by the append). Void and
     self-closing tags are skipped; escaped tags (&lt;p&gt;) are not raw
     and do not touch the stack; code fences pass through untouched.
+    A document-wide balance gate (B87) skips the pass entirely when every
+    tracked non-void tag's raw open count equals its raw close count
+    outside code fences: well-formed multi-line markup (pandoc tables,
+    navs) would otherwise be churned — an open on its own line gets its
+    close appended and the real closes on later lines are stripped as
+    orphans of the empty per-line stack.
     Shared by the markdown and the XHTML repair engines (roadmap 71/72) —
     one owner, both paths; the count is the changed-line count.
     """
@@ -269,6 +275,32 @@ def _balance_block_tags(text: str) -> tuple[str, int]:
         "pre", "i", "b", "em", "strong", "sup", "sub", "u", "span", "a",
     }
     tag_re = re.compile(r"<(/?)([a-zA-Z][a-zA-Z0-9]*)\b[^>]*?(/?)>")
+    # B87: count raw opens vs closes per tag outside code fences. A
+    # balanced document comes back untouched — the per-line pass below
+    # only serves genuinely unbalanced documents (OCR garbage). Void
+    # tags never enter the stack, so only non-void opens are counted;
+    # a void close (</br>) counts against its open and keeps the gate
+    # conservative.
+    opens: dict[str, int] = {}
+    closes: dict[str, int] = {}
+    in_fence = False
+    for line in text.split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        for tm in tag_re.finditer(line):
+            closing, name, selfclose = tm.group(1), tm.group(2).lower(), tm.group(3)
+            if name not in _TRACKED:
+                continue
+            if closing:
+                closes[name] = closes.get(name, 0) + 1
+            elif not selfclose and name not in _VOID:
+                opens[name] = opens.get(name, 0) + 1
+    if opens == closes:
+        return text, 0
     out2: list[str] = []
     in_fence = False
     n = 0

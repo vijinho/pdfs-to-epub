@@ -610,6 +610,20 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - docs: README gains a "Show your appreciation" section (after Author) — a personal thanks with no transactional framing (nothing to unlock, no payment required): PayPal (vijay@yoyo.org), gift vouchers (UK preferred; international vouchers to the UK or emailed codes), and hardware donations (spare machines/drives, UK preferred, email to arrange collection or postage).
 
 ### Fixed
+- Block-tag balancer leaves well-formed markup untouched (B87) —
+  `_balance_block_tags` balanced every line independently (per-line stack
+  reset), so well-formed multi-line markup churned: a pandoc-built `<table>`
+  on its own line got its `</table>` appended and the real closes on later
+  lines were stripped as orphans of the empty per-line stack. Every EPUB is
+  built with `--toc`, so every book churned — a healthy two-table book
+  reported `block_balance: 26` and the worse-than-before guard could not
+  catch it without epubcheck. A document-wide balance gate now skips the
+  pass entirely when every tracked non-void tag's raw opens equal its raw
+  closes outside code fences; the per-line logic stays for genuinely
+  unbalanced documents, so the B46/RSC-005 pins hold (the split-table pin's
+  stray `</p>` keeps the counts imbalanced) and healthy archives come back
+  byte-identical as documented. 2 new tests in tests/test_epub.py;
+  design.md markup-sanitisation entry synced.
 - EPUB repair keeps the file's permission bits (B86) — `_write_repaired_zip`
   mkstemp's a 0600 tmp and `os.replace` moved that inode onto the target, so
   a repaired or guard-restored EPUB dropped to 0600 while fresh builds land
