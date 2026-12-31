@@ -395,6 +395,20 @@ and repo hygiene.
   at Implement with 87, then 86, then 85.
 
 ### Fixed
+- fix: GUI settings dialog preserves out-of-range cap values (B104) —
+  the spin ranges were narrower than the validated settings space, so
+  opening the dialog and saving silently clamped valid values:
+  max_hours 200 -> 96.0, page bounds over 1 000 000 -> 1 000 000, and
+  sharpest max_size 0 -> 1, flipping no-filter -> skip-everything-over-
+  1MB — violating the settings round-trip invariant (load -> save ->
+  load identical). The ranges now match the validated space documented
+  in docs/settings.md (any non-negative value, unbounded above — Qt's
+  integer max is the practical ceiling; the MB spinbox starts at 0 so
+  0 = no filter round-trips). Pinned by
+  test_settings_dialog_cap_controls_preserve_out_of_range_values.
+  Decision (2026-12-31): widen the spin ranges to the validated space
+  (user, interactive prompt — option (a) fix-all-first). BUGS.md entry
+  removed.
 - fix: heartbeat counts resume-skips as completed and clears them from
   queued (B103) — the resume-skips (retries-exhausted / abandoned-deferred)
   are skipped at dispatch and never entered `_handle_jobs`, so they sat in

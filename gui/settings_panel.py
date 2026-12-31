@@ -68,10 +68,14 @@ class SettingsDialog(QDialog):
 
         # Roadmap 96: the per-book wall-time cap (roadmap 89 — the GUI worker's
         # always-on cap, now a settings key). 0 disables the cap (mirrors the
-        # CLI's --max-hours 0); the spinbox bound is a GUI-side sanity ceiling.
+        # CLI's --max-hours 0). B104: the bound matches the validated settings
+        # space (any non-negative float, unbounded above — _parse_max_hours)
+        # instead of a GUI-side sanity ceiling that silently clamped valid
+        # values on save (200 h -> 96 h broke the round-trip invariant); the
+        # ceiling is Qt's integer max, so every realistic value round-trips.
         self.max_hours = QDoubleSpinBox()
         self.max_hours.setObjectName("maxHoursSpin")
-        self.max_hours.setRange(0.0, 96.0)
+        self.max_hours.setRange(0.0, 2147483647.0)
         self.max_hours.setSingleStep(0.5)
         self.max_hours.setDecimals(1)
         self.max_hours.setValue(float(settings.get("max_hours", DEFAULTS["max_hours"])))
@@ -80,16 +84,18 @@ class SettingsDialog(QDialog):
         # Roadmap 96: the page-count band (CLI --min-pages/--max-pages — item
         # 90). 0 = that side off (the settings keys carry None when off);
         # undecidable page counts ride through at run time (never a hard gate).
+        # B104: the bound matches the validated space (_parse_page_bound — any
+        # int >= 0, unbounded above); Qt's integer max is the ceiling.
         self.min_pages = QSpinBox()
         self.min_pages.setObjectName("minPagesSpin")
-        self.min_pages.setRange(0, 1000000)
+        self.min_pages.setRange(0, 2147483647)
         _min_pages = settings.get("min_pages")
         self.min_pages.setValue(_min_pages if isinstance(_min_pages, int) else 0)
         form.addRow("Min pages (0 = off):", self.min_pages)
 
         self.max_pages = QSpinBox()
         self.max_pages.setObjectName("maxPagesSpin")
-        self.max_pages.setRange(0, 1000000)
+        self.max_pages.setRange(0, 2147483647)
         _max_pages = settings.get("max_pages")
         self.max_pages.setValue(_max_pages if isinstance(_max_pages, int) else 0)
         form.addRow("Max pages (0 = off):", self.max_pages)
@@ -97,6 +103,10 @@ class SettingsDialog(QDialog):
         # Roadmap 96: the file-size cap (CLI --max-size — item 91). Off /
         # auto (hardware-calibrated) / a fixed whole-MB ceiling — the same
         # value space the CLI validates; the MB spinbox only applies in Fixed.
+        # B104: the range starts at 0 (0 = no filter, _parse_max_size — an
+        # integer ceiling of any size is valid); the old 1 MB floor clamped
+        # max_size: 0 to 1 on save, flipping no-filter -> skip-everything-over-
+        # 1MB and breaking the round-trip invariant.
         self.max_size_mode = QComboBox()
         self.max_size_mode.setObjectName("maxSizeModeCombo")
         self.max_size_mode.addItems(["Off", "Auto (hardware)", "Fixed"])
@@ -107,7 +117,7 @@ class SettingsDialog(QDialog):
             self.max_size_mode.setCurrentIndex(2)
         self.max_size_mb = QSpinBox()
         self.max_size_mb.setObjectName("maxSizeMbSpin")
-        self.max_size_mb.setRange(1, 1000000)
+        self.max_size_mb.setRange(0, 2147483647)
         if isinstance(_max_size, int):
             self.max_size_mb.setValue(_max_size)
         self.max_size_mb.setEnabled(self.max_size_mode.currentIndex() == 2)

@@ -204,6 +204,34 @@ def test_settings_dialog_cap_controls_roundtrip(gui, qtbot):
     assert dlg.values()["max_size"] == 2048
 
 
+def test_settings_dialog_cap_controls_preserve_out_of_range_values(gui, qtbot):
+    """B104: valid out-of-range cap values round-trip through the dialog
+    unchanged — the spin ranges match the validated settings space (any
+    non-negative value, unbounded above; 0 MB = no filter). Before B104 the
+    dialog silently clamped on save: max_hours 200 -> 96.0, page bounds over
+    1 000 000 -> 1 000 000, and sharpest max_size 0 -> 1, flipping
+    no-filter -> skip-everything-over-1MB — violating the settings
+    round-trip invariant (load -> save -> load identical)."""
+    module, win = gui
+    win.settings.update({"max_hours": 200.0, "min_pages": 2000000,
+                         "max_pages": 3000000, "max_size": 0})
+    dlg = module.SettingsDialog(win.settings, win)
+    qtbot.addWidget(dlg)
+    dlg.show()
+    # Load: the out-of-range values populate the controls unclamped.
+    assert dlg.max_hours.value() == 200.0
+    assert dlg.min_pages.value() == 2000000
+    assert dlg.max_pages.value() == 3000000
+    assert dlg.max_size_mode.currentIndex() == 2  # Fixed — 0 is an int cap
+    assert dlg.max_size_mb.value() == 0           # 0 = no filter, not clamped to 1
+    # Save: values() returns exactly the inputs — the round-trip invariant.
+    values = dlg.values()
+    assert values["max_hours"] == 200.0
+    assert values["min_pages"] == 2000000
+    assert values["max_pages"] == 3000000
+    assert values["max_size"] == 0
+
+
 def test_empty_list_conversion_warns(gui, monkeypatch, qtbot):
     module, win = gui
     calls = []

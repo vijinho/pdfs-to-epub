@@ -60,13 +60,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## D. Low
 
-> B100–B104 (added 2026-12-31) come from the v3.12.0 release-readiness
-> bug sweep — a fresh review of the post-v3.11.0 cap surfaces (retry cap,
-> wall-time cap, server-health guard, mid-book checkpointing, heartbeat,
-> GUI cap levers); every finding probe-confirmed. All Low: observability,
-> resume-edge, and GUI round-trip defects; none block the release.
-
-- [ ] B104 (2/10). GUI settings dialog silently clamps valid out-of-range cap values on save — the spin ranges are narrower than the validated settings space: `max_hours` 0.0–96.0 (valid: any ≥ 0), min/max_pages 0–1 000 000 (valid: int ≥ 0), `max_size_mb` 1–1 000 000 (valid: 0 = no filter); `values()` rewrites every cap key from the widgets, so opening the dialog and clicking OK rewrites out-of-range values — sharpest: `max_size: 0` shows Fixed/1 MB and saves 1, flipping no-filter → skip-everything-over-1MB. Violates the settings round-trip invariant (load → save → load identical, AGENTS.md §Tests); the GUI worker honours the unclamped value (it reads the key directly), so the dialog is the only clamp point. Repro: settings `max_size: 0` → open dialog → OK → settings `max_size: 1`. Expected vs actual: round-trip identical / silently clamped (also max_hours 200→96.0; pages 2 000 000→1 000 000). Decision (pending — user): widen the spin ranges to the validated space, or preserve out-of-range incoming values like the DPI combo does (the settings_panel DPI precedent — "keep it visible instead of silently rewriting").
+(empty)
 
 ## E. Not bugs (by design / out of scope)
 
