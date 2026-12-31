@@ -71,6 +71,33 @@ def test_ensure_mathml_props_oserror_returns_zero(tmp_path):
     assert _ensure_mathml_props(tmp_path / "missing.epub") == 0
 
 
+def test_ensure_mathml_props_write_failure_returns_zero(tmp_path, monkeypatch):
+    """B94: the pass never fails a build — a write-path IO failure (the tmp
+    write raising, e.g. a read-only directory or ENOSPC) degrades silently
+    like the read path; the partial tmp is removed so no half-written copy
+    is left beside the original. Before the fix the OSError propagated
+    through the unwrapped call site — the pipeline recorded a complete EPUB
+    as failed, and the rebuild path recorded the book as failed."""
+    epub = tmp_path / "book.epub"
+    opf = (b'<package><manifest>'
+           b'<item id="nav" href="nav.xhtml" />'
+           b'</manifest></package>')
+    _write_mathml_zip(epub, opf, {
+        "EPUB/nav.xhtml": b"<html><math>x</math></html>",
+    })
+    before = epub.read_bytes()
+
+    def partial_then_raise(target, entries):
+        Path(target).write_bytes(b"partial-zip")   # a half-written tmp
+        raise PermissionError(13, "read-only file system")
+
+    monkeypatch.setattr("pdfs_to_epub.epub.write_zip_entries",
+                        partial_then_raise)
+    assert _ensure_mathml_props(epub) == 0
+    assert epub.read_bytes() == before               # the original stands
+    assert not (tmp_path / "book.tmp.epub").exists()  # the partial tmp is gone
+
+
 def test_sanitize_strips_empty_src_image(tmp_path):
     """Tests sanitize strips empty src image."""
     md = tmp_path / "a.md"

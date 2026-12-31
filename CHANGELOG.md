@@ -627,6 +627,17 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - docs: README gains a "Show your appreciation" section (after Author) — a personal thanks with no transactional framing (nothing to unlock, no payment required): PayPal (vijay@yoyo.org), gift vouchers (UK preferred; international vouchers to the UK or emailed codes), and hardware donations (spare machines/drives, UK preferred, email to arrange collection or postage).
 
 ### Fixed
+- MathML pass survives a write-path IO failure (B94) — the B90 widening
+  covered only the read (`read_zip_entries`); the rewrite phase (tmp zip
+  write + `os.replace`) sat outside the try and the call site is unwrapped,
+  so a read-only directory or ENOSPC propagated `PermissionError` out of
+  the pass: the pipeline's EpubStage recorded a complete EPUB as failed,
+  `lm_correction._default_builder` propagated, and the rebuild path
+  recorded the book as failed — against the pass's own "never fails a
+  build" promise. The try now covers the rewrite phase with tmp cleanup (the
+  partial tmp is removed, the original stands); the docstring states the
+  both-phase best-effort policy; 1 new test pins the degrade-silently +
+  cleanup path. Also removes B96's only realistic trigger.
 - MathML property pass survives an IO failure (B90) — `_ensure_mathml_props`
   caught only `BadZipFile`, so an `OSError` (missing/unreadable file)
   propagated through the unwrapped call site — in the background-job path

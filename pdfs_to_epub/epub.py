@@ -968,6 +968,8 @@ def _ensure_mathml_props(epub_file: Path) -> int:
     calibre export left on the samisdat archive (measured). The zip rewrite is
     skipped entirely when no document carries math (the common case), so the
     batch path pays nothing. Tag-only surgery; author text untouched.
+    Best-effort on both phases — a bad zip or an IO failure (read or write
+    path) is logged and returns 0; the pass never fails a build (B90/B94).
     Returns the number of items fixed.
     """
     import posixpath
@@ -1031,8 +1033,19 @@ def _ensure_mathml_props(epub_file: Path) -> int:
     tmp = epub_file.with_suffix(".tmp.epub")
     swapped = [(zi, new_opf if i == opf_i else nd)
                for i, (zi, nd) in enumerate(entries)]
-    write_zip_entries(tmp, swapped)
-    os.replace(tmp, epub_file)  # atomic — a failed rewrite never halves the EPUB
+    try:
+        write_zip_entries(tmp, swapped)
+        os.replace(tmp, epub_file)  # atomic — a failed rewrite never halves the EPUB
+    except OSError:
+        # B94: best-effort like the read phase — a write-path IO failure
+        # (read-only directory, ENOSPC) degrades silently instead of
+        # propagating through the unwrapped call site (the pipeline once
+        # recorded a complete EPUB as failed on it). The pass never fails
+        # a build; the partial tmp is removed so no half-written copy is
+        # left beside the original.
+        logger.debug("mathml pass skipped — rewrite failed: %s", epub_file)
+        tmp.unlink(missing_ok=True)
+        return 0
     logger.info("mathml property added to %d manifest item(s): %s", n, epub_file.name)
     return n
 
