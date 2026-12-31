@@ -59,7 +59,7 @@ CLI_ONLY_FLAGS = (
     "consensus", "layout", "lm_correct",
     "benchmark", "bench_report", "order",
     "corpus_verify", "pattern_review", "fix_markdown", "fix_epub", "rebuild",
-    "backup", "no_backup",
+    "backup", "no_backup", "no_epubcheck",
     "json", "verbose", "version", "dry_run", "setup", "info", "list_backends",
     "watch", "check", "cleanup", "cleanup_dry_run", "snapshot", "verify",
     "verify_restore", "lock", "gui",
@@ -109,6 +109,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-size", "-z", default=None)
     parser.add_argument("--min-pages", "-m", default=None)
     parser.add_argument("--no-backup", "-A", action="store_true")
+    parser.add_argument("--no-epubcheck", "-Z", action="store_true")
     parser.add_argument("--ocr-backend", "--backend", "-O", dest="ocr_backend", default=None)
     parser.add_argument("--on-complete", "-o", dest="on_complete", default=None)
     parser.add_argument("--order", "-G", default=None)

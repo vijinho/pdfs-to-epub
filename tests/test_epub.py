@@ -370,6 +370,55 @@ def test_make_epub_force_bypasses_freshness_skip(tmp_path, monkeypatch):
     assert captured, "force=True must bypass the freshness skip"
 
 
+def test_make_epub_epubcheck_skip(tmp_path, monkeypatch):
+    """Roadmap 77: ``epubcheck=False`` skips the best-effort build-time
+    probe entirely; the default runs it (the conversion path is unchanged).
+    The repair mode's ``--no-epubcheck`` passes the flag through
+    ``rebuild_epub_file`` → ``make_epub``."""
+    import pdfs_to_epub.epub as epub_mod
+
+    md = tmp_path / "book.md"
+    md.write_text("# T\n\nBody.\n")
+    captured: list[list[str]] = []
+    monkeypatch.setattr(epub_mod.subprocess, "run", _fake_pandoc_run(captured))
+    probe_calls = {"n": 0}
+
+    def probe(epub_file, *args, **kwargs):
+        probe_calls["n"] += 1
+        return True, [], []
+
+    monkeypatch.setattr(epub_mod, "run_epubcheck", probe)
+
+    ok, messages = epub_mod.make_epub(md, tmp_path / "a.epub")
+    assert ok, messages
+    assert probe_calls["n"] == 1          # the default runs the build-time probe
+
+    ok, messages = epub_mod.make_epub(md, tmp_path / "b.epub", epubcheck=False)
+    assert ok, messages
+    assert probe_calls["n"] == 1          # the skip adds nothing
+
+
+def test_make_epub_epubcheck_skip_strict_passes(tmp_path, monkeypatch):
+    """Roadmap 77: with ``epubcheck=False`` the ``strict_epub`` gate has no
+    evidence to enforce — the build passes (the skip is the user's explicit
+    choice, never a silent failure)."""
+    import pdfs_to_epub.epub as epub_mod
+
+    md = tmp_path / "book.md"
+    md.write_text("# T\n\nBody.\n")
+    captured: list[list[str]] = []
+    monkeypatch.setattr(epub_mod.subprocess, "run", _fake_pandoc_run(captured))
+
+    def probe(epub_file, *args, **kwargs):
+        # If the probe ever ran, its ERROR lines would fail the strict gate.
+        return True, [], ["ERROR(RSC-005): fake"]
+
+    monkeypatch.setattr(epub_mod, "run_epubcheck", probe)
+    ok, messages = epub_mod.make_epub(md, tmp_path / "c.epub",
+                                      strict_epub=True, epubcheck=False)
+    assert ok, messages
+
+
 def test_sanitize_math_classification(tmp_path):
     """B46: <math> content is classified — LaTeX-only → $...$; pure MathML →
     namespaced; mixed → unwrapped with LaTeX runs wrapped."""

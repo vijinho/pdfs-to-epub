@@ -76,6 +76,21 @@ Caveat: the Markdown repairs are designed for OCR-derived Markdown
 feeding pandoc — safe on hand-written Markdown (the legacy-emphasis gate
 keeps real emphasis raw) but not a general-purpose formatter.
 
+Corpus-scale performance (roadmap 77): the EPUB repair path is the
+expensive one — epubcheck spawns a JVM per probe (~1–3 s each), and
+epubcheck 5.4.0 validates exactly one file per invocation (no CLI-level
+batch surface exists), so a 5,000-book pass pays the probe cost per file.
+Two mechanisms bound it: ``run_fix_epub(jobs=N)`` runs the per-file work
+on a thread pool (default 1 — serial, today's behaviour; the probes are
+subprocess waits that release the GIL, so the pool parallelises them;
+records keep target order regardless of N), and ``epubcheck=False``
+(``--no-epubcheck``) skips every probe — the before/after counts stay
+None (the record shape is identical to an absent binary), triage is
+undecidable, the worse-than-before guard never fires (no evidence), and
+the rebuild path additionally passes the skip through ``make_epub`` so
+the build-time probe is suppressed too. ``--fix-markdown`` has no probes
+and stays serial under any ``jobs`` value.
+
 Usage::
 
     >>> from pathlib import Path
@@ -100,6 +115,7 @@ import shutil
 import tempfile
 import zipfile
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .book_quality import BOOK_FORM_RATIO_MIN, book_metrics
@@ -610,7 +626,8 @@ def _format_epubcheck(before: int | None, after: int | None) -> str:
 
 def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
                      dry_run: bool = False,
-                     state: dict | None = None) -> dict:
+                     state: dict | None = None,
+                     epubcheck: bool = True) -> dict:
     """Repair one EPUB in place; return its per-file record.
 
     Record shape::
@@ -643,6 +660,13 @@ def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
     cleared the epubcheck residual, improved it, could not (re-convert),
     or the probe is undecidable. Advisory: recorded and counted in the
     summary, never gates the repair.
+
+    ``epubcheck=False`` (roadmap 77 — the ``--no-epubcheck`` skip) runs
+    no probe at all: both counts stay None (the record shape is identical
+    to an absent binary), a changed file's triage is undecidable (no
+    evidence to compare), and the worse-than-before guard never fires —
+    it requires both counts decidable, so a skipped probe leaves the
+    repair in place rather than guessing (the module's guard contract).
 
     The zip read is best-effort: a corrupt archive is "unreadable", never
     a raise (the verify_epub convention). The repaired zip is written
@@ -692,14 +716,14 @@ def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
     if not changed:
         # Clean — no backup, no write. The before count still reports the
         # residual state; after equals it (nothing was rewritten).
-        record["epubcheck_before"] = _epubcheck_count(epub_file)
+        record["epubcheck_before"] = _epubcheck_count(epub_file, enabled=epubcheck)
         record["epubcheck_after"] = record["epubcheck_before"]
         return record
 
     record["backup"] = _prepare_backup(epub_file, backup_ext, dry_run)
     _observe_backup(state, record)
     record["status"] = "would-change" if dry_run else "repaired"
-    record["epubcheck_before"] = _epubcheck_count(epub_file)
+    record["epubcheck_before"] = _epubcheck_count(epub_file, enabled=epubcheck)
     if dry_run:
         # epubcheck needs a real file — validate the repaired copy off to
         # the side and delete it; the EPUB itself is never written.
@@ -708,12 +732,12 @@ def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
         tmp = Path(tmp_name)
         try:
             _write_repaired_zip(tmp, out)
-            record["epubcheck_after"] = _epubcheck_count(tmp)
+            record["epubcheck_after"] = _epubcheck_count(tmp, enabled=epubcheck)
         finally:
             tmp.unlink(missing_ok=True)
     else:
         _write_repaired_zip(epub_file, out)
-        record["epubcheck_after"] = _epubcheck_count(epub_file)
+        record["epubcheck_after"] = _epubcheck_count(epub_file, enabled=epubcheck)
         # Worse-than-before guard (roadmap 75): a repair must never make
         # the book worse — an after-repair ERROR/FATAL count above the
         # pre-repair count (both decidable) restores the pre-repair state.
@@ -823,7 +847,8 @@ def _rebuild_cover(entries: list[tuple[zipfile.ZipInfo, bytes]],
 
 def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
                       dry_run: bool = False,
-                      state: dict | None = None) -> dict:
+                      state: dict | None = None,
+                      epubcheck: bool = True) -> dict:
     """Re-derive one EPUB from the source Markdown beside it (roadmap 74).
 
     Record shape (same keys as ``repair_epub_file`` — findings all zero:
@@ -861,6 +886,13 @@ def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
     exact for every backup state, including ``--no-backup`` and a failed
     or stale "kept" backup (the roadmap 75 contract).
 
+    ``epubcheck=False`` (roadmap 77 — the ``--no-epubcheck`` skip) skips
+    every probe the rebuild triggers: the before/after counts stay None
+    (the record shape is identical to an absent binary), triage is
+    undecidable, the regression guard never fires (no evidence), and the
+    skip is passed through ``make_epub`` so the build-time probe is
+    suppressed too — a rebuild under the skip pays only the pandoc build.
+
     ``triage`` (roadmap 73, advisory): a clean baseline (before 0) stays
     "clean"; an undecidable probe is "undecidable"; otherwise the standard
     epubcheck mapping — cleared → "repaired", improved → "partial", not
@@ -889,7 +921,7 @@ def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
     record["backup"] = _prepare_backup(epub_file, backup_ext, dry_run)
     _observe_backup(state, record)
     record["status"] = "would-rebuild" if dry_run else "rebuilt"
-    record["epubcheck_before"] = _epubcheck_count(epub_file)
+    record["epubcheck_before"] = _epubcheck_count(epub_file, enabled=epubcheck)
 
     cover, cover_tmp = _rebuild_cover(entries, md_file, dry_run)
     if dry_run:
@@ -899,9 +931,10 @@ def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
         tmp = Path(tmp_name)
         try:
             ok, _messages = make_epub(md_file, tmp, use_resource_path=True,
-                                      force=True, cover=cover)
+                                      force=True, cover=cover,
+                                      epubcheck=epubcheck)
             if ok:
-                record["epubcheck_after"] = _epubcheck_count(tmp)
+                record["epubcheck_after"] = _epubcheck_count(tmp, enabled=epubcheck)
             else:
                 record["status"] = "rebuild-failed"
         finally:
@@ -911,7 +944,8 @@ def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
     else:
         try:
             ok, _messages = make_epub(md_file, epub_file, use_resource_path=True,
-                                      force=True, cover=cover)
+                                      force=True, cover=cover,
+                                      epubcheck=epubcheck)
         except Exception:
             # B96: a build that raises takes the same restore path as the
             # ok=False path below — the in-memory original is re-zipped
@@ -928,7 +962,7 @@ def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
             record["status"] = "rebuild-failed"
             record["epubcheck_after"] = record["epubcheck_before"]
         else:
-            record["epubcheck_after"] = _epubcheck_count(epub_file)
+            record["epubcheck_after"] = _epubcheck_count(epub_file, enabled=epubcheck)
             # Worse-than-before guard (roadmap 75): a regressed rebuild is
             # undone — the in-memory original is restored, status "restored".
             _maybe_restore_worse_repair(epub_file, entries, record)
@@ -949,7 +983,9 @@ def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
 def run_fix_epub(path: Path, *, backup_ext: str | None,
                  dry_run: bool = False,
                  emit: Callable[..., None] | None = None,
-                 rebuild: bool = False) -> dict:
+                 rebuild: bool = False,
+                 jobs: int = 1,
+                 epubcheck: bool = True) -> dict:
     """Run the --fix-epub mode over PATH; return the summary.
 
     Resolves the targets (``resolve_epub_targets`` — a ``ValueError``
@@ -980,6 +1016,25 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
     keys (zeros when ``rebuild`` is False). ``exit_code_for`` treats a
     ``rebuild_failed`` record as findings.
 
+    ``jobs`` (roadmap 77) runs the per-file work on a thread pool bounded
+    to ``jobs`` workers (default 1 — serial, today's behaviour; the CLI
+    maps ``--jobs``). The rebuild dispatch (does the source Markdown
+    exist?) is resolved once on the calling thread, so the workers never
+    race on the ``.md`` check and ``no_source`` is fixed before dispatch;
+    ``pool.map`` preserves target order, so the records and the table are
+    deterministic regardless of ``jobs``. Each worker carries the same
+    per-file failure guard (B89) — a failure records and the batch
+    continues exactly as on the serial path.
+
+    ``epubcheck=False`` (roadmap 77 — the ``--no-epubcheck`` skip) skips
+    every probe the mode triggers: the before/after counts stay None (the
+    record shape is identical to an absent binary), a changed file's
+    triage is undecidable, the worse-than-before guard never fires (no
+    evidence), ``epubcheck_residual`` is 0, and under ``rebuild`` the skip
+    passes through ``make_epub`` so the build-time probe is suppressed too
+    — the rebuild pays only the pandoc build. ``--fix-markdown`` has no
+    probes and is unaffected by either parameter.
+
     ``findings_total`` sums every repair count across every file;
     ``epubcheck_residual`` sums the after-repair ERROR/FATAL counts — the
     CLI's exit code treats a nonzero residual as findings (the triage
@@ -997,34 +1052,53 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
     """
     say = emit if emit is not None else (lambda *a, **k: None)
     targets = resolve_epub_targets(path)
-    records: list[dict] = []
-    no_source = 0
-    for t in targets:
+
+    # Roadmap 74 dispatch, resolved once on the calling thread (roadmap 77):
+    # whether each EPUB has source Markdown beside it is a stable per-target
+    # decision — computing it here keeps the parallel path free of the race
+    # on the .md check and fixes the no_source count before any worker
+    # runs. --rebuild re-derives each EPUB from the source Markdown beside
+    # it; EPUBs with no source fall back to the in-place patching path and
+    # are counted (reported).
+    use_rebuild = [rebuild and t.with_suffix(".md").is_file() for t in targets]
+    no_source = sum(1 for ur in use_rebuild if rebuild and not ur)
+
+    def _repair_one(t: Path, rebuild_dispatch: bool) -> dict:
+        """Repair one EPUB; a per-file failure records, never raises.
+
+        B89: a per-file failure (write-path OSError, a non-UTF-8 source
+        killing the rebuild's strict read) records a failure record and
+        the batch continues — one bad file never kills the run (the
+        rebuild contract's shape: a failed build records, never raises).
+        B95: the record reports the backup state _prepare_backup computed
+        before the failing write (observed through the state slot) — a
+        backup that exists is never hidden.
+        """
         state: dict = {}
         try:
-            # Roadmap 74: --rebuild re-derives each EPUB from the source
-            # Markdown beside it; EPUBs with no source fall back to the
-            # in-place patching path and are counted (reported).
-            if rebuild and t.with_suffix(".md").is_file():
-                records.append(rebuild_epub_file(t, backup_ext=backup_ext,
-                                                 dry_run=dry_run, state=state))
-            else:
-                if rebuild:
-                    no_source += 1
-                records.append(repair_epub_file(t, backup_ext=backup_ext,
-                                                dry_run=dry_run, state=state))
+            if rebuild_dispatch:
+                return rebuild_epub_file(t, backup_ext=backup_ext,
+                                         dry_run=dry_run, state=state,
+                                         epubcheck=epubcheck)
+            return repair_epub_file(t, backup_ext=backup_ext,
+                                    dry_run=dry_run, state=state,
+                                    epubcheck=epubcheck)
         except (OSError, ValueError):
-            # B89: a per-file failure (write-path OSError, a non-UTF-8
-            # source killing the rebuild's strict read) records a failure
-            # record and the batch continues — one bad file never kills
-            # the run (the rebuild contract's shape: a failed build
-            # records, never raises). B95: the record reports the backup
-            # state _prepare_backup computed before the failing write
-            # (observed through the state slot) — a backup that exists
-            # is never hidden.
             logger.warning("epub repair failed for %s", t, exc_info=True)
-            records.append(_failed_record(t, epub=True,
-                                          backup=state.get("backup", "—")))
+            return _failed_record(t, epub=True, backup=state.get("backup", "—"))
+
+    # Roadmap 77: jobs > 1 runs the per-file work on a thread pool — the
+    # epubcheck/pandoc probes are subprocess waits that release the GIL,
+    # so the pool parallelises them; map() preserves target order, so the
+    # records (and the table) are deterministic regardless of jobs. The
+    # default (jobs 1) keeps today's serial path — no thread overhead.
+    if jobs <= 1:
+        # strict=True: use_rebuild is built from targets one-to-one.
+        records = [_repair_one(t, ur)
+                   for t, ur in zip(targets, use_rebuild, strict=True)]
+    else:
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            records = list(pool.map(_repair_one, targets, use_rebuild))
 
     triage_counts = _triage_counts(records)
 
@@ -1141,13 +1215,19 @@ def _write_repaired_zip(target: Path,
         tmp.unlink(missing_ok=True)
 
 
-def _epubcheck_count(epub_file: Path) -> int | None:
+def _epubcheck_count(epub_file: Path, *, enabled: bool = True) -> int | None:
     """Run the shared epubcheck pass on ``epub_file``; return the
-    ERROR/FATAL line count, or None when the binary is unavailable or the
-    run fails. ``run_epubcheck`` raises on a failed run (each caller keeps
-    its own policy) — here a failed probe is recorded as None, never fatal
-    (the repair mode's triage signal, not a build gate).
+    ERROR/FATAL line count, or None when disabled, the binary is
+    unavailable, or the run fails. ``enabled=False`` (roadmap 77 — the
+    ``--no-epubcheck`` skip) returns None without running the probe: the
+    record shape is identical to an absent binary, so every downstream
+    consumer (the display column, the triage verdict, the exit code)
+    already handles it. ``run_epubcheck`` raises on a failed run (each
+    caller keeps its own policy) — here a failed probe is recorded as
+    None, never fatal (the repair mode's triage signal, not a build gate).
     """
+    if not enabled:
+        return None
     try:
         available, _lines, bad = run_epubcheck(epub_file)
     except Exception:

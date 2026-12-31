@@ -21,6 +21,33 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- feat: corpus-scale repair performance (roadmap 77) — the EPUB repair
+  path gains two mechanisms against the per-file epubcheck cost: `--jobs N`
+  runs the per-file work of `--fix-epub` on a thread pool (default 1 —
+  serial, today's behaviour; the rebuild dispatch resolves once on the
+  calling thread, `pool.map` keeps target order, every worker carries the
+  B89 per-file failure guard; the probes are subprocess waits that release
+  the GIL) and `--no-epubcheck` (short `-Z`, a modifier on `--fix-epub`
+  only — without it a usage error, exit 2; CLI-only, the GUI bridge reports
+  it ignored) skips every probe the mode triggers: the before/after counts
+  record None (the record shape is identical to an absent binary), triage
+  is undecidable, the worse-than-before guard never fires, and under
+  `--rebuild` the skip passes through `make_epub`'s new `epubcheck` keyword
+  (default True) so the build-time probe is suppressed too. Divergence from
+  the recorded mechanism: the item's batch-in-one-invocation option is
+  impossible against the tool — epubcheck 5.4.0 validates exactly one file
+  per invocation (verified 2026-12-31: a second file argument is rejected
+  "Unrecognized argument", a directory needs `--mode`) — and the decision
+  moved (a) defer → (b) implement now (user, interactive prompt); both
+  remaining mechanisms shipped. `--fix-markdown` has no probes and stays
+  serial under any `--jobs`. The summary shape is unchanged (no new keys);
+  findings still drive the exit code. README, docs/user/settings.md,
+  docs/user/user-guide.md (CLI-only lists), docs/dev/design.md, and
+  docs/roadmap.md (item removed, implementation-order note and
+  item-84's settling-event wording preserved against the fleet pass, not
+  the item) updated in the same commit; pinned by `tests/test_repair.py`
+  and `tests/test_epub.py`.
+
 ## v3.13.0 — tagged v3.13.0 (main) (2026-12-31)
 
 - docs: reorganised the documentation into audience folders — `docs/user/`

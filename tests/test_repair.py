@@ -18,7 +18,14 @@ run_fix_epub (summary + epubcheck residual in the exit code), and the CLI
 surface. Roadmap 80 pins the needs-reconversion → reprocessing-queue
 wiring: one repair-triage record beside the repair root per verdict, a
 single-file PATH queues beside the file's own directory, dry runs never
-queue.
+queue. Roadmap 77 pins the corpus-scale performance surface: the
+``epubcheck`` skip runs no probe (counts None, triage undecidable, the
+worse-than-before guard silent), ``jobs`` parallelises the per-file work
+with target order and every summary count identical to the serial
+default, the rebuild dispatch resolves on the calling thread (``no_source``
+fixed before dispatch), and the CLI surface for ``--no-epubcheck``
+(modifier validation, JSON counts, bridge ignore) plus ``--jobs``
+validation in the repair modes.
 """
 
 import json
@@ -2057,3 +2064,279 @@ def test_fix_epub_single_file_queues_beside_it(tmp_path, monkeypatch):
     lines = (tmp_path / "sub" / ".reprocess.jsonl").read_text(
         encoding="utf-8").splitlines()
     assert json.loads(lines[0])["source"] == str(ep)
+
+# ── roadmap 77: corpus-scale repair performance ─────────────────────────────
+
+def _counting_probe(monkeypatch, *, counts: list[int] | None = None):
+    """Patch the repair probe with a call counter; returns the counter dict.
+
+    ``counts`` follows the _fake_epubcheck convention (one count per
+    consecutive call); omitted probes answer zero ERROR lines. The counter
+    pins that the ``--no-epubcheck`` skip runs no probe at all.
+    """
+    calls = {"n": 0}
+
+    def probe(path, **kw):
+        i = calls["n"]
+        calls["n"] += 1
+        n = counts[i] if counts else 0
+        return True, [], [f"ERROR({i})"] * n
+
+    monkeypatch.setattr(rp, "run_epubcheck", probe)
+    return calls
+
+
+def test_repair_epub_file_epubcheck_skip(tmp_path, monkeypatch):
+    """``epubcheck=False`` runs no probe: counts None (the record shape is
+    identical to an absent binary), triage undecidable on a changed file,
+    the repair itself is unaffected (roadmap 77)."""
+    calls = _counting_probe(monkeypatch, counts=[3])
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    rec = rp.repair_epub_file(ep, backup_ext="bak", epubcheck=False)
+    assert calls["n"] == 0                          # the probe never ran
+    assert rec["status"] == "repaired"              # the repair pass is unaffected
+    assert rec["epubcheck_before"] is None
+    assert rec["epubcheck_after"] is None
+    assert rec["triage"] == rp.TRIAGE_UNDECIDABLE   # no evidence to compare
+    assert (tmp_path / "book.bak").exists()         # backup semantics unchanged
+
+
+def test_repair_epub_file_epubcheck_skip_clean(tmp_path, monkeypatch):
+    """A clean file under the skip: counts None, triage clean — the verdict
+    does not depend on the probe (no repairs were needed either way)."""
+    calls = _counting_probe(monkeypatch)
+    ep = _build_epub(tmp_path / "clean.epub")
+    rec = rp.repair_epub_file(ep, backup_ext="bak", epubcheck=False)
+    assert calls["n"] == 0
+    assert rec["status"] == "clean"
+    assert rec["epubcheck_before"] is None
+    assert rec["epubcheck_after"] is None
+    assert rec["triage"] == rp.TRIAGE_CLEAN
+
+
+def test_fix_epub_guard_never_fires_under_skip(tmp_path, monkeypatch):
+    """A regressing repair under the skip stays in place — the guard needs
+    both counts decidable and the skip provides none (no evidence, no
+    undo; the probe would have said 5 → 9)."""
+    _counting_probe(monkeypatch, counts=[5, 9])
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    with zipfile.ZipFile(ep) as z:
+        original_chapter = z.read("ch1.xhtml")
+    rec = rp.repair_epub_file(ep, backup_ext="bak", epubcheck=False)
+    assert rec["status"] == "repaired"              # not "restored" — the guard stayed silent
+    assert rec["epubcheck_before"] is None
+    assert rec["epubcheck_after"] is None
+    with zipfile.ZipFile(ep) as z:
+        assert z.read("ch1.xhtml") != original_chapter   # the repair is in place
+
+
+def test_rebuild_epub_file_epubcheck_skip(tmp_path, monkeypatch):
+    """Under the skip the rebuild passes it to ``make_epub`` (the build-time
+    probe is suppressed) and runs no repair probe: counts None, triage
+    undecidable, status rebuilt (roadmap 77)."""
+    calls = _counting_probe(monkeypatch)
+    ep = _build_epub(tmp_path / "a.epub", DIRTY_CHAPTER)
+    (tmp_path / "a.md").write_text("# T\n\nBody.\n")
+    captured: list[dict] = []
+    _fake_make_epub(monkeypatch, write=ep.read_bytes(), captured=captured)
+
+    rec = rp.rebuild_epub_file(ep, backup_ext="bak", epubcheck=False)
+    assert calls["n"] == 0                          # no repair probe ran
+    assert captured[0]["kw"]["epubcheck"] is False  # the skip passed through
+    assert rec["status"] == "rebuilt"
+    assert rec["epubcheck_before"] is None
+    assert rec["epubcheck_after"] is None
+    assert rec["triage"] == rp.TRIAGE_UNDECIDABLE
+
+
+def test_rebuild_epub_file_epubcheck_default_threads_probe(tmp_path, monkeypatch):
+    """Default (``epubcheck=True``): ``make_epub`` receives the flag and the
+    repair probes run — the skip is opt-in, the default surface unchanged."""
+    calls = _counting_probe(monkeypatch)
+    ep = _build_epub(tmp_path / "a.epub", DIRTY_CHAPTER)
+    (tmp_path / "a.md").write_text("# T\n\nBody.\n")
+    captured: list[dict] = []
+    _fake_make_epub(monkeypatch, write=ep.read_bytes(), captured=captured)
+
+    rp.rebuild_epub_file(ep, backup_ext="bak")
+    assert captured[0]["kw"]["epubcheck"] is True
+    assert calls["n"] == 2                          # before + after
+
+
+def test_run_fix_epub_skip_summary(tmp_path, monkeypatch):
+    """The skip leaves the summary shape intact: residual 0, triage
+    undecidable counted, the table renders "—" in the EPUBCHECK column."""
+    calls = _counting_probe(monkeypatch, counts=[2])
+    _build_epub(tmp_path / "a.epub", DIRTY_CHAPTER)
+    _build_epub(tmp_path / "b.epub")
+    lines: list[str] = []
+    summary = rp.run_fix_epub(tmp_path, backup_ext="bak", emit=lines.append,
+                              epubcheck=False)
+    assert calls["n"] == 0
+    assert summary["repaired"] == 1
+    assert summary["clean"] == 1
+    assert summary["epubcheck_residual"] == 0
+    assert summary["triage"][rp.TRIAGE_UNDECIDABLE] == 1
+    assert summary["triage"][rp.TRIAGE_CLEAN] == 1
+    assert rp.exit_code_for(summary) == 1           # findings still drive the exit code
+    assert any("—" in ln for ln in lines)           # the EPUBCHECK column renders "—"
+
+
+def test_fix_epub_jobs_parallel_matches_serial(tmp_path, monkeypatch):
+    """``jobs=N`` runs the same per-file work as the serial default: the
+    records keep target order and every summary count agrees (roadmap 77).
+    The probe reports unavailable on both paths, so nothing depends on
+    probe call order."""
+    _no_epubcheck(monkeypatch)
+    for tree in ("a", "b"):
+        root = tmp_path / tree
+        root.mkdir()
+        _build_epub(root / "a.epub", DIRTY_CHAPTER)
+        _build_epub(root / "b.epub", DIRTY_CHAPTER)
+        _build_epub(root / "c.epub")
+    serial = rp.run_fix_epub(tmp_path / "a", backup_ext="bak")
+    parallel = rp.run_fix_epub(tmp_path / "b", backup_ext="bak", jobs=4)
+    assert [Path(r["file"]).name for r in serial["records"]] == \
+           [Path(r["file"]).name for r in parallel["records"]]   # target order held
+    for key in ("files", "repaired", "restored", "clean", "unreadable", "failed",
+                "findings_total", "backups_written", "backups_kept",
+                "epubcheck_residual", "rebuilt", "no_source", "rebuild_failed"):
+        assert serial[key] == parallel[key], key
+    assert serial["triage"] == parallel["triage"]
+    assert [r["status"] for r in parallel["records"]] == \
+           ["repaired", "repaired", "clean"]
+
+
+def test_fix_epub_jobs_concurrent_probes(tmp_path, monkeypatch):
+    """``jobs=N`` dispatches the per-file work concurrently: a reusable
+    barrier requiring N simultaneous probes trips only under the pool —
+    every probe of every dirty file passes it (roadmap 77)."""
+    import threading
+
+    barrier = threading.Barrier(3, timeout=2)
+    hits = {"n": 0}
+
+    def probe(path, **kw):
+        try:
+            barrier.wait()
+            hits["n"] += 1
+        except threading.BrokenBarrierError:
+            pass        # serial path: the barrier never reaches 3 parties
+        return True, [], []
+
+    monkeypatch.setattr(rp, "run_epubcheck", probe)
+    for name in ("a", "b", "c"):
+        _build_epub(tmp_path / f"{name}.epub", DIRTY_CHAPTER)
+
+    summary = rp.run_fix_epub(tmp_path, backup_ext=None, jobs=3)
+    assert summary["repaired"] == 3
+    # 3 dirty files × 2 probes each; the barrier resets after each trip, so
+    # all six probes pass — the pool genuinely ran them N-way concurrent.
+    assert hits["n"] == 6
+
+
+def test_fix_epub_jobs_serial_barrier_stays_broken(tmp_path, monkeypatch):
+    """Serial control: the same barrier never trips at ``jobs=1`` — the
+    concurrency pin above is not trivially satisfied (roadmap 77)."""
+    import threading
+
+    barrier = threading.Barrier(3, timeout=2)
+    hits = {"n": 0}
+
+    def probe(path, **kw):
+        try:
+            barrier.wait()
+            hits["n"] += 1
+        except threading.BrokenBarrierError:
+            pass
+        return True, [], []
+
+    monkeypatch.setattr(rp, "run_epubcheck", probe)
+    for name in ("a", "b", "c"):
+        _build_epub(tmp_path / f"{name}.epub", DIRTY_CHAPTER)
+
+    summary = rp.run_fix_epub(tmp_path, backup_ext=None)
+    assert summary["repaired"] == 3
+    assert hits["n"] == 0
+
+
+def test_fix_epub_rebuild_dispatch_parallel(tmp_path, monkeypatch):
+    """The rebuild dispatch resolves on the calling thread: under ``jobs>1``
+    the EPUB with a source Markdown rebuilds, the one without falls back to
+    repair and counts in ``no_source`` — records keep target order (the
+    workers never race on the ``.md`` check, roadmap 77)."""
+    _no_epubcheck(monkeypatch)
+    _fake_make_epub(monkeypatch, captured=[])
+    _build_epub(tmp_path / "no-md.epub", DIRTY_CHAPTER)
+    _build_epub(tmp_path / "with-md.epub", DIRTY_CHAPTER)
+    (tmp_path / "with-md.md").write_text("# T\n\nBody.\n")
+
+    summary = rp.run_fix_epub(tmp_path, backup_ext=None, rebuild=True, jobs=4)
+    assert summary["rebuilt"] == 1
+    assert summary["no_source"] == 1
+    # Sorted target order: no-md.epub before with-md.epub — the records hold it.
+    assert [Path(r["file"]).name for r in summary["records"]] == \
+           ["no-md.epub", "with-md.epub"]
+    statuses = {Path(r["file"]).name: r["status"] for r in summary["records"]}
+    assert statuses == {"no-md.epub": "repaired", "with-md.epub": "rebuilt"}
+
+
+# ── roadmap 77: CLI surface (--no-epubcheck, --jobs in repair modes) ────────
+
+def test_cli_no_epubcheck_requires_fix_epub(tmp_path, capsys):
+    """``--no-epubcheck`` is a modifier on ``--fix-epub`` only — bare, or
+    with ``--fix-markdown``, it exits 2 (roadmap 77)."""
+    assert main(["--no-epubcheck"]) == 2
+    assert "requires --fix-epub" in capsys.readouterr().err
+    _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    assert main(["--fix-markdown", str(tmp_path), "--no-epubcheck"]) == 2
+    assert "requires --fix-epub" in capsys.readouterr().err
+
+
+def test_cli_fix_epub_no_epubcheck(tmp_path, monkeypatch, capsys):
+    """``--fix-epub --no-epubcheck`` repairs without any probe; the JSON
+    summary carries None counts and a zero residual (roadmap 77)."""
+    calls = _counting_probe(monkeypatch, counts=[2])
+    _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    rc = main(["--fix-epub", str(tmp_path), "--no-epubcheck", "--json"])
+    assert calls["n"] == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["repaired"] == 1
+    assert summary["records"][0]["epubcheck_before"] is None
+    assert summary["records"][0]["epubcheck_after"] is None
+    assert summary["epubcheck_residual"] == 0
+    assert rc == 1                                  # findings still drive the exit code
+    with zipfile.ZipFile(tmp_path / "book.epub") as z:
+        assert "<br />" in z.read("ch1.xhtml").decode()   # the repair happened
+
+
+def test_cli_repair_jobs_validation(tmp_path, capsys):
+    """``--jobs`` is validated in the repair mode too — the same [1, 64]
+    bound as the conversion path (exit 2, roadmap 77)."""
+    assert main(["--fix-epub", str(tmp_path), "--jobs", "0"]) == 2
+    assert "jobs" in capsys.readouterr().err
+    assert main(["--fix-epub", str(tmp_path), "--jobs", "65"]) == 2
+    assert "jobs" in capsys.readouterr().err
+
+
+def test_cli_fix_epub_jobs_passes_through(tmp_path, monkeypatch, capsys):
+    """``--fix-epub --jobs N`` reaches the runner (the records come back
+    intact under ``--json``, roadmap 77)."""
+    _no_epubcheck(monkeypatch)
+    _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    rc = main(["--fix-epub", str(tmp_path), "--jobs", "2", "--json"])
+    assert rc == 1
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["repaired"] == 1
+
+
+def test_gui_bridge_no_epubcheck_ignored(tmp_path, capsys):
+    """``--no-epubcheck`` is CLI-only — the bridge reports it ignored and
+    writes nothing (the GUI has no repair surface, roadmap 77)."""
+    cfg = tmp_path / "settings.yml"
+    cfg.write_text("dpi: 300\n")
+    bridge(["--fix-epub", str(tmp_path), "--no-epubcheck"], settings_file=str(cfg))
+    assert yaml.safe_load(cfg.read_text()) == {"dpi": 300}      # settings untouched
+    err = capsys.readouterr().err
+    assert "--no-epubcheck" in err
+    assert "--fix-epub" in err

@@ -1248,6 +1248,7 @@ def make_epub(
     strict_epub: bool = False,
     cover: Path | None = None,
     force: bool = False,
+    epubcheck: bool = True,
 ) -> tuple[bool, list[str]]:
     """Convert a Markdown file to EPUB3 using Pandoc.
 
@@ -1263,6 +1264,13 @@ def make_epub(
             embedded via Pandoc `cover-image` metadata (epub3; B15).
         force: Rebuild even when the EPUB looks fresh (roadmap 74 — the
             ``--fix-epub --rebuild`` path bypasses the freshness skip).
+        epubcheck: Run the best-effort build-time epubcheck probe after a
+            successful build (roadmap 77 — default True, every existing
+            caller unchanged). ``False`` skips the probe entirely: the
+            repair mode's ``--no-epubcheck`` passes it through ``rebuild_epub_file``
+            so a rebuild pays no epubcheck wait at all. With ``epubcheck=False``
+            the ``strict_epub`` gate has no evidence to enforce (no probe,
+            no ERROR/FATAL lines — the build passes).
 
     Returns:
         Tuple of (success: bool, messages: list of log messages).
@@ -1298,7 +1306,9 @@ def make_epub(
         build_file = Path(tmp.name)
     try:
         build_file = _sanitize_and_chapterize(build_file)
-        return _pandoc_build(build_file, epub_file, use_resource_path, toc_depth, split_level, strict_epub, cover, messages)
+        return _pandoc_build(build_file, epub_file, use_resource_path, toc_depth,
+                             split_level, strict_epub, cover, messages,
+                             epubcheck=epubcheck)
     finally:
         # Always remove the scratch file, even if the build fails or raises.
         try:
@@ -1453,10 +1463,14 @@ def run_epubcheck(epub_file: Path, timeout: int = EPUBCHECK_TIMEOUT,
     return True, lines, bad
 
 
-def _pandoc_build(md_file: Path, epub_file: Path, use_resource_path: bool, toc_depth: int, split_level: int, strict_epub: bool, cover: Path | None, messages: list):
+def _pandoc_build(md_file: Path, epub_file: Path, use_resource_path: bool, toc_depth: int, split_level: int, strict_epub: bool, cover: Path | None, messages: list, epubcheck: bool = True):
     """Run pandoc on the scratch markdown file.
 
     Returns (success, messages). Side effects: appends log lines to `messages`.
+    ``epubcheck`` (roadmap 77, passed through from ``make_epub``) gates the
+    best-effort build-time epubcheck probe after a successful build —
+    ``False`` skips it entirely (the repair mode's ``--no-epubcheck``);
+    the ``strict_epub`` gate then has no evidence to enforce.
     """
 
     # Build pandoc command
@@ -1537,9 +1551,11 @@ def _pandoc_build(md_file: Path, epub_file: Path, use_resource_path: bool, toc_d
     # by default — surface them as warnings and ignore the outcome. With
     # strict_epub, ERROR/FATAL lines make the build fail loudly. The run and
     # the ERROR/FATAL classification live in run_epubcheck (shared owner with
-    # the corpus audit — cohesion pass step 3).
+    # the corpus audit — cohesion pass step 3). ``epubcheck=False`` (roadmap
+    # 77 — the repair --no-epubcheck path) skips the probe entirely; the
+    # strict_epub gate then has no evidence to enforce and the build passes.
     epubcheck_errors: list[str] = []
-    if result.returncode == 0:
+    if result.returncode == 0 and epubcheck:
         try:
             available, lines, bad = run_epubcheck(epub_file, EPUBCHECK_TIMEOUT)
             if available:

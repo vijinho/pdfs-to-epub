@@ -685,8 +685,13 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
         # repair.run_fix_epub.
         from .repair import run_fix_epub
 
+        # Roadmap 77: --jobs bounds the per-file repair thread pool
+        # (validated to [1, 64] above; None = 1 — serial, today's
+        # behaviour); --no-epubcheck skips every probe the mode triggers.
         return _run_repair_mode(args, args.fix_epub, run_fix_epub,
-                                rebuild=args.rebuild)
+                                rebuild=args.rebuild,
+                                epubcheck=not args.no_epubcheck,
+                                jobs=args.jobs if args.jobs is not None else 1)
 
     if args.info:
         from .json_utils import emit_json
@@ -1048,6 +1053,10 @@ def main(argv: list[str] | None = None) -> int:
                              "applies.")
     parser.add_argument("--no-backup", "-A", action="store_true",
                         help="With --fix-markdown/--fix-epub: skip the pre-repair backup")
+    parser.add_argument("--no-epubcheck", "-Z", action="store_true",
+                        help="With --fix-epub: skip every epubcheck probe (before/after counts "
+                             "stay None, triage undecidable); with --rebuild the build-time check "
+                             "is suppressed too — the repair runs without any epubcheck wait")
     parser.add_argument("--ocr-backend", "--backend", "-O", dest="ocr_backend", default=None, metavar="NAME",
                         help="OCR backend override (default: settings ocr_backend key); persists to settings.yml; use --list-backends to see registered names")
     parser.add_argument("--on-complete", "-o", default=None, metavar="SCRIPT",
@@ -1170,6 +1179,13 @@ def main(argv: list[str] | None = None) -> int:
     # --rebuild (roadmap 74) is a modifier on --fix-epub only.
     if args.rebuild and args.fix_epub is None:
         print("Error: --rebuild requires --fix-epub.", file=sys.stderr)
+        return 2
+
+    # --no-epubcheck (roadmap 77) is a modifier on --fix-epub only — the
+    # probe skip has no work under --fix-markdown (no probes there) or any
+    # other mode (fail fast, exit 2, like every other option validation).
+    if args.no_epubcheck and args.fix_epub is None:
+        print("Error: --no-epubcheck requires --fix-epub.", file=sys.stderr)
         return 2
 
     # --reconvert-reason (roadmap 95) is a modifier on --reconvert only.
