@@ -424,16 +424,25 @@ class _Heartbeat(threading.Thread):
         """Build and emit the progress line from the current counters."""
         st = self._state
         in_flight = sum(1 for t in st._threads if t.is_alive())
-        queued = max(0, self._total - len(st._handle_jobs) - st.skipped)
+        # B103: queued subtracts BOTH skip families — done-skips (st.skipped)
+        # AND resume-skips (retries-exhausted / abandoned-deferred). The
+        # resume-skips are skipped at dispatch and never enter _handle_jobs,
+        # so leaving them in "queued" over-counted it and inflated the ETA
+        # denominator on resume runs; the class docstring's promise
+        # (total - dispatched - resume-skipped) now holds in both terms.
+        queued = max(0, self._total - len(st._handle_jobs) - st.skipped
+                     - st.retries_exhausted - st.abandoned_deferred)
         epubs = sum(1 for p in st.tracked_epubs.values() if epub_exists_nonempty(p))
         elapsed = time.time() - st._t0
         # completed counts every book that advanced the queue this run — done,
         # EPUB-rebuilt, failed, abandoned (roadmap 89: it consumed its full
         # wall-time cap and moved on), AND deferred (roadmap 98: the server
-        # verdict moved it on without an attempt). The resume skips
-        # (retries-exhausted / abandoned-deferred) are instant and are NOT
-        # counted here.
-        completed = st.skipped + st.total_converted + st.abandoned + st.deferred + len(st.failures)
+        # verdict moved it on without an attempt), AND both resume-skip
+        # families (B103 — they are instant, so counting them zeroes the ETA,
+        # which is truthful: nothing is left that will consume wall time).
+        completed = (st.skipped + st.retries_exhausted + st.abandoned_deferred
+                     + st.total_converted + st.abandoned + st.deferred
+                     + len(st.failures))
         if completed >= self._total:
             eta = "ETA 0.0h"
         elif completed > 0 and elapsed > 0:

@@ -951,3 +951,25 @@ def test_heartbeat_counts_deferred_as_completed(tmp_path):
     hb._emit_line()
     lines = [ln for ln in emit_lines if "[HEARTBEAT]" in ln]
     assert lines and "ETA 0.0h" in lines[0]  # completed >= total -> no ETA
+
+
+def test_heartbeat_resume_skips_leave_queue_and_zero_eta(tmp_path):
+    """B103: the resume-skips (retries-exhausted / abandoned-deferred) are
+    skipped at dispatch and never enter _handle_jobs — the heartbeat
+    subtracts them from queued AND counts them as completed (they are
+    instant, so counting them zeroes the ETA, which is truthful). Before
+    B103 they sat in "queued" forever and inflated the ETA denominator on
+    resume runs; the docstring's promise (total - dispatched -
+    resume-skipped) now holds in both terms."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    touch_pdf(source / "book.pdf")
+    state = RunState(cfg)
+    state.skipped = 1               # a done-skip (already counted)
+    state.retries_exhausted = 1     # resume-skip — roadmap 88 cap spent
+    state.abandoned_deferred = 1    # resume-skip — roadmap 89 deferral
+    hb = _Heartbeat(state, 3, 60)   # total 3 — all three resolved at dispatch
+    hb._emit_line()
+    lines = [ln for ln in emit_lines if "[HEARTBEAT]" in ln]
+    assert lines
+    assert "queued 0" in lines[0]   # all three skip families subtracted
+    assert "ETA 0.0h" in lines[0]   # completed 3/3 -> no ETA

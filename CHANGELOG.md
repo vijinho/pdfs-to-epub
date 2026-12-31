@@ -395,6 +395,17 @@ and repo hygiene.
   at Implement with 87, then 86, then 85.
 
 ### Fixed
+- fix: heartbeat counts resume-skips as completed and clears them from
+  queued (B103) — the resume-skips (retries-exhausted / abandoned-deferred)
+  are skipped at dispatch and never entered `_handle_jobs`, so they sat in
+  "queued" forever and inflated the ETA denominator on resume runs. The
+  heartbeat now subtracts them from queued AND counts them in completed
+  (they are instant, so counting them zeroes the ETA — truthful: nothing
+  remains that will consume wall time); the `_Heartbeat` docstring's promise
+  (total - dispatched - resume-skipped) now holds in both terms. Pinned by
+  test_heartbeat_resume_skips_leave_queue_and_zero_eta. Decision
+  (2026-12-31): subtract from queued AND count in completed (user,
+  interactive prompt — option (a) fix-all-first). BUGS.md entry removed.
 - fix: token-progress counter match is exact, not a prefix (B102) — the
   Prometheus scan matched `line.startswith("tokens_predicted_total")`,
   which also matched the export's own companion lines
