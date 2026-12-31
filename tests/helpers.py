@@ -492,3 +492,24 @@ def qt_env_guard():
             os.environ.pop(key, None)
 
     return restore
+
+
+def _git(cwd, *args):
+    """Run git in cwd; fail loudly on error (fixture setup helper).
+
+    Shared by the script test suites (test_fleet_sync.py, test_release.py) —
+    the fixture git repos need it to init, commit, tag, and push locally,
+    without a network.
+    """
+    import subprocess
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    assert r.returncode == 0, f"git {args}: {r.stderr}"
+
+
+def _git_config(cwd):
+    """Per-repo identity so fixture commits work without global git config.
+
+    Shared by the script test suites (test_fleet_sync.py, test_release.py).
+    """
+    _git(cwd, "config", "user.email", "test@example.com")
+    _git(cwd, "config", "user.name", "Test")

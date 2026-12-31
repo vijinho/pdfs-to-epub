@@ -20,23 +20,13 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from helpers import _git, _git_config
+
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "release.sh"
 
 # The standard fixture CHANGELOG — a non-empty Unreleased section.
 _UNRELEASED = "# CHANGELOG\n\n## Unreleased\n\n### Fixed\n- Something fixed.\n"
-
-
-def _git(cwd, *args):
-    """Run git in cwd; fail loudly on error (fixture setup helper)."""
-    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
-    assert r.returncode == 0, f"git {args}: {r.stderr}"
-
-
-def _git_config(cwd):
-    """Per-repo identity so fixture commits work without global git config."""
-    _git(cwd, "config", "user.email", "test@example.com")
-    _git(cwd, "config", "user.name", "Test")
 
 
 def _git_out(cwd, *args):
