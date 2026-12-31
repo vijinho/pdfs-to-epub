@@ -94,6 +94,17 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   `add_argument` calls are reordered hyphen-insensitively (`--benchmark`
   before `--bench-report`), positionals unchanged, and a comment at the top
   of the block pins the ordering invariant for future flags.
+- feat: every CLI flag carries a single-dash short alias — `--help`
+  now shows both forms (e.g. `-w, --window`, `-k, --backup`). Mapping
+  rule: first letter of the flag, lowercase then uppercase, else the
+  next free letter alphabetically; all unique (the existing `-v`/`-V`
+  kept). The gui_bridge mirror gains the same aliases plus the four
+  CLI flags it was missing (`--inbox`, `--inbox-wait`, `--rebuild`,
+  `--reconvert` — the inbox pair joins CLI_ONLY_FLAGS, and the docs
+  CLI-only lists follow) and is alphabetised like the CLI. Flag tables
+  (README, user-guide, design.md) list the short forms; the surface is
+  pinned by tests/test_cli_help.py (existence, uniqueness, bridge
+  mirror — new row in testing.md).
 
 ## v3.12.0 — tagged v3.12.0 (main) (2026-12-31)
 

@@ -905,44 +905,48 @@ def main(argv: list[str] | None = None) -> int:
                         help="Folder for Markdown files (default: <source>/output)")
     # Options are added in alphabetical order (hyphen-insensitive) — the
     # --help listing follows this order; keep it sorted when adding flags.
-    parser.add_argument("--backup", nargs="?", const="", default=None, metavar="EXT",
+    # Every option carries a single-dash short alias (AGENTS.md §Conventions
+    # "CLI help surface"): first letter of the flag, lowercase then
+    # uppercase, else the next free letter alphabetically — keep them
+    # unique. Pinned by tests/test_cli_help.py.
+    parser.add_argument("--backup", "-k", nargs="?", const="", default=None, metavar="EXT",
                         help="With --fix-markdown/--fix-epub: override the pre-repair backup "
                               "extension (default .bak — book.md backs up to book.bak, book.epub "
                               "to book.bak; --backup=orig gives book.orig); an existing backup wins "
                               "(never overwritten)")
-    parser.add_argument("--benchmark", nargs="?", const="", default=None, metavar="PATH",
+    parser.add_argument("--benchmark", "-b", nargs="?", const="", default=None, metavar="PATH",
                         help="Append benchmark history rows — one per completed file during the "
                              "run and one for the run at the end (per-file durations, wall time, "
                              "hardware fingerprint, failures); optional explicit JSONL path — see "
                              "docs/user/benchmarking.md")
-    parser.add_argument("--bench-report", nargs="?", const="", default=None, metavar="PATH",
+    parser.add_argument("--bench-report", "-B", nargs="?", const="", default=None, metavar="PATH",
                         help="Print a trend report over the benchmark history (JSONL) and exit")
-    parser.add_argument("--calibre", action="store_true", help="Push finished EPUBs into the Calibre library")
-    parser.add_argument("--check", action="store_true",
+    parser.add_argument("--calibre", "-c", action="store_true", help="Push finished EPUBs into the Calibre library")
+    parser.add_argument("--check", "-C", action="store_true",
                         help="Probe the environment, list missing tools, exit (never writes files)")
-    parser.add_argument("--cleanup", action="store_true",
+    parser.add_argument("--cleanup", "-u", action="store_true",
                         help="Sweep orphan .tmp/.lock/.progress.json files older than 24h under the given dir (never touches .run.lock) and exit")
-    parser.add_argument("--cleanup-dry-run", action="store_true",
+    parser.add_argument("--cleanup-dry-run", "-U", action="store_true",
                         help="Report what --cleanup would remove without deleting (implies --cleanup)")
-    parser.add_argument("--consensus", action="store_true",
+    parser.add_argument("--consensus", "-n", action="store_true",
                         help="Opt-in cross-engine consensus: re-transcribe low-confidence/degenerate "
                              "pages with Tesseract and flag disagreements in quality.json "
                              "(requires the tesseract binary; default single-engine path untouched)")
-    parser.add_argument("--corpus-verify", nargs="?", const="", default=None, metavar="DIR",
+    parser.add_argument("--corpus-verify", "-q", nargs="?", const="", default=None, metavar="DIR",
                         help="Read-only QA audit over converted EPUBs under DIR (default: the "
                              "output dir, else the source dir, else the working directory): "
                              "epubcheck strict, title-page date vs curated date, literal-"
                              "asterisk residue, U+FFFD/page-span/malformed-tag artifacts, "
                              "image references vs files in the EPUB; writes .corpus-verify.jsonl; "
                              "exit 0 clean / 1 findings / 2 error")
-    parser.add_argument("--dpi", type=int, default=None,
+    parser.add_argument("--dpi", "-d", type=int, default=None,
                         help="IMAGE_DPI_HIGHRES (default: auto-detected)")
-    parser.add_argument("--dry-run", action="store_true", help="Print what would be done without doing it")
-    parser.add_argument("--files-from", type=Path, default=None, metavar="PATH",
+    parser.add_argument("--dry-run", "-D", action="store_true", help="Print what would be done without doing it")
+    parser.add_argument("--files-from", "-F", type=Path, default=None, metavar="PATH",
                         help="Newline-separated list of source PDF paths (absolute, or relative "
                              "to the working directory); convert only those — fleet splits. "
                              "Resume state (.progress.json) unchanged.")
-    parser.add_argument("--fix-epub", nargs="?", const="", default=None, metavar="PATH",
+    parser.add_argument("--fix-epub", "-E", nargs="?", const="", default=None, metavar="PATH",
                         help="Repair built EPUBs in place — PATH is a single .epub file or a folder "
                               "walked for *.epub (default: the working directory). Unzips each "
                               "archive, applies the XHTML-level repairs to every content document "
@@ -963,7 +967,7 @@ def main(argv: list[str] | None = None) -> int:
                               "and prints a table plus epubcheck counts before/after without "
                               "writing; exit 0 clean / 1 findings (incl. residual epubcheck "
                               "ERROR/FATAL lines) / 2 error")
-    parser.add_argument("--fix-markdown", nargs="?", const="", default=None, metavar="PATH",
+    parser.add_argument("--fix-markdown", "-a", nargs="?", const="", default=None, metavar="PATH",
                         help="Repair OCR markdown in place — PATH is a single .md file or a folder "
                               "walked for *.md (default: the working directory). Applies the "
                               "sanitize_markdown repairs (page-anchor spans, empty-src images, raw "
@@ -981,38 +985,38 @@ def main(argv: list[str] | None = None) -> int:
                               "2 error. Designed for OCR-derived markdown feeding pandoc — safe on "
                               "hand-written markdown (real emphasis stays raw) but not a "
                               "general-purpose formatter")
-    parser.add_argument("--force-ocr", action="store_true",
+    parser.add_argument("--force-ocr", "-f", action="store_true",
                         help="OCR every page (skip the born-digital text-layer fast path)")
-    parser.add_argument("--inbox", type=Path, default=None, metavar="DIR",
+    parser.add_argument("--inbox", "-i", type=Path, default=None, metavar="DIR",
                         help="Inbox watcher mode: watch DIR for arriving PDFs and convert everything "
                              "present in one shot (drain-first, cron-friendly); failures are quarantined "
                              "to <DIR>/quarantine with a fingerprint record; a re-dropped quarantined name "
                              "converts again only if its content changed")
-    parser.add_argument("--inbox-wait", type=int, default=0, metavar="SECONDS",
+    parser.add_argument("--inbox-wait", "-I", type=int, default=0, metavar="SECONDS",
                         help="With --inbox: observe for up to SECONDS before draining (watchdog-based "
                              "arrival detection); 0 = pure one-shot (default)")
-    parser.add_argument("--info", action="store_true",
+    parser.add_argument("--info", "-N", action="store_true",
                         help="Print OS / arch / CPU / GPU detection table and exit")
-    parser.add_argument("--jobs", type=int, default=None,
+    parser.add_argument("--jobs", "-j", type=int, default=None,
                         help="Cross-PDF thread count (default: 1, serial)")
-    parser.add_argument("--json", action="store_true", help="Emit a machine-readable JSON summary to stdout")
-    parser.add_argument("--lang", default=None, metavar="BCP47", help="EPUB language tag (default: en; settings lang key)")
-    parser.add_argument("--layout", action="store_true",
+    parser.add_argument("--json", "-J", action="store_true", help="Emit a machine-readable JSON summary to stdout")
+    parser.add_argument("--lang", "-l", default=None, metavar="BCP47", help="EPUB language tag (default: en; settings lang key)")
+    parser.add_argument("--layout", "-L", action="store_true",
                         help="Opt-in layout-aware structure pass over OCR'd pages: surya's own block "
                              "labels/heading levels restructure the Markdown (boilerplate stripped, "
                              "lists rendered); optional Docling refinement (layout extra) adds "
                              "footnote/code regions; predictions cached; born-digital pages untouched")
-    parser.add_argument("--list-backends", action="store_true",
+    parser.add_argument("--list-backends", "-g", action="store_true",
                         help="List available OCR backends (name, availability, default) and exit")
-    parser.add_argument("--lm-correct", action="store_true",
+    parser.add_argument("--lm-correct", "-x", action="store_true",
                         help="Opt-in quality-gated LM post-correction: after conversion, "
                               "correct flagged books from the reprocessing queue (.reprocess.jsonl) with "
                               "a small local LM (MLX backend; PDFS_EPUB_LM_MODEL overrides the model), "
                               "self-verify (rewrite cap + word-form non-regression), and rebuild verified "
                               "EPUBs; rejected books stay flagged for review; needs the mlx-lm package")
-    parser.add_argument("--lock", type=Path, default=None,
+    parser.add_argument("--lock", "-y", type=Path, default=None,
                         help="Path to environment.lock (default: <repo root>/environment.lock)")
-    parser.add_argument("--max-hours", type=_max_hours_setting, default=None, metavar="N",
+    parser.add_argument("--max-hours", "-H", type=_max_hours_setting, default=None, metavar="N",
                         help="Per-book wall-time cap in hours: the default 3 bounds every book's "
                              "attempt measured from its worker start (queue wait never counts); when the cap "
                              "binds the book is marked abandoned — no retry event is recorded (manager-kill "
@@ -1020,13 +1024,13 @@ def main(argv: list[str] | None = None) -> int:
                              "current cap is strictly higher. Raising the cap converts it; 0 disables the cap "
                              "and re-attempts abandoned books. Without the flag the `max_hours` settings key "
                              "applies (its default is 3). Cross-refs B99 (per-call budgets stay)")
-    parser.add_argument("--max-pages", type=_non_negative_int, default=None, metavar="N",
+    parser.add_argument("--max-pages", "-M", type=_non_negative_int, default=None, metavar="N",
                         help="Convert only PDFs with at most N pages (inclusive) — "
                              "the upper side of the page-count band; combines with --min-pages "
                              "(AND). Same count resolution and undecidable-rides-through "
                              "convention; resume state unchanged. Without the flag the `max_pages` "
                              "settings key applies.")
-    parser.add_argument("--max-size", type=_max_size_setting, default=None, metavar="{auto,N}",
+    parser.add_argument("--max-size", "-z", type=_max_size_setting, default=None, metavar="{auto,N}",
                         help="Skip PDFs larger than N MB at discovery — a per-run file-size cap: "
                              "'auto' estimates the ceiling from available RAM/VRAM + the hardware tier (the "
                              "memory-proportional formula, hardware.auto_max_size_mb); N is a fixed whole-MB "
@@ -1034,7 +1038,7 @@ def main(argv: list[str] | None = None) -> int:
                              "cap (--max-hours) still consume a slot on every resume; the cap skips them "
                              "instead. Composes with --min-pages/--max-pages (AND); resume state unchanged. "
                              "Without the flag the `max_size` settings key applies.")
-    parser.add_argument("--min-pages", type=_non_negative_int, default=None, metavar="N",
+    parser.add_argument("--min-pages", "-m", type=_non_negative_int, default=None, metavar="N",
                         help="Convert only PDFs with at least N pages (inclusive) — "
                              "a discovery-stage page-count band; combines with --max-pages (AND). "
                              "Counts resolve through the .progress.json page-count cache "
@@ -1042,31 +1046,31 @@ def main(argv: list[str] | None = None) -> int:
                              "a warning. Applied after the --files-from/--reconvert restrictions; "
                              "resume state unchanged. Without the flag the `min_pages` settings key "
                              "applies.")
-    parser.add_argument("--no-backup", action="store_true",
+    parser.add_argument("--no-backup", "-A", action="store_true",
                         help="With --fix-markdown/--fix-epub: skip the pre-repair backup")
-    parser.add_argument("--ocr-backend", "--backend", dest="ocr_backend", default=None, metavar="NAME",
+    parser.add_argument("--ocr-backend", "--backend", "-O", dest="ocr_backend", default=None, metavar="NAME",
                         help="OCR backend override (default: settings ocr_backend key); persists to settings.yml; use --list-backends to see registered names")
-    parser.add_argument("--on-complete", default=None, metavar="SCRIPT",
+    parser.add_argument("--on-complete", "-o", default=None, metavar="SCRIPT",
                         help="Run a user script after each EPUB build completes, receiving the "
                              "EPUB/Markdown/source paths as arguments (warn-only; settings on_complete key)")
-    parser.add_argument("--order", choices=["alpha", "size", "pages"], default="alpha",
+    parser.add_argument("--order", "-G", choices=["alpha", "size", "pages"], default="alpha",
                         help="Processing order: alpha (default, by path), size (smallest first — "
                              "large books last, restart-friendly; ties by path, unreadable last), "
                              "or pages (fewest pages first — counts measured once and cached in "
                              ".progress.json; ties by path, unreadable last). "
                              "Resume state unchanged — ordering steers dispatch only.")
-    parser.add_argument("--pages", type=str, default=None, metavar="RANGE",
+    parser.add_argument("--pages", "-P", type=str, default=None, metavar="RANGE",
                         help="1-indexed inclusive page range to OCR (e.g. 1-50,83)")
-    parser.add_argument("--parallel", type=int, default=None,
+    parser.add_argument("--parallel", "-p", type=int, default=None,
                         help="SURYA_INFERENCE_PARALLEL (default: auto-detected)")
-    parser.add_argument("--pattern-review", nargs="?", const="", default=None, metavar="DIR",
+    parser.add_argument("--pattern-review", "-t", nargs="?", const="", default=None, metavar="DIR",
                         help="Build the batched pattern review queue under DIR (default: the "
                              "output dir, else the source dir, else the working directory): diff "
                              "each corrected book's original backup against its corrected "
                              "Markdown, group identical edits into patterns, and write "
                              ".pattern-review.jsonl for the light-editing review prompts "
                              "(editor.md §Light-editing); exits before conversion work")
-    parser.add_argument("--rebuild", action="store_true",
+    parser.add_argument("--rebuild", "-R", action="store_true",
                         help="With --fix-epub: re-derive each EPUB from the source <stem>.md "
                               "beside it through the pandoc build path (make_epub, force — the "
                               "freshness skip is bypassed; the cached cover-<stem>.png beside the "
@@ -1075,14 +1079,14 @@ def main(argv: list[str] | None = None) -> int:
                               "rebuild), producing a structurally clean book; a failed or regressed "
                               "build restores the original. EPUBs with no source Markdown fall "
                               "back to in-place patching (reported)")
-    parser.add_argument("--reconvert", action="store_true",
+    parser.add_argument("--reconvert", "-K", action="store_true",
                         help="Re-run conversion for the sources named in the reprocessing queue "
                              "(.reprocess.jsonl beside the output root — items 46/47 quality "
                              "flags and item-80 repair-triage records). Done marks and existing "
                              "Markdown are bypassed; deliverables overwrite in place. Every "
                              "queue reason triggers; an unreadable queue warns and converts "
                              "everything discovered.")
-    parser.add_argument("--reconvert-reason", action="append", default=None,
+    parser.add_argument("--reconvert-reason", "-Q", action="append", default=None,
                         metavar="REASON", choices=RECONVERT_REASONS,
                         help="Repeatable — reconvert only the books whose recorded evidence "
                              "matches REASON: ocr-failed, epub-failed, "
@@ -1096,27 +1100,27 @@ def main(argv: list[str] | None = None) -> int:
                              "--reconvert queue restriction when given (the reason is the "
                              "selector; --files-from still intersects); requires --reconvert; "
                              "resume state unchanged.")
-    parser.add_argument("--retries", type=_retries_setting, default="auto", metavar="{auto,N}",
+    parser.add_argument("--retries", "-r", type=_retries_setting, default="auto", metavar="{auto,N}",
                         help="Cross-resume retry cap: 'auto' (default) caps a failed book by "
                              "size tier — <250 pp: 3 retries, 251-500: 2, 501-1000: 1, 1001+: 0 — across both "
                              "the extraction and EPUB-creation stages; N is a fixed cap override (0 = no "
                              "retries). Only terminal failure events count — a restart/kill consumes none; "
                              "at the cap the book is marked retries-exhausted and skipped on resume")
-    parser.add_argument("--settings", type=Path, default=None,
+    parser.add_argument("--settings", "-s", type=Path, default=None,
                         help="Path to settings.yml (default: ~/.config/pdfs-to-epub/settings.yml)")
-    parser.add_argument("--setup", action="store_true", help="Check + report environment and exit")
-    parser.add_argument("--snapshot", action="store_true",
+    parser.add_argument("--setup", "-S", action="store_true", help="Check + report environment and exit")
+    parser.add_argument("--snapshot", "-T", action="store_true",
                         help="Record the current environment into the lockfile and exit")
-    parser.add_argument("--strict-epub", action="store_true", help="Fail the EPUB job if epubcheck reports ERROR/FATAL")
+    parser.add_argument("--strict-epub", "-e", action="store_true", help="Fail the EPUB job if epubcheck reports ERROR/FATAL")
     parser.add_argument("--verbose", "-v", action="store_true", help="Print extra debug output")
-    parser.add_argument("--verify", action="store_true",
+    parser.add_argument("--verify", "-X", action="store_true",
                         help="Diff live environment against the lockfile; exit 0 match / 1 required drift / 2 optional-only drift")
-    parser.add_argument("--verify-restore", action="store_true",
+    parser.add_argument("--verify-restore", "-Y", action="store_true",
                         help="Print exact reinstall commands for drifting tools (never modifies anything; refuses mid-run)")
     parser.add_argument("--version", "-V", action="store_true", help="Print the version and exit")
-    parser.add_argument("--watch", action="store_true",
+    parser.add_argument("--watch", "-W", action="store_true",
                         help="Live-tail .progress.json in the output dir (Ctrl-C to exit); positional arg = output dir")
-    parser.add_argument("--window", choices=sorted(WINDOWS), default="off",
+    parser.add_argument("--window", "-w", choices=sorted(WINDOWS), default="off",
                         help="Processing window: off (no pause, default), default (00:00–07:00)")
     args = parser.parse_args(argv)
 

@@ -66,9 +66,9 @@ PDFs are processed **serially** in the GUI and **in a bounded cross-PDF thread p
 | PDF discovery | Directory scan (recursive, sorted) | Drag & drop / folder selection |
 | Error handling | `|| true` tolerant; failures logged | Signals emitted; failures logged |
 | Intermediate files | `keep_markdown: false` deletes this run's Markdown | Same (checkbox, default keep ✅) |
-| Benchmark history | `--benchmark` flag appends history rows — one per completed file during the run and one for the whole run at the end (opt-in; roadmap 63) | `benchmark` settings key appends a row on completion (checkbox, default off) |
+| Benchmark history | `-b, --benchmark` flag appends history rows — one per completed file during the run and one for the whole run at the end (opt-in; roadmap 63) | `benchmark` settings key appends a row on completion (checkbox, default off) |
 | File list / pause-resume | N/A | List widget (extended selection); Convert button toggles pause/resume (between files) |
-| JSON output | `--json` → machine-readable summary | N/A |
+| JSON output | `-J, --json` → machine-readable summary | N/A |
 
 ---
 
@@ -618,8 +618,8 @@ The full option reference (every flag, default, and example) is README.md §Usag
 
 | Option | Environment variable |
 |--------|---------------------|
-| `--parallel <n>` | `SURYA_INFERENCE_PARALLEL` |
-| `--dpi <n>` | `IMAGE_DPI_HIGHRES` |
+| `-p, --parallel <n>` | `SURYA_INFERENCE_PARALLEL` |
+| `-d, --dpi <n>` | `IMAGE_DPI_HIGHRES` |
 
 `--parallel` defaults to 0 = auto (the hardware table above); `--jobs` bounds the cross-PDF thread pool (default 1, serial).
 

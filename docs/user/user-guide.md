@@ -37,17 +37,17 @@ The full option reference is README.md §Usage (canonical). The most common:
 
 | Option | Effect |
 |--------|--------|
-| `--window off` / `none` / `default` | no pause (default) / run only 00:00–07:00, then sleep until midnight |
-| `--parallel N` / `--dpi N` | override the auto-detected OCR inference workers / raster DPI |
-| `--jobs N` | cross-PDF thread count (default 1 = serial) |
-| `--json` | machine-readable summary to stdout |
-| `--dry-run` | print planned actions, no changes |
-| `--strict-epub` | fail the EPUB job if [epubcheck](https://github.com/w3c/epubcheck) reports ERROR/FATAL |
-| `--on-complete SCRIPT` | run a user script after each EPUB build completes — receives the EPUB/Markdown/source paths as arguments; warn-only on failure (also a GUI setting / `on_complete` in settings.yml) |
-| `--pages 1-50,83` | 1-indexed inclusive page range to OCR (default: all pages) |
-| `--watch <output_dir>` | live-tail `.progress.json` in the output folder (TUI, Ctrl-C to exit) — the positional arg is the output dir, not a source folder |
-| `--inbox DIR` | inbox watcher mode: convert everything present in DIR in one shot (cron-friendly); failures are quarantined to `<DIR>/quarantine`; a re-dropped name converts again only if its content changed |
-| `--inbox-wait SECONDS` | with `--inbox`: observe for up to SECONDS before draining (arrival detection via [watchdog](https://pypi.org/project/watchdog/)); default `0` = pure one-shot |
+| `-w, --window off` / `none` / `default` | no pause (default) / run only 00:00–07:00, then sleep until midnight |
+| `-p, --parallel N` / `-d, --dpi N` | override the auto-detected OCR inference workers / raster DPI |
+| `-j, --jobs N` | cross-PDF thread count (default 1 = serial) |
+| `-J, --json` | machine-readable summary to stdout |
+| `-D, --dry-run` | print planned actions, no changes |
+| `-e, --strict-epub` | fail the EPUB job if [epubcheck](https://github.com/w3c/epubcheck) reports ERROR/FATAL |
+| `-o, --on-complete SCRIPT` | run a user script after each EPUB build completes — receives the EPUB/Markdown/source paths as arguments; warn-only on failure (also a GUI setting / `on_complete` in settings.yml) |
+| `-P, --pages 1-50,83` | 1-indexed inclusive page range to OCR (default: all pages) |
+| `-W, --watch <output_dir>` | live-tail `.progress.json` in the output folder (TUI, Ctrl-C to exit) — the positional arg is the output dir, not a source folder |
+| `-i, --inbox DIR` | inbox watcher mode: convert everything present in DIR in one shot (cron-friendly); failures are quarantined to `<DIR>/quarantine`; a re-dropped name converts again only if its content changed |
+| `-I, --inbox-wait SECONDS` | with `--inbox`: observe for up to SECONDS before draining (arrival detection via [watchdog](https://pypi.org/project/watchdog/)); default `0` = pure one-shot |
 
 **Completion hook** (`--on-complete`) — your script runs after each EPUB build
 completes and receives the output file paths as arguments (`"$1"` EPUB, `"$2"`
@@ -301,35 +301,35 @@ Tool            Status    Hint
 
 | Flag | Effect | What you see |
 |---|---|---|
-| `--window default` / `off` / `none` | run only 00:00–07:00 / no pause (default) | the banner shows `Window: default (00:00–07:00)`; outside the window the CLI prints `Outside processing window (00:00–07:00). Sleeping Xh Ym…` and waits |
-| `--parallel N` | per-run OCR inference workers (1–64) | the banner's `Parallel:` value |
-| `--jobs N` | cross-PDF thread count (default 1 = serial) | no output line — the dispatch order changes |
-| `--dpi N` | OCR raster DPI (50–1200) | the banner's `DPI:` value |
-| `--pages 1-50,83` | 1-indexed inclusive page range (default: all pages) | the run summary shows `Pages: 1-50,83` |
-| `--force-ocr` | OCR every page — skip the born-digital text-layer fast path | the per-file duration rises to the full OCR cost |
-| `--reconvert` | Re-run conversion for the sources named in the reprocessing queue (`.reprocess.jsonl` beside the output root); done marks and existing Markdown are bypassed, deliverables overwrite in place | a `Reconvert queue: N source(s) matched` line, then the queued books re-convert like any other run |
-| `--reconvert-reason REASON` | Repeatable — reconvert only the books whose recorded evidence matches REASON (roadmap 95): `ocr-failed`, `epub-failed`, `retries-exhausted`, `abandoned` or `quality-flagged`; requires `--reconvert` and replaces its queue restriction when given (a deferred book — roadmap 98, server health — records no reason: it resumes for free) | a `Reconvert reasons (…): X/Y PDF(s) selected.` line, then only the matching books re-convert |
-| `--min-pages N` | Convert only PDFs with at least N pages (inclusive; roadmap 90) — combines with `--max-pages` (AND); undecidable page counts ride through with a warning; without the flag the `min_pages` settings key applies (roadmap 96) | a `Page-count band (>= N pages): X/Y PDF(s) selected.` line, then only the in-band books convert |
-| `--max-pages N` | Convert only PDFs with at most N pages (inclusive; roadmap 90) — combines with `--min-pages` (AND); undecidable page counts ride through with a warning; without the flag the `max_pages` settings key applies (roadmap 96) | a `Page-count band (<= N pages): X/Y PDF(s) selected.` line, then only the in-band books convert |
-| `--max-size {auto,N}` | Skip PDFs larger than N MB at discovery (roadmap 91); `auto` = hardware-calibrated ceiling from RAM/VRAM + tier, `N` = fixed whole-MB ceiling, `0` = no filter; unreadable sizes ride through with a warning; without the flag the `max_size` settings key applies (roadmap 96) | a `File-size cap (<= N MB, auto): X/Y PDF(s) selected.` line, then only the in-cap books convert |
-| `--verbose` / `-v` | extra debug output | plumbed through the pipeline; today's visible effect is minimal (reserved) |
+| `-w, --window default` / `off` / `none` | run only 00:00–07:00 / no pause (default) | the banner shows `Window: default (00:00–07:00)`; outside the window the CLI prints `Outside processing window (00:00–07:00). Sleeping Xh Ym…` and waits |
+| `-p, --parallel N` | per-run OCR inference workers (1–64) | the banner's `Parallel:` value |
+| `-j, --jobs N` | cross-PDF thread count (default 1 = serial) | no output line — the dispatch order changes |
+| `-d, --dpi N` | OCR raster DPI (50–1200) | the banner's `DPI:` value |
+| `-P, --pages 1-50,83` | 1-indexed inclusive page range (default: all pages) | the run summary shows `Pages: 1-50,83` |
+| `-f, --force-ocr` | OCR every page — skip the born-digital text-layer fast path | the per-file duration rises to the full OCR cost |
+| `-K, --reconvert` | Re-run conversion for the sources named in the reprocessing queue (`.reprocess.jsonl` beside the output root); done marks and existing Markdown are bypassed, deliverables overwrite in place | a `Reconvert queue: N source(s) matched` line, then the queued books re-convert like any other run |
+| `-Q, --reconvert-reason REASON` | Repeatable — reconvert only the books whose recorded evidence matches REASON (roadmap 95): `ocr-failed`, `epub-failed`, `retries-exhausted`, `abandoned` or `quality-flagged`; requires `--reconvert` and replaces its queue restriction when given (a deferred book — roadmap 98, server health — records no reason: it resumes for free) | a `Reconvert reasons (…): X/Y PDF(s) selected.` line, then only the matching books re-convert |
+| `-m, --min-pages N` | Convert only PDFs with at least N pages (inclusive; roadmap 90) — combines with `--max-pages` (AND); undecidable page counts ride through with a warning; without the flag the `min_pages` settings key applies (roadmap 96) | a `Page-count band (>= N pages): X/Y PDF(s) selected.` line, then only the in-band books convert |
+| `-M, --max-pages N` | Convert only PDFs with at most N pages (inclusive; roadmap 90) — combines with `--min-pages` (AND); undecidable page counts ride through with a warning; without the flag the `max_pages` settings key applies (roadmap 96) | a `Page-count band (<= N pages): X/Y PDF(s) selected.` line, then only the in-band books convert |
+| `-z, --max-size {auto,N}` | Skip PDFs larger than N MB at discovery (roadmap 91); `auto` = hardware-calibrated ceiling from RAM/VRAM + tier, `N` = fixed whole-MB ceiling, `0` = no filter; unreadable sizes ride through with a warning; without the flag the `max_size` settings key applies (roadmap 96) | a `File-size cap (<= N MB, auto): X/Y PDF(s) selected.` line, then only the in-cap books convert |
+| `-v, --verbose` / `-v` | extra debug output | plumbed through the pipeline; today's visible effect is minimal (reserved) |
 
 ### OCR quality
 
 | Flag | Effect | What you see |
 |---|---|---|
-| `--consensus` | opt-in [Tesseract](https://github.com/tesseract-ocr/tesseract) re-transcription of low-confidence/degenerate pages; disagreements flagged in `quality.json` | without tesseract on PATH: `--consensus requested but tesseract is not on PATH — skipping the consensus gate` |
-| `--layout` | layout-aware structure pass over OCR'd pages (opt-in; for scans) | structure applied during the OCR phase; no extra banner line |
-| `--ocr-backend NAME` | select an engine from `--list-backends` | the banner's `OCR:` line; unknown names exit 2 |
+| `-n, --consensus` | opt-in [Tesseract](https://github.com/tesseract-ocr/tesseract) re-transcription of low-confidence/degenerate pages; disagreements flagged in `quality.json` | without tesseract on PATH: `--consensus requested but tesseract is not on PATH — skipping the consensus gate` |
+| `-L, --layout` | layout-aware structure pass over OCR'd pages (opt-in; for scans) | structure applied during the OCR phase; no extra banner line |
+| `-O, --ocr-backend NAME` | select an engine from `--list-backends` | the banner's `OCR:` line; unknown names exit 2 |
 
 ### EPUB, language & the completion hook
 
 | Flag | Effect | What you see |
 |---|---|---|
-| `--lang fr` | EPUB language tag (front matter only — the surya backend auto-detects the OCR language, 90+ languages) | no CLI line; the EPUB metadata changes |
-| `--strict-epub` | fail the EPUB job when epubcheck reports ERROR/FATAL | a strict failure marks the file failed; warnings alone never fail it |
-| `--calibre` | push finished EPUBs into the Calibre library (`calibredb add`) | warn-only on any failure (no `calibredb`, missing library, non-zero exit) |
-| `--on-complete SCRIPT` | run a user script after each EPUB build — receives the EPUB/Markdown/source paths as arguments | the hook's warning on failure; worked example in §Batch conversion above |
+| `-l, --lang fr` | EPUB language tag (front matter only — the surya backend auto-detects the OCR language, 90+ languages) | no CLI line; the EPUB metadata changes |
+| `-e, --strict-epub` | fail the EPUB job when epubcheck reports ERROR/FATAL | a strict failure marks the file failed; warnings alone never fail it |
+| `-c, --calibre` | push finished EPUBs into the Calibre library (`calibredb add`) | warn-only on any failure (no `calibredb`, missing library, non-zero exit) |
+| `-o, --on-complete SCRIPT` | run a user script after each EPUB build — receives the EPUB/Markdown/source paths as arguments | the hook's warning on failure; worked example in §Batch conversion above |
 
 ### Watch & automate
 
@@ -558,7 +558,7 @@ is the only channel that reaches it):
 - **The write is persistent:** the values also apply to later plain GUI
   launches.
 - **CLI-only flags warn once and are ignored:** `--jobs`, `--pages`,
-  `--force-ocr`, `--files-from`, `--reconvert`, `--reconvert-reason`, `--retries`, `--consensus`, `--layout`, `--lm-correct`,
+  `--force-ocr`, `--files-from`, `--inbox`, `--inbox-wait`, `--reconvert`, `--reconvert-reason`, `--retries`, `--consensus`, `--layout`, `--lm-correct`,
   `--benchmark`,
   `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--backup`, `--no-backup`, `--json`, `--verbose`, `--version`,
   `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,
