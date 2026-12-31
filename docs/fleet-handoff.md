@@ -418,6 +418,27 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   +27 min CPU/30 min, GPU 64–71%); copy-back 0/0; git static at
   `6c2324b`.
 
+- **2026-12-31 ~10:25 UTC — Roadmap 88 landed (watch tick + implementation).**
+  Size-tiered cross-resume retry cap `--retries {auto,N}` on main (`4ac34e5`,
+  CI green — run 52944522848): tiering <250 pp: 3 · 251–500: 2 · 501–1000: 1 ·
+  1001+: 0 across both the extraction and EPUB-creation stages; the counter
+  increments only on terminal failure events (manager kills/hard crashes
+  consume none — interrupted books resume for free); at the cap the book is
+  marked `retries-exhausted` and skipped on resume (`--reconvert` bypasses).
+  Unmeasured books get the smallest-book cap 3 (a failed probe may be
+  transient — benefit of the doubt); the 501–1000 tier value (1) flagged to
+  the maintainer at landing. **Fleet CLIs all predate the code** (macmini
+  76535, k12 2009840, m1pro 79981) — the cap applies only after fleet-sync +
+  a restart at each host's next boundary; no mid-run restart needed (the
+  behaviour is additive). Fleet healthy at this tick: macmini queued
+  3205→3176 (server +9:07 CPU/30 min; pending 2503/done 37, failures 0);
+  k12 queued 133→130 (GPU 62%); m1pro post-restart resume verified (CLI
+  79981: 24/83 already converted, server 3014 +6:17 CPU — first B99-budget
+  book in flight, 0 timeouts); copy-back 0/0. Zero anomalies on all machines.
+  Git: the parallel session's docs (items 90–91 `cfe7972` + the sync rule
+  `c030bbc`) merged into the 88 branch before landing; branch deleted after
+  the squash-merge.
+
 ## 5. Pointers
 
 - docs/large-library-guide.md — fleet operations canonical (split §6, monitoring, copy-back).
