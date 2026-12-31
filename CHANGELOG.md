@@ -212,6 +212,15 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   timeout appendix + testing.md synced; tests updated to the new boundary
   and pin the observed m1pro plans.
 
+### Docs
+- design.md §CLI-specific design — "Two-phase execution" clarification: the
+  CLI's dispatch loop (Phase 1) runs OCR + metadata injection only; every
+  EPUB build for a freshly converted book launches at the drain (the
+  crash-resume-exact boundary, B83), so the heartbeat's converted /
+  EPUBs-built counters legitimately sit at 0 through the OCR phase; the
+  EPUB-REBUILD resume branch and the GUI's per-book EPUB launch are the two
+  boundaries. user-guide.md heartbeat note cross-references it.
+
 ## v3.11.0 — tagged v3.11.0 (main) (2026-12-31)
 
 ### Added

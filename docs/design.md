@@ -540,11 +540,15 @@ for each PDF (sorted, recursive):
               only; background job launched immediately on the same tracker;
               counted as converted; status set "done"
     otherwise — full re-run:
+      # Phase 1 — dispatched worker (process_pdf): OCR + metadata injection,
+      # no EPUB stage; the result is queued for the drain
       run OCR (surya_ocr) into the output folder
+      inject PDF metadata into the Markdown
       if non-empty Markdown file exists:
+        # drain — handle(), once per dispatched book (see
+        # "Two-phase execution" below)
         converted count += 1
         set status "done" in .progress.json
-        inject PDF metadata
         build the EPUB (background job — launched for converted files only; already-converted files are skipped end-to-end)
   on failure: record the failure event through the retry-cap owner
     (roadmap 88) — status "failed", or "retries-exhausted" once the
@@ -562,6 +566,8 @@ after the loop:
   (both on success AND on cancel — the created-markdowns list is carried through cancel)
   print summary (or --json: emit JSON summary to stdout, human output suppressed; warnings stay on stderr)
 ```
+
+**Two-phase execution — why the CLI's EPUBs lag its Markdown** (`run_conversion`): the CLI splits each book's work between the dispatch loop — the phase the CLI banners `=== Phase 1: Converting PDFs to Markdown (OCR) ===` (no "Phase 2" banner follows) — and the drain. Phase 1 runs the resume checks and dispatches one OCR worker per book: `process_pdf` composes OcrStage + MetadataStage (Markdown + front matter) with **no EpubStage**, and queues the result (`_handle_jobs`). Every EPUB build for a freshly converted book launches at the drain: after the loop, `handle()` runs once per queued result — done mark, counters, the `[CONVERT]` line, and the background EPUB job (`make_epub_bg`). The drain is unconditional — a Ctrl-C during the loop breaks into it rather than out of the run (B83), and `.progress.json` is flushed in a `finally` — crash-resume must be exact: every OCR'd book gets its done mark and EPUB exactly once, and a mid-run kill loses only the in-flight book (accuracy outranks speed — the standing principle, §Overview). Observable consequence: the heartbeat's `converted` and `EPUBs built` counters advance only through `handle()` (plus the in-loop EPUB-REBUILD branch), so both legitimately sit at 0 through the OCR phase of a long run — not a stall (the startup "Already converted" count is a Markdown-existence count, not an EPUB count). Two boundaries: (1) a resume book with Markdown present and its EPUB missing or recorded-failed takes the EPUB-REBUILD branch instead — its EPUB job launches immediately in the loop, no re-OCR; this is how the md-only backlog of an earlier run killed before its drain self-heals. (2) The deferral is the CLI orchestrator's only — the GUI's serial worker launches each book's EPUB job right after that book's OCR (`gui/worker.py`), overlapping the build with the next book's OCR.
 
 **Background EPUB jobs** (both CLI and GUI): each PDF that converted launches `python3 -m pdfs_to_epub.epub <md> --output <epub>` as a subprocess (with `--strict-epub` when the strict setting/flag is on) via the shared `epub_jobs.launch_epub_job()` spawn (which skips the launch when the EPUB already exists non-empty). A resume-time EPUB-REBUILD (Markdown present, EPUB missing or recorded failed, status done/untracked) launches its job immediately inside the loop instead of after a fresh conversion — the same tracker, the same post-loop wait. The worker waits for the jobs after the loop via `epub_jobs.EpubJobTracker.wait_all()` (tolerating failures; one shared deadline across the whole batch — poll-based, so a finished job returns immediately without waiting on a hung sibling; the CLI kills timed-out jobs; the GUI falls back to `kill_all()` on cancel, killing outstanding jobs immediately instead of blocking on them) and logs each `[EPUB ✓]` / `[EPUB ✗]`. Failed builds are then re-queued through `epub_jobs.retry_failed_epubs()` — the one owner shared by both front ends (item 25; the former CLI-only B7 loop): bounded exponential backoff (3 attempts, 10s/20s/40s), `[EPUB-RETRY]` / `[EPUB-RETRY ✓]` / `[EPUB-RETRY ✗]` log lines, and an EPUB that already exists counts as a win; the GUI's Cancel abandons the remaining attempts (backoff waits and retry builds are cancel-aware, so a Cancel never hangs on retries — B7). A file whose EPUB still fails after the retries is recorded `failed` with its `epub_done` [marker](https://github.com/datalab-to/marker) cleared.
 
