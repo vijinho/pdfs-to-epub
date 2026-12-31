@@ -30,6 +30,12 @@ No GPU, no real LM — the correction pass injects a ``generate`` callable
   fatal (roadmap 61),
 - the MLX adapter: availability probe, make_mlx_generate None without the
   backend, cached load + chat-template rendering with a fake mlx_lm.
+- the remote backend (roadmap 67): make_lm_generate selects remote_generate
+  under PDFS_EPUB_LM_BASE_URL and falls back to MLX/None without it;
+  remote_generate posts the chat-completion payload (model from
+  PDFS_EPUB_LM_MODEL, system message, max_tokens, Bearer auth from
+  PDFS_EPUB_LM_API_KEY) and returns the content; the empty-base-URL guard
+  raises; the remote backend works through the chunk path unchanged.
 """
 
 import json
@@ -48,9 +54,11 @@ from pdfs_to_epub.lm_correction import (
     chunk_markdown,
     correct_book,
     correct_markdown,
+    make_lm_generate,
     make_mlx_generate,
     mlx_backend_available,
     mlx_generate,
+    remote_generate,
     run_lm_correction,
     verify_correction,
 )
@@ -998,6 +1006,115 @@ def test_mlx_generate_env_override(monkeypatch, fresh_mlx_state):
     # State reset + restore via the fixture (B74).
     mlx_generate("x")
     assert seen == ["test/model-4bit"]
+
+
+# ── Remote backend (roadmap 67) ──────────────────────────────────────────────
+
+class _FakeHttpResponse:
+    """urlopen stand-in: a context-managed response returning fixed bytes."""
+
+    def __init__(self, data: bytes):
+        self._data = data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self) -> bytes:
+        return self._data
+
+
+def _fake_urlopen(captured: dict, content: str = "corrected"):
+    """A urlopen replacement that records the request and returns content.
+
+    The remote backend resolves ``urlopen`` from this module's globals at call
+    time, so patching ``lm_correction.urlopen`` intercepts the request; the
+    captured dict pins the URL, the parsed payload, the headers (lower-cased —
+    urllib capitalises header names), and the timeout.
+    """
+
+    def fake(request, timeout=None):
+        captured["url"] = request.full_url
+        captured["body"] = json.loads(request.data.decode())
+        captured["headers"] = {k.lower(): v for k, v in request.headers.items()}
+        captured["timeout"] = timeout
+        return _FakeHttpResponse(json.dumps(
+            {"choices": [{"message": {"content": content}}]}).encode())
+
+    return fake
+
+
+def test_make_lm_generate_selects_remote_under_env(monkeypatch):
+    """PDFS_EPUB_LM_BASE_URL selects the remote backend; without it the
+    dispatcher falls back to the MLX adapter (roadmap 67)."""
+    monkeypatch.setenv("PDFS_EPUB_LM_BASE_URL", "http://host:8001/v1")
+    assert make_lm_generate() is remote_generate
+
+    monkeypatch.delenv("PDFS_EPUB_LM_BASE_URL")
+    monkeypatch.setattr(lm_correction, "mlx_backend_available", lambda: True)
+    assert make_lm_generate() is mlx_generate   # fallback to the MLX adapter
+
+
+def test_remote_generate_posts_chat_completion(monkeypatch):
+    """remote_generate posts the OpenAI chat-completion payload (model from
+    PDFS_EPUB_LM_MODEL, system message, max_tokens) and returns the content;
+    the per-request timeout is the module constant."""
+    captured: dict = {}
+    monkeypatch.setenv("PDFS_EPUB_LM_BASE_URL", "http://host:8001/v1")
+    monkeypatch.setenv("PDFS_EPUB_LM_MODEL", "remote-model")
+    monkeypatch.setattr(lm_correction, "urlopen",
+                        _fake_urlopen(captured, "fixed"))
+
+    out = remote_generate("fix this")
+    assert out == "fixed"
+    assert captured["url"] == "http://host:8001/v1/chat/completions"
+    body = captured["body"]
+    assert body["model"] == "remote-model"
+    assert body["max_tokens"] == lm_correction.LM_MAX_NEW_TOKENS
+    assert body["messages"] == [{"role": "system", "content": "fix this"}]
+    assert captured["timeout"] == lm_correction.LM_REMOTE_TIMEOUT_SECONDS
+
+
+def test_remote_generate_auth_header(monkeypatch):
+    """PDFS_EPUB_LM_API_KEY adds the Bearer auth header; absent = no header."""
+    captured: dict = {}
+    monkeypatch.setenv("PDFS_EPUB_LM_BASE_URL", "http://host:8001/v1")
+    monkeypatch.setattr(lm_correction, "urlopen", _fake_urlopen(captured))
+
+    monkeypatch.setenv("PDFS_EPUB_LM_API_KEY", "secret")
+    remote_generate("x")
+    assert captured["headers"]["authorization"] == "Bearer secret"
+
+    monkeypatch.delenv("PDFS_EPUB_LM_API_KEY")
+    remote_generate("x")
+    assert "authorization" not in captured["headers"]
+
+
+def test_remote_generate_empty_base_url_raises(monkeypatch):
+    """Without PDFS_EPUB_LM_BASE_URL the remote backend raises a clear
+    misconfiguration error — the caller's retry keeps the original text."""
+    monkeypatch.delenv("PDFS_EPUB_LM_BASE_URL", raising=False)
+    with pytest.raises(ValueError):
+        remote_generate("fix this")
+
+
+def test_remote_backend_failure_keeps_original(monkeypatch):
+    """The remote backend integrates with the retry budget unchanged: a
+    raising backend makes correct_markdown keep every chunk's original text
+    (roadmap 60 contract — the backend choice never loses a book)."""
+    monkeypatch.setenv("PDFS_EPUB_LM_BASE_URL", "http://host:8001/v1")
+
+    def raising_urlopen(request, timeout=None):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(lm_correction, "urlopen", raising_urlopen)
+    monkeypatch.setattr(lm_correction, "LM_CHUNK_MAX_CHARS", 10)
+    monkeypatch.setattr(lm_correction.time, "sleep", lambda s: None)
+
+    text = "para one\n\npara two"
+    assert correct_markdown(text, remote_generate) == text
 
 
 # ── Threshold registration ───────────────────────────────────────────────────
