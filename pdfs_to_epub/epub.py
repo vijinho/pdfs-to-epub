@@ -29,7 +29,7 @@ import time  # backoff sleep between pandoc retries
 import urllib.parse  # percent-decoding of hrefs (roadmap 78)
 import xml.etree.ElementTree as ET  # OPF/nav/container surgery (roadmap 78)
 import zipfile  # zip surgery for the mathml property pass (B82)
-from collections.abc import Callable  # injectable subprocess seam (run_epubcheck)
+from collections.abc import Callable, Iterator  # injectable subprocess seam (run_epubcheck)
 from pathlib import Path  # path types for inputs/outputs
 from typing import Any  # untyped result type for the injectable seam
 
@@ -247,6 +247,24 @@ def _repair_crossed_inline_tags(text: str) -> tuple[str, int]:
     return "".join(out), adjustments
 
 
+def _iter_fence_lines(text: str) -> Iterator[tuple[str, bool]]:
+    """Yield ``(line, in_fence)`` for every line of ``text``.
+
+    ``in_fence`` is True for code-fence marker lines and their contents —
+    the fence rule the balancer's balance gate and its per-line pass share
+    (B46/B87; one owner for the classification). The marker that CLOSES a
+    fence yields False: the fence ended at that line, and a marker line
+    carries no tracked tags, so both consumers treat it as an ordinary
+    line with identical results.
+    """
+    in_fence = False
+    for line in text.split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = not in_fence
+        yield line, in_fence
+
+
 def _balance_block_tags(text: str) -> tuple[str, int]:
     """Balance block/formatting tags per line; return (text, changed lines).
 
@@ -283,12 +301,7 @@ def _balance_block_tags(text: str) -> tuple[str, int]:
     # conservative.
     opens: dict[str, int] = {}
     closes: dict[str, int] = {}
-    in_fence = False
-    for line in text.split("\n"):
-        stripped = line.strip()
-        if stripped.startswith("```") or stripped.startswith("~~~"):
-            in_fence = not in_fence
-            continue
+    for line, in_fence in _iter_fence_lines(text):
         if in_fence:
             continue
         for tm in tag_re.finditer(line):
@@ -302,14 +315,8 @@ def _balance_block_tags(text: str) -> tuple[str, int]:
     if opens == closes:
         return text, 0
     out2: list[str] = []
-    in_fence = False
     n = 0
-    for line in text.split("\n"):
-        stripped = line.strip()
-        if stripped.startswith("```") or stripped.startswith("~~~"):
-            in_fence = not in_fence
-            out2.append(line)
-            continue
+    for line, in_fence in _iter_fence_lines(text):
         if in_fence:
             out2.append(line)
             continue

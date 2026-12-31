@@ -58,6 +58,20 @@ extractions, then the CLI set (the completed pass's ordering rule):
 5. ~~**A26** — `_triage_counts` owner + 2 runners.~~ done (step 5). Next: **A25** — CLI repair-block adapter.
 6. ~~**A25** — CLI repair-block adapter.~~ done (step 6). **All steps complete** — the pass awaits the release-readiness re-audit cycle (docs/releases.md step 4).
 
+### Re-audit cycle 3 refactor scan (2026-12-31)
+
+Scope: the B87–B90 fix code — `epub.py` (balance gate, fragment-href skip,
+mathml except), `repair.py` (`_failed_record`, both runner guards,
+`exit_code_for`), `cli.py` (`_run_repair_mode` catch). Protocol unchanged.
+`_failed_record` is already a shared owner (B89 introduced it deduplicated —
+no finding); the B/A23/A24 verdicts carry over untouched.
+
+| ID | Files | Duplicated logic | Shared home / fix | Status |
+|----|-------|------------------|-------------------|--------|
+| R1 | `epub.py` `_balance_block_tags` | fence state machine ×2 — the B87 balance-gate loop and the per-line loop each track the code-fence toggle (B46 rule) inline | done: `_iter_fence_lines(text)` owner beside the balancer — yields `(line, in_fence)` for every line; the closing marker yields False (the fence ended at it; a marker line carries no tracked tags, so both consumers treat it as an ordinary line with identical results). `_fence_spans` keeps its own loop — span output is a different mechanism (evaluated, no action) | done |
+| R2 | `repair.py` `run_fix_markdown` / `run_fix_epub` | per-file guard try/except ×2 (B89) | evaluated — **no action**: different per-file functions, different record modes (markdown vs the epub shape), and the `no_source` counter interaction makes the tails diverge — false friend, the A23 verdict | evaluated |
+| R3 | `repair.py` both runners | base Summary-line construction ×2 | evaluated — **no action**: the A23 verdict stands — the tails diverge immediately (triage/queue vs restored/rebuild/epubcheck); the `failed` bucket joins both identically without unifying them | evaluated |
+
 ---
 
 ## Completed cohesion pass (2026-12-29 → 2026-12-30; PR #9 / `4badb55`)
