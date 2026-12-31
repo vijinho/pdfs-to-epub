@@ -11,9 +11,11 @@ from helpers import touch_pdf as _touch
 
 from pdfs_to_epub import pipeline
 from pdfs_to_epub.paths import (
+    classify_reconvert_reasons,
     filter_pdfs_by_file_list,
     filter_pdfs_by_page_count,
     filter_pdfs_by_queue,
+    filter_pdfs_by_reconvert_reason,
     filter_pdfs_by_size,
     order_pdfs,
     queue_source_pdf,
@@ -141,6 +143,67 @@ def test_queue_source_pdf_layout_inversion(tmp_path):
     md.parent.mkdir(parents=True)
     assert queue_source_pdf(md, out, src) == pdf
     assert queue_source_pdf(tmp_path / "loose.md", out, src) is None
+
+
+def test_classify_reconvert_reasons_status_classes(tmp_path):
+    """Roadmap 95: pure classification — the status decides the class, the
+    EPUB/OCR split comes from the recorded reason (a legacy explicit
+    epub_done=False also marks an EPUB failure), the quality flag is
+    orthogonal, and repair-triage is a repair verdict, not a quality flag."""
+    src = tmp_path / "src"
+    src.mkdir()
+    b = src / "b.pdf"
+
+    def classify(status, epub_done, failures, queue):
+        progress = {"b.pdf": status} if status else {}
+        return classify_reconvert_reasons(b, src, progress, epub_done, failures, queue)
+
+    assert classify("failed", {}, {"b.pdf": "OCR failed"}, set()) == {"ocr-failed"}
+    assert classify("failed", {}, {"b.pdf": "epub failed (exit 1)"},
+                    set()) == {"epub-failed"}
+    assert classify("failed", {"b.pdf": False}, {}, set()) == {"epub-failed"}
+    assert classify("abandoned", {}, {}, set()) == {"abandoned"}
+    # Status classes are exclusive: an EPUB failure at the cap is
+    # retries-exhausted, never epub-failed.
+    assert classify("retries-exhausted", {}, {"b.pdf": "epub failed (exit 2)"},
+                    set()) == {"retries-exhausted"}
+    assert classify("done", {}, {}, {"book-quality"}) == {"quality-flagged"}
+    assert classify("done", {}, {}, {"agreement-fail"}) == {"quality-flagged"}
+    assert classify("done", {}, {}, {"repair-triage"}) == set()
+    assert classify(None, {}, {}, set()) == set()   # untracked — nothing matches
+
+
+def test_filter_by_reconvert_reason_selects_evidence(tmp_path):
+    """Roadmap 95: the reason filter selects by recorded evidence only —
+    status classes + queue quality flags, OR across the requested reasons,
+    discovery order preserved. A missing queue never hard-gates: the status
+    classes still select while quality-flagged matches nothing."""
+    src = tmp_path / "src"
+    src.mkdir()
+    a, b, c, d = (_touch(src / n) for n in ("a.pdf", "b.pdf", "c.pdf", "d.pdf"))
+    out = tmp_path / "out"
+    out.mkdir()
+    from pdfs_to_epub.progress import save_failures, set_status
+    set_status(out, "a.pdf", "failed")
+    set_status(out, "b.pdf", "failed")
+    set_status(out, "c.pdf", "abandoned")
+    # d.pdf stays untracked — the queue's quality flag is its only evidence.
+    save_failures(out, {"a.pdf": "OCR failed", "b.pdf": "epub failed (exit 1)"})
+    queue = out / ".reprocess.jsonl"
+    queue.write_text(json.dumps({"source": str(d), "stem": "d",
+                                 "reason": "book-quality"}) + "\n")
+
+    pdfs = [a, b, c, d]
+    assert filter_pdfs_by_reconvert_reason(pdfs, ["ocr-failed"], out, src) == [a]
+    assert filter_pdfs_by_reconvert_reason(pdfs, ["epub-failed"], out, src) == [b]
+    assert filter_pdfs_by_reconvert_reason(pdfs, ["abandoned"], out, src) == [c]
+    assert filter_pdfs_by_reconvert_reason(pdfs, ["quality-flagged"], out, src) == [d]
+    # OR across the requested reasons; discovery order preserved.
+    assert filter_pdfs_by_reconvert_reason(pdfs, ["abandoned", "ocr-failed"],
+                                           out, src) == [a, c]
+    queue.unlink()   # missing queue — never-a-hard-gate
+    assert filter_pdfs_by_reconvert_reason(pdfs, ["quality-flagged"], out, src) == []
+    assert filter_pdfs_by_reconvert_reason(pdfs, ["ocr-failed"], out, src) == [a]
 
 
 def test_find_pdfs_recursive_sorted(tmp_path):

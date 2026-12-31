@@ -182,6 +182,91 @@ def test_reconvert_reruns_queued_sources(monkeypatch, fake_pdf, settings_file, t
     assert not (out_dir / "c" / "c.md").exists()     # unqueued PDF untouched
 
 
+def test_reconvert_reason_selects_recorded_evidence(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
+    """Roadmap 95: --reconvert-reason reconverts only the books whose recorded
+    evidence matches — an OCR failure and an EPUB failure (both recorded
+    through the same retry-cap owner, distinguished by the reason) select
+    separately, done books never match, and force still reaches process_pdf."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
+    fake_pdf("a.pdf")   # failed — OCR reason
+    fake_pdf("b.pdf")   # failed — epub reason
+    fake_pdf("c.pdf")   # done — never matches a failure reason
+    out_dir = tmp_path / "out"
+    out_dir.mkdir(parents=True)
+    src_dir = tmp_path / "src"
+
+    # Recorded evidence: the two failure stages wrote through the same
+    # retry-cap owner — status "failed" + the stage's reason string.
+    from pdfs_to_epub.progress import save_failures, set_status
+    set_status(out_dir, "a.pdf", "failed")
+    set_status(out_dir, "b.pdf", "failed")
+    set_status(out_dir, "c.pdf", "done")
+    save_failures(out_dir, {"a.pdf": "OCR failed", "b.pdf": "epub failed (exit 1)"})
+
+    processed: list = []
+
+    def fake_process(pdf, source, output, *a, **k):
+        """Record the PDF + the force flag; overwrite its Markdown."""
+        processed.append((Path(pdf).name, k.get("force", False)))
+        stem = Path(pdf).stem
+        md = output / stem / f"{stem}.md"
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# reconverted\n")
+        return {"status": "converted", "rel_path": Path(pdf).name, "stem": stem,
+                "md_file": str(md), "epub_file": str(tmp_path / "book.epub"),
+                "already_converted": False}
+
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+
+    # First pass: ocr-failed selects only a.pdf.
+    rc = main(["--json", "--settings", str(settings_file),
+               str(src_dir), str(out_dir), "--reconvert",
+               "--reconvert-reason", "ocr-failed"])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert data["converted"] == 1
+    assert [name for name, _ in processed] == ["a.pdf"]
+    assert processed[0][1]                        # force reached process_pdf
+
+    # Second pass: epub-failed selects only b.pdf — a.pdf is now done (the
+    # first pass rewrote its status), so it matches nothing.
+    processed.clear()
+    rc = main(["--json", "--settings", str(settings_file),
+               str(src_dir), str(out_dir), "--reconvert",
+               "--reconvert-reason", "epub-failed"])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert data["converted"] == 1
+    assert [name for name, _ in processed] == ["b.pdf"]
+    assert not (out_dir / "c" / "c.md").exists()  # done book untouched
+
+
+def test_reconvert_reason_requires_reconvert(monkeypatch, fake_pdf, settings_file, tmp_path):
+    """Roadmap 95: --reconvert-reason is a modifier on --reconvert — without
+    it, a usage error (exit 2, like --rebuild/--backup)."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    fake_pdf("a.pdf")
+    rc = main(["--reconvert-reason", "ocr-failed", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(tmp_path / "out")])
+    assert rc == 2
+
+
+def test_reconvert_reason_invalid_choice_is_usage_error(monkeypatch, fake_pdf, settings_file, tmp_path):
+    """Roadmap 95: --reconvert-reason accepts only the canonical reasons —
+    anything else is an argparse usage error (exit 2)."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    fake_pdf("a.pdf")
+    with pytest.raises(SystemExit) as exc:
+        main(["--reconvert", "--reconvert-reason", "jpeg-quality",
+              "--settings", str(settings_file),
+              str(tmp_path / "src"), str(tmp_path / "out")])
+    assert exc.value.code == 2
+
+
 def test_order_size_steers_dispatch(monkeypatch, settings_file, tmp_path, capsys):
     """Roadmap 68: --order size processes the smallest PDF first — huge
     books land last (restart-friendly dispatch); serial default makes the

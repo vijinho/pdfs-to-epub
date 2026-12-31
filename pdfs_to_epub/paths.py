@@ -157,31 +157,46 @@ def queue_source_pdf(src: Path, output_dir: Path, source_dir: Path) -> Path | No
     return candidate if candidate.is_file() else None
 
 
-def filter_pdfs_by_queue(pdfs: list[Path], queue_file: Path, output_dir: Path,
-                         source_dir: Path) -> list[Path]:
-    """Restrict discovered PDFs to the sources named in the reprocessing queue (roadmap 85).
+# Roadmap 95 — the canonical reconvert reasons, the vocabulary
+# --reconvert-reason accepts. Every class maps to evidence the failure
+# stages already record (no new state): the .progress.json statuses
+# (failed / retries-exhausted / abandoned — roadmap 88/89) carry the
+# stage classes, and the EPUB stage records its failures through the
+# same retry-cap owner with the fixed "epub failed (exit N)" reason —
+# that reason (or a legacy explicit epub_done=False) is what separates
+# it from an OCR failure; the queue's quality reasons
+# (book-quality / agreement-fail — items 46/47) carry the
+# quality-flagged class. repair-triage queue records (item 80) are
+# repair verdicts, not quality flags — plain --reconvert (every reason
+# triggers) is their consumer.
+RECONVERT_REASONS = ("ocr-failed", "epub-failed", "retries-exhausted",
+                     "abandoned", "quality-flagged")
+# The queue reasons that count as a quality flag (items 46/47) — the
+# quality-flagged class. repair-triage (item 80) is deliberately absent.
+_QUEUE_QUALITY_REASONS = ("book-quality", "agreement-fail")
 
-    ``queue_file`` is the ``.reprocess.jsonl`` beside the output root — one
-    JSON record per line (``{source, stem, reason}``; items 46/47
-    book-quality/agreement-fail keyed by the source PDF, item-80
-    repair-triage keyed by the repaired file). Every record's ``source`` is
-    resolved to a source PDF via ``queue_source_pdf`` — every reason
-    triggers, there is no ``reason`` filtering. Malformed lines and
-    undecidable records are logged and skipped; a missing/unreadable queue
-    warns and returns ``pdfs`` unchanged — the never-a-hard-gate convention
-    of ``filter_pdfs_by_file_list``. Matched PDFs keep discovery order.
 
-    >>> filter_pdfs_by_queue([], Path("/out/.reprocess.jsonl"), Path("/out"), Path("/src"))
-    []
+def _read_queue_reasons(queue_file: Path, output_dir: Path,
+                        source_dir: Path) -> tuple[dict[Path, set[str]], bool]:
+    """Parse the reprocessing queue into {resolved source PDF: {reason, ...}}.
+
+    Shared owner for both queue consumers — the item-85 filter
+    (``filter_pdfs_by_queue``) and the roadmap-95 reason filter
+    (``filter_pdfs_by_reconvert_reason``) — so the record shape
+    (``{source, stem, reason}``) and the source resolution
+    (``queue_source_pdf``) exist once. Malformed lines and undecidable
+    records are logged and skipped; a missing or unreadable queue yields
+    an empty map with ``ok=False`` so each caller applies its own warning
+    (the never-a-hard-gate convention).
+
+    >>> _read_queue_reasons(Path("/no.jsonl"), Path("/out"), Path("/src"))
+    ({}, False)
     """
     try:
         raw = Path(queue_file).read_text(encoding="utf-8")
     except OSError:
-        # Unreadable/missing queue — warn and convert everything discovered.
-        logger.warning("--reconvert queue unreadable: %s — converting all "
-                       "discovered PDFs", queue_file)
-        return pdfs
-    wanted: set[Path] = set()
+        return {}, False
+    reasons: dict[Path, set[str]] = {}
     for line in raw.splitlines():
         line = line.strip()
         if not line:
@@ -200,8 +215,124 @@ def filter_pdfs_by_queue(pdfs: list[Path], queue_file: Path, output_dir: Path,
         if pdf is None:
             logger.warning("--reconvert queue: undecidable source skipped: %s", src)
             continue
-        wanted.add(pdf.resolve())
-    return _filter_resolved(pdfs, wanted)
+        reasons.setdefault(pdf.resolve(), set()).add(str(record.get("reason") or ""))
+    return reasons, True
+
+
+def filter_pdfs_by_queue(pdfs: list[Path], queue_file: Path, output_dir: Path,
+                         source_dir: Path) -> list[Path]:
+    """Restrict discovered PDFs to the sources named in the reprocessing queue (roadmap 85).
+
+    ``queue_file`` is the ``.reprocess.jsonl`` beside the output root — one
+    JSON record per line (``{source, stem, reason}``; items 46/47
+    book-quality/agreement-fail keyed by the source PDF, item-80
+    repair-triage keyed by the repaired file). Every record's ``source`` is
+    resolved to a source PDF via ``queue_source_pdf`` — every reason
+    triggers, there is no ``reason`` filtering here (the roadmap-95
+    ``--reconvert-reason`` filter is a separate selector —
+    ``filter_pdfs_by_reconvert_reason``). Malformed lines and undecidable
+    records are logged and skipped; a missing/unreadable queue warns and
+    returns ``pdfs`` unchanged — the never-a-hard-gate convention of
+    ``filter_pdfs_by_file_list``. Matched PDFs keep discovery order.
+
+    >>> filter_pdfs_by_queue([], Path("/out/.reprocess.jsonl"), Path("/out"), Path("/src"))
+    []
+    """
+    reasons, ok = _read_queue_reasons(queue_file, output_dir, source_dir)
+    if not ok:
+        # Unreadable/missing queue — warn and convert everything discovered.
+        logger.warning("--reconvert queue unreadable: %s — converting all "
+                       "discovered PDFs", queue_file)
+        return pdfs
+    return _filter_resolved(pdfs, set(reasons))
+
+
+def classify_reconvert_reasons(pdf: Path, source: Path, progress: dict,
+                               epub_done: dict, failures: dict,
+                               queue_reasons: set[str]) -> set[str]:
+    """Map one PDF's recorded evidence to the canonical reasons it matches (roadmap 95).
+
+    A pure function over the evidence the failure stages already record —
+    no new state. The status classes are exclusive (the status decides
+    which one). An EPUB-build failure is separated from an OCR failure by
+    the recorded reason: both stages record through the same retry-cap
+    owner (retry_policy.record_failure), but the EPUB stage writes the
+    fixed "epub failed (exit N)" string (cli.py's EPUB-outcome writer) —
+    a legacy explicit epub_done=False also marks it (the current writer
+    pops the marker on failure, so absence alone proves nothing). The
+    quality flag is orthogonal (a queued book also matches its status
+    class). Legacy absolute keys resolve through ``progress.map_get``. A
+    book with no recorded failure (done / pending / untracked) matches
+    only ``quality-flagged`` when queued; the empty set means no reconvert
+    reason selects it.
+
+    >>> classify_reconvert_reasons(Path("/s/b.pdf"), Path("/s"), {"b.pdf": "failed"}, {}, {"b.pdf": "OCR failed"}, set())
+    {'ocr-failed'}
+    >>> classify_reconvert_reasons(Path("/s/b.pdf"), Path("/s"), {"b.pdf": "failed"}, {}, {"b.pdf": "epub failed (exit 1)"}, set())
+    {'epub-failed'}
+    """
+    from .progress import map_get  # lazy: keeps the module import light
+    reasons: set[str] = set()
+    status = map_get(progress, pdf, source)
+    if status == "abandoned":
+        reasons.add("abandoned")          # item 89 wall-time cap
+    elif status == "retries-exhausted":
+        reasons.add("retries-exhausted")  # item 88 cap spent
+    elif status == "failed":
+        # Both stages record failures through the same retry-cap owner
+        # (retry_policy.record_failure). The EPUB stage's reason is the
+        # fixed "epub failed (exit N)" format (cli.py's EPUB-outcome
+        # writer); a legacy explicit epub_done=False also marks an EPUB
+        # failure — the current writer pops the marker on failure, so
+        # absence alone proves nothing.
+        reason = str(map_get(failures, pdf, source) or "")
+        if reason.startswith("epub failed") or map_get(epub_done, pdf, source) is False:
+            reasons.add("epub-failed")
+        else:
+            reasons.add("ocr-failed")
+    if queue_reasons & set(_QUEUE_QUALITY_REASONS):
+        reasons.add("quality-flagged")
+    return reasons
+
+
+def filter_pdfs_by_reconvert_reason(pdfs: list[Path], reasons: list[str],
+                                    output_dir: Path, source_dir: Path) -> list[Path]:
+    """Discovery filter: keep only PDFs whose recorded evidence matches a reason.
+
+    Roadmap 95 — the ``--reconvert-reason`` selector. Reads the
+    .progress.json statuses + failure reasons (+ epub_done markers) and the
+    reprocessing queue (quality reasons); a PDF matches when any requested
+    reason appears in ``classify_reconvert_reasons`` (OR across the
+    requested reasons).
+    Replaces the item-85 queue restriction when reasons are given (the
+    reason is the selector; ``--files-from`` still intersects upstream).
+    Discovery order preserved; missing progress evidence simply matches
+    nothing — the filter selects, it never repairs (never-a-hard-gate).
+
+    >>> filter_pdfs_by_reconvert_reason([], ["ocr-failed"], Path("/out"), Path("/src"))
+    []
+    """
+    from .progress import (
+        load_epub_done,
+        load_failures,
+        load_progress,  # lazy: test seams stay swappable
+    )
+    progress = load_progress(output_dir)
+    epub_done = load_epub_done(output_dir)
+    failures = load_failures(output_dir)
+    queue_file = Path(output_dir) / ".reprocess.jsonl"
+    queue_reasons, queue_ok = _read_queue_reasons(queue_file, output_dir, source_dir)
+    if not queue_ok:
+        logger.warning("--reconvert queue unreadable: %s — quality-flagged "
+                       "matches nothing", queue_file)
+    wanted = set(reasons)
+    keep: list[Path] = []
+    for pdf in pdfs:
+        matched = classify_reconvert_reasons(pdf, source_dir, progress, epub_done,
+                                             failures, queue_reasons.get(pdf.resolve(), set()))
+        if matched & wanted:
+            keep.append(pdf)
+    return keep
 
 
 def filter_pdfs_by_page_count(pdfs: list[Path], counts: dict,

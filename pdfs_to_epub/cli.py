@@ -41,6 +41,7 @@ from pathlib import Path
 
 from .constants import CONDA_ENV
 from .epub_jobs import launch_epub_job, retry_failed_epubs, run_completion_hook, wait_with_progress
+from .paths import RECONVERT_REASONS  # roadmap 95: canonical reconvert-reason vocabulary
 from .pipeline import cover_for
 from .validation import (
     check_dpi,
@@ -943,6 +944,18 @@ def main(argv: list[str] | None = None) -> int:
                              "Markdown are bypassed; deliverables overwrite in place. Every "
                              "queue reason triggers; an unreadable queue warns and converts "
                              "everything discovered.")
+    parser.add_argument("--reconvert-reason", action="append", default=None,
+                        metavar="REASON", choices=RECONVERT_REASONS,
+                        help="Repeatable — reconvert only the books whose recorded evidence "
+                             "matches REASON (roadmap 95): ocr-failed, epub-failed, "
+                             "retries-exhausted or abandoned (the .progress.json statuses the "
+                             "failure stages record — an EPUB-build failure records an "
+                             "'epub failed' reason through the same retry-cap owner, "
+                             "separating it from an OCR failure) or "
+                             "quality-flagged (the items 46/47 queue flags). Replaces the "
+                             "--reconvert queue restriction when given (the reason is the "
+                             "selector; --files-from still intersects); requires --reconvert; "
+                             "resume state unchanged.")
     parser.add_argument("--min-pages", type=_non_negative_int, default=None, metavar="N",
                         help="Convert only PDFs with at least N pages (inclusive; roadmap 90) — "
                              "a discovery-stage page-count band; combines with --max-pages (AND). "
@@ -1134,6 +1147,11 @@ def main(argv: list[str] | None = None) -> int:
     # --rebuild (roadmap 74) is a modifier on --fix-epub only.
     if args.rebuild and args.fix_epub is None:
         print("Error: --rebuild requires --fix-epub.", file=sys.stderr)
+        return 2
+
+    # --reconvert-reason (roadmap 95) is a modifier on --reconvert only.
+    if args.reconvert_reason and not args.reconvert:
+        print("Error: --reconvert-reason requires --reconvert.", file=sys.stderr)
         return 2
 
     # Validate every user-specified option value that reaches the pipeline/subprocess
@@ -1371,18 +1389,37 @@ def main(argv: list[str] | None = None) -> int:
         # state is keyed by source + relative path, so it is unaffected.
         pdfs = filter_pdfs_by_file_list(pdfs, args.files_from)
     if args.reconvert:
-        # Roadmap 85: bridge the reprocessing queue to the convert list — only
-        # the queued sources re-run; done marks and existing Markdown are
-        # bypassed (RunConfig.force below), deliverables overwrite in place.
-        # Applied after --files-from so the two discovery refiners intersect.
-        from .paths import filter_pdfs_by_queue
-        pdfs = filter_pdfs_by_queue(pdfs, output / ".reprocess.jsonl", output, source)
-        if pdfs:
-            _emit(f"Reconvert queue: {len(pdfs)} source(s) matched — done marks "
-                  "bypassed, deliverables overwrite in place.")
+        if args.reconvert_reason:
+            # Roadmap 95: reason-filtered reconvert — the recorded evidence
+            # (progress.json statuses/reason + queue quality flags) is the
+            # selector; the item-85 queue restriction is replaced, not
+            # intersected (--files-from still intersects upstream). Force
+            # bypasses exactly as with plain --reconvert.
+            from .paths import filter_pdfs_by_reconvert_reason
+            before = len(pdfs)
+            pdfs = filter_pdfs_by_reconvert_reason(pdfs, args.reconvert_reason,
+                                                  output, source)
+            if pdfs:
+                _emit(f"Reconvert reasons ({', '.join(args.reconvert_reason)}): "
+                      f"{len(pdfs)}/{before} PDF(s) selected — done marks "
+                      "bypassed, deliverables overwrite in place.")
+            else:
+                _emit(f"WARNING: reconvert reasons "
+                      f"({', '.join(args.reconvert_reason)}) matched no "
+                      "discovered PDFs — nothing to reconvert.")
         else:
-            _emit("WARNING: reprocessing queue matched no discovered PDFs — "
-                  "nothing to reconvert.")
+            # Roadmap 85: bridge the reprocessing queue to the convert list — only
+            # the queued sources re-run; done marks and existing Markdown are
+            # bypassed (RunConfig.force below), deliverables overwrite in place.
+            # Applied after --files-from so the two discovery refiners intersect.
+            from .paths import filter_pdfs_by_queue
+            pdfs = filter_pdfs_by_queue(pdfs, output / ".reprocess.jsonl", output, source)
+            if pdfs:
+                _emit(f"Reconvert queue: {len(pdfs)} source(s) matched — done marks "
+                      "bypassed, deliverables overwrite in place.")
+            else:
+                _emit("WARNING: reprocessing queue matched no discovered PDFs — "
+                      "nothing to reconvert.")
     if args.min_pages is not None or args.max_pages is not None:
         # Roadmap 90: page-count band — restrict the run to PDFs within the
         # inclusive band, AND-combined. Counts resolve through the item-70

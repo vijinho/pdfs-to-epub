@@ -22,6 +22,19 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat(cli): reconvert by recorded failure reason (roadmap 95) —
+  `--reconvert-reason REASON` (repeatable, CLI-only) on `--reconvert`
+  (usage error without it) replaces the queue restriction with an
+  evidence-based selector: `ocr-failed`, `epub-failed`, `retries-exhausted`,
+  `abandoned`, `quality-flagged`. Classification reads existing state only —
+  `.progress.json` statuses, the failure-reason string separating an EPUB
+  failure from an OCR failure (a legacy explicit `epub_done=False` also
+  marks it), and the queue's quality reasons; OR across the requested
+  reasons, `--files-from` still intersects; resume state unchanged; new
+  `paths.classify_reconvert_reasons` + `paths.filter_pdfs_by_reconvert_reason`
+  + shared queue reader `paths._read_queue_reasons`; gui_bridge
+  CLI_ONLY_FLAGS += reconvert_reason; README + design.md +
+  settings.md/user-guide.md CLI-only lists synced.
 - feat(cli): file-size cap for a run (roadmap 91) — `--max-size {auto,N}`
   (CLI-only) skips PDFs larger than N MB at discovery: `auto` estimates the
   ceiling from available RAM/VRAM + the hardware tier (memory-proportional

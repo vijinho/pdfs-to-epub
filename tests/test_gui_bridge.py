@@ -174,6 +174,16 @@ def test_max_size_cli_only_ignored(tmp_path, capsys):
     assert "--max-size" in capsys.readouterr().err
 
 
+def test_reconvert_reason_cli_only_ignored(tmp_path, capsys):
+    """Roadmap 95: --reconvert-reason is CLI-only — the GUI bridge reports it
+    ignored and writes nothing (the GUI surface comes later)."""
+    cfg = tmp_path / "settings.yml"
+    cfg.write_text(_BASE)
+    bridge(["--reconvert-reason", "ocr-failed"], settings_file=str(cfg))
+    assert _load(cfg) == yaml.safe_load(_BASE)      # settings untouched
+    assert "--reconvert-reason" in capsys.readouterr().err
+
+
 def test_source_positional_ignored_output_mapped(tmp_path, capsys):
     """First positional (source) has no settings key; second maps to output_dir."""
     cfg = tmp_path / "settings.yml"
