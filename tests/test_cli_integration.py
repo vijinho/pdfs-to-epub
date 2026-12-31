@@ -898,6 +898,51 @@ def test_max_hours_wires_into_process_pdf(monkeypatch, fake_pdf, settings_file, 
     assert seen_kwargs[0]["max_hours"] == 3.0
 
 
+def test_max_hours_settings_key_feeds_cli(monkeypatch, fake_pdf, settings_file, tmp_path):
+    """Roadmap 96: the `max_hours` settings key feeds the CLI when the flag
+    is absent (precedence: CLI flag > settings.yml > default), and an explicit
+    flag still wins over the key."""
+    import pdfs_to_epub.cli as cli_mod
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+
+    def fake_make_epub_bg(md_file, epub_file, strict_epub=False, cover=None, force=False):
+        """Launch a fake job that succeeds (rc 0)."""
+        return FakeProc(0)
+
+    monkeypatch.setattr(cli_mod, "_make_epub_bg", fake_make_epub_bg)
+    fake_pdf("book.pdf")
+    settings_file.write_text("max_hours: 5\n")  # the key replaces the fixture defaults
+    out_dir = tmp_path / "out"
+    md = out_dir / "book" / "book.md"
+    seen_kwargs: list = []
+
+    def recording_process(pdf, source, output, *a, **k):
+        """Test helper: recording_process — record kwargs, report converted."""
+        seen_kwargs.append(k)
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# Hello\n")
+        return {"status": "converted", "rel_path": md.parent.name + ".pdf",
+                "stem": md.parent.name, "md_file": str(md),
+                "epub_file": str(tmp_path / "book.epub"),
+                "already_converted": False}
+
+    monkeypatch.setattr(pipeline, "process_pdf", recording_process)
+    # No flag: the settings key feeds the run.
+    rc = main(["--json", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out_dir)])
+    assert rc == 0
+    assert seen_kwargs[0]["max_hours"] == 5.0
+
+    # The flag wins over the key.
+    seen_kwargs.clear()
+    out2 = tmp_path / "out2"
+    rc = main(["--json", "--max-hours", "2", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out2)])
+    assert rc == 0
+    assert seen_kwargs[0]["max_hours"] == 2.0
+
+
 def test_resume_defers_abandoned_book_cli(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
     """Roadmap 89: a book abandoned at the current cap is deferred at resume —
     counted in the summary and reported per-file (status code 5), never dispatched."""

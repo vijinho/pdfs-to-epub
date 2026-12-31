@@ -593,10 +593,12 @@ def test_worker_dry_run_skips_benchmark_row(monkeypatch, tmp_path):
 # ── Roadmap 89: the per-book wall-time cap (GUI worker) ──────────────────────
 
 
-def _abandon_worker_env(monkeypatch, tmp_path, dry_run=False, run_error=None):
+def _abandon_worker_env(monkeypatch, tmp_path, dry_run=False, run_error=None,
+                        settings_extra=None):
     """Shared worker scaffolding for the wall-time tests: one placeholder PDF,
-    fake OCR (optionally raising `run_error`), fake EPUBs. Returns
-    (worker, logs, calls, out_dir, pdf)."""
+    fake OCR (optionally raising `run_error`), fake EPUBs. `settings_extra`
+    merges into the base settings (roadmap 96 — the cap tests pass a
+    `max_hours` key). Returns (worker, logs, calls, out_dir, pdf)."""
     app()
     src = tmp_path / "src"
     src.mkdir()
@@ -604,6 +606,7 @@ def _abandon_worker_env(monkeypatch, tmp_path, dry_run=False, run_error=None):
     out_dir = tmp_path / "out"
     out_dir.mkdir()
     settings = {"parallel": 1, "dpi": 96, "keep_markdown": True, "theme": "dark"}
+    settings.update(settings_extra or {})
 
     import pdfs_to_epub.pipeline as pipeline
 
@@ -699,3 +702,143 @@ def test_worker_records_deferral_on_server_unhealthy(monkeypatch, tmp_path):
     assert load_abandon_caps(out_dir) == {}   # not an abandonment
     assert load_retry_attempts(out_dir) == {} # no retry event
     assert any("[DEFERRED]" in ln for ln in logs)
+
+
+def test_worker_max_hours_settings_threads(monkeypatch, tmp_path):
+    """Roadmap 96: the `max_hours` settings key replaces the GUI worker's
+    hardcoded always-on cap — the value threads into run_single_pdf; an
+    absent key keeps the default (DEFAULT_MAX_HOURS = 3.0); 0 passes
+    through (the cap is disabled). Separate output dirs per case so each
+    run dispatches fresh (a done mark would skip the second run)."""
+    import pdfs_to_epub.pipeline as pipeline
+
+    app()
+    src = tmp_path / "src"
+    src.mkdir()
+    pdf = touch_pdf(src / "book.pdf")
+    seen: list = []
+
+    def spy(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None,
+            lang="en", preserve_folders=True, max_hours=3.0):
+        """Test helper: spy — record the wall-time cap the worker passes."""
+        seen.append(max_hours)
+        md = write_md(output_dir, pdf_path.stem, "# OCR\n")
+        return {"success": True, "path": str(md)}
+
+    monkeypatch.setattr(pipeline, "run_single_pdf", spy)
+    no_gui_epubs(gui, monkeypatch)
+    base = {"parallel": 1, "dpi": 96, "keep_markdown": True, "theme": "dark"}
+
+    worker = gui.ConversionWorker([pdf], tmp_path / "out1", {**base, "max_hours": 5.0})
+    worker.run()
+    assert seen[-1] == 5.0  # the settings key threads into the OCR call
+
+    seen.clear()
+    worker = gui.ConversionWorker([pdf], tmp_path / "out2", dict(base))
+    worker.run()
+    assert seen[-1] == 3.0  # absent key — the always-on default
+
+    seen.clear()
+    worker = gui.ConversionWorker([pdf], tmp_path / "out3", {**base, "max_hours": 0})
+    worker.run()
+    assert seen[-1] == 0.0  # 0 passes through — the cap is disabled
+
+
+def test_worker_abandonment_records_settings_cap(monkeypatch, tmp_path):
+    """Roadmap 96: an abandonment records the settings cap — the abandon
+    deferral and the record both ride the `max_hours` key, not the
+    hardcoded default (the [ABANDONED] line carries it too)."""
+    from pdfs_to_epub.progress import load_abandon_caps
+    from pdfs_to_epub.walltime_policy import WallTimeAbandoned
+    worker, logs, calls, out_dir, _pdf = _abandon_worker_env(
+        monkeypatch, tmp_path,
+        run_error=WallTimeAbandoned("wall-time cap spent"),
+        settings_extra={"max_hours": 5.0})
+
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+    worker.run()
+
+    assert finished == [(0, 1, 0)]              # skipped, never failed
+    assert load_abandon_caps(out_dir) == {"book.pdf": 5.0}  # the settings cap recorded
+    assert any("wall-time cap 5h" in ln for ln in logs)
+
+
+def test_worker_page_band_filter(monkeypatch, tmp_path):
+    """Roadmap 96: the `min_pages`/`max_pages` settings apply the CLI's
+    page-count band to the picked list — the same pure filter over the
+    item-70 count cache; out-of-band books are never dispatched and the
+    band log line mirrors the CLI's shape."""
+    import pdfs_to_epub.pipeline as pipeline
+    import pdfs_to_epub.progress as progress_mod
+
+    app()
+    src = tmp_path / "src"
+    src.mkdir()
+    small = touch_pdf(src / "small.pdf")
+    big = touch_pdf(src / "big.pdf")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    calls = []
+
+    def spy(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None,
+            lang="en", preserve_folders=True, max_hours=3.0):
+        """Test helper: spy — record the dispatched books."""
+        calls.append(pdf_path.stem)
+        md = write_md(output_dir, pdf_path.stem, "# OCR\n")
+        return {"success": True, "path": str(md)}
+
+    monkeypatch.setattr(pipeline, "run_single_pdf", spy)
+    # The item-70 owner returns fixed counts — no PDF probing (hermetic).
+    fixed = {small.resolve(): 5, big.resolve(): 500}
+    monkeypatch.setattr(progress_mod, "page_counts_for",
+                        lambda output, source, pdfs: {p.resolve(): fixed[p.resolve()]
+                                                     for p in pdfs})
+    no_gui_epubs(gui, monkeypatch)
+    settings = {"parallel": 1, "dpi": 96, "keep_markdown": True, "theme": "dark",
+                "min_pages": 10}
+    worker = gui.ConversionWorker([small, big], out_dir, settings)
+    logs = []
+    worker.log.connect(logs.append)
+    worker.run()
+
+    assert calls == ["big"]  # 5 pp < 10 — filtered out; 500 pp — dispatched
+    assert any("Page-count band (>= 10 pages): 1/2 PDF(s) selected." in ln
+               for ln in logs)
+
+
+def test_worker_max_size_filter(monkeypatch, tmp_path):
+    """Roadmap 96: the `max_size` settings apply the CLI's file-size cap to
+    the picked list — books over the ceiling are never dispatched and the
+    cap log line mirrors the CLI's shape (a fixed whole-MB ceiling)."""
+    import pdfs_to_epub.pipeline as pipeline
+
+    app()
+    src = tmp_path / "src"
+    src.mkdir()
+    small = touch_pdf(src / "small.pdf")
+    big = src / "big.pdf"
+    big.write_bytes(b"\x00" * (2 * 1024 * 1024))  # 2 MB — over a 1 MB cap
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    calls = []
+
+    def spy(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None,
+            lang="en", preserve_folders=True, max_hours=3.0):
+        """Test helper: spy — record the dispatched books."""
+        calls.append(pdf_path.stem)
+        md = write_md(output_dir, pdf_path.stem, "# OCR\n")
+        return {"success": True, "path": str(md)}
+
+    monkeypatch.setattr(pipeline, "run_single_pdf", spy)
+    no_gui_epubs(gui, monkeypatch)
+    settings = {"parallel": 1, "dpi": 96, "keep_markdown": True, "theme": "dark",
+                "max_size": 1}
+    worker = gui.ConversionWorker([small, big], out_dir, settings)
+    logs = []
+    worker.log.connect(logs.append)
+    worker.run()
+
+    assert calls == ["small"]  # 2 MB > 1 MB cap — filtered out
+    assert any("File-size cap (<= 1 MB, fixed): 1/2 PDF(s) selected." in ln
+               for ln in logs)

@@ -22,6 +22,30 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat(gui): GUI levers for the new caps (roadmap 96) — four settings keys
+  join the schema (`settings.DEFAULTS` + `validate_settings`): `max_hours`
+  (number ≥ 0, default `DEFAULT_MAX_HOURS` = 3 — the `--max-hours`
+  counterpart; 0 disables), `min_pages`/`max_pages` (int ≥ 0, None = off —
+  the page-band counterparts) and `max_size` ("auto" or int ≥ 0 MB, None =
+  off — the file-size counterpart); new `validation.check_max_hours` /
+  `check_page_bound` / `check_max_size` owners mirror the CLI parsers. The
+  GUI worker reads the keys: the wall-time cap replaces its hardcoded
+  always-on default (abandon deferral + `run_single_pdf` + the abandonment
+  record), and the page band / file-size cap apply the CLI's pure discovery
+  filters (`paths.filter_pdfs_by_page_count` / `filter_pdfs_by_size` + the
+  item-70 count cache) to the picked list with the CLI's log-line shape.
+  SettingsDialog gains the controls (wall-time spinbox, min/max-pages
+  spinboxes, Off/Auto/Fixed size combo + MB spinbox — the CLI's value
+  space); the CLI reads the keys when the flag is absent (precedence:
+  flag > settings.yml > default — `--max-hours` default None). gui_bridge
+  maps the four flags onto their keys (CLI_ONLY_FLAGS shrinks; the four
+  CLI-only tests become mapping tests). Docs synced: design.md key list +
+  items 89/90/91 paragraphs + resume line, settings.md schema + bridge
+  lists, user-guide.md (bridge lists, flag table, GUI settings dialog),
+  README flag rows, walltime_policy docstrings, GUI help text. Tests:
+  test_settings.py (key validation), test_gui_bridge.py (mapping),
+  test_gui_worker.py (cap threading + band/size filters), test_gui_widgets.py
+  (dialog round-trip).
 - feat(ocr): surya server health guard (roadmap 98) —
   new `pdfs_to_epub/server_health.py` (stdlib only — no new dependency):
   the inference server (user-managed, never blind-killed per the fleet
@@ -100,7 +124,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   CLI_ONLY_FLAGS += reconvert_reason; README + design.md +
   settings.md/user-guide.md CLI-only lists synced.
 - feat(cli): file-size cap for a run (roadmap 91) — `--max-size {auto,N}`
-  (CLI-only) skips PDFs larger than N MB at discovery: `auto` estimates the
+  (CLI-only at landing; roadmap 96 adds the `max_size` settings key + GUI
+  controls) skips PDFs larger than N MB at discovery: `auto` estimates the
   ceiling from available RAM/VRAM + the hardware tier (memory-proportional
   formula `hardware.auto_max_size_mb` — K = 10 MB per GB per tier,
   fleet-anchored), `N` is a fixed whole-MB ceiling (`0` = no filter). Books
@@ -111,7 +136,9 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   unchanged; gui_bridge CLI_ONLY_FLAGS += max_size; README + design.md +
   settings.md/user-guide.md CLI-only lists synced.
 - feat(cli): page-count band for a run (roadmap 90) — `--min-pages N` /
-  `--max-pages N` (CLI-only) convert only PDFs within the inclusive
+  `--max-pages N` (CLI-only at landing; roadmap 96 adds the
+  `min_pages`/`max_pages` settings keys + GUI controls) convert only PDFs
+  within the inclusive
   page-count band, AND-combined; counts resolve through the item-70
   page-count cache (`progress.page_counts_for` — probe-and-persist, so a
   resume never re-probes), undecidable counts ride through with a warning
@@ -189,7 +216,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   never `failed` (the exception from the ocr-only path is caught per book;
   bench.py consumes the shape via `.get()`, the row schema is unchanged).
   gui_bridge CLI_ONLY_FLAGS += max_hours + mirror parser (warn-and-ignore, the
-  item-68/70/85/88 precedent). README + settings.md + user-guide.md
+  item-68/70/85/88 precedent — roadmap 96 replaces this with the `max_hours`
+  settings key mapping). README + settings.md + user-guide.md
   CLI-only lists + design.md + testing.md synced; 31 new tests — 15 in
   tests/test_walltime_policy.py (policy units, abandon storage, surya
   wall-bound-vs-per-call timeout classification + pre-call check, pipeline

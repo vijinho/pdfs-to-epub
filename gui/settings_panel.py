@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
@@ -64,6 +65,58 @@ class SettingsDialog(QDialog):
         self.parallel.setRange(1, 64)
         self.parallel.setValue(settings["parallel"])
         form.addRow("Parallel workers:", self.parallel)
+
+        # Roadmap 96: the per-book wall-time cap (roadmap 89 — the GUI worker's
+        # always-on cap, now a settings key). 0 disables the cap (mirrors the
+        # CLI's --max-hours 0); the spinbox bound is a GUI-side sanity ceiling.
+        self.max_hours = QDoubleSpinBox()
+        self.max_hours.setObjectName("maxHoursSpin")
+        self.max_hours.setRange(0.0, 96.0)
+        self.max_hours.setSingleStep(0.5)
+        self.max_hours.setDecimals(1)
+        self.max_hours.setValue(float(settings.get("max_hours", DEFAULTS["max_hours"])))
+        form.addRow("Max hours per book:", self.max_hours)
+
+        # Roadmap 96: the page-count band (CLI --min-pages/--max-pages — item
+        # 90). 0 = that side off (the settings keys carry None when off);
+        # undecidable page counts ride through at run time (never a hard gate).
+        self.min_pages = QSpinBox()
+        self.min_pages.setObjectName("minPagesSpin")
+        self.min_pages.setRange(0, 1000000)
+        _min_pages = settings.get("min_pages")
+        self.min_pages.setValue(_min_pages if isinstance(_min_pages, int) else 0)
+        form.addRow("Min pages (0 = off):", self.min_pages)
+
+        self.max_pages = QSpinBox()
+        self.max_pages.setObjectName("maxPagesSpin")
+        self.max_pages.setRange(0, 1000000)
+        _max_pages = settings.get("max_pages")
+        self.max_pages.setValue(_max_pages if isinstance(_max_pages, int) else 0)
+        form.addRow("Max pages (0 = off):", self.max_pages)
+
+        # Roadmap 96: the file-size cap (CLI --max-size — item 91). Off /
+        # auto (hardware-calibrated) / a fixed whole-MB ceiling — the same
+        # value space the CLI validates; the MB spinbox only applies in Fixed.
+        self.max_size_mode = QComboBox()
+        self.max_size_mode.setObjectName("maxSizeModeCombo")
+        self.max_size_mode.addItems(["Off", "Auto (hardware)", "Fixed"])
+        _max_size = settings.get("max_size")
+        if _max_size == "auto":
+            self.max_size_mode.setCurrentIndex(1)
+        elif isinstance(_max_size, int):
+            self.max_size_mode.setCurrentIndex(2)
+        self.max_size_mb = QSpinBox()
+        self.max_size_mb.setObjectName("maxSizeMbSpin")
+        self.max_size_mb.setRange(1, 1000000)
+        if isinstance(_max_size, int):
+            self.max_size_mb.setValue(_max_size)
+        self.max_size_mb.setEnabled(self.max_size_mode.currentIndex() == 2)
+        self.max_size_mode.currentIndexChanged.connect(
+            lambda i: self.max_size_mb.setEnabled(i == 2))
+        size_row = QHBoxLayout()
+        size_row.addWidget(self.max_size_mode)
+        size_row.addWidget(self.max_size_mb)
+        form.addRow("Skip PDFs larger than:", size_row)
 
         from pdfs_to_epub.ocr import available_backends
         # Available OCR engines (from the shared ocr module)
@@ -249,6 +302,9 @@ class SettingsDialog(QDialog):
         """Return the current form values as a settings dict.
 
         Hour/DPI values come from combo text; language defaults to 'en' when blank.
+        Roadmap 96: the cap keys follow the CLI's value space — max_hours a
+        non-negative float (0 = disabled), the page bounds ints with 0 mapping
+        to None (off), and max_size None/"auto"/whole-MB int per the mode combo.
         """
         return {
             "running_hours_enabled": self.running_hours_check.isChecked(),
@@ -267,4 +323,10 @@ class SettingsDialog(QDialog):
             "lang": self.lang.text().strip() or "en",
             "font_sans": self.font_sans.currentText(),
             "font_mono": self.font_mono.currentText(),
+            "max_hours": float(self.max_hours.value()),
+            "min_pages": self.min_pages.value() or None,
+            "max_pages": self.max_pages.value() or None,
+            "max_size": (None if self.max_size_mode.currentIndex() == 0
+                         else "auto" if self.max_size_mode.currentIndex() == 1
+                         else self.max_size_mb.value()),
         }

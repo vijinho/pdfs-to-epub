@@ -306,9 +306,9 @@ Tool            Status    Hint
 | `--force-ocr` | OCR every page — skip the born-digital text-layer fast path | the per-file duration rises to the full OCR cost |
 | `--reconvert` | Re-run conversion for the sources named in the reprocessing queue (`.reprocess.jsonl` beside the output root); done marks and existing Markdown are bypassed, deliverables overwrite in place | a `Reconvert queue: N source(s) matched` line, then the queued books re-convert like any other run |
 | `--reconvert-reason REASON` | Repeatable — reconvert only the books whose recorded evidence matches REASON (roadmap 95): `ocr-failed`, `epub-failed`, `retries-exhausted`, `abandoned` or `quality-flagged`; requires `--reconvert` and replaces its queue restriction when given (a deferred book — roadmap 98, server health — records no reason: it resumes for free) | a `Reconvert reasons (…): X/Y PDF(s) selected.` line, then only the matching books re-convert |
-| `--min-pages N` | Convert only PDFs with at least N pages (inclusive; roadmap 90) — combines with `--max-pages` (AND); undecidable page counts ride through with a warning | a `Page-count band (>= N pages): X/Y PDF(s) selected.` line, then only the in-band books convert |
-| `--max-pages N` | Convert only PDFs with at most N pages (inclusive; roadmap 90) — combines with `--min-pages` (AND); undecidable page counts ride through with a warning | a `Page-count band (<= N pages): X/Y PDF(s) selected.` line, then only the in-band books convert |
-| `--max-size {auto,N}` | Skip PDFs larger than N MB at discovery (roadmap 91); `auto` = hardware-calibrated ceiling from RAM/VRAM + tier, `N` = fixed whole-MB ceiling, `0` = no filter; unreadable sizes ride through with a warning | a `File-size cap (<= N MB, auto): X/Y PDF(s) selected.` line, then only the in-cap books convert |
+| `--min-pages N` | Convert only PDFs with at least N pages (inclusive; roadmap 90) — combines with `--max-pages` (AND); undecidable page counts ride through with a warning; without the flag the `min_pages` settings key applies (roadmap 96) | a `Page-count band (>= N pages): X/Y PDF(s) selected.` line, then only the in-band books convert |
+| `--max-pages N` | Convert only PDFs with at most N pages (inclusive; roadmap 90) — combines with `--min-pages` (AND); undecidable page counts ride through with a warning; without the flag the `max_pages` settings key applies (roadmap 96) | a `Page-count band (<= N pages): X/Y PDF(s) selected.` line, then only the in-band books convert |
+| `--max-size {auto,N}` | Skip PDFs larger than N MB at discovery (roadmap 91); `auto` = hardware-calibrated ceiling from RAM/VRAM + tier, `N` = fixed whole-MB ceiling, `0` = no filter; unreadable sizes ride through with a warning; without the flag the `max_size` settings key applies (roadmap 96) | a `File-size cap (<= N MB, auto): X/Y PDF(s) selected.` line, then only the in-cap books convert |
 | `--verbose` / `-v` | extra debug output | plumbed through the pipeline; today's visible effect is minimal (reserved) |
 
 ### OCR quality
@@ -541,12 +541,13 @@ default` also works. The launcher merges the mappable CLI flags into
 is the only channel that reaches it):
 
 - **Merged flags:** `--dpi`, `--parallel`, `--ocr-backend`/`--backend`,
-  `--lang`, `--calibre`, `--strict-epub`, `--window`, and an
-  output-directory positional.
+  `--lang`, `--calibre`, `--strict-epub`, `--window`, the cap flags
+  `--max-hours`, `--min-pages`, `--max-pages`, `--max-size` (roadmap 96 —
+  they map onto their settings keys), and an output-directory positional.
 - **The write is persistent:** the values also apply to later plain GUI
   launches.
 - **CLI-only flags warn once and are ignored:** `--jobs`, `--pages`,
-  `--force-ocr`, `--files-from`, `--reconvert`, `--reconvert-reason`, `--min-pages`, `--max-pages`, `--retries`, `--max-hours`, `--max-size`, `--consensus`, `--layout`, `--lm-correct`,
+  `--force-ocr`, `--files-from`, `--reconvert`, `--reconvert-reason`, `--retries`, `--consensus`, `--layout`, `--lm-correct`,
   `--benchmark`,
   `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--backup`, `--no-backup`, `--json`, `--verbose`, `--version`,
   `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,
@@ -609,7 +610,11 @@ the source's relative subfolders are mirrored under the output root; set off for
 flat `<output>/<stem>/<stem>.md` layout), benchmark history row (default off —
 a completed run appends one `benchlog` run row; the CLI's `--benchmark` flag
 additionally records per-file rows during the run — roadmap 63),
-sans/mono fonts, dark/light theme.
+wall-time cap per book (default 3 h, `0` disables — roadmap 96, the GUI
+counterpart of `--max-hours`), page band (min/max pages, `0` = off —
+roadmap 96, the GUI counterparts of `--min-pages`/`--max-pages`),
+file-size skip (off / auto / fixed MB — roadmap 96, the GUI counterpart of
+`--max-size`), sans/mono fonts, dark/light theme.
 Settings persist to `settings.yml`.
 
 Note on the `lang` key (BCP-47, e.g. "fr"): it feeds the EPUB front-matter

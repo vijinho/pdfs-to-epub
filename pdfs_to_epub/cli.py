@@ -855,10 +855,11 @@ def _retries_setting(value: str) -> str | int:
 def _max_hours_setting(value: str) -> float:
     """Parse --max-hours (roadmap 89): a non-negative float N in hours.
 
-    The default (``DEFAULT_MAX_HOURS`` = 3.0) is the always-on cap; any other
-    value raises the cap, and 0 disables it (which also re-attempts previously
-    abandoned books). Negative or unparseable values are usage errors (argparse
-    exits 2).
+    The flag default is None — without it the ``max_hours`` settings key
+    applies (roadmap 96), falling back to ``DEFAULT_MAX_HOURS`` (3.0, the
+    always-on cap); any flag value raises the cap, and 0 disables it (which
+    also re-attempts previously abandoned books). Negative or unparseable
+    values are usage errors (argparse exits 2).
     """
     try:
         n = float(value)
@@ -964,32 +965,36 @@ def main(argv: list[str] | None = None) -> int:
                              "Counts resolve through the .progress.json page-count cache "
                              "(probe-and-persist, item 70); undecidable counts ride through with "
                              "a warning. Applied after the --files-from/--reconvert restrictions; "
-                             "resume state unchanged.")
+                             "resume state unchanged. Without the flag the `min_pages` settings key "
+                             "applies (roadmap 96).")
     parser.add_argument("--max-pages", type=_non_negative_int, default=None, metavar="N",
                         help="Convert only PDFs with at most N pages (inclusive; roadmap 90) — "
                              "the upper side of the page-count band; combines with --min-pages "
                              "(AND). Same count resolution and undecidable-rides-through "
-                             "convention; resume state unchanged.")
+                             "convention; resume state unchanged. Without the flag the `max_pages` "
+                             "settings key applies (roadmap 96).")
     parser.add_argument("--retries", type=_retries_setting, default="auto", metavar="{auto,N}",
                         help="Cross-resume retry cap (roadmap 88): 'auto' (default) caps a failed book by "
                              "size tier — <250 pp: 3 retries, 251-500: 2, 501-1000: 1, 1001+: 0 — across both "
                              "the extraction and EPUB-creation stages; N is a fixed cap override (0 = no "
                              "retries). Only terminal failure events count — a restart/kill consumes none; "
                              "at the cap the book is marked retries-exhausted and skipped on resume")
-    parser.add_argument("--max-hours", type=_max_hours_setting, default=DEFAULT_MAX_HOURS, metavar="N",
+    parser.add_argument("--max-hours", type=_max_hours_setting, default=None, metavar="N",
                         help="Per-book wall-time cap in hours (roadmap 89): the default 3 bounds every book's "
                              "attempt measured from its worker start (queue wait never counts); when the cap "
                              "binds the book is marked abandoned — no retry event is recorded (manager-kill "
                              "semantics, it resumes for free) and it is deferred on every resume unless the "
                              "current cap is strictly higher. Raising the cap converts it; 0 disables the cap "
-                             "and re-attempts abandoned books. Cross-refs B99 (per-call budgets stay)")
+                             "and re-attempts abandoned books. Without the flag the `max_hours` settings key "
+                             "applies (roadmap 96 — its default is 3). Cross-refs B99 (per-call budgets stay)")
     parser.add_argument("--max-size", type=_max_size_setting, default=None, metavar="{auto,N}",
                         help="Skip PDFs larger than N MB at discovery (roadmap 91) — a per-run file-size cap: "
                              "'auto' estimates the ceiling from available RAM/VRAM + the hardware tier (the "
                              "memory-proportional formula, hardware.auto_max_size_mb); N is a fixed whole-MB "
                              "ceiling (0 = no filter). Books too large to finish inside one run's wall-time "
                              "cap (--max-hours) still consume a slot on every resume; the cap skips them "
-                             "instead. Composes with --min-pages/--max-pages (AND); resume state unchanged.")
+                             "instead. Composes with --min-pages/--max-pages (AND); resume state unchanged. "
+                             "Without the flag the `max_size` settings key applies (roadmap 96).")
     parser.add_argument("--order", choices=["alpha", "size", "pages"], default="alpha",
                         help="Processing order: alpha (default, by path), size (smallest first — "
                              "large books last, restart-friendly; ties by path, unreadable last), "
@@ -1333,6 +1338,17 @@ def main(argv: list[str] | None = None) -> int:
     output = ctx["output_dir"]
     explicit_output = ctx["explicit_output"]
 
+    # Roadmap 96: the caps' settings keys feed the CLI when the flag is absent
+    # (precedence: CLI flag > settings.yml > default — parallel/dpi ride the
+    # same chain through resolve_context; no env vars exist for these caps).
+    # An explicit flag always wins; the key never overrides it. max_hours
+    # coerces defensively (the settings loader already validated it).
+    max_hours = (args.max_hours if args.max_hours is not None
+                 else float(settings.get("max_hours", DEFAULT_MAX_HOURS)))
+    min_pages = args.min_pages if args.min_pages is not None else settings.get("min_pages")
+    max_pages = args.max_pages if args.max_pages is not None else settings.get("max_pages")
+    max_size = args.max_size if args.max_size is not None else settings.get("max_size")
+
     # Per-output-dir run lock: fail fast (not silently race) when another
     # instance (CLI or GUI) is already converting into this output folder.
     # Skipped for dry-run (touches nothing). The fd stays alive in scope until
@@ -1422,40 +1438,43 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 _emit("WARNING: reprocessing queue matched no discovered PDFs — "
                       "nothing to reconvert.")
-    if args.min_pages is not None or args.max_pages is not None:
+    if min_pages is not None or max_pages is not None:
         # Roadmap 90: page-count band — restrict the run to PDFs within the
         # inclusive band, AND-combined. Counts resolve through the item-70
         # owner (cache-first, probe-and-persist — a resume never re-probes);
         # undecidable counts ride through with a warning (never a hard gate).
         # Applied after the subset restrictions so the band intersects them;
         # resume state is unchanged — the band steers discovery only.
+        # Roadmap 96: the bounds come from the flag or the settings keys
+        # (resolved above — flag wins).
         from .paths import filter_pdfs_by_page_count
         from .progress import page_counts_for
         before = len(pdfs)
         counts = page_counts_for(output, source, pdfs)
-        pdfs = filter_pdfs_by_page_count(pdfs, counts,
-                                         args.min_pages, args.max_pages)
+        pdfs = filter_pdfs_by_page_count(pdfs, counts, min_pages, max_pages)
         bounds = []
-        if args.min_pages is not None:
-            bounds.append(f">= {args.min_pages}")
-        if args.max_pages is not None:
-            bounds.append(f"<= {args.max_pages}")
+        if min_pages is not None:
+            bounds.append(f">= {min_pages}")
+        if max_pages is not None:
+            bounds.append(f"<= {max_pages}")
         _emit(f"Page-count band ({' and '.join(bounds)} pages): "
               f"{len(pdfs)}/{before} PDF(s) selected.")
-    if args.max_size is not None:
+    if max_size is not None:
         # Roadmap 91: file-size cap — skip PDFs too large to finish inside one
         # run's wall-time cap (item 89). 'auto' resolves the hardware-calibrated
         # ceiling (hardware.max_size_default_mb — the memory-proportional
         # formula); N is a fixed whole-MB ceiling (parsed to bytes here); 0 =
         # no filter. Applied after the page-count band — the discovery refiners
         # intersect (AND); resume state unchanged (the cap steers discovery only).
+        # Roadmap 96: the cap comes from the flag or the settings key
+        # (resolved above — flag wins).
         from .hardware import max_size_default_mb
         from .paths import filter_pdfs_by_size
-        cap_mb = max_size_default_mb() if args.max_size == "auto" else args.max_size
+        cap_mb = max_size_default_mb() if max_size == "auto" else max_size
         if cap_mb > 0:
             before = len(pdfs)
             pdfs = filter_pdfs_by_size(pdfs, cap_mb * 1024 * 1024)
-            origin = "auto" if args.max_size == "auto" else "fixed"
+            origin = "auto" if max_size == "auto" else "fixed"
             _emit(f"File-size cap (<= {cap_mb} MB, {origin}): "
                   f"{len(pdfs)}/{before} PDF(s) selected.")
     # Roadmap 68: processing order — applied after the subset restrictions so
@@ -1552,7 +1571,7 @@ def main(argv: list[str] | None = None) -> int:
         lang=lang, preserve_folders=preserve_folders, strict_epub=strict_epub,
         dry_run=args.dry_run, verbose=args.verbose, page_range=args.pages,
         force_ocr=args.force_ocr, force=args.reconvert, jobs=args.jobs,
-        retries=args.retries, max_hours=args.max_hours,
+        retries=args.retries, max_hours=max_hours,  # roadmap 96: flag or settings key
         window_end_hour=window_end_hour, settings_start=settings_start,
         emit=_emit, consensus=args.consensus, layout=args.layout,
         bench_file=bench_file))

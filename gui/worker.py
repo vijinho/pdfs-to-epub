@@ -171,6 +171,49 @@ class ConversionWorker(QThread):
             cpu_cores = detect_cpu_cores()  # used for OCR parallelism
 
         pdfs = [p.resolve() for p in self.pdfs]
+        src_dir = self._source_dir()
+        # Roadmap 96: the GUI mirrors the CLI's discovery refiners — the
+        # page-count band (item 90) and the file-size cap (item 91) restrict
+        # the picked list before dispatch, through the same pure filters and
+        # the item-70 count cache. Bounds come from the settings keys
+        # (None = that side off; max_size "auto" resolves the hardware-
+        # calibrated ceiling). Undecidable counts and unreadable sizes ride
+        # through (the never-a-hard-gate convention); the band/cap steer
+        # discovery only — resume state is unchanged.
+        min_pages = self.settings.get("min_pages")
+        max_pages = self.settings.get("max_pages")
+        if min_pages is not None or max_pages is not None:
+            from pdfs_to_epub.paths import filter_pdfs_by_page_count
+            from pdfs_to_epub.progress import page_counts_for
+            before = len(pdfs)
+            counts = page_counts_for(self.output_dir, src_dir, pdfs)
+            pdfs = filter_pdfs_by_page_count(pdfs, counts, min_pages, max_pages)
+            bounds = []
+            if min_pages is not None:
+                bounds.append(f">= {min_pages}")
+            if max_pages is not None:
+                bounds.append(f"<= {max_pages}")
+            self.log.emit(f"Page-count band ({' and '.join(bounds)} pages): "
+                          f"{len(pdfs)}/{before} PDF(s) selected.")
+        max_size = self.settings.get("max_size")
+        if max_size is not None:
+            from pdfs_to_epub.hardware import max_size_default_mb
+            from pdfs_to_epub.paths import filter_pdfs_by_size
+            cap_mb = max_size_default_mb() if max_size == "auto" else max_size
+            if cap_mb > 0:
+                before = len(pdfs)
+                pdfs = filter_pdfs_by_size(pdfs, cap_mb * 1024 * 1024)
+                origin = "auto" if max_size == "auto" else "fixed"
+                self.log.emit(f"File-size cap (<= {cap_mb} MB, {origin}): "
+                              f"{len(pdfs)}/{before} PDF(s) selected.")
+        # Roadmap 96: the per-book wall-time cap is a settings key (default
+        # DEFAULT_MAX_HOURS — the always-on CLI cap); 0 disables it. The
+        # settings loader validates the range; coerce defensively so a raw
+        # dict cannot break the cap math.
+        raw_cap = self.settings.get("max_hours")
+        max_hours = DEFAULT_MAX_HOURS if raw_cap is None else float(raw_cap)
+        if max_hours < 0:
+            max_hours = DEFAULT_MAX_HOURS
         # Counters used for the final summary emitted to the UI
         total = len(pdfs)
         converted = skipped = failed = 0
@@ -201,8 +244,8 @@ class ConversionWorker(QThread):
         if backend_name == "surya" and (self.settings.get("lang", "en") or "en") != "en":
             self.log.emit("WARNING: surya backend ignores the `lang` setting — the EPUB tag reflects it, but OCR runs backend-detected.")
         pending_done: list[tuple[str, Path]] = []  # (key, epub_file) pairs waiting on background EPUB builds
-        # Resume support: load prior progress; a corrupt file is treated as empty
-        src_dir = self._source_dir()
+        # Resume support: load prior progress (src_dir resolved above for the
+        # roadmap 96 discovery filters); a corrupt file is treated as empty.
         # Shared resume init (same sequence the CLI runs): prune stale
         # failures, reconcile done-marks, load epub_done + corrupt flag.
         resume = init_resume(self.output_dir, src_dir, self._preserve_folders())
@@ -210,8 +253,9 @@ class ConversionWorker(QThread):
         epub_done = resume["epub_done"]
         # Roadmap 89: the per-key abandonment cap hours (the same read point as
         # the progress/epub_done maps) so the resume loop can defer books
-        # abandoned at or above the current cap. The GUI has no settings key
-        # yet — the always-on default applies (item 89 decision).
+        # abandoned at or above the current cap. Roadmap 96: the current cap
+        # comes from the `max_hours` settings key (resolved above — default
+        # DEFAULT_MAX_HOURS, 0 disables).
         abandon_caps = load_abandon_caps(self.output_dir)
         if resume["corrupt"]:
             self.log.emit("WARNING: .progress.json is corrupt — treating all PDFs as untracked.")
@@ -246,14 +290,14 @@ class ConversionWorker(QThread):
 
                 # Roadmap 89: an abandoned book is deferred unless the current
                 # cap permits re-attempting (strictly higher, or disabled with
-                # 0). The GUI cap is the always-on default — no settings key
-                # yet (item 89 decision). A missing recorded cap re-attempts
+                # 0). Roadmap 96: the current cap is the `max_hours` settings
+                # key (resolved above). A missing recorded cap re-attempts
                 # (self-heal: it is bounded by the current cap anyway).
                 cap_recorded = map_get(abandon_caps, pdf, src_dir)
                 abandon_deferred = (
                     status == "abandoned"
                     and cap_recorded is not None
-                    and not abandon_retry_due(DEFAULT_MAX_HOURS, cap_recorded)
+                    and not abandon_retry_due(max_hours, cap_recorded)
                 )
 
                 if self.dry_run:
@@ -338,7 +382,7 @@ class ConversionWorker(QThread):
                         backend=backend,
                         lang=self.settings.get("lang", "en") or "en",
                         preserve_folders=self._preserve_folders(),
-                        max_hours=DEFAULT_MAX_HOURS,  # roadmap 89: always-on cap (no settings key yet)
+                        max_hours=max_hours,  # roadmap 96: the settings key (default = the always-on cap; 0 disables)
                     )
                 except WallTimeAbandoned as e:
                     # Roadmap 89: the wall-time cap bound — an abandonment, NOT
@@ -363,10 +407,10 @@ class ConversionWorker(QThread):
                 if abandoned_now:
                     # Counted as skipped — never failed. The abandonment record
                     # (status + cap hours) is what a later resume defers against.
-                    record_abandonment(self.output_dir, rel_key(pdf, src_dir), DEFAULT_MAX_HOURS)
+                    record_abandonment(self.output_dir, rel_key(pdf, src_dir), max_hours)
                     skipped += 1
                     durations[self._rel_key(pdf)] = elapsed
-                    self.log.emit(f"  [ABANDONED] {pdf.name} ({elapsed:.1f}s — wall-time cap {DEFAULT_MAX_HOURS:g}h)")
+                    self.log.emit(f"  [ABANDONED] {pdf.name} ({elapsed:.1f}s — wall-time cap {max_hours:g}h)")
                     self.file_done.emit(str(pdf), True, elapsed, idx)
                     self.overall_progress.emit(idx, total)
                     continue

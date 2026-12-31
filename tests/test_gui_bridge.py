@@ -141,37 +141,57 @@ def test_retries_cli_only_ignored(tmp_path, capsys):
     assert "--retries" in capsys.readouterr().err
 
 
-def test_max_hours_cli_only_ignored(tmp_path, capsys):
-    """Roadmap 89: --max-hours is CLI-only — the GUI bridge reports it
-    ignored and writes nothing (the GUI worker uses the always-on default;
-    the settings key follows the GUI-surface precedent later)."""
+def test_max_hours_maps_to_settings_key(tmp_path, capsys):
+    """Roadmap 96: --max-hours maps onto the max_hours settings key (the GUI
+    surface landed — the bridge writes it persistently); an invalid value
+    warns and skips only its own key, the remaining flags still bridge."""
     cfg = tmp_path / "settings.yml"
     cfg.write_text(_BASE)
     bridge(["--max-hours", "6"], settings_file=str(cfg))
-    assert _load(cfg) == yaml.safe_load(_BASE)      # settings untouched
-    assert "--max-hours" in capsys.readouterr().err
+    saved = _load(cfg)
+    assert saved["max_hours"] == 6.0
+    assert saved["theme"] == "light"  # fonts/theme survive the merge-write
+    # Invalid value: warn-and-skip its own key.
+    cfg.write_text(_BASE)
+    bridge(["--max-hours", "lots", "--parallel", "4"], settings_file=str(cfg))
+    saved = _load(cfg)
+    assert "max_hours" not in saved
+    assert saved["parallel"] == 4
+    assert "--max-hours lots" in capsys.readouterr().err
 
 
-def test_page_band_cli_only_ignored(tmp_path, capsys):
-    """Roadmap 90: --min-pages/--max-pages are CLI-only — the GUI bridge
-    reports them ignored and writes nothing (the GUI surface comes later)."""
+def test_page_band_maps_to_settings_keys(tmp_path, capsys):
+    """Roadmap 96: --min-pages/--max-pages map onto their settings keys
+    (non-negative ints); negative bounds warn-and-skip."""
     cfg = tmp_path / "settings.yml"
     cfg.write_text(_BASE)
     bridge(["--min-pages", "100", "--max-pages", "500"], settings_file=str(cfg))
-    assert _load(cfg) == yaml.safe_load(_BASE)      # settings untouched
-    err = capsys.readouterr().err
-    assert "--min-pages" in err
-    assert "--max-pages" in err
+    saved = _load(cfg)
+    assert saved["min_pages"] == 100
+    assert saved["max_pages"] == 500
+    # Negative bound: invalid — warn-and-skip.
+    cfg.write_text(_BASE)
+    bridge(["--min-pages", "-5"], settings_file=str(cfg))
+    saved = _load(cfg)
+    assert "min_pages" not in saved
+    assert "--min-pages -5" in capsys.readouterr().err
 
 
-def test_max_size_cli_only_ignored(tmp_path, capsys):
-    """Roadmap 91: --max-size is CLI-only — the GUI bridge reports it
-    ignored and writes nothing (the GUI surface is item 96)."""
+def test_max_size_maps_to_settings_key(tmp_path, capsys):
+    """Roadmap 96: --max-size maps onto the max_size settings key —
+    'auto' verbatim, whole-MB ints as ints; garbage warns-and-skips."""
     cfg = tmp_path / "settings.yml"
     cfg.write_text(_BASE)
     bridge(["--max-size", "auto"], settings_file=str(cfg))
-    assert _load(cfg) == yaml.safe_load(_BASE)      # settings untouched
-    assert "--max-size" in capsys.readouterr().err
+    assert _load(cfg)["max_size"] == "auto"
+    cfg.write_text(_BASE)
+    bridge(["--max-size", "2048"], settings_file=str(cfg))
+    assert _load(cfg)["max_size"] == 2048
+    # Garbage: warn-and-skip.
+    cfg.write_text(_BASE)
+    bridge(["--max-size", "huge"], settings_file=str(cfg))
+    assert "max_size" not in _load(cfg)
+    assert "--max-size huge" in capsys.readouterr().err
 
 
 def test_reconvert_reason_cli_only_ignored(tmp_path, capsys):

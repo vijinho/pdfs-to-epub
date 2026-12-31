@@ -26,7 +26,14 @@ import sys
 from pathlib import Path
 
 from .settings import _read_raw, _resolve_settings_path, _write_raw
-from .validation import check_dpi, check_lang, check_parallel
+from .validation import (
+    check_dpi,
+    check_lang,
+    check_max_hours,
+    check_max_size,
+    check_page_bound,
+    check_parallel,
+)
 from .window_hours import WINDOWS
 
 # CLI window name → settings keys to write. Derived from window_hours.WINDOWS
@@ -42,10 +49,12 @@ WINDOW_SETTINGS: dict[str, dict[str, int | bool]] = {
 }
 
 # CLI flags that have no settings.yml counterpart (the GUI never sees them):
-# reported once on stderr and ignored. Kept as argparse dests.
+# reported once on stderr and ignored. Kept as argparse dests. The cap flags
+# (max-hours, min/max-pages, max-size) left this list in roadmap 96 — they
+# now map onto their settings keys (max_hours, min_pages, max_pages, max_size).
 CLI_ONLY_FLAGS = (
     "jobs", "pages", "force_ocr", "files_from", "reconvert", "reconvert_reason",
-    "min_pages", "max_pages", "retries", "max_hours", "max_size",
+    "retries",
     "consensus", "layout", "lm_correct",
     "benchmark", "bench_report", "order",
     "corpus_verify", "pattern_review", "fix_markdown", "fix_epub", "rebuild",
@@ -133,17 +142,24 @@ def map_cli_args(argv: list[str]) -> tuple[dict, str | None, list[str]]:
     ignored: list[str] = []
 
     # Value-bearing flags → validated settings keys. An invalid value warns
-    # and skips only its own key; the remaining flags still bridge. The three
+    # and skips only its own key; the remaining flags still bridge. The
     # validators share one loop (cohesion pass step 22 / A19) — same order,
     # same ignored-message shape, same skip-own-key semantics as before.
+    # Roadmap 96: the cap flags join the loop — they now have settings keys
+    # (max_hours / min_pages / max_pages / max_size) instead of being
+    # CLI-only.
     for key, checker in (("dpi", check_dpi), ("parallel", check_parallel),
-                         ("lang", check_lang)):
+                         ("lang", check_lang),
+                         ("max_hours", check_max_hours),
+                         ("min_pages", check_page_bound),
+                         ("max_pages", check_page_bound),
+                         ("max_size", check_max_size)):
         value = getattr(ns, key)
         if value is not None:
             try:
                 overrides[key] = checker(value)
             except ValueError as e:
-                ignored.append(f"--{key} {value} ({e})")
+                ignored.append(f"--{key.replace('_', '-')} {value} ({e})")
     if ns.ocr_backend:
         # Written verbatim, matching persist_backend() — settings validation
         # on load falls back to the default for an unknown name.

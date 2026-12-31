@@ -15,10 +15,17 @@ def test_default_settings_shape():
     d = default_settings()
     for key in ("running_hours_enabled", "start_hour", "stop_hour", "parallel",
                 "dpi", "output_dir", "save_logs",
-                "log_file", "keep_markdown", "theme", "font_sans", "font_mono"):
+                "log_file", "keep_markdown", "theme", "font_sans", "font_mono",
+                "max_hours", "min_pages", "max_pages", "max_size"):
         assert key in d
     assert d["theme"] == "dark"
     assert d["keep_markdown"] is True
+    # Roadmap 96: the cap defaults — the wall-time cap matches the always-on
+    # CLI cap; the band/size caps start off.
+    assert d["max_hours"] == 3.0
+    assert d["min_pages"] is None
+    assert d["max_pages"] is None
+    assert d["max_size"] is None
 
 
 def test_validate_settings_coerces_bool_strings():
@@ -144,3 +151,44 @@ def test_preserve_folders_validated():
     assert validate_settings({"preserve_folders": "bogus"})["preserve_folders"] is False  # unparseable string → False
     assert validate_settings({"preserve_folders": "no"})["preserve_folders"] is False
     assert validate_settings({"preserve_folders": True})["preserve_folders"] is True
+
+
+def test_max_hours_key_defaults_and_validates():
+    """Roadmap 96: max_hours defaults to the always-on cap (3.0) and
+    validates like the CLI flag — any non-negative number is kept (0
+    disables the cap); negative or unparseable values fall back to the
+    default (the schema convention: invalid → default, never clamped)."""
+    from pdfs_to_epub.walltime_policy import DEFAULT_MAX_HOURS
+    assert validate_settings({})["max_hours"] == DEFAULT_MAX_HOURS
+    assert validate_settings({"max_hours": 6})["max_hours"] == 6.0
+    assert validate_settings({"max_hours": 0})["max_hours"] == 0.0  # disabled
+    assert validate_settings({"max_hours": 1.5})["max_hours"] == 1.5
+    assert validate_settings({"max_hours": -1})["max_hours"] == DEFAULT_MAX_HOURS
+    assert validate_settings({"max_hours": "abc"})["max_hours"] == DEFAULT_MAX_HOURS
+    assert validate_settings({"max_hours": None})["max_hours"] == DEFAULT_MAX_HOURS
+
+
+def test_page_band_keys_validate():
+    """Roadmap 96: the min/max page bounds default off (None) and coerce
+    non-negative ints; invalid values fall back to off (the bound's
+    default) so a corrupt file never silently narrows the band."""
+    assert validate_settings({})["min_pages"] is None
+    assert validate_settings({"min_pages": 100})["min_pages"] == 100
+    assert validate_settings({"max_pages": 500})["max_pages"] == 500
+    assert validate_settings({"min_pages": 0})["min_pages"] == 0
+    assert validate_settings({"min_pages": -5})["min_pages"] is None
+    assert validate_settings({"min_pages": "abc"})["min_pages"] is None
+    assert validate_settings({"max_pages": None})["max_pages"] is None
+
+
+def test_max_size_key_validates():
+    """Roadmap 96: max_size defaults off (None); 'auto' and non-negative
+    whole-MB ints are kept (0 = no filter); anything else falls back to
+    off — the CLI's value space (roadmap 91)."""
+    assert validate_settings({})["max_size"] is None
+    assert validate_settings({"max_size": "auto"})["max_size"] == "auto"
+    assert validate_settings({"max_size": 2048})["max_size"] == 2048
+    assert validate_settings({"max_size": 0})["max_size"] == 0  # no filter
+    assert validate_settings({"max_size": "big"})["max_size"] is None
+    assert validate_settings({"max_size": -1})["max_size"] is None
+    assert validate_settings({"max_size": None})["max_size"] is None

@@ -165,6 +165,45 @@ def test_settings_dialog_values_roundtrip(gui, qtbot):
     assert dlg.benchmark.isChecked() is False
 
 
+def test_settings_dialog_cap_controls_roundtrip(gui, qtbot):
+    """Roadmap 96: the wall-time cap, page band, and file-size cap controls
+    round-trip through the dialog — the widgets load the settings values,
+    values() writes them back in the CLI's value space, and 0/Off map to
+    the disabled settings values (None / 0)."""
+    module, win = gui
+    win.settings.update({"max_hours": 5.0, "min_pages": 10, "max_pages": 500,
+                         "max_size": "auto"})
+    dlg = module.SettingsDialog(win.settings, win)
+    qtbot.addWidget(dlg)
+    dlg.show()
+    # Load: the settings values populate the controls.
+    assert dlg.max_hours.value() == 5.0
+    assert dlg.min_pages.value() == 10
+    assert dlg.max_pages.value() == 500
+    assert dlg.max_size_mode.currentIndex() == 1  # Auto (hardware)
+    # Save: values() carries them back in the CLI's value space.
+    values = dlg.values()
+    assert values["max_hours"] == 5.0
+    assert values["min_pages"] == 10
+    assert values["max_pages"] == 500
+    assert values["max_size"] == "auto"
+    # Off semantics: switching the size mode to Off yields None and disables
+    # the MB spinbox; 0 page bounds yield None (the disabled settings values).
+    dlg.max_size_mode.setCurrentIndex(0)
+    assert dlg.max_size_mb.isEnabled() is False
+    assert dlg.values()["max_size"] is None
+    dlg.min_pages.setValue(0)
+    dlg.max_pages.setValue(0)
+    values = dlg.values()
+    assert values["min_pages"] is None
+    assert values["max_pages"] is None
+    # Fixed mode: the MB spinbox value is the ceiling.
+    dlg.max_size_mode.setCurrentIndex(2)
+    assert dlg.max_size_mb.isEnabled() is True
+    dlg.max_size_mb.setValue(2048)
+    assert dlg.values()["max_size"] == 2048
+
+
 def test_empty_list_conversion_warns(gui, monkeypatch, qtbot):
     module, win = gui
     calls = []

@@ -8,8 +8,9 @@ This module owns the whole-book ceiling — the per-book wall-time cap
 (``--max-hours``).
 
 Policy (roadmap 89 Decision 2026-12-31): a 3 h default cap, always-on, applied
-to every run including the GUI worker (a settings key follows the GUI-surface
-precedent later). ``--max-hours N`` overrides the cap for that run; ``0``
+to every run including the GUI worker (roadmap 96 landed the ``max_hours``
+settings key — default 3.0; the GUI worker and the CLI-without-flag read it,
+and the CLI ``--max-hours`` flag overrides per run). ``--max-hours N`` overrides the cap for that run; ``0``
 disables it. When an in-flight book exceeds its cap without completing, the
 attempt is abandoned — the OCR subprocess is killed (bounded; B7: the cancel
 never hangs on a retry) and the next book dispatches.
@@ -37,7 +38,8 @@ import time
 
 # The always-on default per-book wall-time cap (roadmap 89) — hours. Applies to
 # every run including the GUI worker; the CLI --max-hours flag overrides it per
-# run (0 disables). A settings key follows the GUI-surface precedent later.
+# run (0 disables). The `max_hours` settings key (roadmap 96) defaults to it —
+# the GUI worker and the CLI-without-flag read that key.
 DEFAULT_MAX_HOURS = 3.0
 
 

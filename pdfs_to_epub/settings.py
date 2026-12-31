@@ -32,6 +32,7 @@ from .hardware import (
     parallel_default,
 )
 from .json_utils import atomic_replace
+from .walltime_policy import DEFAULT_MAX_HOURS  # roadmap 96: the cap's default owner
 
 logger = logging.getLogger(__name__)
 
@@ -137,6 +138,53 @@ def _parse_backend(v, default: str):
     return default
 
 
+def _parse_max_hours(v, default: float):
+    """Coerce the per-book wall-time cap (roadmap 89/96); invalid -> default.
+
+    Any non-negative number is kept verbatim (0 disables the cap — the
+    ``--max-hours`` semantics); negative or unparseable values fall back to
+    the default (the schema convention: invalid -> default, never clamped).
+    """
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return default
+    return n if n >= 0 else default
+
+
+def _parse_page_bound(v):
+    """Coerce a page-band bound (roadmap 90/96): None (off) or a non-negative int.
+
+    Invalid values fall back to None — the bound's default (off), so a corrupt
+    file never silently narrows the run's page band.
+    """
+    if v is None:
+        return None
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    return n if n >= 0 else None
+
+
+def _parse_max_size(v):
+    """Coerce the file-size cap (roadmap 91/96): None (off), 'auto', or a non-negative int MB.
+
+    'auto' selects the hardware-calibrated ceiling (hardware.max_size_default_mb
+    at run time); an integer is a fixed whole-MB ceiling (0 = no filter).
+    Anything else falls back to None — the cap's default (off).
+    """
+    if v is None:
+        return None
+    if isinstance(v, str) and v.strip() == "auto":
+        return "auto"
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    return n if n >= 0 else None
+
+
 # Heterogeneous schema: values are bool/int/str/None per key — Any keeps the
 # dict honest for mypy (cohesion pass step 11); consumers coerce at the point
 # of use (settings_bounds does so for the running-hours defaults).
@@ -157,6 +205,10 @@ DEFAULTS: dict[str, Any] = {
     "preserve_folders": True,
     "benchmark": False,
     "ocr_backend": "surya",
+    "max_hours": DEFAULT_MAX_HOURS,  # per-book wall-time cap in hours; 0 disables (roadmap 89/96)
+    "min_pages": None,  # page-band lower bound (roadmap 90/96); None = off
+    "max_pages": None,  # page-band upper bound (roadmap 90/96); None = off
+    "max_size": None,  # file-size cap: None (off) / "auto" / whole-MB int (roadmap 91/96)
     "theme": "dark",
     "font_sans": "",
     "font_mono": "",
@@ -198,6 +250,12 @@ def validate_settings(raw: dict) -> dict:
         "preserve_folders": _parse_bool(raw.get("preserve_folders"), defaults["preserve_folders"]),
         "benchmark": _parse_bool(raw.get("benchmark"), defaults["benchmark"]),
         "ocr_backend": _parse_backend(raw.get("ocr_backend"), defaults["ocr_backend"]),
+        # Roadmap 96: the GUI-surface caps — the wall-time key (the CLI flag's
+        # settings counterpart) and the page-band/file-size discovery keys.
+        "max_hours": _parse_max_hours(raw.get("max_hours"), defaults["max_hours"]),
+        "min_pages": _parse_page_bound(raw.get("min_pages")),
+        "max_pages": _parse_page_bound(raw.get("max_pages")),
+        "max_size": _parse_max_size(raw.get("max_size")),
         # Theme is a closed choice — anything outside ("dark", "light") -> "dark".
         "theme": raw.get("theme") if raw.get("theme") in ("dark", "light") else "dark",
         "font_sans": _parse_str(raw.get("font_sans"), ""),

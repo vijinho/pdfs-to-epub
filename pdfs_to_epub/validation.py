@@ -56,6 +56,46 @@ def check_parallel(value, name: str = "parallel", allow_zero: bool = False) -> i
     return n
 
 
+def check_max_hours(value, name: str = "max-hours") -> float:
+    """Validate the per-book wall-time cap (roadmap 89/96). Raises ValueError.
+
+    Any non-negative number is accepted (0 disables the cap — the ``--max-hours``
+    semantics); the shared check_* convention raises on anything else so callers
+    warn-and-skip (the GUI bridge) or fall back (the settings loader).
+    """
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name}: must be a non-negative number of hours (got {value!r})") from None
+    if n < 0:
+        raise ValueError(f"{name}: must be >= 0 (got {n})")
+    return n
+
+
+def check_page_bound(value, name: str = "pages") -> int:
+    """Validate a page-band bound (roadmap 90/96): a non-negative integer. Raises ValueError."""
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name}: must be a non-negative integer (got {value!r})") from None
+    if n < 0:
+        raise ValueError(f"{name}: must be >= 0 (got {n})")
+    return n
+
+
+def check_max_size(value, name: str = "max-size") -> str | int:
+    """Validate the file-size cap (roadmap 91/96): 'auto' or a non-negative whole-MB int. Raises ValueError."""
+    if isinstance(value, str) and value.strip() == "auto":
+        return "auto"
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name}: must be 'auto' or a non-negative integer MB (got {value!r})") from None
+    if n < 0:
+        raise ValueError(f"{name}: must be >= 0 (got {n})")
+    return n
+
+
 def check_cpu_cores(value, name: str = "cpu-cores") -> int:
     """Validate a CPU-core count (>= 1). Raises ValueError."""
     try:
