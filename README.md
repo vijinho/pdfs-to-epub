@@ -49,7 +49,7 @@ The closest alternatives, and where each falls short:
 | **Quality signal** | ✅ per-block confidence report + opt-in cross-engine consensus (`--consensus`, Tesseract second pass) | ✅ per-page confidence, CER/WER eval harness, cross-engine consensus | ❌ | ❌ (dev-only corpus accuracy scripts) |
 | **Metadata / cover / library** | ✅ PDF + Calibre `metadata.opf` metadata → front matter, rendered cover, optional Calibre push | ❌ | ❌ | ✅ cover + title/author/language detection |
 | **GUI** | ✅ PySide6 desktop app | ❌ | ❌ (CLI + Python library) | ❌ |
-| **License / maturity** | MIT · v3.11.0 | none · 0★ · 25 commits | MIT · ~7.0k★ · active | AGPL-3.0 · PyPI 1.1.0 · 2★ |
+| **License / maturity** | MIT · v3.12.0 | none · 0★ · 25 commits | MIT · ~7.0k★ · active | AGPL-3.0 · PyPI 1.1.0 · 2★ |
 
 Also notable: [pdf2epub](https://github.com/jfensign/pdf2epub) (MIT — inbox
 watcher, docling + [OCRmyPDF](https://ocrmypdf.readthedocs.io), [EPUBCheck](https://github.com/w3c/epubcheck) gate with quarantine reports);
