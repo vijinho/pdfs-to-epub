@@ -107,7 +107,10 @@ finished EPUB/Markdown (e.g. pdf-craft). The ❌ is intentional.
 | `epubcheck` | optional | EPUB validation |
 | `conda` | optional but recommended | `pdfs-to-epub` env activation |
 
-\* `--check` / `--setup` classify `llama-server` as optional (the environment check passes without it), but the surya backend needs it at OCR run time — install llama.cpp before converting.
+\* `--setup` classifies `llama-server` as optional — a machine without it still
+passes the required-tool check, but `--setup` exits 2 when only optional tools
+are missing (`--check` does not probe it at all). The surya backend needs it at
+OCR run time — install llama.cpp before converting.
 
 Tool availability: `pdfs-to-epub --check` / `--setup`; hardware detection: `--info`.
 
@@ -141,7 +144,7 @@ The default engine is **surya** (Surya 2.5 VLM). The backend seam is designed fo
 - **Linux** — fully tested; `pdfs_to_epub/platform.py` delegates to Linux probes (`/proc`, `nvidia-smi`/`rocm-smi`/`amdsmi`, conda). This is the reference platform.
 - **macOS** — verified working (2026-12-27, M1 Pro and a fresh arm64 Mac mini): `sysctl`/`system_profiler`/`nvidia-smi` probes, `launch-gui.command` launcher, `pdfs-to-epub` conda env (python 3.12), PySide6 GUI. See [docs/user/setup-macos.md](docs/user/setup-macos.md).
 - **Windows** — not supported. The pipeline is POSIX-only; platform shims raise `UnsupportedPlatformError` by design (see `docs/roadmap.md` § A). The GUI launcher (`launch-gui.bat`) prints an experimental banner.
-- **FreeBSD** — experimental, stubbed (detected via `os.uname()`).
+- **FreeBSD** — experimental, stubbed (detected via `sys.platform`, with an `os.uname()` fallback).
 - Dispatch lives in `pdfs_to_epub/platform.py`; call sites never touch `sys.platform` directly.
 
 ## Installation
@@ -170,7 +173,9 @@ The launchers (`launch-gui.sh`, `pdfs-to-epub.sh`, `setup.sh`) create and popula
 
 > **Python packaging notes**
 > - `requirements.in` (and its lockfile `requirements-lock.txt`) pins the
->   *runtime* deps only: `[PyYAML](https://pyyaml.org)`, `pypdfium2`, `PySide6`. Dev tools
+>   *runtime* deps only: `[PyYAML](https://pyyaml.org)`, `pypdfium2`, `PySide6`,
+>   `tomli` (the PySide6 marker fix — inert on 3.11+), `watchdog` (inbox
+>   watcher). Dev tools
 >   (`[pytest](https://docs.pytest.org/)`, `pytest-qt`, `[ruff](https://docs.astral.sh/ruff/)`, `[mypy](https://mypy-lang.org/)`) live in the `dev` extra — install with
 >   `pip install -e '.[dev]'` (used by CI). The full hermetic test suite also
 >   exercises the GUI and the pypdfium2 page-count probes, so a contributor venv
@@ -264,8 +269,9 @@ If you prefer a guided path, run **`./setup.sh`** once — it walks you through
 the same checks with plain-English explanations.
 
 Flags for the GUI launcher: `./launch-gui.sh --check` (report only,
-exit non-zero if anything is missing) and `./launch-gui.sh --no-install`
-(report + print manual steps, no installs). The shared logic lives in
+exit non-zero if anything is missing), `./launch-gui.sh --no-install`
+(report + print manual steps, no installs), and `--no-auto` (alias of
+`--no-install` for the GUI). The shared logic lives in
 `scripts/lib/env.sh` (sourced by `scripts/ensure-env.sh`, `setup.sh`,
 `launch-gui.sh` and `pdfs-to-epub.sh`).
 
@@ -407,7 +413,7 @@ Schema: [docs/user/settings.md](docs/user/settings.md).
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--benchmark [PATH]` | Append benchmark history rows — one per completed file during the run (`scope: "file"`) and one for the whole run at the end — per-file durations, wall time, hardware fingerprint, backend, page counts, failures. Optional explicit JSONL path; auto-resolves to the repo-root `benchmarks/history.jsonl` (in a checkout) or `<output_dir>/history.jsonl`, and logs the chosen location. Skipped on `--dry-run`. See [docs/user/benchmarking.md](docs/user/benchmarking.md) | off |
+| `--benchmark [PATH]` | Append benchmark history rows — one per completed file during the run (`scope: "file"`) and one for the whole run at the end — per-file durations, wall time, hardware fingerprint, backend, page counts, failures. Optional explicit JSONL path; auto-resolves to the repo-root `benchmarks/history.jsonl` (in a checkout), then `<output_dir>/history.jsonl`, then `<cwd>/benchmarks/history.jsonl`, and logs the chosen location. Skipped on `--dry-run`. See [docs/user/benchmarking.md](docs/user/benchmarking.md) | off |
 | `--bench-report [PATH]` | Print a trend report over the benchmark history (per-machine latest run + per-file aggregates, wall-time mean/min/max, s/page throughput) and exit; optional explicit JSONL path, same auto-resolution | — |
 
 ```bash
@@ -422,7 +428,7 @@ pdfs-to-epub --parallel 4 --dpi 120 /path/to/pdfs
 
 - **Markdown** → `<output>/<rel_subfolders>/<base>/<base>.md` (images alongside; both CLI and GUI namespace by source parent).
 - **EPUB** → next to the source PDF by default; inside the explicit output folder when one is given.
-- **`.progress.json`** → `<output_dir>/.progress.json` — per-PDF status (`pending`/`done`/`failed`) keyed by source-relative PDF path (portable across hosts; legacy absolute keys still match); shared by CLI and GUI. Resume skips `done`, retries `failed`/`pending`.
+- **`.progress.json`** → `<output_dir>/.progress.json` — per-PDF status (`pending`/`done`/`failed`/`retries-exhausted`/`abandoned`) keyed by source-relative PDF path (portable across hosts; legacy absolute keys still match); shared by CLI and GUI. Resume skips `done`, retries `failed`/`pending`.
 - Already-converted PDFs (matching `.md`) are skipped; the CLI still rebuilds the EPUB on skip, the GUI skips entirely.
 - Intermediary Markdown created this run is deleted when `keep_markdown` is false.
 
@@ -473,6 +479,14 @@ pdfs_to_epub/        Installable package — pipeline (orchestration) + cli (mai
                      eta + json_utils + cleanup + extract_pdf_meta (standalone helper)
                      + inbox (watcher mode: drain, quarantine, re-drop policy)
 pyproject.toml       Package metadata + console script (`pdfs-to-epub`)
+requirements.in      Runtime dependency pins (PyYAML, pypdfium2, PySide6,
+                     tomli, watchdog)
+requirements-lock.txt  Hash-pinned lockfile (pip-compile output)
+environment.lock     Machine-record environment snapshot (verify/snapshot/restore)
+setup.sh             Guided environment setup (plain-English walkthrough)
+bench.py             Benchmark harness (N-iteration timing runs)
+Dockerfile           Container image (ENTRYPOINT pdfs-to-epub)
+docker-compose.yml   Container run config (samples/ → input, output/ → output)
 scripts/             ensure-env.sh (env checks), release.sh,
                      check-latest-deps.py, lib/env.sh — the fleet ops scripts
                      (verification sweep, recovery sweep, checkout sync,

@@ -69,7 +69,7 @@ pandoc is absent) → commit → push `main` → **watch the release commit's
 release object (best-effort, skipped when `gh` is missing). `--dry-run` prints
 the plan and exits before any mutation.
 
-Any step failing exits 1 — **fix forward, never re-tag a published version.** If
+Any step failing exits non-zero (usage errors exit 2) — **fix forward, never re-tag a published version.** If
 a step after the version bump fails (CI gate red, `release.yml` failure, PyPI
 timeout): fix the underlying problem on `main`; if the `## Unreleased` section
 was already consumed by the rename, re-add it noting the fix; re-run

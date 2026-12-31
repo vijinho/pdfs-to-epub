@@ -16,7 +16,7 @@ needs to act.
 - Name machines by class, never hostname, in committed content ("AMD
   desktop", "CUDA laptop", "Mac mini", "M1 laptop").
 - Every machine is reachable over SSH by alias (keys, not passwords; no IP
-  addresses in committed files — docs/dev/security.md).
+  addresses in committed files — docs/user/fleet-management.md).
 - Fleet state lives outside the repo: `$HOME/fleet/` (handoff log + scripts
   + their tests). Append to the handoff log on every material change —
   sessions hand off through it, never through chat history.

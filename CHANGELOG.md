@@ -43,6 +43,43 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   fill-in template, and is self-contained (no dangling §What not to put in
   the prompt cross-reference). AGENTS.md §Session start, `docs/index.md`,
   and `docs/user/fleet-management.md` updated to the new descriptions.
+- docs: full documentation audit pass — every doc verified against the code,
+  not other docs (the AGENTS.md §Docs maintenance checklist). Drift fixed
+  directly in this commit: README (requirements.in package list — tomli +
+  watchdog were missing; FreeBSD detection wording; `.progress.json` status
+  enumeration; `--benchmark` path-resolution tiers; `launch-gui.sh --no-auto`
+  flag; `llama-server` optional/exit-code wording; project-structure tree
+  completed with bench.py/setup.sh/environment.lock/Dockerfile/
+  docker-compose.yml/requirements.in/lock); CONTRIBUTING (mislinked pytest
+  marker); docs/index.md (roadmap "(repo root)" label + audience-folder
+  intro); AGENTS.md (the "pre-commit" gate is a manual discipline, not a
+  hook); requirements.in (dangling environment-locking.md reference);
+  design.md (DPI dropdown missing 192; GUI log-file default; integration-test
+  count 6→8; test_structure count 14→39; gui_bridge mappable-flags list;
+  pandoc backoff schedule; `sys.executable` not `python3`; integration-marker
+  wording aligned with actual default-run behaviour); testing.md (widget-test
+  count 23→24 + the B104 out-of-range test bullet; integration count 7→8 +
+  the B87/B88 bullet; marker mislinks); git-workflow.md (`mypy .` full scope,
+  was `mypy pdfs_to_epub/`); security.md + reimplementation.md (OCR timeout
+  is `max(1 h, 15 s/page)`, not a flat 1 h; reimplementation contract: progress
+  keys source-relative, full status list, calibredb add <library> <epub>,
+  exit-code semantics); maintenance.md (flag mutual-exclusion + `--snapshot`/
+  `--verify-restore` exit codes); releases.md (exit non-zero, not 1);
+  user-guide.md (GUI log-file default location; `--on-complete` in the merged
+  flags; window `none`; retry wording; settings-dialog enumeration → bullets;
+  broken sentence; `--fix-epub` paragraph split); troubleshooting.md (GUI log
+  path; retry wording; VRAM figure aligned to surya.md §2 — the ~11–12 GB
+  figure contradicted the canonical 4.3/4.8 GB records); settings.md (default
+  cells `""` → unset = off, matching `None` in DEFAULTS); conda-env-setup.md +
+  setup-macos.md (stale `surya` env name → `pdfs-to-epub`); skills (convert:
+  `pdfs-to-epub.sh --gui`, the console script has no `--gui`; fleet: the
+  SSH/no-IP rule's canonical home is fleet-management.md); BUGS.md (stale
+  file:line citations); roadmap.md (BUGS.md severity sections A–D, not A–E);
+  history.md (908-test count put in the past tense); refactor-findings.md
+  (stale IN PROGRESS status → COMPLETE). Structure pass: design.md's
+  two-phase-execution and background-EPUB mega-paragraphs split at topic
+  seams; user-guide.md settings-dialog and `--fix-epub` blocks split;
+  reimplementation.md `[toc]` removed (under the ~60-line rule).
 
 ## v3.12.0 — tagged v3.12.0 (main) (2026-12-31)
 

@@ -31,7 +31,8 @@ Run these before touching any task file:
    - Recent state — `git log --oneline` against the commits the handoff
      describes.
 5. **Fleet sessions only** — read `~/fleet/fleet-handoff.md` (fleet state
-   lives outside the repo — `AGENTS.md` §Fleet watch).
+   lives outside the repo — the Fleet watch + model handoff note in
+   `AGENTS.md`).
 
 ## Readiness report
 

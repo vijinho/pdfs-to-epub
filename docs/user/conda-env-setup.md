@@ -94,7 +94,7 @@ conda run -n pdfs-to-epub surya_ocr --help >/dev/null && echo surya_ocr ok
 `conda init` writes the activation hook to `~/.bash_profile`, but interactive
 terminals read `~/.bashrc` — a fresh `conda init` leaves `conda activate` broken in
 interactive shells. Keep the hook block in `~/.bashrc` (`.bash_profile` may source
-`.bashrc`). Verified on macOS (brew-cask [miniconda](https://docs.conda.io/en/latest/miniconda.html)): interactive bash activates `surya`.
+`.bashrc`). Verified on macOS (brew-cask [miniconda](https://docs.conda.io/en/latest/miniconda.html)): interactive bash activates the `pdfs-to-epub` env.
 
 ## 4. Run
 
@@ -178,8 +178,9 @@ The OCR backend is chosen at runtime by surya. Failures fall into a few buckets:
   each other — one conversion at a time.
 
 - **GPU memory full / model won't load.** Another process holds most of the card
-  (check `nvidia-smi`). The surya 2.5 model needs ~11-12 GB VRAM at `-ngl 99`.
-  Stop the other model first. Availability checks (`--check`, `get_backend().is_available()`)
+  (check `nvidia-smi`). The surya 2.5 model's measured peak is ~4.3 GB (Q8) /
+  ~4.8 GB (bf16) — leave 5–6 GB free (surya.md §2, the canonical home for
+  GPU/VRAM tuning). Stop the other model first. Availability checks (`--check`, `get_backend().is_available()`)
   pass regardless — they don't verify VRAM.
 
 - **A killed/aborted conversion leaves `.run.lock` / `.progress.lock` in the output
@@ -194,7 +195,7 @@ The OCR backend is chosen at runtime by surya. Failures fall into a few buckets:
 
 - **GUI tests fail with `fixture 'qtbot' not found`.** `pytest-qt` is not installed
   in the env. `pip install pytest-qt` inside the conda env, then run with
-  `QT_QPA_PLATFORM=offscreen` (the [marker](https://github.com/datalab-to/marker) `gui` needs no display).
+  `QT_QPA_PLATFORM=offscreen` (the `gui` marker needs no display).
 - **GUI tests hang / crash on a machine with no display.** Set
   `QT_QPA_PLATFORM=offscreen`; the suite is written for offscreen.
 - **macOS system-path refusals misbehave** (e.g. `/etc/...` not refused, or

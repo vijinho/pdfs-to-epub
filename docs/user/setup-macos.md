@@ -47,7 +47,7 @@ only the deltas and traps that are macOS-specific.
   hook to `~/.bash_profile`, but interactive terminals read `~/.bashrc` — a fresh
   `conda init` leaves `conda activate` broken in interactive shells. The fix: keep
   the `conda shell.bash hook` block in `~/.bashrc` (`.bash_profile` stays a thin
-  source of `.bashrc`). Verified: fresh interactive bash on the Mac activates `surya`.
+  source of `.bashrc`). Verified: fresh interactive bash on the Mac activates the `pdfs-to-epub` env.
 - **First-run OCR can fail cold.** The very first GUI conversion failed with
   `OCR failed (surya returned no result)`; the retry (warm) succeeded in 41s. If a
   first launch fails, just retry once — surya is cold-loading.

@@ -19,13 +19,14 @@ and its expected version, location, and role (required vs. optional).
 
 ### Commands
 
-All four are mutually exclusive flags of the main script:
+Four flags of the main script — `--lock` combines with the others; when
+several action flags are given together, `--snapshot` takes precedence:
 
 | Flag | What it does | Exit codes |
 |---|---|---|
-| `--snapshot` | Records the current environment into the lockfile and exits. | 0 |
+| `--snapshot` | Records the current environment into the lockfile and exits. | 0 = recorded; 2 = probe/write failure |
 | `--verify` | Diffs the live environment against the lockfile. | 0 = match, 1 = required drift, 2 = optional-only drift |
-| `--verify-restore` | Prints exact reinstall commands for any drifting tools. Never modifies anything. Refuses to run mid-conversion. | 0 = clean, 1 = drift found |
+| `--verify-restore` | Prints exact reinstall commands for any drifting tools. Never modifies anything. Refuses to run mid-conversion. | 0 = restore commands printed; 1 = refused mid-conversion; 2 = lockfile missing/unreadable |
 | `--lock PATH` | Override the default lockfile location (`<repo root>/environment.lock`). | — |
 
 ### When to use each

@@ -27,9 +27,10 @@ pdfs-to-epub <source_dir>                # default: deliverables beside the sour
 ```
 
 - The console script `pdfs-to-epub` runs the CLI; `bash pdfs-to-epub.sh` is
-  the thin conda-activation shim; `pdfs-to-epub --gui` opens the GUI
-  (serial by design; the CLI parallelises with `--jobs N`, default 1 =
-  serial).
+  the thin conda-activation shim; `pdfs-to-epub.sh --gui` opens the GUI
+  (the console script itself has no `--gui` — the shim dispatches it before
+  the env scan; serial by design, the CLI parallelises with `--jobs N`,
+  default 1 = serial).
 - Output placement: with an explicit output folder the EPUB lands beside
   the Markdown inside it; by default the EPUB is placed beside the source
   PDF (`paths.epub_path_for` is the single owner).

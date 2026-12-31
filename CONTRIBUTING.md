@@ -43,8 +43,8 @@ Open an issue before starting large changes so the approach can be agreed. Inclu
    python3 -m py_compile pdfs-to-epub-gui.py pdfs_to_epub/extract_pdf_meta.py
    ```
 
-   `pytest tests/` includes the pytest-qt GUI widget tests ([marker](https://github.com/datalab-to/marker) `gui`), which
-   run offscreen and need no display or GPU.
+   `pytest tests/` includes the pytest-qt GUI widget tests (the `gui`
+   marker), which run offscreen and need no display or GPU.
 
    plus a successful conversion run (`[EPUB ✓]`).
 

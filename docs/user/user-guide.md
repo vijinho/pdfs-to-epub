@@ -37,7 +37,7 @@ The full option reference is README.md §Usage (canonical). The most common:
 
 | Option | Effect |
 |--------|--------|
-| `--window off` / `--window default` | no pause (default) / run only 00:00–07:00, then sleep until midnight |
+| `--window off` / `none` / `default` | no pause (default) / run only 00:00–07:00, then sleep until midnight |
 | `--parallel N` / `--dpi N` | override the auto-detected OCR inference workers / raster DPI |
 | `--jobs N` | cross-PDF thread count (default 1 = serial) |
 | `--json` | machine-readable summary to stdout |
@@ -81,7 +81,7 @@ Environment and maintenance options (`--setup`, `--check`, `--info`, `--snapshot
 
 Named windows always start at midnight. A settings-based window (`--window off` + `running_hours_enabled` in settings.yml, or the GUI toggle) can start/stop mid-day and wraps midnight (e.g. 22–06); the CLI sleeps until the window next opens.
 
-**The window is time-based, not quota-based.** `--window` / the running-hours setting caps *runtime hours* (the CLI only runs inside the window), not *files per window* — nothing limits how many files are processed per window. If you need a per-window file cap that does not exist today; use the `--jobs`/concurrency settings instead.
+**The window is time-based, not quota-based.** `--window` / the running-hours setting caps *runtime hours* (the CLI only runs inside the window), not *files per window* — nothing limits how many files are processed per window. No per-window file cap exists today — use the `--jobs`/concurrency settings to bound throughput instead.
 
 **Scheduling for cheap tariffs (Economy 7).** UK Economy 7 (and similar overnight tariffs) run at roughly 1/3 of the day rate — set the window to the cheap hours (e.g. running hours 0–6) and unattended conversions land on the cheap tariff. `--benchmark` runs measure CPU+GPU package power (docs/user/benchmarking.md §13), and the energy figure excludes the window pause — the Wh number is the conversion cost regardless of the pause length; cost = Wh / 1000 × tariff.
 
@@ -473,15 +473,17 @@ document (U+FFFE/FFFF strip, `<br>` → `<br />`, malformed `<img>`
 normalisation, unclosed block-tag balancing, crossed inline-tag repair —
 not the pandoc-specific Markdown-syntax passes), re-zips preserving EPUB
 ordering, and runs epubcheck before/after (counts shown per file; an absent
-binary records nothing, a failed run is recorded, never fatal). A repair
-that raises the ERROR/FATAL count above the pre-repair count is undone
+binary records nothing, a failed run is recorded, never fatal).
+
+A repair that raises the ERROR/FATAL count above the pre-repair count is undone
 automatically — the file is restored to its pre-repair state and shown as
 `restored` (a repair never makes a book worse; an unavailable epubcheck
 leaves the repair in place). Every file is also classified after repair
 against the epubcheck baseline (clean / repaired / partial /
 needs-reconversion / undecidable): needs-reconversion means the residual
-did not improve — re-convert the book, not re-repair it. The in-place
-path also reconciles the EPUB package structure — container.xml
+did not improve — re-convert the book, not re-repair it.
+
+The in-place path also reconciles the EPUB package structure — container.xml
 (repointed or written from the sole `.opf` entry when it dangles or is
 missing), the OPF manifest↔spine (dangling itemrefs dropped; unreachable
 xhtml manifest items dropped with their itemrefs), and the EPUB3 nav
@@ -490,9 +492,10 @@ xhtml manifest items dropped with their itemrefs), and the EPUB3 nav
 numeric references before parsing, so those books still reconcile — every
 finding an actual repair, a healthy archive comes back byte-identical, and
 the pass is idempotent. The `--rebuild` path skips it — pandoc re-derives the
-structure from the source Markdown. A per-file failure records `failed`
-and the batch continues — one bad file never kills the run. Backup semantics
-as `--fix-markdown`. Exit 0 clean / 1 findings (including any residual
+structure from the source Markdown.
+
+A per-file failure records `failed` and the batch continues — one bad file
+never kills the run. Backup semantics as `--fix-markdown`. Exit 0 clean / 1 findings (including any residual
 epubcheck ERROR/FATAL lines after the repair) / 2 error.
 
 Both repair modes also feed the reprocessing queue: every
@@ -549,7 +552,7 @@ default` also works. The launcher merges the mappable CLI flags into
 is the only channel that reaches it):
 
 - **Merged flags:** `--dpi`, `--parallel`, `--ocr-backend`/`--backend`,
-  `--lang`, `--calibre`, `--strict-epub`, `--window`, the cap flags
+  `--lang`, `--calibre`, `--strict-epub`, `--window`, `--on-complete`, the cap flags
   `--max-hours`, `--min-pages`, `--max-pages`, `--max-size` (roadmap 96 —
   they map onto their settings keys), and an output-directory positional.
 - **The write is persistent:** the values also apply to later plain GUI
@@ -611,18 +614,29 @@ no resident process):
    files, or all when nothing is selected. In the GUI quarantine is your
    decision; the CLI `--inbox` mode quarantines automatically after the run.
 
-Settings dialog: run-during-hours toggle + Start/Stop hours, parallel workers,
-DPI, OCR backend (surya), output folder, save logs (+Log file row),
-keep intermediary Markdown (default on), preserve folder structure (default on —
-the source's relative subfolders are mirrored under the output root; set off for a
-flat `<output>/<stem>/<stem>.md` layout), benchmark history row (default off —
-a completed run appends one `benchlog` run row; the CLI's `--benchmark` flag
-additionally records per-file rows during the run — roadmap 63),
-wall-time cap per book (default 3 h, `0` disables — roadmap 96, the GUI
-counterpart of `--max-hours`), page band (min/max pages, `0` = off —
-roadmap 96, the GUI counterparts of `--min-pages`/`--max-pages`),
-file-size skip (off / auto / fixed MB — roadmap 96, the GUI counterpart of
-`--max-size`), sans/mono fonts, dark/light theme.
+Settings dialog — each row and its default:
+
+- run-during-hours toggle + Start/Stop hours;
+- parallel workers;
+- DPI;
+- OCR backend (surya);
+- output folder;
+- save logs (+Log file row);
+- keep intermediary Markdown (default on);
+- preserve folder structure (default on — the source's relative subfolders are
+  mirrored under the output root; set off for a flat `<output>/<stem>/<stem>.md`
+  layout);
+- benchmark history row (default off — a completed run appends one `benchlog`
+  run row; the CLI's `--benchmark` flag additionally records per-file rows
+  during the run — roadmap 63);
+- wall-time cap per book (default 3 h, `0` disables — roadmap 96, the GUI
+  counterpart of `--max-hours`);
+- page band (min/max pages, `0` = off — roadmap 96, the GUI counterparts of
+  `--min-pages`/`--max-pages`);
+- file-size skip (off / auto / fixed MB — roadmap 96, the GUI counterpart of
+  `--max-size`);
+- sans/mono fonts, dark/light theme.
+
 Settings persist to `settings.yml`.
 
 Note on the `lang` key (BCP-47, e.g. "fr"): it feeds the EPUB front-matter
@@ -642,11 +656,13 @@ resume, EPUB & output, performance — plus a short FAQ:
   the CLI activates it automatically when it can find it.
 - **"GPU … detected but not enabled"** → the ggml backend lib is missing;
   inference falls back to CPU (warn, never blocks). `--info` shows the table.
-- **No EPUB produced** → check [pandoc](https://pandoc.org); failed builds are retried up to 3 times.
+- **No EPUB produced** → check [pandoc](https://pandoc.org); transient pandoc failures are retried up to 3 attempts inside the build, and a failed EPUB job is re-queued once with a 10 s backoff.
 - **Crashed mid-run** → re-run the same command; `.progress.json` resumes.
 
 ## Logs
 
-The GUI can save a timestamped log file (`<output>/pdfs-to-epub-<YYYY-MM-DD-HHMMSS>.log`
-or a custom path) per run. The CLI prints progress/warnings to stderr (stdout stays
+The GUI can save a timestamped log file per run — by default
+`<first-pdf-folder>/pdfs-to-epub-<YYYY-MM-DD-HHMMSS>.log` (the folder of the
+first queued PDF); a custom log path gets the timestamp inserted before its
+extension. The CLI prints progress/warnings to stderr (stdout stays
 clean for `jq` with `--json`).

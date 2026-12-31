@@ -46,7 +46,7 @@ git commit -m "feat: <what and why>"    # fix: for bugs
 #    tick/roadmap-item removal all happen here, on the branch
 .venv/bin/python -m pytest tests/   # hermetic, no GPU
 ruff check .
-mypy pdfs_to_epub/
+mypy .
 bash -n pdfs-to-epub.sh
 # plus a real conversion run — [EPUB ✓] in the log (CONTRIBUTING §5)
 

@@ -46,8 +46,8 @@ without the control named above.
   (verified: zero `shell=True` in `pdfs_to_epub/` and `gui/` —
   `tests/test_security.py` pins this).
 - Explicit timeouts on every external tool call: pandoc (`PANDOC_TIMEOUT_S`),
-  [epubcheck](https://github.com/w3c/epubcheck) (60 s), [calibre](https://calibre-ebook.com) (300 s), [conda](https://docs.conda.io) (30/60 s), [surya](https://github.com/datalab-to/surya) OCR (1 h cap with
-  process-group kill), hardware smi probes (`_PROBE_TIMEOUT_S` — a hung probe
+  [epubcheck](https://github.com/w3c/epubcheck) (60 s), [calibre](https://calibre-ebook.com) (300 s), [conda](https://docs.conda.io) (30/60 s), [surya](https://github.com/datalab-to/surya) OCR (page-count-scaled
+  cap `max(1 h, 15 s/page)` with process-group kill), hardware smi probes (`_PROBE_TIMEOUT_S` — a hung probe
   falls through to the next probe / CPU-only result). A hung tool must never
   stall the pipeline.
 - Long-running children get their own process group (`start_new_session`) so a

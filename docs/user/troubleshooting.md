@@ -5,7 +5,7 @@ topic docs (linked) — this page is the quick reference. Setup problems:
 [conda-env-setup.md](conda-env-setup.md) · [setup-macos.md](setup-macos.md).
 
 If nothing here helps, open an issue with `pdfs-to-epub --info` output and the
-run log (GUI: `<output>/pdfs-to-epub-<timestamp>.log`).
+run log (GUI: `<first-pdf-folder>/pdfs-to-epub-<timestamp>.log` by default).
 
 ## Installation & environment
 
@@ -25,7 +25,8 @@ block ([setup-macos.md](setup-macos.md) §Shell activation trap).
 
 **EPUB builds fail / [pandoc](https://pandoc.org) missing** — `command -v pandoc`, then install it
 (`brew install pandoc` / `sudo pacman -S pandoc` / `sudo apt install pandoc`, per platform). Failed builds are tolerated:
-the pipeline continues and reports the failure, retried up to 3 times.
+the pipeline continues and reports the failure; transient pandoc failures are retried up to 3 attempts
+inside the build, and the EPUB job is re-queued once with a 10 s backoff.
 
 **Fresh checkout has no `samples/`** — `samples/` is gitignored and local-only.
 Copy a PDF in before a real conversion (tests don't need it).
@@ -63,9 +64,9 @@ it. Kill it and re-run; run one conversion at a time through the same server.
 Details: [conda-env-setup.md](conda-env-setup.md) §Troubleshooting.
 
 **GPU memory full / model won't load** — another process holds most of the card
-(check `nvidia-smi` / `rocm-smi`). The surya 2.5 model needs ~11–12 GB VRAM at
-`-ngl 99`. Availability checks (`--check`) pass regardless — they don't verify
-VRAM. Details: [conda-env-setup.md](conda-env-setup.md) §Troubleshooting.
+(check `nvidia-smi` / `rocm-smi`). The surya 2.5 model's measured peak is
+~4.3 GB (Q8) / ~4.8 GB (bf16) — leave 5–6 GB free (surya.md §2). Availability
+checks (`--check`) pass regardless — they don't verify VRAM. Details: [conda-env-setup.md](conda-env-setup.md) §Troubleshooting.
 
 **"tesseract exit 1 on every page" (macOS)** — Leptonica inside tesseract
 rewrites any path starting with `/tmp` on macOS (`/tmp` is a symlink to

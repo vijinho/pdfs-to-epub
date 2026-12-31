@@ -19,8 +19,8 @@ the session procedure: how an agent takes roadmap items and lands them.
    at Implement, not Decide; re-decide only when the scope forces a new
    decision (then ask with ranked options — the human confirms or redirects).
 3. **Cut the working branch** — `roadmap/<N>-<slug>` from fresh `main`
-   (`git fetch origin` first; `AGENTS.md` §Git workflow §Sync before
-   starting).
+   (`git fetch origin` first; `AGENTS.md` §Git workflow, the
+   sync-before-starting rule).
 4. **One item per cycle** — never bundle two unrelated items; if the prompt
    names a sequence, respect the recorded sequencing constraint in
    `docs/roadmap.md` §Implementation order.

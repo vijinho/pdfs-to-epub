@@ -6,9 +6,10 @@ The navigation hub for every document in this repo — find the right doc here
 without guessing file names. Docs are grouped by **who they are for** and live
 in audience folders: `user/` (converting books, running the tool), `dev/`
 (changing the project), `agents/` (coding agents and automation), `records/`
-(history and audit records). Each entry carries its Diátaxis kind
-(tutorial / how-to / reference / explanation / record) so you know what a doc
-is for before opening it.
+(history and audit records). The one exception is the roadmap, which sits at
+the `docs/` root as top-level project state. Each entry carries its Diátaxis
+kind (tutorial / how-to / reference / explanation / record) so you know what a
+doc is for before opening it.
 
 This index is the canonical home of the doc list (AGENTS.md §Docs maintenance —
 one canonical home per fact): README.md §Documentation and AGENTS.md point here
@@ -50,7 +51,7 @@ rather than restating it.
 
 - [CHANGELOG.md](../CHANGELOG.md) — *record*. Every release and every fix — the authoritative history (repo root).
 - [BUGS.md](../BUGS.md) — *record*. Confirmed defects — open and fixed-in-tree (repo root).
-- [Roadmap](roadmap.md) — *record*. The live improvement backlog + out-of-scope decisions (repo root).
+- [Roadmap](roadmap.md) — *record*. The live improvement backlog + out-of-scope decisions (docs/ root — top-level project state, not an audience doc).
 - [History](records/history.md) — *explanation + record*. The project's story, told informally — era by era, from the first commit to the present.
 - [Refactor findings](records/refactor-findings.md) — *record*. Refactor-pass findings tables — the working record of audit passes.
 

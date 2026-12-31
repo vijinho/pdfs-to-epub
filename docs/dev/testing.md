@@ -278,14 +278,14 @@ filesystem, real progress file. `tmp_path` everywhere.
 | `test_text_quality.py` | Text-layer quality gate (roadmap 45) — page metrics (U+FFFD ratio, dictionary hit rate decidable/undecidable/no-vocab, short/long token shares, alphabetic ratio), verdict gates (garbled + lexical implausibility demote; suspect U+FFFD + artifacts flag; clean passes), TextLayerRule protocol conformance + per-page score recording + book-level Finding + empty pages, bundled vocabulary load + missing-file fallback, run_surya_single integration (damaged layer demoted to OCR + quality.json rules/text_scores; clean layer passes and skips OCR); hermetic via make_pdf + injected vocabulary |
 | `test_walltime_policy.py` | Per-book wall-time cap (roadmap 89 — `--max-hours`) — walltime_policy units (DEFAULT_MAX_HOURS 3, make_deadline 0 disables, abandon_retry_due truth table, WallTimeAbandoned type), progress abandon storage (record_abandonment round-trip, abandon_caps section survives other writers + numeric-only validation, legacy-key normalization, no retry event — manager-kill semantics), surya enforcement (effective timeout = min(per-call, remaining wall time); wall-bound timeout raises WallTimeAbandoned, per-call timeout stays a normal failure, spent cap raises before the call), pipeline abandonment (process_pdf status "abandoned", run_single_pdf re-raise, run_full_pipeline abandoned flag); hermetic via fake_backend run_error + fake OCR subprocess |
 
-**3. GUI widget tests (pytest-qt, [marker](https://github.com/datalab-to/marker) `gui`)** — `test_gui_widgets.py` (23
+**3. GUI widget tests (pytest-qt, the `gui` marker)** — `test_gui_widgets.py` (24
 tests). Drives the real `MainWindow`/`SettingsDialog` offscreen via the
 `qtbot` fixture and `QTest` clicks; widgets are located by `objectName`.
 Covers:
 
 - construction and objectName findability;
 - empty-list Convert disabled; add/clear list state; dry-run checkbox defaults unchecked (roadmap 42); theme toggle; log toggle;
-- settings dialog running-hours/save-logs toggles; on-complete field round-trip (roadmap 41); cap controls round-trip (roadmap 96 — wall-time spinbox, min/max-pages spinboxes, Off/Auto/Fixed size combo + MB spinbox, 0/Off → the disabled settings values); values round-trip;
+- settings dialog running-hours/save-logs toggles; on-complete field round-trip (roadmap 41); cap controls round-trip (roadmap 96 — wall-time spinbox, min/max-pages spinboxes, Off/Auto/Fixed size combo + MB spinbox, 0/Off → the disabled settings values); out-of-range cap values preserved on dialog open (B104); values round-trip;
 - repopulate-failed honours `preserve_folders` (B30); empty-list warning;
 - the pre-run ETA label (roadmap 39 — estimate on file-list change, reset on clear);
 - the inbox watcher pane (roadmap 40 — hidden-by-default toggle, folder-choose
@@ -296,8 +296,10 @@ Covers:
 
 Skips nothing; never starts OCR or pandoc.
 
-**4. Integration-gated golden test** — real subprocess, opt-in:
-`test_epub_integration.py` (7 tests, `@pytest.mark.integration`, needs pandoc):
+**4. Integration-gated golden test** — real subprocess, selected by
+`pytest -m integration` (they also run in a default suite when pandoc is
+present): `test_epub_integration.py` (8 tests, `@pytest.mark.integration`,
+needs pandoc):
 
 - sanitize→epub golden;
 - golden-fixture [epubcheck](https://github.com/w3c/epubcheck);
@@ -305,7 +307,8 @@ Skips nothing; never starts OCR or pandoc.
 - EPUB 3.3 accessibility metadata;
 - legacy-emphasis renders as `<strong>`/`<em>` (the B46 escape preserves real emphasis — the magazine lesson);
 - `<b>**…**</b>` index entries stay literal (the magazine ch213 guard);
-- heading math passes the strict gate (mathml property declared post-build — B82).
+- heading math passes the strict gate (mathml property declared post-build — B82);
+- repair-EPUB pandoc output clean (B87/B88).
 
 **Script tests** — `test_setup_scripts.py` (11) +
 `test_setup_scripts_isolated.py` (26) exercise `setup.sh` / `launch-gui.sh` /

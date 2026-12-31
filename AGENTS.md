@@ -173,7 +173,8 @@ for every change:
 - **Run it:** `.venv/bin/python -m pytest tests/` (hermetic; no GPU/conda env).
   `pytest -m integration` is opt-in (real pandoc + fixture); `pytest -m gui`
   runs the pytest-qt widget tests offscreen.
-- **The gate:** pre-commit — `ruff check .` + the full suite; CI adds mypy,
+- **The gate:** before every commit — `ruff check .` + the full suite (a manual
+  discipline, not an installed hook); CI adds mypy,
   pip-audit, and the coverage floor (75%), plus the `epub-conformance` and
   `setup-contract` jobs. Run `mypy .` (full scope — CI checks the whole tree,
   tests included) locally before pushing; scoping it to `pdfs_to_epub/` misses

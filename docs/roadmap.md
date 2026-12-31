@@ -65,7 +65,7 @@ A roadmap item is **done** when:
 |---|---|---|
 | Contains | Confirmed defects | Improvements with no confirmed defect |
 | Numbering | B1, B2, … (global) | 1, 2, 3, … (global) |
-| Severity sections | Yes (A–E) | No — ordered by impact |
+| Severity sections | Yes (A–D; E/F are non-severity sections) | No — ordered by impact |
 | When to file | A reproducible defect exists | An improvement is desired but nothing is broken |
 
 A roadmap item that fixes an existing bug cross-references the B-number and never re-lists the defect.

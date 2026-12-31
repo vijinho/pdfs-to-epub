@@ -24,9 +24,9 @@ any manual edit.
 | `benchmark` | bool | `false` | GUI: append one benchmark history row when the run completes (the CLI's `--benchmark` additionally records per-file rows during the run — roadmap 63) |
 | `ocr_backend` | enum | `"[surya](https://github.com/datalab-to/surya)"` | One of `available_backends()` (`--list-backends`) |
 | `max_hours` | number ≥ 0 | `3` | Per-book wall-time cap in hours — the `--max-hours` counterpart (roadmap 89/96); `0` disables the cap. The GUI worker and the CLI-without-flag read it |
-| `min_pages` | int ≥ 0 | `""` (off) | Discovery page-band lower bound — the `--min-pages` counterpart (roadmap 90/96); `0`/unset = off |
-| `max_pages` | int ≥ 0 | `""` (off) | Discovery page-band upper bound — the `--max-pages` counterpart (roadmap 90/96); `0`/unset = off |
-| `max_size` | `"auto"` or int ≥ 0 | `""` (off) | Discovery file-size cap in MB — the `--max-size` counterpart (roadmap 91/96); `"auto"` = the hardware-calibrated ceiling; `0`/unset = off |
+| `min_pages` | int ≥ 0 | unset = off | Discovery page-band lower bound — the `--min-pages` counterpart (roadmap 90/96); `0`/unset = off |
+| `max_pages` | int ≥ 0 | unset = off | Discovery page-band upper bound — the `--max-pages` counterpart (roadmap 90/96); `0`/unset = off |
+| `max_size` | `"auto"` or int ≥ 0 | unset = off | Discovery file-size cap in MB — the `--max-size` counterpart (roadmap 91/96); `"auto"` = the hardware-calibrated ceiling; `0`/unset = off |
 | `theme` | enum | `"dark"` | GUI only: `"dark"` or `"light"` |
 | `font_sans` | string | `""` (default) | GUI only: sans-serif family |
 | `font_mono` | string | `""` (default) | GUI only: monospace family |

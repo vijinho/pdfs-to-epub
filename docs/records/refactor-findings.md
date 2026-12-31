@@ -1,6 +1,6 @@
 # Refactor pass — findings table
 
-## v3.11.0 release-readiness pass (2026-12-31) — IN PROGRESS
+## v3.11.0 release-readiness pass (2026-12-31) — COMPLETE
 
 Scope: the surfaces touched after the completed cohesion pass (`4badb55`,
 2026-12-29) — the repair wave (items 71–80), roadmap items 63–70, and the

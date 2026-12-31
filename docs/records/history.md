@@ -390,7 +390,8 @@ The README learned to say thank you: no transactional framing, just grace —
 PayPal, gift vouchers, a spare machine by post. Five thousand books is a lot
 of unpaid overtime, and the project finally acknowledged it.
 
-The suite stands at 908 tests. The quality chain has five gates, an LM
+The suite stood at 908 tests at that point (it has since grown past 1,200 —
+the suite is the record, not this chapter). The quality chain has five gates, an LM
 repair pass, and the pattern-review queue built from its diff pairs. The
 library has not finished converting. That is the state of the union — and,
 for once, the interesting part is the middle of it.
