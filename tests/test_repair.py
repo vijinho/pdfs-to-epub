@@ -237,7 +237,9 @@ def test_fix_markdown_write_failure_records_and_continues(tmp_path,
     """B89: a per-file write failure (OSError from the atomic write)
     records status "failed" (triage undecidable) and the batch continues —
     the clean file never reaches the write and stays clean; the failed
-    record counts as findings in the exit code."""
+    record counts as findings in the exit code. B95: the record reports
+    the backup state computed before the failing write — the .bak this
+    run wrote is not hidden ("written", counted in backups_written)."""
     (tmp_path / "a.md").write_text(CLEAN)     # clean — returns before write
     (tmp_path / "b.md").write_text(DIRTY)     # dirty — the write raises
 
@@ -251,8 +253,10 @@ def test_fix_markdown_write_failure_records_and_continues(tmp_path,
     assert by_name["a.md"]["status"] == "clean"
     assert by_name["b.md"]["status"] == "failed"
     assert by_name["b.md"]["triage"] == rp.TRIAGE_UNDECIDABLE
-    assert by_name["b.md"]["backup"] == "—"
+    assert by_name["b.md"]["backup"] == "written"       # B95
+    assert (tmp_path / "b.bak").exists()                # the backup is real
     assert summary["failed"] == 1 and summary["clean"] == 1
+    assert summary["backups_written"] == 1              # B95
     assert rp.exit_code_for(summary) == 1
 
 
@@ -758,7 +762,9 @@ def test_fix_epub_write_failure_records_and_continues(tmp_path, monkeypatch):
     """B89: a per-file write failure (OSError from the atomic zip write)
     records status "failed" (triage undecidable) and the batch continues —
     the clean EPUB never reaches the write and stays clean; the failed
-    record counts as findings in the exit code."""
+    record counts as findings in the exit code. B95: the record reports
+    the backup state computed before the failing write — the .bak this
+    run wrote is not hidden ("written", counted in backups_written)."""
     _no_epubcheck(monkeypatch)
     _build_epub(tmp_path / "a.epub", DIRTY_CHAPTER)   # dirty — write raises
     _build_epub(tmp_path / "b.epub", CLEAN_CHAPTER)   # clean — no write
@@ -773,8 +779,10 @@ def test_fix_epub_write_failure_records_and_continues(tmp_path, monkeypatch):
     assert by_name["a.epub"]["status"] == "failed"
     assert by_name["b.epub"]["status"] == "clean"
     assert by_name["a.epub"]["triage"] == rp.TRIAGE_UNDECIDABLE
-    assert by_name["a.epub"]["backup"] == "—"
+    assert by_name["a.epub"]["backup"] == "written"       # B95
+    assert (tmp_path / "a.bak").exists()                  # the backup is real
     assert summary["failed"] == 1 and summary["clean"] == 1
+    assert summary["backups_written"] == 1                # B95
     assert rp.exit_code_for(summary) == 1
 
 
@@ -1428,6 +1436,7 @@ def test_fix_epub_rebuild_decode_error_records_and_continues(tmp_path,
     by_name = {Path(r["file"]).name: r for r in summary["records"]}
     assert by_name["a.epub"]["status"] == "failed"
     assert by_name["a.epub"]["triage"] == rp.TRIAGE_UNDECIDABLE
+    assert by_name["a.epub"]["backup"] == "off"     # B95: backup_ext None
     assert by_name["b.epub"]["status"] == "rebuilt"
     assert summary["failed"] == 1 and summary["rebuilt"] == 1
     assert summary["no_source"] == 0

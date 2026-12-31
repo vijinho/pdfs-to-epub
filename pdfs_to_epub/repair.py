@@ -152,18 +152,23 @@ def _triage_counts(records: list[dict]) -> dict:
     return counts
 
 
-def _failed_record(path: Path, *, epub: bool) -> dict:
+def _failed_record(path: Path, *, epub: bool, backup: str = "—") -> dict:
     """The record for a file whose repair raised (B89) — the batch
     continues past a per-file failure; one bad file never kills the run.
 
-    Fixed shape per mode: status ``failed``, findings empty, backup
-    ``—`` (the write that failed never completed), triage undecidable
-    (no evidence to judge). The EPUB shape carries the epubcheck/documents
-    keys the table and summary read. Shared by both repair runners so the
-    failure shape stays in sync (the ``_triage_counts`` convention).
+    Fixed shape per mode: status ``failed``, findings empty, triage
+    undecidable (no evidence to judge). ``backup`` reports the state
+    ``_prepare_backup`` computed before the failing write when the caller
+    observed it — the runners pass ``state["backup"]`` (B95: a write-path
+    failure after a successful backup must not hide the backup that
+    exists) — and stays ``—`` only when the failure happened before the
+    backup phase or nothing was observed. The EPUB shape carries the
+    epubcheck/documents keys the table and summary read. Shared by both
+    repair runners so the failure shape stays in sync (the ``_triage_counts``
+    convention).
     """
     record: dict = {"file": str(path), "findings": {}, "status": "failed",
-                    "backup": "—", "triage": TRIAGE_UNDECIDABLE}
+                    "backup": backup, "triage": TRIAGE_UNDECIDABLE}
     if epub:
         record["epubcheck_before"] = None
         record["epubcheck_after"] = None
@@ -375,7 +380,8 @@ def _queue_reprocess(path: Path, records: list[dict]) -> int:
 
 
 def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
-                         dry_run: bool = False) -> dict:
+                         dry_run: bool = False,
+                         state: dict | None = None) -> dict:
     """Repair one Markdown file in place; return its per-file record.
 
     Record shape::
@@ -390,7 +396,14 @@ def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
     backup is created, "kept" when an existing backup wins — the true
     original is never overwritten by a later run — "off" with
     ``backup_ext=None``, "failed" when the backup copy fails, "—" when the
-    file is clean or unreadable. The printed table shows "backup-kept" in
+    file is clean or unreadable, or when a per-file failure happened
+    before the backup phase (B95 — a failure after the backup phase
+    reports the real state: the runners observe it through ``state``).
+    ``state`` — an optional mutable observation slot (B95): when given,
+    the backup state lands in ``state["backup"]`` the moment
+    ``_prepare_backup`` returns, so a caller whose failure backstop
+    records ``_failed_record`` reports the real backup state when this
+    call raises. The printed table shows "backup-kept" in
     the STATUS column when ``backup`` is "kept" (recorded decision
     2026-12-30 — regardless of the repair outcome; the REPAIRS column
     carries the counts); ``run_fix_markdown`` applies that display rule.
@@ -428,6 +441,9 @@ def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
     # never blocks the repair itself.
     record["triage"] = _md_triage(original, text)
     record["backup"] = _prepare_backup(md_file, backup_ext, dry_run)
+    if state is not None:
+        state["backup"] = record["backup"]  # B95: the failure backstop
+                                           # reports the real state
     record["status"] = "would-change" if dry_run else "repaired"
     if not dry_run:
         # Atomic write (roadmap 75): a crash mid-write must never leave a
@@ -501,12 +517,17 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
     # build records, never raises).
     records: list[dict] = []
     for t in targets:
+        state: dict = {}
         try:
             records.append(repair_markdown_file(t, backup_ext=backup_ext,
-                                                dry_run=dry_run))
+                                                dry_run=dry_run, state=state))
         except (OSError, ValueError):
             logger.warning("markdown repair failed for %s", t, exc_info=True)
-            records.append(_failed_record(t, epub=False))
+            # B95: the record reports the backup state _prepare_backup
+            # computed before the failing write (observed through the
+            # state slot) — a backup that exists is never hidden.
+            records.append(_failed_record(t, epub=False,
+                                          backup=state.get("backup", "—")))
 
     triage_counts = _triage_counts(records)
 
@@ -575,7 +596,8 @@ def _format_epubcheck(before: int | None, after: int | None) -> str:
 
 
 def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
-                     dry_run: bool = False) -> dict:
+                     dry_run: bool = False,
+                     state: dict | None = None) -> dict:
     """Repair one EPUB in place; return its per-file record.
 
     Record shape::
@@ -662,6 +684,9 @@ def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
         return record
 
     record["backup"] = _prepare_backup(epub_file, backup_ext, dry_run)
+    if state is not None:
+        state["backup"] = record["backup"]  # B95: the failure backstop
+                                           # reports the real state
     record["status"] = "would-change" if dry_run else "repaired"
     record["epubcheck_before"] = _epubcheck_count(epub_file)
     if dry_run:
@@ -740,7 +765,8 @@ def _cached_cover(md_file: Path) -> Path | None:
 
 
 def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
-                      dry_run: bool = False) -> dict:
+                      dry_run: bool = False,
+                      state: dict | None = None) -> dict:
     """Re-derive one EPUB from the source Markdown beside it (roadmap 74).
 
     Record shape (same keys as ``repair_epub_file`` — findings all zero:
@@ -796,6 +822,9 @@ def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
         return record
 
     record["backup"] = _prepare_backup(epub_file, backup_ext, dry_run)
+    if state is not None:
+        state["backup"] = record["backup"]  # B95: the failure backstop
+                                           # reports the real state
     record["status"] = "would-rebuild" if dry_run else "rebuilt"
     record["epubcheck_before"] = _epubcheck_count(epub_file)
 
@@ -896,26 +925,31 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
     records: list[dict] = []
     no_source = 0
     for t in targets:
+        state: dict = {}
         try:
             # Roadmap 74: --rebuild re-derives each EPUB from the source
             # Markdown beside it; EPUBs with no source fall back to the
             # in-place patching path and are counted (reported).
             if rebuild and t.with_suffix(".md").is_file():
                 records.append(rebuild_epub_file(t, backup_ext=backup_ext,
-                                                 dry_run=dry_run))
+                                                 dry_run=dry_run, state=state))
             else:
                 if rebuild:
                     no_source += 1
                 records.append(repair_epub_file(t, backup_ext=backup_ext,
-                                                dry_run=dry_run))
+                                                dry_run=dry_run, state=state))
         except (OSError, ValueError):
             # B89: a per-file failure (write-path OSError, a non-UTF-8
             # source killing the rebuild's strict read) records a failure
             # record and the batch continues — one bad file never kills
             # the run (the rebuild contract's shape: a failed build
-            # records, never raises).
+            # records, never raises). B95: the record reports the backup
+            # state _prepare_backup computed before the failing write
+            # (observed through the state slot) — a backup that exists
+            # is never hidden.
             logger.warning("epub repair failed for %s", t, exc_info=True)
-            records.append(_failed_record(t, epub=True))
+            records.append(_failed_record(t, epub=True,
+                                          backup=state.get("backup", "—")))
 
     triage_counts = _triage_counts(records)
 

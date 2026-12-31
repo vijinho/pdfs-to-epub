@@ -627,6 +627,19 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - docs: README gains a "Show your appreciation" section (after Author) — a personal thanks with no transactional framing (nothing to unlock, no payment required): PayPal (vijay@yoyo.org), gift vouchers (UK preferred; international vouchers to the UK or emailed codes), and hardware donations (spare machines/drives, UK preferred, email to arrange collection or postage).
 
 ### Fixed
+- Failed repair records keep the backup they already wrote (B95) —
+  `_failed_record` hardcoded `backup: "—"`, but `_prepare_backup` runs
+  before the failing write, so a write-path failure after a successful
+  backup recorded "—" while `book.bak` sat on disk and the summary read
+  "backups: 0 written, 0 kept" — the backup was real but invisible to the
+  record, the BACKUP column, and the counts. The three per-file functions
+  now take an optional `state` observation slot: the backup state lands in
+  `state["backup"]` the moment `_prepare_backup` returns, and both runners
+  pass it to `_failed_record` — the failed record reports the real state
+  ("written"/"kept"/"off"/"failed"), `backups_written`/`backups_kept` count
+  it, and "—" remains only when the failure happened before the backup
+  phase or nothing was observed. 3 B89 tests updated/extended with the
+  real-state pins.
 - MathML pass survives a write-path IO failure (B94) — the B90 widening
   covered only the read (`read_zip_entries`); the rewrite phase (tmp zip
   write + `os.replace`) sat outside the try and the call site is unwrapped,
