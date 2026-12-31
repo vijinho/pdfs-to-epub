@@ -60,13 +60,13 @@ check `/metrics` `tokens_predicted_total` deltas over ~10 s instead of process
 liveness; wedged → kill and relaunch (the 8082 slot was wedged and killed
 2026-12-30).
 
-## 2. Fleet state (snapshot 2026-12-31 ~04:15 UTC — update on material change)
+## 2. Fleet state (snapshot 2026-12-31 ~11:45 UTC — update on material change)
 
 | Machine | Role | CLI / backend | Source → output | Launcher / log |
 |---|---|---|---|---|
-| macmini | production Calibre, 5,417 PDFs / 5,753 books (post-dedup, §2 note) | pid 76535 (nohup, restarted 15:42), MLX | `/Volumes/m1ssd/Calibre Library` → `/Volumes/m1ssd/calibre-epubs` | `~/run-calibre.sh` / `~/calibre-conversion.log`; `--order size`; pending 2242 / done 38 / 0 failures — done count churn-prone (dedup noise reaching done-marked duplicate families, §4 2026-12-31 ~02:55); judge health by server CPU + queued trend, not the done count |
-| k12 | share band, 183 books | pid 2009840 (nohup, migrated 2026-12-30 ~21:25 UTC), surya via llamacpp engine on RTX 5060 Ti | `/mnt/net/Calibre-Library` (fuse.rclone of macmini's rclone-serve share) → `~/k12-share` | `~/run-k12-share.sh` / `~/k12-share.log`; `--files-from ~/k12-share-files.txt`; giant book + Vol XXIX (1039pp) done — md landed, resume EPUB-rebuilds them; Principles of Psychology re-OCRing (bounded-loss decision) |
-| m1pro | Samisdat wave, 83 books | pid 23602 (nohup), surya (verify engine with `--info`) | rclone mount `~/mnt/macmini` → `/Users/vijay/samisdat-ocr-out` | `~/run-samisdat-ocr.sh` / `~/samisdat-ocr.log` — B99: 3 dense-book timeouts (Mr Jacobs, Catterall Vols 1/2); fix on main `ead5b43`, this CLI predates it (restart boundary picks it up) |
+| macmini | production Calibre, 5,417 PDFs / 5,753 books (post-dedup, §2 note) | pid 61158 (restarted 11:00:47 UTC — wave: items 88+89 code), MLX | `/Volumes/m1ssd/Calibre Library` → `/Volumes/m1ssd/calibre-epubs` | `~/run-calibre.sh` / `~/calibre-conversion.log`; `--order size`; post-dedup re-enumeration clean (5417); pending 2552 / done 37 / 0 failures — done count churn-prone (dedup noise reaching done-marked duplicate families, §4 2026-12-31 ~02:55); judge health by server CPU + queued trend, not the done count |
+| k12 | share band, 183 books | wave restart 2026-12-31 ~11:27 UTC (user decision — launcher switched to `--order pages`, item 70): SIGINT drain of the in-flight Seldes book running, relaunch pending (background waiter); items 88+89 code at `3991aad`; surya via llamacpp engine on RTX 5060 Ti | `/mnt/net/Calibre-Library` (fuse.rclone of macmini's rclone-serve share) → `~/k12-share` | `~/run-k12-share.sh` / `~/k12-share.log`; `--files-from ~/k12-share-files.txt`; 58/183 already converted via the md rule at the wave relaunch |
+| m1pro | Samisdat wave, 83 books | pid 88187 (restarted 11:22:16 UTC — wave: items 88+89 code + B99 per-call budget), mlx backend; resume verified 25/83 already converted; server 3014 active | rclone mount `~/mnt/macmini` → `/Users/vijay/samisdat-ocr-out` | `~/run-samisdat-ocr.sh` / `~/samisdat-ocr.log` — the B99-family dense-book timeouts (Mr Jacobs, Catterall Vols 1–5) are behind it; the post-restart CLI carries the `ead5b43` fix |
 | m1 | idle spare — flaky network sleep/wake (asleep ~02:25–04:00; reachable again ~04:10 — fleet-sync pulled it to `ead5b43`; host itself up, not down) | — | — | provisioned 2026-12-30: ollama auto-start (`dev.olama.serve`, keep-alive 1m, max 1 loaded), RANA imported (ctx 16384, 100% GPU), opencode 2.7.0 + fleet config + conversation DB; repo on main |
 | ryzen (this machine) | LLM host + **new third conversion machine** (§3) | no conversion CLI yet; `pdfs-to-epub` conda env ready (surya-ocr 0.24.1 + pypdfium2, no torch — the llama.cpp engine path needs none), `llama-server` at `/usr/sbin/llama-server`, surya HF cache present, rclone `macmini` sftp remote, /home 487 GB free | — | launcher to be created (§3) |
 
@@ -92,9 +92,10 @@ verified: 183 PDFs enumerated, 15 already converted via the md-existence rule
 (Vol XXIX EPUB-rebuilds from its landed md — no re-OCR). The k12-bakeoff screen
 (33921) and the user's attached screen (3743.pts-0.k12) were left alone. Do not
 touch macmini screen 2517.ttys001.macmini (user's); do not kill the surya
-server on port 57814. Follow-up: item 70 (`--order pages`) landed after this
-migration — switching k12's launcher to `--order pages` is a user decision at
-its next restart boundary (not applied; k12 mid-book on `--order size`).
+server on port 57814. Follow-up applied (2026-12-31 wave — user decision at
+the boundary prompt): k12's launcher switched to `--order pages` (item 70);
+the relaunch lands after the B83 drain of the in-flight book — k12's
+no-double-restart marker is now `--order pages` in the running cmdline.
 
 macmini disk (2026-12-30): the startup disk hit 100% from task-generated
 corpora and was rescued to ~61%. `~/k12-share` is now a symlink →
@@ -457,6 +458,50 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   a second, smaller wave follows items 90/91. Supersedes the roadmap
   order-note sequencing ("fleet follows the cycles"); roadmap.md updated in
   the same commit.
+
+- **2026-12-31 ~11:45 UTC — Item 89 landed + fleet wave executed (watch tick).**
+  Item 89 (`--max-hours`, main `2697d19`, CI green — run 52952086620):
+  squash-merged from `roadmap/89-max-hours`, branch deleted local + remote.
+  CI went red once — `test_max_hours_wires_into_process_pdf` passed locally
+  for the wrong reason (the dev venv's real pandoc built the EPUB; the CI test
+  job has no pandoc → EPUB job rc 1); fixed by stubbing `cli_mod._make_epub_bg`
+  with a `FakeProc(0)` fake (the item-25/88 pattern), amended into the squash —
+  no runtime-code diff vs `6af5c3e` (test file only). Suite 1173, ruff + mypy
+  green. `run_pipeline` (batch API) gained `max_hours` + an `abandoned` result
+  key (never `failed`); bench.py consumes via `.get()` — row schema unchanged.
+  Landing-record drift fixed in the same docs commit: the 89 record restored
+  into roadmap.md §Implementation order Landed history per the `79ce0d1`
+  convention (it sat only in the Last-reviewed line).
+  Fleet wave (authorized "right after item 89 lands" — user decision):
+  all checkouts (local main + macmini/k12/m1pro) reset to `3991aad` (item 90
+  landed mid-wave by the parallel session; hosts pick it up at their next
+  restart — the second, smaller wave for item 90 is ripe; item 91 still
+  unimplemented, decisions recorded only in `654c14b`).
+  - macmini: restarted 11:00:47 UTC (parallel session) → pid 61158, items
+    88+89 code (checkout `6af5c3e` at launch — runtime-identical to
+    `2697d19`, the amend touched only test files); post-dedup re-enumeration
+    clean (5417); healthy — server 83277 CPU-time growing across samples
+    (1119→1126→1128 min), queued 3101→3092, pending 2552 / done 37 / 0
+    failures; `--order size` in the cmdline — restart already happened,
+    health-only per the no-double-restart rule.
+  - k12: SIGINT 2009840 ~11:09 UTC → drained, exited 11:11:15 (in-flight
+    books resume for free — item-88 manager-kill semantics); auto-relaunch
+    11:11:24 pid 2942558 (`--order size`, before the launcher edit); user
+    decision `--order pages` → SIGINT 2942558 ~11:27 UTC, B83 drain of the
+    in-flight Seldes book running, relaunch via the edited launcher pending
+    (background waiter, 90-min bound). Resume baseline at the wave relaunch:
+    58/183 already converted via the md rule, queued 124 and decreasing,
+    GPU 62–64%.
+  - m1pro: SIGINT 79981 ~11:09 UTC → drained, exited 11:22:16 (the drain
+    completed one book — 24→25 converted); auto-relaunch pid 88187
+    (11:22:16), items 88+89+B99 code, resume verified (Found 83 / Already
+    converted 25); server 3014 active (CPU-time 578→582→583 min across
+    samples); one lock-race instance (88567) exited on the `.run.lock` error
+    — a single CLI remains; orphan worker 82542 (old CLI's, ppid 1, 0% CPU)
+    harmless — left alone.
+  - Copy-back: merged 0 both runs this tick (nothing new to overlay — the
+    Macoy EPUB is still building on k12).
+  Anomalies: none open; the k12 relaunch is the only pending wave action.
 
 ## 5. Pointers
 
