@@ -60,14 +60,14 @@ check `/metrics` `tokens_predicted_total` deltas over ~10 s instead of process
 liveness; wedged → kill and relaunch (the 8082 slot was wedged and killed
 2026-12-30).
 
-## 2. Fleet state (snapshot 2026-12-30 ~21:25 UTC — update on material change)
+## 2. Fleet state (snapshot 2026-12-31 ~00:40 UTC — update on material change)
 
 | Machine | Role | CLI / backend | Source → output | Launcher / log |
 |---|---|---|---|---|
-| macmini | production Calibre, 5,417 PDFs / 5,753 books (post-dedup, §2 note) | pid 76535 (nohup, restarted 15:42), MLX | `/Volumes/m1ssd/Calibre Library` → `/Volumes/m1ssd/calibre-epubs` | `~/run-calibre.sh` / `~/calibre-conversion.log`; `--order size`; pending ~1942 / done 41 / 0 failures |
+| macmini | production Calibre, 5,417 PDFs / 5,753 books (post-dedup, §2 note) | pid 76535 (nohup, restarted 15:42), MLX | `/Volumes/m1ssd/Calibre Library` → `/Volumes/m1ssd/calibre-epubs` | `~/run-calibre.sh` / `~/calibre-conversion.log`; `--order size`; pending ~2096 / done 40 / 0 failures — done 41→40 = first dedup-noise demotion (Toward Soviet America, §4 2026-12-31 ~00:40) |
 | k12 | share band, 183 books | pid 2009840 (nohup, migrated 2026-12-30 ~21:25 UTC), surya via llamacpp engine on RTX 5060 Ti | `/mnt/net/Calibre-Library` (fuse.rclone of macmini's rclone-serve share) → `~/k12-share` | `~/run-k12-share.sh` / `~/k12-share.log`; `--files-from ~/k12-share-files.txt`; giant book + Vol XXIX (1039pp) done — md landed, resume EPUB-rebuilds them; Principles of Psychology re-OCRing (bounded-loss decision) |
 | m1pro | Samisdat wave, 83 books | pid 23602 (nohup), surya (verify engine with `--info`) | rclone mount `~/mnt/macmini` → `/Users/vijay/samisdat-ocr-out` | `~/run-samisdat-ocr.sh` / `~/samisdat-ocr.log` |
-| m1 | awake — idle spare | — | — | provisioned 2026-12-30: ollama auto-start (`dev.olama.serve`, keep-alive 1m, max 1 loaded), RANA imported (ctx 16384, 100% GPU), opencode 2.7.0 + fleet config + conversation DB; repo on main |
+| m1 | idle spare — unreachable since 2026-12-30 ~23:30 UTC (ssh timeout ×3 + ping 100% loss; likely asleep/off) | — | — | provisioned 2026-12-30: ollama auto-start (`dev.olama.serve`, keep-alive 1m, max 1 loaded), RANA imported (ctx 16384, 100% GPU), opencode 2.7.0 + fleet config + conversation DB; repo on main |
 | ryzen (this machine) | LLM host + **new third conversion machine** (§3) | no conversion CLI yet; `pdfs-to-epub` conda env ready (surya-ocr 0.24.1 + pypdfium2, no torch — the llama.cpp engine path needs none), `llama-server` at `/usr/sbin/llama-server`, surya HF cache present, rclone `macmini` sftp remote, /home 487 GB free | — | launcher to be created (§3) |
 
 k12 **migrated to current code at the book boundary** (2026-12-30 ~21:25 UTC,
@@ -299,6 +299,31 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   pick code up at spawn → no restarts needed despite the advisory RESTART line).
   m1 unreachable (ssh timeout ×2 — 10 s + 25 s); idle spare, likely asleep, no
   conversion duty — no action (wake only if capacity is ever needed).
+- 2026-12-31 ~00:40 UTC — watch tick: B85/B86 fixes + release-readiness
+  refactor landed by the parallel session (origin/main at cc6f5d1 — squashed
+  refactor/release-pass wave A20–A26: zip-read/zip-write owners, atomic md
+  write routing, audit exit-code constants, triage-count owner, CLI repair
+  adapter; plus 58788f7 B85 fix — rebuild heading counts rebuilt EPUBs as
+  changed — and 5ba07cd B86 fix — repair write keeps permission bits). This
+  session's 2c74e60 handoff commit was absorbed into origin history by their
+  sync-before-push rebase — nothing lost; local main = origin/main, tree
+  clean. fleet-sync --pull: k12/m1pro/macmini pulled to cc6f5d1 (3 code
+  commits in the gap — repair/epub/cli/constants/json_utils/corpus_verify
+  consolidation only; the conversion OCR path is untouched → no restarts
+  needed, standing judgment; EPUB builds pick code up at spawn). m1
+  unreachable at the network level (ping 100% loss after ssh timeouts ×3) —
+  host asleep/off; idle spare, no conversion duty → no action (wake/power
+  check only if capacity is ever needed). macmini done 41→40 explained:
+  first dedup-noise arrival — "Toward Soviet America" (William Z. Foster)
+  has two duplicate paths (4684)/(4688); the CLI re-dispatched both as
+  pending at 23:04/23:05 (set_status pending on dispatch), superseding the
+  old done mark; the md exists on disk so the EPUB rebuilds from it (no
+  re-OCR — bounded loss); the (4688) PDF was deleted by dedup → surya_ocr
+  exit 2 + "OCR failed" in the log (expected, 1 of the ~46). failures-dict
+  still 0 (failure marks land later). All three CLIs healthy: macmini queue
+  3649→3598 ↓ (server 54.5% CPU), k12 159 flat (Story of Civilization I
+  long in flight; GPU 65% / engine 44.5% CPU), m1pro 60→59 ↓ (mlx server
+  active); copy-back 0/0.
 
 ## 5. Pointers
 
