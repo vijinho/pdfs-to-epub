@@ -347,6 +347,12 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   at Implement with 87, then 86, then 85.
 
 ### Fixed
+- nav empty-href anchors are same-document references (B97) — the
+  structural pass dropped `<a href="">` anchors as dangling, though
+  HTML5 treats an empty href as a reference to the current document (the
+  same rationale B88 applied to fragment-only `#…` hrefs). The skip now
+  covers empty hrefs too; a healthy book stays byte-identical. Pinned by
+  a test; design.md synced.
 - `--pages` validation covers only books the run will process (B93) — the
   range was validated against EVERY discovered PDF before `init_resume`,
   so a resumed run whose range exceeded a previously-converted

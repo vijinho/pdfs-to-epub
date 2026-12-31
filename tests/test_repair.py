@@ -1688,6 +1688,15 @@ _STRUCT_NAV_FRAGMENT = (
     '<nav epub:type="landmarks"><ol>'
     '<li><a href="#toc" epub:type="toc">Table of Contents</a></li>'
     '</ol></nav></body></html>')
+# B97: the clean package with an empty-href anchor — HTML5 treats an empty
+# href as a reference to the current document, so it is never dangling.
+_STRUCT_NAV_EMPTY_HREF = (
+    '<html xmlns="http://www.w3.org/1999/xhtml" '
+    'xmlns:epub="http://www.idpf.org/2007/ops"><body>'
+    '<nav epub:type="toc"><ol>'
+    '<li><a href="ch1.xhtml">One</a></li>'
+    '<li><a href="">Empty</a></li>'
+    '</ol></nav></body></html>')
 
 
 def _build_struct_epub(path: Path, *, opf: str = _STRUCT_OPF_DIRTY,
@@ -1731,6 +1740,20 @@ def test_structural_engine_fragment_href_kept(tmp_path):
     landmarks emptied, against the byte-identical guarantee)."""
     ep = _build_struct_epub(tmp_path / "frag.epub",
                             opf=_STRUCT_OPF_CLEAN, nav=_STRUCT_NAV_FRAGMENT)
+    entries = _struct_entries(ep)
+    out, findings = rp.compute_structural_repairs(entries)
+    assert not any(findings.values())
+    assert len(out) == len(entries)
+    assert all(a[1] == b[1] for a, b in zip(entries, out, strict=True))
+
+
+def test_structural_engine_empty_href_kept(tmp_path):
+    """B97: an empty href is a reference to the current document (HTML5) —
+    the same rationale as B88's fragment-only skip: the nav document
+    itself is the target and exists in the archive, so the entry is never
+    dangling and a healthy book stays byte-identical."""
+    ep = _build_struct_epub(tmp_path / "empty.epub",
+                            opf=_STRUCT_OPF_CLEAN, nav=_STRUCT_NAV_EMPTY_HREF)
     entries = _struct_entries(ep)
     out, findings = rp.compute_structural_repairs(entries)
     assert not any(findings.values())
