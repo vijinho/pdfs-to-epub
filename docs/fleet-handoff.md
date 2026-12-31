@@ -448,6 +448,16 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   `c030bbc`) merged into the 88 branch before landing; branch deleted after
   the squash-merge.
 
+- **2026-12-31 ~10:20 UTC — Maintainer decisions: item-88 tiers confirmed;
+  fleet restart right after item 89 lands.** The 501–1000 pp tier cap
+  (1 retry) flagged at the item-88 landing is confirmed as landed (user,
+  interactive prompt) — no change to the tier table. Fleet update + restart
+  timing: **right after item 89 lands** (user, interactive prompt) —
+  macmini/k12/m1pro pick up items 88+89 at each host's next safe boundary;
+  a second, smaller wave follows items 90/91. Supersedes the roadmap
+  order-note sequencing ("fleet follows the cycles"); roadmap.md updated in
+  the same commit.
+
 ## 5. Pointers
 
 - docs/large-library-guide.md — fleet operations canonical (split §6, monitoring, copy-back).

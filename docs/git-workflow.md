@@ -164,9 +164,9 @@ Tiered rule (2026-12-31, user — isolation beats waiting):
    ownership first (`git diff`, mtimes, `ps`) — unexpected changes are
    usually the other session's work in progress, never stale leftovers.
 3. **Quiet window before touching `main` while a session is active.** Wait
-   until the checkout has been unmodified for 5 minutes (no dirty-file mtime
-   within 5 min, no new commit on `main`); any activity resets the timer
-   (user instruction 2026-12-31).
+   until the checkout has been unmodified for 15 minutes (no dirty-file mtime
+   within 15 min, no new commit on `main`); any activity resets the timer
+   (user instruction 2026-12-31, extended to 15 minutes the same day).
 4. **Bounded retry for transient git races.** `.git/index.lock` held or a
    push rejected between fetch and push: wait 10–30 s and retry, ≤ ~2
    minutes total, then surface. §Sync before pushing covers the push-
@@ -178,7 +178,7 @@ Tiered rule (2026-12-31, user — isolation beats waiting):
 - **Pre-commit self-review — code and tests.** Before staging a commit, run a deliberate defect-review pass over every changed file (read the full diff). For code: edge/error paths (exceptions, signals, empty/missing/corrupt input), concurrency hazards (locks, shared state, thread lifetimes), side effects on callers. For tests: assertions pin the intended behaviour, not implementation details; no test passes for the wrong reason (e.g. asserting a default that would pass regardless); no timing-dependent flakiness; helpers/fixtures match what the code actually calls. Findings follow the BUGS.md discipline — record first, then fix; a pass that finds nothing still runs. This is a review step, not a gate: ruff/mypy/pytest do not catch a wrong assertion or a missed error path.
 - Roadmap items and bug fixes land via their own working branch (`roadmap/<N>-…` / `fix/B<N>-…`), squash-merged into `main` — never committed directly on `main`.
 - Sync before starting; land immediately: fetch + fresh `main` before every cycle, and every completed item/bug lands on `main` in the same sitting (§Sync before starting; land on `main` immediately).
-- Concurrent sessions: isolate via worktree; never move HEAD or edit under a live session (dirty-file mtime within 10 min or a known-live agent → defer); 5-minute quiet window before touching `main` while a session is active; transient git races get bounded retry (10–30 s, ≤ ~2 min) (§Concurrent sessions in a shared checkout).
+- Concurrent sessions: isolate via worktree; never move HEAD or edit under a live session (dirty-file mtime within 10 min or a known-live agent → defer); 15-minute quiet window before touching `main` while a session is active; transient git races get bounded retry (10–30 s, ≤ ~2 min) (§Concurrent sessions in a shared checkout).
 - `CHANGELOG.md` `## Unreleased` entry + docs check in the same commit as the change.
 - Verify step is not optional — see CONTRIBUTING §5.
 - Push only when the user asks; after every push, verify via `gh` that CI is green and fix red forward, retrying until green (§After pushing: verify, don't assume). Agents never open PRs — the human owner does.
