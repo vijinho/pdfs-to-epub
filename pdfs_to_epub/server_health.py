@@ -161,13 +161,21 @@ def token_progress(base_url: str, timeout: float = PROBE_TIMEOUT_SECONDS) -> flo
         pass  # not JSON — fall through to the Prometheus form
     # Prometheus form (llama.cpp / vllm with --metrics).
     for line in body.splitlines():
-        if line.startswith("tokens_predicted_total"):
-            parts = line.split()
-            if len(parts) >= 2:
-                try:
-                    return float(parts[-1])
-                except ValueError:
-                    return None
+        parts = line.split()
+        # B102: exact metric-name match (the label set is stripped, so a
+        # labelled sample line still matches). startswith also matched the
+        # export's own companion lines — tokens_predicted_total_created /
+        # _bucket — whose trailing token is a constant timestamp; if one
+        # preceded the sample line, ServerMonitor.check would baseline the
+        # timestamp instead of the counter and call a wedge while the server
+        # was generating tokens. Comment lines (# HELP / # TYPE) never match
+        # (their first token is "#").
+        name = parts[0].split("{", 1)[0] if parts else ""
+        if name == "tokens_predicted_total" and len(parts) >= 2:
+            try:
+                return float(parts[-1])
+            except ValueError:
+                return None
     return None
 
 

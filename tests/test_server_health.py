@@ -164,6 +164,32 @@ def test_token_progress_prometheus(monkeypatch):
     assert server_health.token_progress("http://fake:1") == 42.0
 
 
+def test_token_progress_ignores_created_and_bucket_lines(monkeypatch):
+    """B102: the export's companion lines (tokens_predicted_total_created /
+    _bucket) never answer for the counter — if one precedes the sample line
+    the old startswith match returned its constant timestamp, and
+    ServerMonitor would baseline it and call a wedge mid-generation. The
+    exact metric-name match skips them and finds the sample."""
+    body = (b"# HELP tokens_predicted_total ...\n"
+            b"# TYPE tokens_predicted_total counter\n"
+            b"tokens_predicted_total_created{model=\"x\"} 1735689600.0\n"
+            b"tokens_predicted_total_bucket{model=\"x\",le=\"1.0\"} 0\n"
+            b"tokens_predicted_total 42\n")
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: _FakeResponse(200, body))
+    assert server_health.token_progress("http://fake:1") == 42.0
+
+
+def test_token_progress_labelled_sample_line(monkeypatch):
+    """B102 regression guard: a labelled sample line (the shape vllm emits —
+    tokens_predicted_total{model=...} 42) still matches — the label set is
+    stripped before the exact-name comparison."""
+    body = b'tokens_predicted_total{model="x",name="y"} 42\n'
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: _FakeResponse(200, body))
+    assert server_health.token_progress("http://fake:1") == 42.0
+
+
 def test_token_progress_absent(monkeypatch):
     """No endpoint (a llama-server started without --metrics → 501) → None —
     the health probe alone is the guard for that server."""

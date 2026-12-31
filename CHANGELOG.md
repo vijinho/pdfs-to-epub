@@ -395,6 +395,19 @@ and repo hygiene.
   at Implement with 87, then 86, then 85.
 
 ### Fixed
+- fix: token-progress counter match is exact, not a prefix (B102) — the
+  Prometheus scan matched `line.startswith("tokens_predicted_total")`,
+  which also matched the export's own companion lines
+  (`tokens_predicted_total_created` / `_bucket`); if one preceded the
+  sample line, `ServerMonitor.check` baselined the constant creation
+  timestamp instead of the counter and would call a wedge after 600 s while
+  the server was generating tokens → book deferred. The scan now compares
+  the exact metric name (the label set is stripped, so a labelled vllm
+  sample line still matches); comment lines never match. Latent on current
+  servers (prometheus_client emits the sample first; llama.cpp emits no
+  `_created`) — fragility against export reordering. Pinned by two tests.
+  Decision (2026-12-31): exact metric-name match (user, interactive prompt
+  — option (a) fix-all-first). BUGS.md entry removed.
 - fix: every completed chunk persists its checkpoint, not only the
   multi-chunk case (B101) — the roadmap-97 save was gated on
   `len(dispatch_chunks) > 1`, so a resume whose remaining pages fit one
