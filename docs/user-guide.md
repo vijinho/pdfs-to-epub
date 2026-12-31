@@ -494,8 +494,9 @@ beside it (the output-layout placement — run `--fix-markdown` on the tree
 first) is re-derived through the pandoc build path (`make_epub`, forced —
 the freshness skip is bypassed), producing a structurally clean book. The
 cached `cover-<stem>.png` beside the Markdown (the pipeline's cover
-convention) is embedded when present; otherwise the book is built
-cover-less. A build that fails, or whose epubcheck count regresses above
+convention) is embedded when present; otherwise the original EPUB's own
+cover is extracted from its OPF and kept — the book is built cover-less
+only when the archive carries no cover. A build that fails, or whose epubcheck count regresses above
 the pre-repair count, restores the original (`rebuild-failed` /
 `restored`) — a rebuild never leaves the book worse. EPUBs with no source
 Markdown fall back to the in-place patching path and are reported in the

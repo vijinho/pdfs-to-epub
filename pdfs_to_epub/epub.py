@@ -931,6 +931,113 @@ def compute_structural_repairs(
     return out, findings
 
 
+def extract_cover(entries: list[tuple[zipfile.ZipInfo, bytes]]) -> tuple[bytes, str] | None:
+    """The original EPUB's cover image from its OPF (roadmap 87).
+
+    EPUB3: the manifest item carrying ``cover-image`` in its ``properties``;
+    EPUB2: the ``<meta name="cover" content="ID">`` pointing at the manifest
+    item with that id. The OPF is located read-only — the
+    META-INF/container.xml rootfile full-path, falling back to the sole
+    ``*.opf`` entry when the container is missing or unreadable (no
+    container repair here: the caller may hold these entries for an exact
+    restore, and ``_locate_opf``'s repairs would mutate them). The href
+    resolves through the shared ``_resolve_in_archive`` convention with the
+    nav resolution's opf-directory join. The bytes come back with an
+    extension sniffed from magic bytes (png/jpeg/gif; undecidable →
+    ``.png``, the pipeline's cover convention). Best-effort — a missing
+    OPF, no cover item, an unreadable OPF, or a dangling href all return
+    ``None``; never raises.
+
+    >>> extract_cover([])   # no entries — no OPF, no cover
+    None
+    """
+    try:
+        by_name = {zi.filename: data for zi, data in entries}
+        opf_name = _find_opf_name(by_name)
+        if opf_name is None:
+            return None
+        opf = ET.fromstring(by_name[opf_name])
+        href = _cover_href(opf)
+        if href is None:
+            return None
+        opf_dir = posixpath.dirname(opf_name)
+        base = posixpath.join(opf_dir, href) if opf_dir else href
+        resolved = _resolve_in_archive(base, list(by_name))
+        if resolved is None:
+            return None
+        return by_name[resolved], _image_suffix(by_name[resolved])
+    except Exception:  # best-effort — never fails the caller's pass
+        return None
+
+
+def _find_opf_name(by_name: dict[str, bytes]) -> str | None:
+    """The OPF entry name — the container rootfile, else the sole *.opf.
+
+    Read-only location (roadmap 87): the container.xml rootfile full-path
+    when it parses and resolves to an entry; otherwise the sole ``*.opf``
+    entry when exactly one exists (the decidable fallback). Never raises.
+    """
+    container = by_name.get("META-INF/container.xml")
+    if container is not None:
+        try:
+            root = ET.fromstring(container)
+        except ET.ParseError:
+            root = None
+        if root is not None:
+            for node in root.iter():
+                if node.tag.endswith("}rootfile"):
+                    full = node.get("full-path")
+                    if full and full in by_name:
+                        return full
+    opfs = sorted(n for n in by_name if n.lower().endswith(".opf"))
+    return opfs[0] if len(opfs) == 1 else None
+
+
+def _cover_href(opf: ET.Element) -> str | None:
+    """The cover manifest item's href — EPUB3 cover-image first, EPUB2 second.
+
+    EPUB3: the manifest item whose ``properties`` list carries
+    ``cover-image``. EPUB2: the ``<meta name="cover" content="ID">``
+    resolves to the manifest item with that id. Namespace-qualified tag
+    matching (the :881 ``}li`` convention). None when neither shape
+    occurs or the href is absent.
+    """
+    for node in opf.iter():
+        if node.tag.endswith("}item") and \
+                "cover-image" in (node.get("properties") or "").split():
+            href = node.get("href")
+            if href:
+                return href
+    cover_id = None
+    for node in opf.iter():
+        if node.tag.endswith("}meta") and node.get("name") == "cover":
+            cover_id = node.get("content")
+            break
+    if cover_id:
+        for node in opf.iter():
+            if node.tag.endswith("}item") and node.get("id") == cover_id:
+                href = node.get("href")
+                if href:
+                    return href
+    return None
+
+
+def _image_suffix(data: bytes) -> str:
+    """Sniff an image's extension from its magic bytes; undecidable → .png.
+
+    png/jpeg/gif are the EPUB cover formats that occur; anything else
+    (or an empty payload) falls back to ``.png`` — the pipeline's cover
+    convention (roadmap 87).
+    """
+    if data.startswith(b"\x89PNG"):
+        return ".png"
+    if data.startswith(b"\xff\xd8"):
+        return ".jpg"
+    if data.startswith(b"GIF"):
+        return ".gif"
+    return ".png"
+
+
 def read_zip_entries(epub_file: Path) -> list[tuple[zipfile.ZipInfo, bytes]]:
     """Read every entry of ``epub_file`` as ``(ZipInfo, bytes)`` in archive
     order — the shared zip-read mechanics of the repair and structural

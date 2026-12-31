@@ -1237,7 +1237,9 @@ def test_rebuild_epub_file_happy_path(tmp_path, monkeypatch):
 
 def test_rebuild_epub_file_embeds_cached_cover(tmp_path, monkeypatch):
     """The cached cover-<stem>.png beside the Markdown is embedded when
-    present; otherwise the build is cover-less (roadmap 74)."""
+    present; otherwise the build is cover-less when the archive carries
+    no cover (roadmap 74 — the roadmap 87 OPF-extraction fallback has
+    its own tests below)."""
     _no_epubcheck(monkeypatch)
     ep = _build_epub(tmp_path / "a.epub")
     (tmp_path / "a.md").write_text("# T\n\nBody.\n")
@@ -1251,6 +1253,143 @@ def test_rebuild_epub_file_embeds_cached_cover(tmp_path, monkeypatch):
     cover.write_bytes(b"\x89PNG\r\n\x1a\n")
     rp.rebuild_epub_file(ep, backup_ext=None)
     assert captured[1]["kw"]["cover"] == cover
+
+
+def _build_cover_epub(path: Path, cover_bytes: bytes, *, href: str = "cover.png",
+                      media: str = "image/png", epub2: bool = False,
+                      write_cover: bool = True) -> Path:
+    """Minimal EPUB carrying a cover image (roadmap 87 fixtures).
+
+    The EPUB3 shape declares the cover with ``properties="cover-image"``;
+    ``epub2`` writes the EPUB2 shape instead (``<meta name="cover"
+    content="id">`` pointing at the manifest item). ``write_cover=False``
+    leaves the href dangling (the entry absent from the zip). The chapter
+    and container match ``_build_epub`` so the rebuild path sees a
+    complete, decidable archive.
+    """
+    item_id = "cover1"
+    if epub2:
+        version = "2.0"
+        meta = f'<metadata><meta name="cover" content="{item_id}"/></metadata>'
+        item = f'<item id="{item_id}" href="{href}" media-type="{media}"/>'
+    else:
+        version = "3.0"
+        meta = ""
+        item = (f'<item id="{item_id}" href="{href}" media-type="{media}" '
+                'properties="cover-image"/>')
+    opf = ("<?xml version=\"1.0\"?>\n"
+           "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\""
+           + version + "\">" + meta + "<manifest>"
+           "<item id=\"c1\" href=\"ch1.xhtml\" "
+           "media-type=\"application/xhtml+xml\"/>" + item + "</manifest>"
+           "<spine><itemref idref=\"c1\"/></spine></package>")
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("mimetype", "application/epub+zip",
+                   compress_type=zipfile.ZIP_STORED)
+        z.writestr("META-INF/container.xml", _CONTAINER)
+        z.writestr("content.opf", opf)
+        z.writestr("ch1.xhtml", CLEAN_CHAPTER)
+        if write_cover:
+            z.writestr(href, cover_bytes)
+    return path
+
+
+def test_rebuild_epub_file_extracts_cover_from_opf(tmp_path, monkeypatch):
+    """Roadmap 87: with no cached PNG, the cover comes out of the
+    original archive's OPF (EPUB3 cover-image property), is written beside
+    the Markdown under its magic-byte-sniffed extension, and is embedded."""
+    _no_epubcheck(monkeypatch)
+    cover_png = b"\x89PNG\r\n\x1a\n" + b"\x11" * 16
+    ep = _build_cover_epub(tmp_path / "a.epub", cover_png)
+    (tmp_path / "a.md").write_text("# T\n\nBody.\n")
+    captured: list[dict] = []
+    _fake_make_epub(monkeypatch, captured=captured)
+
+    rp.rebuild_epub_file(ep, backup_ext=None)
+    assert captured[0]["kw"]["cover"] == tmp_path / "cover-a.png"
+    assert (tmp_path / "cover-a.png").read_bytes() == cover_png
+
+
+def test_rebuild_cover_suffix_sniffed_from_magic(tmp_path, monkeypatch):
+    """The written cover keeps the original's real format — a JPEG cover
+    is sniffed to .jpg, not forced to .png (roadmap 87)."""
+    _no_epubcheck(monkeypatch)
+    cover_jpg = b"\xff\xd8\xff\xe0" + b"\x22" * 16
+    ep = _build_cover_epub(tmp_path / "a.epub", cover_jpg,
+                           href="cover.jpg", media="image/jpeg")
+    (tmp_path / "a.md").write_text("# T\n\nBody.\n")
+    captured: list[dict] = []
+    _fake_make_epub(monkeypatch, captured=captured)
+
+    rp.rebuild_epub_file(ep, backup_ext=None)
+    assert captured[0]["kw"]["cover"] == tmp_path / "cover-a.jpg"
+    assert (tmp_path / "cover-a.jpg").read_bytes() == cover_jpg
+
+
+def test_rebuild_extracts_epub2_cover(tmp_path, monkeypatch):
+    """The EPUB2 shape (meta name=cover content=id → manifest item) is
+    extracted the same way (roadmap 87)."""
+    _no_epubcheck(monkeypatch)
+    cover_png = b"\x89PNG\r\n\x1a\n" + b"\x33" * 16
+    ep = _build_cover_epub(tmp_path / "a.epub", cover_png, epub2=True)
+    (tmp_path / "a.md").write_text("# T\n\nBody.\n")
+    captured: list[dict] = []
+    _fake_make_epub(monkeypatch, captured=captured)
+
+    rp.rebuild_epub_file(ep, backup_ext=None)
+    assert captured[0]["kw"]["cover"] == tmp_path / "cover-a.png"
+
+
+def test_rebuild_cover_dangling_href_is_coverless(tmp_path, monkeypatch):
+    """A cover href that resolves to no entry is a recorded none — the
+    rebuild proceeds cover-less and never raises (roadmap 87 best-effort)."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_cover_epub(tmp_path / "a.epub", b"\x89PNG\r\n\x1a\n",
+                           href="missing.png", write_cover=False)
+    (tmp_path / "a.md").write_text("# T\n\nBody.\n")
+    captured: list[dict] = []
+    _fake_make_epub(monkeypatch, captured=captured)
+
+    rp.rebuild_epub_file(ep, backup_ext=None)
+    assert captured[0]["kw"]["cover"] is None
+
+
+def test_rebuild_dry_run_cover_extracts_without_writing(tmp_path, monkeypatch):
+    """A dry run extracts the cover to a temp file and removes it —
+    nothing is written beside the Markdown, the EPUB is untouched (the
+    item-71 dry-run contract; roadmap 87)."""
+    _no_epubcheck(monkeypatch)
+    cover_png = b"\x89PNG\r\n\x1a\n" + b"\x44" * 16
+    ep = _build_cover_epub(tmp_path / "a.epub", cover_png)
+    (tmp_path / "a.md").write_text("# T\n\nBody.\n")
+    original = ep.read_bytes()
+    captured: list[dict] = []
+    _fake_make_epub(monkeypatch, captured=captured)
+
+    rec = rp.rebuild_epub_file(ep, backup_ext=None, dry_run=True)
+    assert rec["status"] == "would-rebuild"
+    cover = captured[0]["kw"]["cover"]
+    assert cover is not None                        # the cover was extracted
+    assert not cover.exists()                       # the temp file removed
+    assert not (tmp_path / "cover-a.png").exists()  # nothing beside the md
+    assert ep.read_bytes() == original              # the EPUB untouched
+
+
+def test_rebuild_cached_cover_wins_over_extraction(tmp_path, monkeypatch):
+    """The cached cover beside the Markdown wins over the archive's own
+    cover — extraction is the fallback only (roadmap 74 + 87)."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_cover_epub(tmp_path / "a.epub",
+                           b"\x89PNG\r\n\x1a\n" + b"\x55" * 16)
+    (tmp_path / "a.md").write_text("# T\n\nBody.\n")
+    cached = tmp_path / "cover-a.jpg"
+    cached.write_bytes(b"\xff\xd8\xff\xe0" + b"\x66" * 8)
+    captured: list[dict] = []
+    _fake_make_epub(monkeypatch, captured=captured)
+
+    rp.rebuild_epub_file(ep, backup_ext=None)
+    assert captured[0]["kw"]["cover"] == cached
+    assert not (tmp_path / "cover-a.png").exists()   # extraction not run
 
 
 def test_rebuild_build_failure_restores_original(tmp_path, monkeypatch):

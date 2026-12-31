@@ -110,6 +110,7 @@ from .epub import (
     compute_markdown_repairs,
     compute_structural_repairs,
     compute_xhtml_repairs,
+    extract_cover,
     make_epub,
     read_zip_entries,
     run_epubcheck,
@@ -762,16 +763,62 @@ def _maybe_restore_worse_repair(epub_file: Path,
 
 
 def _cached_cover(md_file: Path) -> Path | None:
-    """The pipeline's cached cover beside the Markdown (roadmap 74).
+    """The pipeline's cached cover beside the Markdown (roadmap 74/87).
 
     The pipeline renders ``cover-<stem>.png`` next to the Markdown
     (``cover.cover_image`` convention — out_dir is the Markdown's parent).
-    A rebuild re-uses it when present and builds cover-less otherwise:
-    the repair context has no source PDF to re-render from, and the
-    cached bitmap IS the cover the book was built with.
+    A rebuild re-uses it when present. Roadmap 87: the extension lookup
+    also covers ``.jpg``/``.jpeg`` — an extracted original cover is
+    written beside the Markdown under its real extension (``_rebuild_cover``)
+    and re-used through this lookup on later rebuilds.
     """
-    cover = md_file.parent / f"cover-{md_file.stem}.png"
-    return cover if cover.is_file() else None
+    for suffix in (".png", ".jpg", ".jpeg"):
+        cover = md_file.parent / f"cover-{md_file.stem}{suffix}"
+        if cover.is_file():
+            return cover
+    return None
+
+
+def _rebuild_cover(entries: list[tuple[zipfile.ZipInfo, bytes]],
+                   md_file: Path, dry_run: bool) -> tuple[Path | None, Path | None]:
+    """The cover for a rebuild — cached first, the original's extracted
+    cover second (roadmap 87).
+
+    ``_cached_cover`` wins when present (the roadmap 74 convention). When
+    absent, ``epub.extract_cover`` pulls the cover image out of the
+    original archive's OPF (EPUB3 ``cover-image`` property or EPUB2 cover
+    meta — never raises; ``None`` when the archive carries no cover, and
+    the rebuild proceeds cover-less — the roadmap 74 contract). A real
+    run writes the extracted bitmap beside the Markdown under its sniffed
+    extension (``cover-<stem>.jpg`` etc.) so later rebuilds re-use it
+    through ``_cached_cover``; a dry run writes nothing beside the
+    Markdown — the cover rides a temp file, returned as the second element
+    for the caller's ``finally`` to remove (the item-71 dry-run contract).
+
+    Returns ``(cover, temp_path)``; ``(None, None)`` means cover-less.
+    """
+    cover = _cached_cover(md_file)
+    if cover is not None:
+        return cover, None
+    extracted = extract_cover(entries)
+    if extracted is None:
+        return None, None
+    data, suffix = extracted
+    if dry_run:
+        fd, tmp_name = tempfile.mkstemp(suffix=suffix)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        tmp = Path(tmp_name)
+        return tmp, tmp
+    out = md_file.parent / f"cover-{md_file.stem}{suffix}"
+    try:
+        out.write_bytes(data)
+    except OSError:
+        # Best-effort (the cover.py convention): an unwritable cover never
+        # fails the rebuild — proceed cover-less rather than lose the book.
+        logger.debug("cover write failed: %s", out, exc_info=True)
+        return None, None
+    return out, None
 
 
 def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
@@ -800,8 +847,14 @@ def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
     The source Markdown is ``<stem>.md`` beside the EPUB — the fleet
     workflow fixes it with ``--fix-markdown`` first. ``make_epub`` runs
     with ``force=True`` (an explicit rebuild never skips on the freshness
-    heuristic) and the cached ``cover-<stem>.png`` beside the Markdown is
-    embedded when present (``_cached_cover``). The structural pass
+    heuristic); the embedded cover is the cached ``cover-<stem>.png``
+    beside the Markdown when present (``_cached_cover``), otherwise the
+    original archive's own cover extracted from its OPF (roadmap 87 —
+    ``_rebuild_cover``: EPUB3 ``cover-image`` property or EPUB2 cover meta,
+    magic-byte-sniffed extension, written beside the Markdown for later
+    re-use; a dry run never writes it) — and the book is built cover-less
+    only when the archive carries no cover (the roadmap 74 contract). The
+    structural pass
     (roadmap 78) does not run here — pandoc re-derives the package
     structure from the source Markdown. The restore-on-failure and
     the regression guard both re-zip the in-memory original entries —
@@ -838,7 +891,7 @@ def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
     record["status"] = "would-rebuild" if dry_run else "rebuilt"
     record["epubcheck_before"] = _epubcheck_count(epub_file)
 
-    cover = _cached_cover(md_file)
+    cover, cover_tmp = _rebuild_cover(entries, md_file, dry_run)
     if dry_run:
         # Build on a temp copy — the EPUB itself is never written.
         fd, tmp_name = tempfile.mkstemp(suffix=".epub")
@@ -853,6 +906,8 @@ def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
                 record["status"] = "rebuild-failed"
         finally:
             tmp.unlink(missing_ok=True)
+            if cover_tmp is not None:
+                cover_tmp.unlink(missing_ok=True)
     else:
         try:
             ok, _messages = make_epub(md_file, epub_file, use_resource_path=True,

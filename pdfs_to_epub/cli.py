@@ -958,9 +958,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="With --fix-epub: re-derive each EPUB from the source <stem>.md "
                               "beside it through the pandoc build path (make_epub, force — the "
                               "freshness skip is bypassed; the cached cover-<stem>.png beside the "
-                              "Markdown is embedded when present), producing a structurally clean "
-                              "book; a failed or regressed build restores the original. EPUBs with "
-                              "no source Markdown fall back to in-place patching (reported)")
+                              "Markdown is embedded when present, otherwise the original EPUB's "
+                              "cover is extracted from its OPF so the book keeps it across a "
+                              "rebuild), producing a structurally clean book; a failed or regressed "
+                              "build restores the original. EPUBs with no source Markdown fall "
+                              "back to in-place patching (reported)")
     parser.add_argument("--backup", nargs="?", const="", default=None, metavar="EXT",
                         help="With --fix-markdown/--fix-epub: override the pre-repair backup "
                               "extension (default .bak — book.md backs up to book.bak, book.epub "

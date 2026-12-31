@@ -21,6 +21,24 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+### Added
+- feat(repair): cover preservation on rebuild (roadmap 87) — `--fix-epub
+  --rebuild` keeps the book's cover: the cached `cover-<stem>.png` beside
+  the Markdown still wins (roadmap 74), and when absent the cover is
+  extracted from the original archive's OPF — `epub.extract_cover`
+  (EPUB3 `cover-image` property or EPUB2 cover meta; read-only OPF
+  location through the container rootfile with a sole-`.opf` fallback;
+  the href resolved through `_resolve_in_archive`; the extension sniffed
+  from magic bytes, undecidable → `.png`) — and `_rebuild_cover` writes
+  it beside the Markdown under its real extension so later rebuilds
+  re-use it (a dry run rides a temp file the caller removes, nothing
+  written). `_cached_cover` extends its lookup to `.jpg`/`.jpeg`. The
+  book is built cover-less only when the archive carries no cover (the
+  roadmap 74 contract). cli.py help + README flag table + user-guide.md +
+  design.md synced; 6 new tests in tests/test_repair.py (hermetic cover
+  fixtures — EPUB3/EPUB2 extraction, magic-byte sniffing, dangling href,
+  dry-run no-write, cached-wins).
+
 ### Changed
 - docs: roadmap candidates 85–87 added (post-v3.11.0 triage, decisions via
   interactive prompts) — 85 (--reconvert, 5/10): CLI --reconvert consumes
