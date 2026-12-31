@@ -90,6 +90,10 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   and `--lm-correct` help strings; behaviour descriptions unchanged (the
   deferred-book note keeps its substance — server health — minus the item
   number).
+- fix: CLI `--help` options are now listed alphabetically — the
+  `add_argument` calls are reordered hyphen-insensitively (`--benchmark`
+  before `--bench-report`), positionals unchanged, and a comment at the top
+  of the block pins the ordering invariant for future flags.
 
 ## v3.12.0 — tagged v3.12.0 (main) (2026-12-31)
 
