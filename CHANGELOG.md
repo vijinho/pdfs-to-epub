@@ -509,6 +509,17 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - feat: scripts/fleet-sync.sh — keeps every fleet host up to date with main while code is being updated. Per ssh alias: fetch origin, compare HEAD against `origin/main`, report drift (commits behind/ahead, and whether the gap touches runtime code — `pdfs_to_epub/` or `environment.lock` — or is docs-only); `--pull` applies `git pull --ff-only` per host. Production-box pull safety is reported (the running CLI keeps its loaded modules; EPUB builds pick up new code at spawn; OCR-path changes need a restart). Motivated by the 2026-12-29 observation that the production box sat 14 commits behind main, missing the B46 strict-epub fix — its EPUB builds would have failed on dense scans. Check-before-act and idempotent like the other fleet scripts; env-overridable config, no secrets/IPs. README §Project structure + large-library-guide §7 synced. bash -n clean; dry-run tested against the live fleet.
 
 ### Changed
+- docs: roadmap early triage pass (pre-release, 2026-12-31) — items 81–84
+  decided via interactive prompts: 81 (a) bump CI actions now (checkout@v4→v7 +
+  setup-python@v5→v7 — current majors verified against the GitHub API:
+  checkout v7.0.1, setup-python v7.1.0; lands before the v3.11.0 cut so the
+  release gate validates the bump), 82 (a) annotate the older B82/B83
+  CHANGELOG entries in place (docs-only, git history truthful), 83 (a)
+  implement now (hermetic release-script suite — preflight checks, bump
+  arithmetic, rename — lands before the cut; the 6582418 SIGPIPE fix gets a
+  regression pin), 84 (a) keep open until the repair workflow settles on the
+  corpus (the item-77 pass is the settling event); implementation-order note
+  and Last-reviewed updated; the file is actionable.
 - refactor: release-readiness re-audit cycle 3 — `_iter_fence_lines` owner
   for the balancer's fence classification: the B87 balance-gate loop and the
   per-line loop each tracked the code-fence toggle inline; one owner yields
