@@ -1,10 +1,14 @@
-"""Hermetic tests for the page-count-scaled OCR timeout (B45).
+"""Hermetic tests for the page-count-scaled OCR timeout (B45/B99).
 
 The fixed 1-hour OCR cap killed large dense scans — Egyptian Grammar
 (682 pages) exceeded it on the macmini MLX backend (>3600 s; the same
-book completes in 2003 s on k12 CUDA). Pins:
+book completes in 2003 s on k12 CUDA). B99 raised the per-page rate
+10 → 15 s after three dense m1pro (M1 Pro MLX) scans exceeded it —
+Mr Jacobs 314pp (3600 s floor), Catterall Vols 1/2 (530/679-page plans,
+5300/6790 s). Pins:
 
-- ``ocr_timeout_seconds`` arithmetic (floor + per-page budget, boundaries),
+- ``ocr_timeout_seconds`` arithmetic (floor + per-page budget, boundaries,
+  the observed m1pro plans),
 - ``run_surya_single`` passes the scaled timeout to the OCR subprocess,
 - an unprobeable PDF degrades to the floor (the timeout never gates on a
   failed page-count probe).
@@ -26,17 +30,22 @@ _ONE_PAGE_RESULTS = {
 
 
 def test_ocr_timeout_floor_and_scaling():
-    """Floor up to 360 pages; per-page budget above it."""
+    """Floor up to 240 pages; per-page budget above it (B99: 15 s/page)."""
     assert ocr_timeout_seconds(0) == 3600
     assert ocr_timeout_seconds(120) == 3600      # library mean size
-    assert ocr_timeout_seconds(360) == 3600      # boundary: 360 * 10 == floor
-    assert ocr_timeout_seconds(361) == 3610
-    assert ocr_timeout_seconds(682) == 6820      # Egyptian Grammar on macmini
-    assert ocr_timeout_seconds(1088) == 10880    # library's largest book
+    assert ocr_timeout_seconds(240) == 3600      # boundary: 240 * 15 == floor
+    assert ocr_timeout_seconds(241) == 3615
+    assert ocr_timeout_seconds(682) == 10230     # Egyptian Grammar on macmini
+    assert ocr_timeout_seconds(1088) == 16320    # library's largest book
+    # B99 observed plans — the dense m1pro scans that exceeded the old cap
+    assert ocr_timeout_seconds(314) == 4710      # Mr Jacobs (lifted off the floor)
+    assert ocr_timeout_seconds(530) == 7950      # Catterall Vol 1 plan
+    assert ocr_timeout_seconds(679) == 10185     # Catterall Vol 2 plan
+    assert ocr_timeout_seconds(777) == 11655     # Catterall Vol 3 plan
 
 
 def test_run_surya_single_passes_scaled_timeout(tmp_path, monkeypatch):
-    """Integration: a 400-page OCR plan gets 4000 s (400 * 10), not the floor.
+    """Integration: a 400-page OCR plan gets 6000 s (400 * 15), not the floor.
 
     The fast path is bypassed by injecting the page plan (400 OCR pages);
     the worker must scale the subprocess timeout with that workload.
@@ -57,7 +66,7 @@ def test_run_surya_single_passes_scaled_timeout(tmp_path, monkeypatch):
     md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
     assert md is not None
     assert len(seen) == 1
-    assert seen_kw[0]["timeout"] == 4000.0
+    assert seen_kw[0]["timeout"] == 6000.0
 
 
 def test_unprobeable_pdf_degrades_to_timeout_floor(tmp_path, monkeypatch):

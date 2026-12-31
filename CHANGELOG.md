@@ -96,6 +96,20 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   now. Implementation-order note + Last-reviewed updated — cycles start
   at Implement with 87, then 86, then 85.
 
+### Fixed
+- OCR subprocess timeout budget raised 10 → 15 s/page (B99) —
+  `ocr_timeout_seconds` now caps at `max(1 h, 15 s/page)`: three dense
+  m1pro (M1 Pro MLX) scans exceeded the B45 10 s/page calibration — *The
+  Original Mr Jacobs* (314pp, 3600 s floor), *Judicial cases Vol 1*
+  (530-page plan, 5300 s), *Vol 2* (679-page plan, 6790 s); each logged
+  "OCR failed" and the CLI skipped-and-continued, and every resume retry
+  re-fails with the identical budget. The 15 s/page rate gives a 30–50%
+  margin on the observed lower bound (floor boundary moves 360 → 240
+  pages; 314pp → 4710 s, 682pp → 10230 s, 1088pp → 16320 s); the
+  escalation path (per-hardware budget) is recorded in BUGS.md. design.md
+  timeout appendix + testing.md synced; tests updated to the new boundary
+  and pin the observed m1pro plans.
+
 ## v3.11.0 — tagged v3.11.0 (main) (2026-12-31)
 
 ### Added
