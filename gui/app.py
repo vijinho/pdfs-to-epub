@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtCore import QSettings, Qt, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -73,6 +73,20 @@ class HoverButton(QPushButton):
         super().leaveEvent(event)
         if self._on_leave is not None:
             self._on_leave()
+
+
+def _format_size(nbytes: int) -> str:
+    """Human-readable file size for queue-list entries (2026-12-31).
+
+    Display-only helper for _add_pdf: under 1 KB prints whole bytes, larger
+    sizes with one decimal (e.g. "1.2 MB"), B → PB steps of 1024.
+    """
+    size = float(nbytes)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if size < 1024.0:
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024.0
+    return f"{size:.1f} PB"
 
 
 class MainWindow(QMainWindow):
@@ -335,6 +349,17 @@ class MainWindow(QMainWindow):
         self.btn_requeue.setEnabled(False)
         self.btn_requeue.clicked.connect(self._requeue_failed)
         btn_row.addWidget(self.btn_requeue)
+        # Open Output button (2026-12-31): opens the run's output folder in the
+        # system file manager (QDesktopServices — xdg-open on Linux, open on
+        # macOS). Themed dir-open icon (same family as the Cancel icon).
+        # Enabled once an output folder exists (_update_output_button).
+        self.btn_open_output = QPushButton("Open Output")
+        self.btn_open_output.setObjectName("openOutputButton")
+        self.btn_open_output.setIcon(self.style().standardIcon(QStyle.SP_DirOpenIcon))
+        self.btn_open_output.setToolTip("Open the output folder in the file manager")
+        self.btn_open_output.setEnabled(False)
+        self.btn_open_output.clicked.connect(self._open_output_folder)
+        btn_row.addWidget(self.btn_open_output)
         root.addLayout(btn_row)
 
         # File list + per-file progress
@@ -359,6 +384,14 @@ class MainWindow(QMainWindow):
         self.eta_label = QLabel("ETA: —")
         self.eta_label.setObjectName("etaLabel")
         self._register_theme_widget(self.eta_label, lambda: f"color: {theme_colors(self.theme)['muted']}; font-size: 11px;")
+        # ETA basis tooltip (2026-12-31): the number's provenance is otherwise
+        # opaque — the label states where the estimate comes from (eta.py owns
+        # the math; this only explains it).
+        self.eta_label.setToolTip(
+            "Before the first file completes: the hardware-tier default "
+            "(~N s/file), refined by this machine's benchmark history when one "
+            "exists. During a run: the rolling average of the last 5 completed "
+            "files × the files still to process.")
         bar_row.addWidget(self.eta_label)
         root.addLayout(bar_row)
 
@@ -418,6 +451,29 @@ class MainWindow(QMainWindow):
         self._apply_theme()
         self._apply_fonts()
 
+        # Keyboard shortcuts (2026-12-31): Ctrl+Return mirrors the Convert
+        # button (start / pause / resume); Escape cancels while a run is in
+        # flight (no-op when idle). Window-scoped — modal dialogs keep their
+        # own key handling. (Explicit connect rather than the activated=
+        # keyword: the PySide6 stubs do not accept it.)
+        ctrl_return = QShortcut(QKeySequence("Ctrl+Return"), self)
+        ctrl_return.activated.connect(self._on_convert_clicked)
+        escape_key = QShortcut(QKeySequence(Qt.Key_Escape), self)
+        escape_key.activated.connect(self._escape_cancel)
+
+        # Window geometry persistence (2026-12-31): the window's size and
+        # position survive restarts via QSettings — UI state, deliberately NOT
+        # a settings.yml key (the product config stays untouched). closeEvent
+        # saves it; a missing/invalid saved value leaves the default geometry.
+        self._ui_settings = QSettings("pdfs-to-epub", "gui")
+        saved_geometry = self._ui_settings.value("geometry")
+        if saved_geometry:
+            self.restoreGeometry(bytes(saved_geometry))
+
+        # Open Output button state: enabled when an output folder exists (the
+        # settings key pointing at an existing folder, before any run)
+        self._update_output_button()
+
     def showEvent(self, event) -> None:
         """Re-assert the console fonts after Qt's style polish (2026-12-31).
 
@@ -446,6 +502,63 @@ class MainWindow(QMainWindow):
                 # Folder — recursively enqueue every PDF inside
                 for pdf in find_pdfs(p):
                     self._add_pdf(pdf)
+        self._annotate_page_counts()
+
+    def _annotate_page_counts(self) -> None:
+        """Append cached page counts to queue entries when known (display only).
+
+        The item-70 progress cache (.progress.json) records page counts per
+        PDF; entries whose count is cached gain " · N pp" so large libraries
+        can be triaged at a glance (2026-12-31). One read per distinct
+        progress file; the lookup never raises into the UI — a missing or
+        malformed cache simply leaves the entry unannotated. Keys are matched
+        exactly or as a path-suffix (source-relative cache keys).
+        """
+        from pdfs_to_epub.json_utils import load_json
+        cache: dict[str, dict] = {}
+        for i in range(self.file_list.count()):
+            item = self.file_list.item(i)
+            if " pp" in item.text():
+                continue  # already annotated (re-adds are idempotent)
+            path = Path(self._item_path(item))
+            progress_file = path.parent / "output" / ".progress.json"
+            key = str(progress_file)
+            if key not in cache:
+                try:
+                    counts = load_json(progress_file) or {}
+                    cache[key] = counts.get("page_counts") or {}
+                except Exception:
+                    cache[key] = {}
+            counts = cache[key]
+            count = counts.get(str(path))
+            if count is None:
+                posix = path.as_posix()
+                for cache_key, value in counts.items():
+                    if posix.endswith(cache_key):
+                        count = value
+                        break
+            if count is not None:
+                item.setText(f"{item.text()} · {count} pp")
+
+    def _queue_item(self, pdf: Path) -> QListWidgetItem:
+        """Build a configured queue-list item for a PDF (2026-12-31).
+
+        Single owner of the queue-item shape so every fill path (drag & drop,
+        Add PDFs, Add Folder, inbox scan) renders identically: display is the
+        file name + human-readable size, the full path travels in the tooltip
+        and item data (Qt.UserRole) so path-keyed lookups never depend on the
+        display text, and the foreground is the muted queue colour. An
+        unreadable size (race with deletion) degrades to the bare name.
+        """
+        try:
+            size_text = f" — {_format_size(pdf.stat().st_size)}"
+        except OSError:
+            size_text = ""
+        item = QListWidgetItem(f"{pdf.name}{size_text}")
+        item.setToolTip(str(pdf))
+        item.setData(Qt.UserRole, str(pdf))
+        item.setForeground(QColor(theme_colors(self.theme)["muted"]))
+        return item
 
     def _add_pdf(self, pdf: Path) -> None:
         # Add a PDF to the list (deduplicated)
@@ -453,9 +566,7 @@ class MainWindow(QMainWindow):
         if pdf in self.pdfs:
             return  # dedup — same PDF never appears twice in the queue
         self.pdfs.append(pdf)
-        item = QListWidgetItem(str(pdf))
-        item.setForeground(QColor(theme_colors(self.theme)["muted"]))
-        self.file_list.addItem(item)
+        self.file_list.addItem(self._queue_item(pdf))
         self._refresh_convert_button()
 
     def _add_files(self) -> None:
@@ -463,6 +574,7 @@ class MainWindow(QMainWindow):
         files, _ = QFileDialog.getOpenFileNames(self, "Select PDFs", "", "PDF files (*.pdf)")
         for f in files:
             self._add_pdf(Path(f))
+        self._annotate_page_counts()
 
     def _add_folder(self) -> None:
         """Pick a folder and add every PDF inside it (recursive)."""
@@ -471,12 +583,30 @@ class MainWindow(QMainWindow):
             from pdfs_to_epub.pipeline import find_pdfs
             for pdf in find_pdfs(Path(folder)):
                 self._add_pdf(pdf)
+            self._annotate_page_counts()
+
+    def _item_path(self, item: QListWidgetItem) -> str:
+        """The queue entry's PDF path — the internal key every lookup reads.
+
+        The display text (name + size) changed in 2026-12-31, so the path now
+        travels in item data (Qt.UserRole); the text is the fallback for any
+        item constructed without the data (defensive — all producers set it).
+        """
+        data = item.data(Qt.UserRole)
+        return str(data) if data else item.text()
 
     def _remove_selected(self) -> None:
         selected = self.file_list.selectedItems()
         if not selected:
             return
-        selected_paths = {Path(item.text()).resolve() for item in selected}
+        # Confirm destructive removal (2026-12-31) — the queue is not
+        # persisted anywhere, so an accidental removal is unrecoverable.
+        answer = QMessageBox.question(
+            self, "Remove files",
+            f"Remove {len(selected)} selected file(s) from the list?")
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        selected_paths = {Path(self._item_path(item)).resolve() for item in selected}
         # Remove from pdfs list (keep order)
         self.pdfs = [p for p in self.pdfs if p.resolve() not in selected_paths]
         # Remove from the list widget (takeItem removes without deleting)
@@ -487,6 +617,15 @@ class MainWindow(QMainWindow):
 
     def _clear_list(self) -> None:
         """Clear the PDF list and reset progress/status."""
+        # Confirm destructive clear (2026-12-31) — the queue is not persisted
+        # anywhere, so an accidental clear is unrecoverable. An empty list
+        # needs no confirmation.
+        if self.pdfs:
+            answer = QMessageBox.question(
+                self, "Clear list",
+                f"Clear {len(self.pdfs)} file(s) from the list?")
+            if answer != QMessageBox.StandardButton.Yes:
+                return
         # Reset queue + progress + status bars to idle
         self.pdfs.clear()
         self.file_list.clear()
@@ -742,9 +881,8 @@ class MainWindow(QMainWindow):
         self.pdfs = [p.resolve() for p in convert]
         self.file_list.clear()
         for p in self.pdfs:
-            item = QListWidgetItem(str(p))
-            item.setForeground(QColor(theme_colors(self.theme)["muted"]))
-            self.file_list.addItem(item)
+            self.file_list.addItem(self._queue_item(p))
+        self._annotate_page_counts()
         self._inbox_notes = notes
         for n in notes:
             self._log(f"  [SKIP] {n['rel']} — {n['note']}")
@@ -791,7 +929,7 @@ class MainWindow(QMainWindow):
         self.pdfs = [p for p in self.pdfs if p.resolve() != target]
         for i in range(self.file_list.count()):
             item = self.file_list.item(i)
-            if Path(item.text()).resolve() == target:
+            if Path(self._item_path(item)).resolve() == target:
                 self.file_list.takeItem(i)
                 break
 
@@ -978,13 +1116,15 @@ class MainWindow(QMainWindow):
         self._durations = []
         self._total = len(self.pdfs)
         self._queue_out = out
+        self._update_output_button()  # the run's output folder now exists — enable Open Output
         self.failed_list.clear()
         self.eta_label.setText("ETA: —")
         self.current_label.setText("No file selected")
         self._repopulate_failed(out)
         # Reset all queue items to muted (fresh run)
         for i in range(self.file_list.count()):
-            self._set_item_color(self.file_list.item(i).text(), theme_colors(self.theme)["muted"])
+            self._set_item_color(self._item_path(self.file_list.item(i)),
+                                 theme_colors(self.theme)["muted"])
 
         # Create the worker and wire up its signals before start()
         self._generated_markdowns: list[Path] = []
@@ -1068,11 +1208,43 @@ class MainWindow(QMainWindow):
                 "background: #f0ad4e; color: white; border: 1px solid #f0ad4e;")
             self.status.showMessage("Cancelling — the current file finishes first")
 
+    def _escape_cancel(self) -> None:
+        """Escape cancels the run — no-op when idle (2026-12-31 shortcut)."""
+        if self.worker is not None and self.worker.isRunning():
+            self._cancel_conversion()
+
+    def _update_output_button(self) -> None:
+        """Enable the Open Output button when an output folder exists (2026-12-31).
+
+        The folder is the current run's output dir (_queue_out) once a run has
+        started, else the settings output_dir key when it points at an existing
+        folder — so the button is usable before any run on a configured machine.
+        """
+        out = self._queue_out
+        if not out:
+            out_dir = str(self.settings.get("output_dir") or "").strip()
+            out = Path(out_dir) if out_dir else None
+        enabled = out is not None and Path(out).is_dir()
+        self.btn_open_output.setEnabled(enabled)
+
+    def _open_output_folder(self) -> None:
+        """Open the output folder in the system file manager."""
+        out = self._queue_out
+        if out is None or not Path(out).is_dir():
+            self.status.showMessage("No output folder yet — it appears after a conversion")
+            return
+        if QDesktopServices.openUrl(QUrl.fromLocalFile(str(out))):
+            self.status.showMessage(f"Opened {out}")
+        else:
+            self.status.showMessage(f"Could not open {out}")
+
     def _set_item_color(self, path: str, color: str) -> None:
         """Color a queue-list item by status (muted/active/done/failed)."""
+        # The item's path travels in data (display text carries name + size)
+        target = Path(path)
         for i in range(self.file_list.count()):
             item = self.file_list.item(i)
-            if item.text() == path:
+            if Path(self._item_path(item)) == target:
                 item.setForeground(QColor(color))
 
     def _update_eta(self, done: int, total: int) -> None:
@@ -1093,6 +1265,13 @@ class MainWindow(QMainWindow):
         self.current_label.setText(f"[{idx}] {path}")
         self.current_bar.setValue(0)
         self._set_item_color(path, "#ffd54f")  # active = amber
+        # Scroll the queue list to the active entry (2026-12-31) — in long
+        # queues the amber item can be off-screen when the run reaches it.
+        for i in range(self.file_list.count()):
+            item = self.file_list.item(i)
+            if Path(self._item_path(item)) == Path(path):
+                self.file_list.scrollToItem(item)
+                break
 
     def _on_file_done(self, path: str, ok: bool, elapsed: float, done: int) -> None:
         """Record timing and color the item; per-file bar reflects success."""
@@ -1209,6 +1388,7 @@ class MainWindow(QMainWindow):
         self.btn_convert.setEnabled(bool(self.pdfs))
         self.btn_cancel.setEnabled(False)
         self._set_cancel_running(False)
+        self._update_output_button()  # output folder state may have changed (created during the run)
         cancelled = self.worker is not None and self.worker._cancel.is_set()
         dry = self.worker is not None and getattr(self.worker, "dry_run", False)
         if cancelled:
@@ -1270,11 +1450,29 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         """Save settings, cancel the worker, then close."""
+        # Confirm before killing an in-flight run (2026-12-31) — a stray close
+        # must not silently cancel a long conversion. Declining keeps the
+        # window (and the run) alive.
+        if self.worker is not None and self.worker.isRunning():
+            answer = QMessageBox.question(
+                self, "Conversion in flight",
+                "A conversion is in flight — cancel it and close?\n"
+                "The current file finishes first, then the run stops.")
+            if answer != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
         # Release the per-output-dir run lock if a run was in flight
         rl = getattr(self, "_run_lock", None)
         if rl is not None:
             rl.release()
             self._run_lock = None
+        # Persist the window geometry (2026-12-31) so the next launch restores
+        # the size and position the user left the window at
+        try:
+            self._ui_settings.setValue("geometry", self.saveGeometry())
+            self._ui_settings.sync()
+        except Exception:
+            pass
         # Save settings, cancel the worker, then close
         # Persist settings so the next launch restores them
         save_settings(self.settings)

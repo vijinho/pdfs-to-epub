@@ -568,23 +568,40 @@ is the only channel that reaches it):
 Schema detail: [docs/user/settings.md](settings.md) §CLI-args → GUI bridge.
 
 1. Drag & drop PDFs/folders onto the drop zone (or 📄 Add PDFs… / 📁 Add Folder…).
-2. Press **Convert** — toggles ▶ Convert / Processing… / ▶ Resume. While a run
-   is in flight, hovering the **Convert** button reveals "Pause" under the
-   pointer; clicking it pauses between files only (the current file finishes
-   first). **Cancel** — red while a run is in flight — stops the conversion at
+   Queue entries show the file name and size — hover an entry for its full path;
+   entries whose page count is already known append " · N pp". **Remove** and
+   **🗑 Clear List** ask for confirmation before acting when the list is
+   non-empty (the queue is not saved anywhere, so an accidental clear cannot be
+   undone).
+2. Press **Convert** — or **Ctrl+Return** — toggles ▶ Convert / Processing… /
+   ▶ Resume. While a run is in flight, hovering the **Convert** button reveals
+   "Pause" under the pointer; clicking it pauses between files only (the
+   current file finishes first). **Cancel** — red while a run is in flight, or
+   press **Escape** — stops the conversion at
    the next file boundary and kills any outstanding EPUB jobs immediately.
    Clicking it flips the button to a yellow "Stopping…" state until the
    current file finishes, and the status bar explains the wait.
+   Closing the window mid-run asks before cancelling the conversion —
+   declining keeps the window and the run alive.
    If the page band or file-size cap filters out every queued PDF, the run
    ends immediately and the status bar names the reason (e.g. "Done — 0 of 6
    PDF(s) matched — page-count band (>= 2000000 and <= 3000000 pages)")
    instead of bare zero counts.
 3. Watch the overall bar + ETA and the per-file bar. Before a run, the ETA
    label shows an estimate for the queued files (from this machine's benchmark
-   history, or hardware-tier defaults — best-effort, never blocks Convert);
+   history, or hardware-tier defaults — best-effort, never blocks Convert;
+   hover the label to see where its estimate comes from);
    during the run it switches to the rolling average of the last 5 files. The
+   list auto-scrolls to the file being converted. The
    Failed listing shows each failure with its reason;
    **⚠️ Re-queue Failed** returns the selected (or all) failed files to the queue.
+
+**Open Output.** The **Open Output** button opens the run's output folder in
+the file manager; it is enabled once an output folder exists — after a run it
+points at that run's folder, before a run at the configured output directory.
+
+**Window size and position** are remembered: the window reopens where you left
+it (stored as UI state, not in `settings.yml`).
 
 **Help.** The **?** button at the far right of the header opens the Help
 dialog — app name + version, a link to the project page, the MIT license, the

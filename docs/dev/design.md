@@ -671,8 +671,11 @@ App starts → MainWindow (gui/app.py):
     file, Save validates the YAML and reloads it into the running settings)
   hardware info bar (QApplication.setFont; explicit-font widgets swap family only — title 20pt bold, drop label 13pt bold, Convert 12pt bold)
   drop zone (drag & drop, folders scanned recursively)
-  file list (extended selection; color-coded: muted=queued, amber=active, green=done, red=failed)
-  controls (📄 Add PDFs, 📁 Add Folder, - Remove, 🗑 Clear, Dry run, LM post-correction, ▶ Convert/Pause/Resume — hovering it while running reveals "Pause", Cancel (themed cancel icon, red background while a run is in flight), ⚠️ Re-queue Failed, 📜 Show Log)
+  file list (extended selection; color-coded: muted=queued, amber=active, green=done,
+    red=failed; entries show name + human-readable size with the full path in the
+    tooltip, and cached page counts append " · N pp" from the item-70 progress
+    cache; the list auto-scrolls to the active file when a run reaches it)
+  controls (📄 Add PDFs, 📁 Add Folder, - Remove, 🗑 Clear, Dry run, LM post-correction, ▶ Convert/Pause/Resume — hovering it while running reveals "Pause", Cancel (themed cancel icon, red background while a run is in flight), ⚠️ Re-queue Failed, Open Output, 📜 Show Log)
   inbox watcher pane (hidden by default; 📥 Inbox header toggle — roadmap 40:
     folder picker + 🔄 Refresh + queue status + 🦠 Quarantine/🔁 Retry Failed actions)
   overall progress bar + ETA (rolling avg of last 5 durations × remaining; "ETA: —" with no timing yet)
@@ -684,6 +687,23 @@ App starts → MainWindow (gui/app.py):
       completes → waits for background EPUB jobs → summary line;
       intermediate Markdown deleted unless keep_markdown is set
 ```
+
+**Interaction guards, shortcuts, and window state (2026-12-31):** destructive
+actions confirm before acting — Remove and Clear List ask when the list is
+non-empty (the queue is not persisted, so an accidental clear is unrecoverable),
+and closing the window mid-run asks before cancelling the in-flight conversion
+(declining keeps both the window and the run alive). Keyboard shortcuts:
+Ctrl+Return mirrors the Convert button (start/pause/resume); Escape cancels
+while a run is in flight (no-op when idle) — both window-scoped. The Open
+Output button opens the run's output folder in the system file manager
+(QDesktopServices), enabled once an output folder exists. The ETA label carries
+a tooltip explaining where its estimate comes from. The window's size and
+position persist across launches via QSettings ("pdfs-to-epub"/"gui") — UI
+state, deliberately not a settings.yml key. Queue entries carry the file name +
+human-readable size (the full path travels in the tooltip and item data — the
+display text is never the internal key), with cached page counts appended
+" · N pp" from the item-70 progress cache; the list auto-scrolls to the active
+file when a run reaches it.
 
 **Inbox watcher pane (roadmap 40, drain-aligned):** the GUI surface for the item-38
 watcher — a collapsible pane (hidden by default, 📥 Inbox header toggle, same pattern

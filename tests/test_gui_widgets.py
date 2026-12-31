@@ -12,11 +12,27 @@ import threading
 import pytest
 from helpers import count_driven_size, load_gui_module, touch_pdf
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt, Signal
-from PySide6.QtGui import QEnterEvent, QMouseEvent
+from PySide6.QtGui import QCloseEvent, QEnterEvent, QKeySequence, QMouseEvent, QShortcut
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QFileDialog, QStyle, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QStyle, QWidget
 
 pytestmark = pytest.mark.gui
+
+
+@pytest.fixture(autouse=True)
+def auto_confirm_dialogs(monkeypatch):
+    """Auto-answer modal question dialogs so the suite never blocks offscreen.
+
+    The 2026-12-31 confirmation features (close-mid-run, Clear List, Remove)
+    raise a blocking ``QMessageBox.question``. pytest-qt closes every tracked
+    window at test end, so a window whose worker is still "running" would hit
+    the close confirmation and block the suite offscreen forever. This fixture
+    makes ``question`` return Yes immediately; tests that need a specific
+    answer or to observe the prompt re-patch the same attribute in their own
+    body, which takes precedence (applied later, undone later).
+    """
+    monkeypatch.setattr(QMessageBox, "question",
+                        lambda *a, **k: QMessageBox.StandardButton.Yes)
 
 
 @pytest.fixture
@@ -95,6 +111,7 @@ def test_object_names_findable(gui):
     for name in ("themeButton", "settingsButton", "helpButton", "yamlButton", "dropZone",
                  "addFilesButton", "addFolderButton", "removeButton", "clearButton",
                  "convertButton", "cancelButton", "toggleLogButton", "requeueButton",
+                 "openOutputButton",
                  "fileList", "overallBar", "etaLabel", "currentFileLabel", "currentBar",
                  "failedGroup", "failedList", "logConsole", "statusBar",
                  # Inbox watcher pane (roadmap 40)
@@ -165,6 +182,10 @@ def test_action_button_icons(gui):
     assert win.btn_cancel.icon().pixmap(16, 16).toImage() \
         == std.pixmap(16, 16).toImage()
     assert win.btn_requeue.text() == "⚠️ Re-queue Failed"
+    # Open Output (2026-12-31) carries the themed dir-open icon — same themed
+    # icon family as the Cancel button (no emoji label icon).
+    assert win.btn_open_output.text() == "Open Output"
+    assert not win.btn_open_output.icon().isNull()
     assert win.btn_yaml.text() == "✎ Config"
     # The pane buttons carry the same icon treatment (2026-12-31 icon pass).
     assert win.btn_inbox_folder.text() == "📂 Choose…"
@@ -306,6 +327,206 @@ def test_cancel_stopping_indication_while_running(gui, monkeypatch, tmp_path):
     assert win.btn_cancel.styleSheet() == ""
 
 
+def test_clear_and_remove_confirmations(gui, monkeypatch, tmp_path):
+    """Clear List and Remove confirm before acting (2026-12-31): declining
+    keeps the queue, accepting proceeds — the queue is not persisted, so the
+    confirm is the only recovery path for an accidental destructive action."""
+    module, win = gui
+    answer = {"value": module.QMessageBox.StandardButton.Yes}
+    prompts = []
+
+    def fake_question(parent, title, text, *a, **k):
+        """Test helper: record the prompt and return the scripted answer."""
+        prompts.append(title)
+        return answer["value"]
+
+    monkeypatch.setattr(module.QMessageBox, "question", fake_question)
+    win._add_paths([touch_pdf(tmp_path / "a.pdf"), touch_pdf(tmp_path / "b.pdf")])
+
+    # Decline the clear — the list survives
+    answer["value"] = module.QMessageBox.StandardButton.No
+    QTest.mouseClick(win.btn_clear, Qt.LeftButton)
+    assert win.file_list.count() == 2
+    assert prompts[-1] == "Clear list"
+
+    # Accept it — the list empties
+    answer["value"] = module.QMessageBox.StandardButton.Yes
+    QTest.mouseClick(win.btn_clear, Qt.LeftButton)
+    assert win.file_list.count() == 0
+
+    # Remove: decline keeps, accept removes
+    win._add_paths([touch_pdf(tmp_path / "c.pdf"), touch_pdf(tmp_path / "d.pdf")])
+    win.file_list.item(0).setSelected(True)
+    answer["value"] = module.QMessageBox.StandardButton.No
+    QTest.mouseClick(win.btn_remove, Qt.LeftButton)
+    assert win.file_list.count() == 2
+    win.file_list.item(0).setSelected(True)
+    answer["value"] = module.QMessageBox.StandardButton.Yes
+    QTest.mouseClick(win.btn_remove, Qt.LeftButton)
+    assert win.file_list.count() == 1
+
+
+def test_close_confirm_midrun(gui, monkeypatch, tmp_path):
+    """Closing mid-run confirms before cancelling (2026-12-31): declining
+    keeps the window and the run alive; accepting proceeds."""
+    module, win = gui
+    monkeypatch.setattr(sys.modules["gui.app"], "ConversionWorker", FakeRunningWorker)
+    win._add_paths([touch_pdf(tmp_path / "a.pdf")])
+    win.settings["running_hours_enabled"] = False  # hermetic: no hours gate
+    win._start_conversion()
+    answer = {"value": module.QMessageBox.StandardButton.No}
+    monkeypatch.setattr(module.QMessageBox, "question",
+                        lambda *a, **k: answer["value"])
+
+    # Decline — the close event is ignored; the worker keeps running
+    ev = QCloseEvent()
+    win.closeEvent(ev)
+    assert not ev.isAccepted()
+    assert win.worker.isRunning()
+
+    # Accept — the close event proceeds and the worker is cancelled
+    answer["value"] = module.QMessageBox.StandardButton.Yes
+    ev = QCloseEvent()
+    win.closeEvent(ev)
+    assert ev.isAccepted()
+    assert win.worker._cancel.is_set()
+
+
+def test_file_list_scroll_to_active(gui, tmp_path):
+    """The queue list scrolls to the active file when a run reaches it
+    (2026-12-31) — the amber item stays visible in long queues."""
+    module, win = gui
+    win._add_paths([touch_pdf(tmp_path / f"f{i:02d}.pdf") for i in range(20)])
+    win.file_list.scrollToTop()
+    win._on_file_started(str((tmp_path / "f15.pdf").resolve()), 16)
+    sb = win.file_list.verticalScrollBar()
+    assert sb.value() > 0  # scrolled down to the active entry
+
+
+def test_list_entry_shows_size_and_path_data(gui, tmp_path):
+    """Queue entries display the file name + human-readable size, with the
+    full path in the tooltip and item data (2026-12-31) — the display text
+    is free to change; the path stays the internal key every lookup reads."""
+    module, win = gui
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    win._add_paths([pdf])
+    item = win.file_list.item(0)
+    assert item.text().startswith("book.pdf — ")
+    assert item.toolTip() == str(pdf)
+    assert item.data(Qt.UserRole) == str(pdf)
+    # The size rendering matches the shared display owner
+    from gui.app import _format_size
+    assert _format_size(pdf.stat().st_size) in item.text()
+
+
+def test_page_count_annotation(gui, tmp_path):
+    """Entries whose page count is cached in the progress file gain " · N pp"
+    (2026-12-31, display-only; a missing/malformed cache leaves the entry
+    unannotated and never raises into the UI)."""
+    module, win = gui
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    out = tmp_path / "output"
+    out.mkdir()
+    from pdfs_to_epub.json_utils import save_json
+    save_json(out / ".progress.json", {"page_counts": {str(pdf): 42}})
+    win._add_paths([pdf])
+    assert " · 42 pp" in win.file_list.item(0).text()
+
+
+def test_open_output_button(gui, tmp_path, monkeypatch):
+    """The Open Output button opens the run's output folder via
+    QDesktopServices (2026-12-31): disabled until an output folder exists,
+    then enabled and opening it."""
+    module, win = gui
+    assert win.btn_open_output.isEnabled() is False  # nothing configured yet
+    opened = []
+    app_mod = sys.modules["gui.app"]
+    monkeypatch.setattr(app_mod.QDesktopServices, "openUrl",
+                        lambda url: (opened.append(url.toLocalFile()), True)[1])
+    monkeypatch.setattr(app_mod, "ConversionWorker", FakeRunningWorker)
+    win._add_paths([touch_pdf(tmp_path / "a.pdf")])
+    win.settings["running_hours_enabled"] = False  # hermetic: no hours gate
+    win._start_conversion()
+    assert win.btn_open_output.isEnabled() is True  # the run created the output folder
+    QTest.mouseClick(win.btn_open_output, Qt.LeftButton)
+    assert opened == [str(tmp_path / "output")]
+    if win.worker:
+        win.worker.cancel()
+        win.worker.wait(3000)
+
+
+def test_keyboard_shortcuts(gui, monkeypatch, tmp_path):
+    """Ctrl+Return mirrors the Convert button (start/pause/resume) and
+    Escape cancels (2026-12-31) — both wired as window-scoped shortcuts."""
+    module, win = gui
+    # The shortcuts exist with the pinned key sequences
+    keys = {s.key() for s in win.findChildren(QShortcut)}
+    assert QKeySequence("Ctrl+Return") in keys
+    assert QKeySequence(Qt.Key_Escape) in keys
+
+    monkeypatch.setattr(sys.modules["gui.app"], "ConversionWorker", FakeRunningWorker)
+    win._add_paths([touch_pdf(tmp_path / "a.pdf")])
+    win.settings["running_hours_enabled"] = False  # hermetic: no hours gate
+
+    # Window-scoped shortcuts only receive key events when the window has
+    # focus; xcb drops QTest.keyClick otherwise (offscreen delivers anyway).
+    # Grab focus once so the delivery below is faithful on every platform.
+    win.activateWindow()
+    win.setFocus()
+    QApplication.processEvents()
+
+    # Ctrl+Return starts the run
+    QTest.keyClick(win, Qt.Key_Return, Qt.ControlModifier)
+    assert win.worker is not None and win.worker.isRunning()
+    # Ctrl+Return pauses
+    QTest.keyClick(win, Qt.Key_Return, Qt.ControlModifier)
+    assert win.worker.is_paused()
+    # Ctrl+Return resumes
+    QTest.keyClick(win, Qt.Key_Return, Qt.ControlModifier)
+    assert not win.worker.is_paused()
+    # Escape cancels
+    QTest.keyClick(win, Qt.Key_Escape)
+    assert win.worker._cancel.is_set()
+
+
+def test_eta_tooltip_explains_the_basis(gui):
+    """The ETA label's tooltip explains where the estimate comes from
+    (2026-12-31) — the number's provenance is visible on hover."""
+    module, win = gui
+    tip = win.eta_label.toolTip()
+    assert "benchmark history" in tip
+    assert "rolling average" in tip
+
+
+def test_window_geometry_persists(qtbot, monkeypatch, tmp_path):
+    """The window size/position survives restarts via QSettings (2026-12-31)
+    — UI state, not a settings.yml key. Hermetic: XDG_CONFIG_HOME points at
+    a tmp dir and the settings save is stubbed, so nothing real is touched."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    module = load_gui_module()
+    monkeypatch.setattr(sys.modules["gui.app"], "save_settings", lambda s: None)
+
+    win1 = module.MainWindow()
+    qtbot.addWidget(win1)
+    win1.resize(800, 600)
+    win1.move(123, 45)
+    win1.closeEvent(QCloseEvent())  # saves the geometry
+
+    # The geometry value is persisted in QSettings — the wiring this feature adds
+    from PySide6.QtCore import QSettings
+    assert QSettings("pdfs-to-epub", "gui").value("geometry")
+
+    win2 = module.MainWindow()
+    qtbot.addWidget(win2)
+    # Size and position survive the restart. The offscreen platform drops the
+    # x coordinate during restoreGeometry (observed); xcb preserves all four —
+    # so x is pinned loosely across platforms (123 = preserved, 0 = dropped).
+    assert win2.width() == 800
+    assert win2.height() == 600
+    assert win2.y() == 45
+    assert win2.x() in (123, 0)
+
+
 def test_empty_run_reason_surfaces_in_status(gui, monkeypatch, tmp_path):
     """A run that filters everything out names the reason in the status bar
     (2026-12-31): the discovery filters emptied the queue, so the bare zero
@@ -338,8 +559,11 @@ def test_add_pdf_enables_convert_and_lists(gui, tmp_path):
     assert "a.pdf" in win.file_list.item(0).text()
 
 
-def test_clear_list_resets_state(gui, tmp_path):
+def test_clear_list_resets_state(gui, tmp_path, monkeypatch):
     module, win = gui
+    # Confirm destructive clear (2026-12-31): answer Yes for this test
+    monkeypatch.setattr(module.QMessageBox, "question",
+                        lambda *a, **k: module.QMessageBox.StandardButton.Yes)
     win._add_paths([touch_pdf(tmp_path / "a.pdf")])
     QTest.mouseClick(win.btn_clear, Qt.LeftButton)
     assert win.file_list.count() == 0
@@ -355,6 +579,8 @@ def test_pre_run_eta_shows_estimate_and_clears(gui, tmp_path, monkeypatch):
     """
     module, win = gui
     monkeypatch.setattr(win, "_pre_run_seconds_per_file", lambda: 16.0)
+    monkeypatch.setattr(module.QMessageBox, "question",
+                        lambda *a, **k: module.QMessageBox.StandardButton.Yes)
     win._add_paths([touch_pdf(tmp_path / "a.pdf"), touch_pdf(tmp_path / "b.pdf")])
     assert win.eta_label.text() == "ETA: ~32s (estimate)"
     QTest.mouseClick(win.btn_clear, Qt.LeftButton)

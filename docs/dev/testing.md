@@ -278,7 +278,7 @@ filesystem, real progress file. `tmp_path` everywhere.
 | `test_text_quality.py` | Text-layer quality gate (roadmap 45) — page metrics (U+FFFD ratio, dictionary hit rate decidable/undecidable/no-vocab, short/long token shares, alphabetic ratio), verdict gates (garbled + lexical implausibility demote; suspect U+FFFD + artifacts flag; clean passes), TextLayerRule protocol conformance + per-page score recording + book-level Finding + empty pages, bundled vocabulary load + missing-file fallback, run_surya_single integration (damaged layer demoted to OCR + quality.json rules/text_scores; clean layer passes and skips OCR); hermetic via make_pdf + injected vocabulary |
 | `test_walltime_policy.py` | Per-book wall-time cap (roadmap 89 — `--max-hours`) — walltime_policy units (DEFAULT_MAX_HOURS 3, make_deadline 0 disables, abandon_retry_due truth table, WallTimeAbandoned type), progress abandon storage (record_abandonment round-trip, abandon_caps section survives other writers + numeric-only validation, legacy-key normalization, no retry event — manager-kill semantics), surya enforcement (effective timeout = min(per-call, remaining wall time); wall-bound timeout raises WallTimeAbandoned, per-call timeout stays a normal failure, spent cap raises before the call), pipeline abandonment (process_pdf status "abandoned", run_single_pdf re-raise, run_full_pipeline abandoned flag); hermetic via fake_backend run_error + fake OCR subprocess |
 
-**3. GUI widget tests (pytest-qt, the `gui` marker)** — `test_gui_widgets.py` (34
+**3. GUI widget tests (pytest-qt, the `gui` marker)** — `test_gui_widgets.py` (43
 tests). Drives the real `MainWindow`/`SettingsDialog` offscreen via the
 `qtbot` fixture and `QTest` clicks; widgets are located by `objectName`.
 Covers:
@@ -296,6 +296,18 @@ Covers:
   first; label + theme styling revert at run end); the empty-run reason on the
   status bar (the worker's `no_work_reason` surfaces as "Done — 0 of N PDF(s)
   matched — …" instead of the bare zero counts);
+- the 2026-12-31 interaction batch: Remove/Clear confirmations (decline keeps
+  the queue, accept acts), the mid-run close confirmation (decline keeps window
+  + run alive, accept proceeds), the list auto-scroll to the active file, the
+  queue-entry display (name + size, full path in tooltip + item data) with the
+  cached page-count annotation, the Open Output button (disabled until an output
+  folder exists, then opens it via QDesktopServices), the keyboard shortcuts
+  (Ctrl+Return start/pause/resume, Escape cancel — window-scoped; focus grabbed
+  so the delivery is faithful on xcb as well as offscreen), the ETA basis
+  tooltip, and the window geometry persistence (QSettings round-trip; the
+  offscreen platform drops x, so x is pinned loosely across platforms). An
+  autouse fixture auto-answers `QMessageBox.question` so pytest-qt's
+  teardown-close of a mid-run window never blocks offscreen;
 - settings dialog running-hours/save-logs toggles; on-complete field round-trip (roadmap 41); cap controls round-trip (roadmap 96 — wall-time spinbox, min/max-pages spinboxes, Off/Auto/Fixed size combo + MB spinbox, 0/Off → the disabled settings values); out-of-range cap values preserved on dialog open (B104); values round-trip; the 🔄 Defaults label pin + the Defaults button refilling every field from `default_settings()` (fonts compared against the resolved default families, since DEFAULTS carry "" = auto-resolve);
 - repopulate-failed honours `preserve_folders` (B30); empty-list warning;
 - the pre-run ETA label (roadmap 39 — estimate on file-list change, reset on clear);

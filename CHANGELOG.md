@@ -185,6 +185,26 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   OCR, B15); `_set_cancel_running` owns the revert (plain label + theme
   styling) at run end. A widget test pins the click → stopping state →
   revert cycle; design.md and the user guide follow.
+- feat: GUI interaction batch — confirmations, shortcuts, list display, Open
+  Output, ETA tooltip, window geometry: Remove/Clear List confirm before acting
+  on a non-empty list (the queue is not persisted, so an accidental clear is
+  unrecoverable), and closing the window mid-run confirms before cancelling the
+  in-flight conversion (declining keeps the window and the run alive). Keyboard
+  shortcuts: Ctrl+Return mirrors the Convert button (start/pause/resume),
+  Escape cancels while a run is in flight (no-op when idle) — both
+  window-scoped. An Open Output button opens the run's output folder in the
+  system file manager (QDesktopServices), enabled once an output folder exists.
+  The ETA label carries a tooltip explaining where its estimate comes from. The
+  window's size and position persist across launches via QSettings (UI state,
+  deliberately not a settings.yml key). Queue entries show the file name +
+  human-readable size (the full path travels in the tooltip and item data — the
+  display text is never the internal key), with cached page counts appending
+  " · N pp" from the item-70 progress cache; the list auto-scrolls to the
+  active file when a run reaches it. Widget tests pin all of it (34 → 43),
+  including an autouse fixture that auto-answers `QMessageBox.question` so
+  pytest-qt's teardown-close of a mid-run window never blocks offscreen; the
+  geometry test pins the QSettings round-trip on both platforms (offscreen
+  drops x). design.md, the user guide, and testing.md follow.
 
 ## v3.12.0 — tagged v3.12.0 (main) (2026-12-31)
 
