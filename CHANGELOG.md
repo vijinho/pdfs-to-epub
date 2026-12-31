@@ -22,6 +22,16 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- docs: fleet-management guide (`docs/fleet-management.md`) — a generic
+  operational guide for managing a fleet of machines: machine classes and
+  roles, SSH access and aliases, fleet state outside the repo
+  (`$HOME/fleet/` handoff + scripts), disjoint work assignment
+  (`--files-from`, size bands, copy-back), detached launch, monitoring and
+  watchdogs (four checks, watch rules), recovery and resume cautions,
+  scaling up/down, delegation, troubleshooting patterns. Examples use
+  machine classes, not hostnames (repo-hygiene clean); links to the
+  conversion case study instead of restating it (one canonical home per
+  fact). README docs list updated.
 - docs: roadmap 100 — sub-book progress visibility for long books
   (fleet-watch idle-duty idea, observed 2026-12-31: progress mtime stalls
   while the OCR server bursts on long in-flight books; chunk-boundary

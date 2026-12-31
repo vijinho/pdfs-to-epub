@@ -469,6 +469,7 @@ Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between releases are tracked
 - [docs/history.md](docs/history.md) — the project's story, told informally: an era-by-era narrative from the first commit to the present.
 - [docs/power-cut.md](docs/power-cut.md) — power-cut recovery: what survives a cut, the automated recovery sweep, manual runbook.
 - [docs/large-library-guide.md](docs/large-library-guide.md) — converting a large library across a home fleet: a real-world case study with the decisions and why.
+- [docs/fleet-management.md](docs/fleet-management.md) — managing a fleet of machines: roles, access, work assignment, monitoring, recovery, scaling — a generic operational guide.
 - [BUGS.md](BUGS.md) — confirmed defects.
 
 ## Project structure
