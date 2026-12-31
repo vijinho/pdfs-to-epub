@@ -19,7 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v3.12.0 — tagged v3.12.0 (main) (2026-12-31)
 
 MINOR bump rationale (docs/releases.md §Choosing the version): new
 user-visible capabilities — the Agent Skills surface (`skills/`, roadmap
