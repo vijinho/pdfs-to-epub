@@ -476,10 +476,11 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
          "findings_total", "backups_written", "backups_kept",
          "triage", "records"}
 
-    A per-file failure (write-path ``OSError``, a decode error) records
-    status ``failed`` (triage undecidable) and the batch continues — one
-    bad file never kills the run (B89). ``failed`` counts as findings in
-    ``exit_code_for``.
+    A per-file failure (a write-path ``OSError``; the ``ValueError`` arm
+    covers repair/triage edge cases — the md read replaces undecodable
+    bytes, so a decode error cannot arise here) records status ``failed``
+    (triage undecidable) and the batch continues — one bad file never kills
+    the run (B89). ``failed`` counts as findings in ``exit_code_for``.
 
     ``findings_total`` sums every repair count across every file; the CLI
     maps the summary to its exit code via ``exit_code_for``. ``triage``
@@ -493,10 +494,11 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
     """
     say = emit if emit is not None else (lambda *a, **k: None)
     targets = resolve_markdown_targets(path)
-    # B89: a per-file failure (write-path OSError, a decode error) records
-    # a failure record and the batch continues — one bad file never kills
-    # the run (the same shape the rebuild path documents: a failed build
-    # records, never raises).
+    # B89: a per-file failure (write-path OSError; the ValueError arm covers
+    # repair/triage edge cases — the md read replaces undecodable bytes)
+    # records a failure record and the batch continues — one bad file never
+    # kills the run (the same shape the rebuild path documents: a failed
+    # build records, never raises).
     records: list[dict] = []
     for t in targets:
         try:
