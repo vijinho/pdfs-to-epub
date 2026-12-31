@@ -320,7 +320,7 @@ def fake_backend(record=None, out_lines="# OCR\n",
 
         def run(self, pdf_path, output_dir, *, parallel, dpi,
                 cpu_cores=None, keep_alive=True, progress_cb=None, page_range=None,
-                force_ocr=False, consensus=False, layout=False):
+                force_ocr=False, consensus=False, layout=False, deadline=None):
             # Record the call when the caller asked for one — the token
             # is appended to `record` (a list) before the dict is logged.
             if record is not None:
@@ -331,7 +331,7 @@ def fake_backend(record=None, out_lines="# OCR\n",
                                "dpi": dpi, "cpu_cores": cpu_cores,
                                "keep_alive": keep_alive, "page_range": page_range,
                                "force_ocr": force_ocr, "consensus": consensus,
-                               "layout": layout})
+                               "layout": layout, "deadline": deadline})
             if run_error is not None:
                 # Raise after recording so the call is assertable (B48).
                 err = run_error if isinstance(run_error, BaseException) else RuntimeError(str(run_error))

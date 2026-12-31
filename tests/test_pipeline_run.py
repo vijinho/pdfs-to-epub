@@ -104,7 +104,7 @@ def test_no_pdfs_returns_empty(monkeypatch, tmp_path):
     monkeypatch.setattr(pipeline, "run_full_pipeline", boom)
     result = pipeline.run_pipeline(src, out, 1, 96, 1)
     assert result == {"total": 0, "converted": 0, "skipped": 0, "failed": 0,
-                      "durations": {}, "failures": []}
+                      "abandoned": 0, "durations": {}, "failures": []}
 
 
 def test_ocr_only_pipeline_uses_single_path(monkeypatch, layout):
@@ -123,3 +123,46 @@ def test_ocr_only_pipeline_uses_single_path(monkeypatch, layout):
     result = pipeline.run_pipeline(src, out, 1, 96, 1, pipeline="ocr-only")
     assert result["converted"] == 1
     assert single == ["a"]
+
+
+def test_run_pipeline_counts_abandoned_from_full_path(monkeypatch, layout):
+    """Tests the full path's abandoned dict counts abandoned, not failed (roadmap 89)."""
+    src, out, pdfs = layout
+    write_md(out, "a")  # already converted
+
+    def fake_full(pdf, output_dir, parallel, dpi, cores, pipeline_name, **kw):
+        """Test helper: fake_full — b abandoned at the cap, c converted."""
+        if pdf.stem == "b":
+            return {"success": False, "abandoned": True, "error": "wall-time cap 3h"}
+        return {"success": True, "md_file": "x", "epub_file": "y"}
+
+    monkeypatch.setattr(pipeline, "run_full_pipeline", fake_full)
+    result = pipeline.run_pipeline(src, out, 1, 96, 1)
+    assert result["total"] == 3
+    assert result["converted"] == 1
+    assert result["abandoned"] == 1
+    assert result["failed"] == 0
+    assert result["failures"] == []  # an abandonment is never a failure
+
+
+def test_run_pipeline_catches_wall_time_from_single_path(monkeypatch, layout):
+    """Tests the ocr-only path catches WallTimeAbandoned and counts it (roadmap 89)."""
+    src, out, pdfs = layout
+    write_md(out, "a")  # already converted
+
+    from pdfs_to_epub.walltime_policy import WallTimeAbandoned
+
+    def fake_single(pdf, output_dir, parallel, dpi, cores, **kw):
+        """Test helper: fake_single — b raises the wall-time exception, c converts."""
+        if pdf.stem == "b":
+            raise WallTimeAbandoned("wall-time cap 3h")
+        return {"success": True, "path": "x"}
+
+    monkeypatch.setattr(pipeline, "run_single_pdf", fake_single)
+    result = pipeline.run_pipeline(src, out, 1, 96, 1, pipeline="ocr-only")
+    assert result["total"] == 3
+    assert result["converted"] == 1
+    assert result["abandoned"] == 1
+    assert result["failed"] == 0
+    assert result["failures"] == []
+    assert "b.pdf" in result["durations"]  # abandoned books still get a duration row

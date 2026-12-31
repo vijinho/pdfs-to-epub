@@ -58,6 +58,7 @@ from .paths import (
     order_pdfs,  # noqa: F401  # re-exported: cli imports pipeline.order_pdfs
 )
 from .validation import add_ocr_args, check_cpu_cores, check_dpi, check_parallel
+from .walltime_policy import DEFAULT_MAX_HOURS, WallTimeAbandoned, make_deadline  # roadmap 89
 
 # Module-level logger; all pipeline messages go through it.
 logger = logging.getLogger(__name__)
@@ -86,6 +87,7 @@ def run_pipeline(
     explicit_output: bool = False,
     preserve_folders: bool = True,
     force_ocr: bool = False,
+    max_hours: float = DEFAULT_MAX_HOURS,
 ) -> dict:
     """
     Run the PDF to EPUB conversion pipeline.
@@ -97,6 +99,9 @@ def run_pipeline(
         dpi: OCR/resolution DPI.
         pipeline: "full" (OCR + metadata + EPUB) or "ocr-only" (OCR only).
         force_ocr: Skip the born-digital text-layer fast path (item 18).
+        max_hours: Per-book wall-time cap in hours (roadmap 89); 0 disables.
+            Each book is measured from its own start — an abandoned book is
+            counted in "abandoned", never in "failed" (no retry event).
 
     Returns:
         Dictionary with conversion statistics:
@@ -105,6 +110,7 @@ def run_pipeline(
                 "converted": <int>,
                 "skipped": <int>,
                 "failed": <int>,
+                "abandoned": <int>,  # wall-time cap abandonments (roadmap 89)
                 "durations": {<rel_path>: <seconds>},  # per-PDF wall time (item 20)
                 "failures": [{"pdf": <rel_path>, "error": <str>}],
             }
@@ -123,7 +129,7 @@ def run_pipeline(
     if not pdf_files:
         logger.warning("No PDFs found in %s", source_dir)
         return {"total": 0, "converted": 0, "skipped": 0, "failed": 0,
-                "durations": {}, "failures": []}
+                "abandoned": 0, "durations": {}, "failures": []}
 
     logger.info("Found %d PDFs in %s", len(pdf_files), source_dir)
 
@@ -139,38 +145,53 @@ def run_pipeline(
     if skipped == len(pdf_files):
         logger.info("All PDFs already converted. Skipping.")
         return {"total": len(pdf_files), "converted": 0, "skipped": len(pdf_files),
-                "failed": 0, "durations": {}, "failures": []}
+                "failed": 0, "abandoned": 0, "durations": {}, "failures": []}
 
     # B31: non-empty rule (md_exists_nonempty) — matches the pre-scan above.
     unconverted = [p for p in pdf_files if not md_exists_nonempty(md_path_for(output_dir, source_dir, p, preserve_folders))]
     logger.info("Processing %d/%d PDFs", len(unconverted), len(pdf_files))
 
-    # Process remaining PDFs
+    # Process remaining PDFs sequentially (OCR is GPU-bound; parallelism is
+    # handled inside surya_ocr).
     converted = 0
     failed = 0
+    abandoned = 0  # wall-time cap abandonments (roadmap 89) — never a failure
     # Per-PDF wall time and failure details (item 20) — keyed by relative path
     # so benchmark rows can report which file was slow without re-probing.
     durations: dict[str, float] = {}
     failures: list[dict] = []
 
-    # Process PDFs sequentially (OCR is GPU-bound; parallelism is handled inside surya_ocr)
     for pdf in unconverted:
         rel_path = str(pdf.relative_to(source_dir))
         t0 = time.time()
-        if pipeline == "ocr-only":
-            result = run_single_pdf(pdf, output_dir, parallel, dpi, cpu_cores, explicit_output=explicit_output,
-                                    preserve_folders=preserve_folders, force_ocr=force_ocr)
-        else:
-            result = run_full_pipeline(pdf, output_dir, parallel, dpi, cpu_cores, pipeline, explicit_output=explicit_output,
-                                       preserve_folders=preserve_folders, force_ocr=force_ocr)
+        try:
+            if pipeline == "ocr-only":
+                result = run_single_pdf(pdf, output_dir, parallel, dpi, cpu_cores, explicit_output=explicit_output,
+                                        preserve_folders=preserve_folders, force_ocr=force_ocr,
+                                        max_hours=max_hours)
+            else:
+                result = run_full_pipeline(pdf, output_dir, parallel, dpi, cpu_cores, pipeline, explicit_output=explicit_output,
+                                           preserve_folders=preserve_folders, force_ocr=force_ocr,
+                                           max_hours=max_hours)
+        except WallTimeAbandoned:
+            # The wall-time cap bound (roadmap 89) — run_single_pdf propagates
+            # the exception (run_full_pipeline converts it to an abandoned
+            # dict). Count the abandonment and move on: no retry event, never
+            # a failure (the manager-kill semantics, roadmap 88).
+            durations[rel_path] = round(time.time() - t0, 2)
+            abandoned += 1
+            continue
         durations[rel_path] = round(time.time() - t0, 2)
 
         # A None result means OCR failed outright; a dict with success=False is a handled failure.
+        # An abandoned result (roadmap 89) is neither — the cap bound, no retry event.
         if result is None:
             failed += 1
             failures.append({"pdf": rel_path, "error": "OCR failed"})
         elif result["success"]:
             converted += 1
+        elif result.get("abandoned"):
+            abandoned += 1
         else:
             failed += 1
             failures.append({"pdf": rel_path, "error": str(result.get("error") or "failed")})
@@ -180,6 +201,7 @@ def run_pipeline(
         "converted": converted,
         "skipped": skipped,
         "failed": failed,
+        "abandoned": abandoned,
         "durations": durations,
         "failures": failures,
     }
@@ -211,6 +233,7 @@ class StageContext:
     force_ocr: bool = False # skip the born-digital text-layer fast path (item 18)
     consensus: bool = False # opt-in cross-engine consensus gate (roadmap 37)
     layout: bool = False    # opt-in layout-aware structure pass (roadmap 35)
+    deadline: float | None = None  # absolute wall-time cap for the OCR attempt (roadmap 89)
     ocr_result: Path | None = None   # set by OcrStage (the .md path)
     metadata: dict | None = None     # set by MetadataStage
     metadata_error: str | None = None  # set if front-matter injection failed
@@ -250,6 +273,7 @@ class OcrStage:
             force_ocr=ctx.force_ocr,
             consensus=ctx.consensus,
             layout=ctx.layout,
+            deadline=ctx.deadline,
         )
         # Backend returning None means OCR failed; abort the chain via _OcrFailed.
         if result is None:
@@ -317,7 +341,8 @@ def _make_ctx(pdf_path: Path, output_dir: Path, parallel: int, dpi: int, cpu_cor
               preserve_folders: bool = True,
               force_ocr: bool = False,
               consensus: bool = False,
-              layout: bool = False) -> StageContext:
+              layout: bool = False,
+              deadline: float | None = None) -> StageContext:
     """Build a StageContext from the caller's args (shared by run_single_pdf / run_full_pipeline)."""
     # Default source dir to the PDF's own directory (single-file invocations).
     source_dir = Path(source_dir) if source_dir is not None else Path(pdf_path).parent
@@ -338,6 +363,7 @@ def _make_ctx(pdf_path: Path, output_dir: Path, parallel: int, dpi: int, cpu_cor
         force_ocr=force_ocr,
         consensus=consensus,
         layout=layout,
+        deadline=deadline,
     )
 
 
@@ -362,6 +388,7 @@ def run_single_pdf(
     page_range: list[int] | None = None,
     preserve_folders: bool = True,
     force_ocr: bool = False,
+    max_hours: float = DEFAULT_MAX_HOURS,
 ) -> dict | None:
     """Run OCR on a single PDF via the OCR-only chain.
 
@@ -373,18 +400,29 @@ def run_single_pdf(
         cpu_cores: Number of CPU cores for CPU fallback.
         progress_cb: Optional callable(fraction) — page-progress estimate.
         force_ocr: Skip the born-digital text-layer fast path (item 18).
+        max_hours: Per-book wall-time cap in hours (roadmap 89); 0 disables.
+            The default (``DEFAULT_MAX_HOURS``) applies the always-on cap — the
+            GUI worker relies on this default.
 
     Returns:
-        Dictionary with result or None if failed.
+        Dictionary with result or None if failed. Raises ``WallTimeAbandoned``
+        when the per-book wall-time cap binds (roadmap 89 — an abandonment, not
+        a failure; the caller records it and moves to the next book).
     """
+    deadline = make_deadline(max_hours)
     ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores,
                     backend=backend, progress_cb=progress_cb, lang=lang, explicit_output=explicit_output,
-                    page_range=page_range, preserve_folders=preserve_folders, force_ocr=force_ocr)
+                    page_range=page_range, preserve_folders=preserve_folders, force_ocr=force_ocr,
+                    deadline=deadline)
     try:
         _run_stages(ctx, OCR_ONLY_CHAIN)
     except _OcrFailed:
         # Backend returned None during OCR; report failure to caller.
         return None
+    except WallTimeAbandoned:
+        # Wall-time cap bound (roadmap 89) — propagate so the caller records an
+        # abandonment (no retry event) instead of treating it as a plain failure.
+        raise
     except Exception as e:
         logger.error("OCR stage failed for %s: %s", ctx.pdf_path.name, e)
         return None
@@ -404,6 +442,7 @@ def run_full_pipeline(
     page_range: list[int] | None = None,
     preserve_folders: bool = True,
     force_ocr: bool = False,
+    max_hours: float = DEFAULT_MAX_HOURS,
 ) -> dict:
     """Run the full pipeline for a single PDF: OCR → metadata → EPUB.
 
@@ -414,13 +453,16 @@ def run_full_pipeline(
         dpi: OCR/resolution DPI.
         cpu_cores: Number of CPU cores for CPU fallback.
         force_ocr: Skip the born-digital text-layer fast path (item 18).
+        max_hours: Per-book wall-time cap in hours (roadmap 89); 0 disables.
 
     Returns:
-        Dictionary with conversion details.
+        Dictionary with conversion details. When the wall-time cap binds
+        (roadmap 89) the dict carries ``"abandoned": True`` instead of a plain
+        OCR failure — an abandonment records no retry event.
     """
     ctx = _make_ctx(pdf_path, output_dir, parallel, dpi, cpu_cores, backend=backend, lang=lang,
                     explicit_output=explicit_output, page_range=page_range, preserve_folders=preserve_folders,
-                    force_ocr=force_ocr)
+                    force_ocr=force_ocr, deadline=make_deadline(max_hours))
     try:
         # Ensure the EPUB output directory exists before the EpubStage writes.
         ctx.epub_file.parent.mkdir(parents=True, exist_ok=True)
@@ -434,6 +476,9 @@ def run_full_pipeline(
         _run_stages(ctx, chain)
     except _OcrFailed:
         return {"success": False, "error": "OCR failed"}
+    except WallTimeAbandoned as e:
+        # Wall-time cap bound (roadmap 89) — an abandonment, not a failure.
+        return {"success": False, "abandoned": True, "error": str(e)}
     except Exception as e:
         logger.error("Pipeline failed for %s: %s", ctx.pdf_path.name, e)
         return {"success": False, "error": str(e)}
@@ -565,11 +610,18 @@ def process_pdf(
     consensus: bool = False,
     layout: bool = False,
     force: bool = False,
+    max_hours: float = DEFAULT_MAX_HOURS,
 ) -> dict:
     """Run the per-PDF orchestration: skip check, OCR, metadata injection.
 
     ``force`` (roadmap 85 --reconvert) re-runs over an existing Markdown —
     the skip check is bypassed and the deliverables overwrite in place.
+
+    ``max_hours`` (roadmap 89) is the per-book wall-time cap in hours (0
+    disables); the deadline is measured from this call — the worker start — so
+    a queued book is never penalised for waiting. When the cap binds the result
+    carries status "abandoned" (an abandonment, not a failure — the caller
+    records it through the owner with no retry event).
 
     Composes the shared stage chain (OcrStage + MetadataStage) instead of
     re-implementing the OCR/metadata sequence inline — the same stages the
@@ -577,7 +629,7 @@ def process_pdf(
     the GUI launch EPUB jobs themselves in the background.
 
     Returns a dict with:
-        status: "dry-run" | "skipped" | "converted" | "failed"
+        status: "dry-run" | "skipped" | "converted" | "failed" | "abandoned"
         rel_path, stem, md_file, epub_file, already_converted
     """
     pdf = Path(pdf)
@@ -593,7 +645,8 @@ def process_pdf(
                     backend=backend, source_dir=source_dir,
                     explicit_output=explicit_output, lang=lang,
                     page_range=page_range, preserve_folders=preserve_folders,
-                    force_ocr=force_ocr, consensus=consensus, layout=layout)
+                    force_ocr=force_ocr, consensus=consensus, layout=layout,
+                    deadline=make_deadline(max_hours))
 
     # Skip check (B31): non-empty Markdown means this PDF was converted — the
     # same rule as resolve_resume and the CLI's already-converted count; a
@@ -621,13 +674,21 @@ def process_pdf(
 
     try:
         # OCR then metadata injection via the shared stages. Only _OcrFailed
-        # is handled here — any other exception propagates to the caller,
-        # matching the pre-refactor contract.
+        # and WallTimeAbandoned are handled here — any other exception
+        # propagates to the caller, matching the pre-refactor contract.
         _run_stages(ctx, (OcrStage, MetadataStage))
     except _OcrFailed:
         # Backend returned None during OCR; report failure to caller.
         result["status"] = "failed"
         result["error"] = "OCR failed"
+        return result
+    except WallTimeAbandoned as e:
+        # Wall-time cap bound (roadmap 89) — an abandonment, NOT a failure:
+        # the caller records it through the owner (no retry event) and moves
+        # to the next book. The deadline was measured from this call (worker
+        # start), so a queued book is never penalised for waiting.
+        result["status"] = "abandoned"
+        result["error"] = str(e)
         return result
 
     # Surface metadata injection failure (best-effort — conversion continues).

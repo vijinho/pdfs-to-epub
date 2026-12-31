@@ -66,6 +66,7 @@ class OCRBackend(Protocol):
         force_ocr: bool = False,
         consensus: bool = False,
         layout: bool = False,
+        deadline: float | None = None,
     ) -> Path | None:
         """Convert one PDF to Markdown. Returns the Markdown path, or None on failure.
 
@@ -79,6 +80,11 @@ class OCRBackend(Protocol):
         layout opts into the layout-aware structure pass (roadmap 35): OCR'd
         pages are rendered from the backend's own block structure instead of
         flat text (backends without the pass ignore it).
+
+        deadline is an absolute wall-time timestamp (roadmap 89): the backend
+        bounds its in-flight attempt by it — raising ``WallTimeAbandoned`` when
+        the cap binds instead of a plain failure (backends without the cap
+        simply ignore it).
         """
         ...
 

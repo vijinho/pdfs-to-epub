@@ -538,7 +538,7 @@ is the only channel that reaches it):
 - **The write is persistent:** the values also apply to later plain GUI
   launches.
 - **CLI-only flags warn once and are ignored:** `--jobs`, `--pages`,
-  `--force-ocr`, `--files-from`, `--reconvert`, `--retries`, `--consensus`, `--layout`, `--lm-correct`,
+  `--force-ocr`, `--files-from`, `--reconvert`, `--retries`, `--max-hours`, `--consensus`, `--layout`, `--lm-correct`,
   `--benchmark`,
   `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--backup`, `--no-backup`, `--json`, `--verbose`, `--version`,
   `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,

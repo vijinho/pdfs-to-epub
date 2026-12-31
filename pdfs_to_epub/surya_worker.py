@@ -32,6 +32,7 @@ import signal  # SIGKILL for timeout kill of the subprocess process group
 import subprocess  # Popen/run of the surya_ocr CLI
 import sys  # sys.stderr/sys.exit in the CLI entry point
 import threading  # reader thread draining subprocess stdout to avoid pipe-buffer deadlock
+import time  # wall-time deadline math for the per-book cap (roadmap 89)
 from pathlib import Path  # path handling for pdf/output_dir
 
 from .agreement import AgreementRule  # sampled agreement cross-check (roadmap 46)
@@ -64,6 +65,7 @@ from .validation import (  # 1-indexed pages -> 0-indexed surya --page_range
     add_ocr_args,
     pages_to_surya_string,
 )
+from .walltime_policy import WallTimeAbandoned  # per-book wall-time cap (roadmap 89)
 
 logger = logging.getLogger(__name__)
 
@@ -431,8 +433,12 @@ def _pdf_page_count(pdf_path: Path) -> int | None:
 def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600):
     """Spawn surya_ocr, drain stdout, kill on timeout.
 
-    Returns (combined_output, exit_code) on successful launch, or None when the
-    process could not be started / died before exit / timed out (logged inside).
+    Returns (combined_output, exit_code) on a successful launch. Raises
+    ``subprocess.TimeoutExpired`` when the subprocess exceeds `timeout` (killed
+    and reaped inside, logged) so the caller can distinguish a timeout from a
+    fast failure (roadmap 89: a wall-bound timeout abandons, a per-call timeout
+    is a normal failure). Returns None when the process could not be started /
+    died before exit (logged inside).
     """
     proc = None
     try:
@@ -470,8 +476,9 @@ def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600):
                     proc.kill()
                 except Exception:
                     pass
-            # Timeout: output is discarded (we return None), so no drain — just
-            # reap the child and give the reader thread a chance to exit.
+            # Timeout: output is discarded, so no drain — just reap the child
+            # and give the reader thread a chance to exit. Re-raise so the caller
+            # distinguishes the timeout from a fast failure (roadmap 89).
             t.join(timeout=2)
             try:
                 proc.wait(timeout=10)
@@ -480,7 +487,7 @@ def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600):
             t.join(timeout=5)
             logger.warning("surya_ocr timed out after %ds for %s", timeout, pdf_name)
             _set_current_proc(None)
-            return None
+            raise
         t.join(timeout=5)
 
         _set_current_proc(None)
@@ -490,6 +497,10 @@ def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600):
         _set_current_proc(None)
         logger.error("Error: surya_ocr executable not found")
         return None
+    except subprocess.TimeoutExpired:
+        # Cleaned up + logged inside the wait block — propagate to the caller so
+        # it can distinguish a wall-bound abandonment from a per-call failure.
+        raise
     except Exception as e:
         _set_current_proc(None)
         logger.error("surya_ocr error: %s", e)
@@ -545,6 +556,7 @@ def run_surya_single(
     force_ocr: bool = False,
     consensus: bool = False,
     layout: bool = False,
+    deadline: float | None = None,
 ) -> Path | None:
     """Run surya_ocr on a single PDF file (born-digital fast path aware).
 
@@ -587,9 +599,15 @@ def run_surya_single(
             optional Docling refinement layer (layout extra) adds
             footnote/code/formula roles, predictions cached in the output
             directory. Recorded in quality.json ("layout"). Best-effort.
+        deadline: Absolute per-book wall-time cap (roadmap 89). The OCR
+            subprocess timeout is the tighter of the per-call (B45/B99) budget
+            and the remaining wall time; when the wall time binds the attempt
+            raises ``WallTimeAbandoned`` (an abandonment — no retry event),
+            otherwise a per-call timeout is a normal failure. None = no cap.
 
     Returns:
-        Path to the generated Markdown file, or None if OCR failed.
+        Path to the generated Markdown file, or None if OCR failed. Raises
+        ``WallTimeAbandoned`` when the per-book wall-time cap binds.
     """
     stem = pdf_path.stem
     _bbox_warned.clear()  # reset per-run warning dedup for this PDF's stem
@@ -725,8 +743,27 @@ def run_surya_single(
         # count when the fast path decided; else the book's own page count
         # (None degrades to the floor — the timeout never gates on a probe).
         n_ocr_pages = len(ocr_pages) if ocr_pages else (_pdf_page_count(pdf_path) or 0)
-        output = _run_ocr_subprocess(cmd, env, pdf_path.name,
-                                     timeout=ocr_timeout_seconds(n_ocr_pages))
+        base_timeout = ocr_timeout_seconds(n_ocr_pages)
+        # Per-book wall-time cap (roadmap 89): the effective timeout is the
+        # tighter of the per-call (B45/B99) budget and the remaining wall time,
+        # so one owner bounds the whole attempt exactly under --jobs > 1 with no
+        # cross-thread kill race. A wall-bound timeout is an abandonment
+        # (WallTimeAbandoned — no retry event); a per-call timeout stays a normal
+        # failure that consumes a retry.
+        wall_remaining = (deadline - time.time()) if deadline is not None else None
+        if wall_remaining is not None and wall_remaining <= 0:
+            raise WallTimeAbandoned(f"{pdf_path.name}: wall-time cap spent before OCR")
+        timeout = min(base_timeout, wall_remaining) if wall_remaining is not None else base_timeout
+        wall_bound = wall_remaining is not None and wall_remaining < base_timeout
+        try:
+            output = _run_ocr_subprocess(cmd, env, pdf_path.name, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            # Wall-bound timeout -> abandon (roadmap 89, no retry event);
+            # per-call timeout -> normal failure (the B45/B99 budget expired).
+            if wall_bound:
+                raise WallTimeAbandoned(
+                    f"{pdf_path.name}: wall-time cap exceeded during OCR") from None
+            return None
         if output is None:
             return None
         if output[1] != 0:
@@ -918,6 +955,7 @@ class SuryaBackend:
         force_ocr: bool = False,
         consensus: bool = False,
         layout: bool = False,
+        deadline: float | None = None,
     ) -> Path | None:
         """Run surya_ocr via the backend wrapper.
 
@@ -927,6 +965,9 @@ class SuryaBackend:
         layout-aware structure pass (roadmap 35): OCR'd pages are rendered
         from surya's own block labels/levels with the optional Docling
         refinement layer.
+
+        deadline is the absolute per-book wall-time cap (roadmap 89): the OCR
+        attempt is bounded by it, raising ``WallTimeAbandoned`` when it binds.
         """
         return run_surya_single(
             pdf_path,
@@ -941,6 +982,7 @@ class SuryaBackend:
             force_ocr=force_ocr,
             consensus=consensus,
             layout=layout,
+            deadline=deadline,
         )
 
 

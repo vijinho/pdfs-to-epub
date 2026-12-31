@@ -141,6 +141,17 @@ def test_retries_cli_only_ignored(tmp_path, capsys):
     assert "--retries" in capsys.readouterr().err
 
 
+def test_max_hours_cli_only_ignored(tmp_path, capsys):
+    """Roadmap 89: --max-hours is CLI-only — the GUI bridge reports it
+    ignored and writes nothing (the GUI worker uses the always-on default;
+    the settings key follows the GUI-surface precedent later)."""
+    cfg = tmp_path / "settings.yml"
+    cfg.write_text(_BASE)
+    bridge(["--max-hours", "6"], settings_file=str(cfg))
+    assert _load(cfg) == yaml.safe_load(_BASE)      # settings untouched
+    assert "--max-hours" in capsys.readouterr().err
+
+
 def test_source_positional_ignored_output_mapped(tmp_path, capsys):
     """First positional (source) has no settings key; second maps to output_dir."""
     cfg = tmp_path / "settings.yml"

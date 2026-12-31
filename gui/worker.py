@@ -139,10 +139,17 @@ class ConversionWorker(QThread):
             epub_rebuild_due,
             fresh_deliverables,
             init_resume,
+            load_abandon_caps,
             map_get,
+            record_abandonment,
             rel_key,
             set_epub_done,
             set_status,
+        )
+        from pdfs_to_epub.walltime_policy import (  # roadmap 89: the wall-time cap
+            DEFAULT_MAX_HOURS,
+            WallTimeAbandoned,
+            abandon_retry_due,
         )
 
         if self._context is not None:
@@ -198,6 +205,11 @@ class ConversionWorker(QThread):
         resume = init_resume(self.output_dir, src_dir, self._preserve_folders())
         progress, stale = resume["progress"], resume["stale"]
         epub_done = resume["epub_done"]
+        # Roadmap 89: the per-key abandonment cap hours (the same read point as
+        # the progress/epub_done maps) so the resume loop can defer books
+        # abandoned at or above the current cap. The GUI has no settings key
+        # yet — the always-on default applies (item 89 decision).
+        abandon_caps = load_abandon_caps(self.output_dir)
         if resume["corrupt"]:
             self.log.emit("WARNING: .progress.json is corrupt — treating all PDFs as untracked.")
         else:
@@ -229,8 +241,20 @@ class ConversionWorker(QThread):
 
                 epub_done_val = map_get(epub_done, pdf, src_dir)  # portable key (roadmap 64)
 
+                # Roadmap 89: an abandoned book is deferred unless the current
+                # cap permits re-attempting (strictly higher, or disabled with
+                # 0). The GUI cap is the always-on default — no settings key
+                # yet (item 89 decision). A missing recorded cap re-attempts
+                # (self-heal: it is bounded by the current cap anyway).
+                cap_recorded = map_get(abandon_caps, pdf, src_dir)
+                abandon_deferred = (
+                    status == "abandoned"
+                    and cap_recorded is not None
+                    and not abandon_retry_due(DEFAULT_MAX_HOURS, cap_recorded)
+                )
+
                 if self.dry_run:
-                    # Dry-run plan (item 42): mirror this loop's own three resume
+                    # Dry-run plan (item 42): mirror this loop's own four resume
                     # branches — print what WOULD happen, convert nothing. No
                     # progress-status writes, no EPUB jobs, no hook (the shared
                     # tail below is inert: pending_done stays empty). The GUI's
@@ -243,6 +267,11 @@ class ConversionWorker(QThread):
                     elif epub_rebuild_due(md_exists, epub_ok, epub_done_val, status):
                         converted += 1
                         self.log.emit(f"  [DRY-RUN] would rebuild EPUB only: {pdf.name} (OCR skipped — md exists)")
+                    elif abandon_deferred:
+                        # Roadmap 89: deferred at its recorded cap — mirrors the
+                        # real branch's [ABANDONED] skip below.
+                        skipped += 1
+                        self.log.emit(f"  [DRY-RUN] would defer (abandoned at cap {cap_recorded:g}h): {pdf.name}")
                     else:
                         converted += 1
                         self.log.emit(f"  [DRY-RUN] would run {backend_name} OCR on: {pdf.name}")
@@ -279,6 +308,14 @@ class ConversionWorker(QThread):
                         self.file_done.emit(str(pdf), True, time.time() - t0, idx)  # per-file bar/ETA done
                     self.overall_progress.emit(idx, total)
                     continue
+                if abandon_deferred:
+                    # Roadmap 89: the book was abandoned at its recorded cap —
+                    # deferred on this resume, never blocks the queue. Counted
+                    # as skipped, never failed (an abandonment is not a failure).
+                    skipped += 1
+                    self.log.emit(f"  [ABANDONED] {pdf.name} (deferred at cap {cap_recorded:g}h)")
+                    self.overall_progress.emit(idx, total)
+                    continue
                 # Done-marked but deliverable is gone (stale progress) — fall through and re-run
                 set_status(self.output_dir, rel_key(pdf, src_dir), "pending")  # portable key (roadmap 64)
                 self.file_started.emit(str(pdf), idx)
@@ -287,6 +324,7 @@ class ConversionWorker(QThread):
                 # OCR the PDF via the shared pipeline (selected OCR backend)
                 t0 = time.time()
                 reason = None
+                abandoned_now = False
                 try:
                     result = run_single_pdf(
                         pdf, self._ocr_out_dir(pdf),
@@ -296,12 +334,31 @@ class ConversionWorker(QThread):
                         backend=backend,
                         lang=self.settings.get("lang", "en") or "en",
                         preserve_folders=self._preserve_folders(),
+                        max_hours=DEFAULT_MAX_HOURS,  # roadmap 89: always-on cap (no settings key yet)
                     )
+                except WallTimeAbandoned as e:
+                    # Roadmap 89: the wall-time cap bound — an abandonment, NOT
+                    # a failure. record_abandonment below writes the status +
+                    # cap with no retry event (the manager-kill semantics).
+                    abandoned_now = True
+                    result = None
+                    reason = str(e)
                 except Exception as e:
                     # Per-file failure: record and continue with the next PDF
                     result = None
                     reason = str(e)
                 elapsed = time.time() - t0
+
+                if abandoned_now:
+                    # Counted as skipped — never failed. The abandonment record
+                    # (status + cap hours) is what a later resume defers against.
+                    record_abandonment(self.output_dir, rel_key(pdf, src_dir), DEFAULT_MAX_HOURS)
+                    skipped += 1
+                    durations[self._rel_key(pdf)] = elapsed
+                    self.log.emit(f"  [ABANDONED] {pdf.name} ({elapsed:.1f}s — wall-time cap {DEFAULT_MAX_HOURS:g}h)")
+                    self.file_done.emit(str(pdf), True, elapsed, idx)
+                    self.overall_progress.emit(idx, total)
+                    continue
 
                 if result is None:
                     failed += 1

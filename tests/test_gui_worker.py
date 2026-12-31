@@ -43,7 +43,7 @@ def _worker_env(monkeypatch, tmp_path, settings_extra=None, fake_epubs=True,
 
     calls = []
 
-    def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True):
+    def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True, max_hours=3.0):
         """Test helper: fake_run_single_pdf."""
         calls.append(pdf_path)
         md = write_md(output_dir, pdf_path.stem, "# OCR\n")
@@ -188,7 +188,7 @@ def test_worker_preserve_folders_layout(monkeypatch, tmp_path):
     settings = {"parallel": 1, "dpi": 96,                 "keep_markdown": True, "preserve_folders": True, "theme": "dark"}
     calls = []
 
-    def spy(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True):
+    def spy(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True, max_hours=3.0):
         """Test helper: spy."""
         calls.append((Path(output_dir), pdf_path.stem))
         md = write_md(output_dir, pdf_path.stem, "# OCR\n")
@@ -232,7 +232,7 @@ def test_worker_flat_layout_preserve_folders_false(monkeypatch, tmp_path):
     settings = {"parallel": 1, "dpi": 96,                "keep_markdown": True, "preserve_folders": False, "theme": "dark"}
     calls = []
 
-    def spy(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True):
+    def spy(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True, max_hours=3.0):
         """Test helper: spy."""
         calls.append((Path(output_dir), pdf_path.stem, preserve_folders))
         md = write_md(output_dir, pdf_path.stem, "# OCR\n")
@@ -584,3 +584,92 @@ def test_worker_dry_run_skips_benchmark_row(monkeypatch, tmp_path):
     worker.run()
 
     assert not hist.exists()
+
+
+# ── Roadmap 89: the per-book wall-time cap (GUI worker) ──────────────────────
+
+
+def _abandon_worker_env(monkeypatch, tmp_path, dry_run=False, run_error=None):
+    """Shared worker scaffolding for the wall-time tests: one placeholder PDF,
+    fake OCR (optionally raising `run_error`), fake EPUBs. Returns
+    (worker, logs, calls, out_dir, pdf)."""
+    app()
+    src = tmp_path / "src"
+    src.mkdir()
+    pdf = touch_pdf(src / "book.pdf")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    settings = {"parallel": 1, "dpi": 96, "keep_markdown": True, "theme": "dark"}
+
+    import pdfs_to_epub.pipeline as pipeline
+
+    calls = []
+
+    def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None,
+                            backend=None, lang="en", preserve_folders=True, max_hours=3.0):
+        """Test helper: fake_run_single_pdf."""
+        calls.append(pdf_path)
+        if run_error is not None:
+            raise run_error
+        md = write_md(output_dir, pdf_path.stem, "# OCR\n")
+        return {"success": True, "path": str(md)}
+
+    monkeypatch.setattr(pipeline, "run_single_pdf", fake_run_single_pdf)
+    no_gui_epubs(gui, monkeypatch)
+    worker = gui.ConversionWorker([pdf], out_dir, settings, dry_run=dry_run)
+    logs = []
+    worker.log.connect(logs.append)
+    return worker, logs, calls, out_dir, pdf
+
+
+def test_worker_defers_abandoned_book(monkeypatch, tmp_path):
+    """Roadmap 89: a book abandoned at the current cap is deferred on resume —
+    counted as skipped (never failed), never dispatched, [ABANDONED] logged."""
+    from pdfs_to_epub.progress import record_abandonment
+    worker, logs, calls, out_dir, _pdf = _abandon_worker_env(monkeypatch, tmp_path)
+    record_abandonment(out_dir, "book.pdf", 3.0)  # abandoned at the default cap
+
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+    worker.run()
+
+    assert finished == [(0, 1, 0)]  # skipped, not failed
+    assert calls == []              # OCR never invoked
+    assert any("[ABANDONED]" in ln and "deferred at cap 3h" in ln for ln in logs)
+
+
+def test_worker_dry_run_shows_abandon_deferral(monkeypatch, tmp_path):
+    """Roadmap 89: the dry-run plan mirrors the abandon deferral branch —
+    the plan says the book would be deferred at its recorded cap."""
+    from pdfs_to_epub.progress import record_abandonment
+    worker, logs, calls, out_dir, _pdf = _abandon_worker_env(monkeypatch, tmp_path, dry_run=True)
+    record_abandonment(out_dir, "book.pdf", 3.0)
+
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+    worker.run()
+
+    assert finished == [(0, 1, 0)]  # would skip
+    assert calls == []
+    assert any("[DRY-RUN] would defer" in ln and "abandoned at cap 3h" in ln for ln in logs)
+
+
+def test_worker_records_abandonment_on_wall_time(monkeypatch, tmp_path):
+    """Roadmap 89: when run_single_pdf raises WallTimeAbandoned the worker
+    records the abandonment (status + cap, NO retry event — the manager-kill
+    semantics), counts it as skipped (never failed), and logs [ABANDONED]."""
+    from pdfs_to_epub.walltime_policy import WallTimeAbandoned
+    worker, logs, calls, out_dir, _pdf = _abandon_worker_env(
+        monkeypatch, tmp_path, run_error=WallTimeAbandoned("wall-time cap exceeded during OCR"))
+
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+    worker.run()
+
+    assert finished == [(0, 1, 0)]  # skipped, not failed
+    assert len(calls) == 1          # OCR was attempted
+    from pdfs_to_epub.progress import load_abandon_caps, load_progress, load_retry_attempts
+    assert load_progress(out_dir) == {"book.pdf": "abandoned"}
+    assert load_abandon_caps(out_dir) == {"book.pdf": 3.0}
+    assert load_retry_attempts(out_dir) == {}  # manager-kill semantics
+    assert any("[ABANDONED]" in ln for ln in logs)

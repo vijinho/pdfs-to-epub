@@ -50,6 +50,58 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   test_progress.py + 5 in test_run_state.py (resume skip, force bypass,
   fixed-cap exhaustion, free interrupt, real-page-count tier probe) + 3
   in test_cli_integration.py + 1 in test_gui_bridge.py.
+- feat(walltime): per-book wall-time cap (roadmap 89) —
+  `--max-hours N` (CLI-only), default 3 h always-on applying to every run
+  including the GUI worker; `0` disables. New `walltime_policy.py` — the
+  policy owner: `DEFAULT_MAX_HOURS` (3.0), `WallTimeAbandoned`,
+  `make_deadline()` (measured from the worker start — the `process_pdf` /
+  `run_single_pdf` entry — so a queued book is never penalised for
+  waiting), `abandon_retry_due()` (only a strictly higher or disabled cap
+  re-attempts an abandoned book). Enforcement threads the deadline through
+  the OCR path — StageContext → `OCRBackend.run` → `run_surya_single` →
+  `_run_ocr_subprocess`: the effective subprocess timeout is the tighter
+  of the per-call (B45/B99) budget and the remaining wall time, so one
+  owner enforces the cap exactly under `--jobs > 1` with no cross-thread
+  kill race — a mechanism divergence from the item's "cancel the current
+  job" wording, chosen at Implement (user decision 2026-12-31: deadline
+  threading). A wall-bound timeout (or a cap already spent before the
+  call) raises `WallTimeAbandoned`; a per-call timeout stays a normal
+  failure that consumes a retry (roadmap 88). Abandonment semantics (the
+  manager-kill convention): an abandoned book records NO terminal failure
+  event — item 88's counter stays unchanged and it resumes for free.
+  `progress.py` gains the `abandoned` status + the `abandon_caps` section
+  + `record_abandonment` / `load_abandon_caps` (status + cap + reason +
+  terminal stamp under one lock — no retry-counter touch; the section is
+  carried by every writer, like the item-70 cache and the item-88
+  counter). On every resume the book is deferred (never blocks the queue)
+  unless the current cap is strictly higher — raising `--max-hours`
+  converts it, `0` re-attempts, `--reconvert` bypasses like the done mark
+  (user decision 2026-12-31: skip-until-cap-raised, the cap recorded in
+  `.progress.json`); a missing recorded cap re-attempts (self-heal). The
+  GUI worker applies the always-on default (no settings key yet — the
+  GUI-surface precedent) + the same deferral, counting an abandonment as
+  skipped (never failed) with an `[ABANDONED]` log line; the dry-run plan
+  mirrors the deferral branch. The CLI reports `abandoned` +
+  `abandoned_deferred` in the summary and JSON, per-file code 5, and the
+  heartbeat counts an abandoned book as completed (it consumed its cap
+  and moved on); the exit code is unaffected by abandons. The public batch
+  API `run_pipeline` takes the same `max_hours` parameter (default the
+  always-on cap) and counts abandonments in its `abandoned` result key —
+  never `failed` (the exception from the ocr-only path is caught per book;
+  bench.py consumes the shape via `.get()`, the row schema is unchanged).
+  gui_bridge CLI_ONLY_FLAGS += max_hours + mirror parser (warn-and-ignore, the
+  item-68/70/85/88 precedent). README + settings.md + user-guide.md
+  CLI-only lists + design.md + testing.md synced; 31 new tests — 15 in
+  tests/test_walltime_policy.py (policy units, abandon storage, surya
+  wall-bound-vs-per-call timeout classification + pre-call check, pipeline
+  abandonment statuses) + 16 extensions (6 in test_run_state.py — abandoned
+  recording, resume deferral/re-attempt/force, heartbeat counter; 4 in
+  test_cli_integration.py — flag parsing, wiring, deferral, reporting;
+  3 in test_gui_worker.py — deferral, dry-run mirror, WallTimeAbandoned
+  recording; 2 in test_pipeline_run.py — the batch-API abandoned count,
+  full-path dict + ocr-only exception catch; 1 in test_gui_bridge.py —
+  CLI-only ignore) + 2 pins updated (test_progress VALID_STATUSES,
+  test_pipeline_run exact result shape).
 - feat(repair): cover preservation on rebuild (roadmap 87) — `--fix-epub
   --rebuild` keeps the book's cover: the cached `cover-<stem>.png` beside
   the Markdown still wins (roadmap 74), and when absent the cover is

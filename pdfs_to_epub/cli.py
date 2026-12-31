@@ -49,6 +49,7 @@ from .validation import (
     resolve_existing_file,
 )
 from .version import version as _canonical_version
+from .walltime_policy import DEFAULT_MAX_HOURS  # roadmap 89: per-book wall-time cap default
 from .window_hours import WINDOWS, in_window, seconds_until_open, settings_bounds
 
 logger = logging.getLogger(__name__)
@@ -833,6 +834,24 @@ def _retries_setting(value: str) -> str | int:
     return n
 
 
+def _max_hours_setting(value: str) -> float:
+    """Parse --max-hours (roadmap 89): a non-negative float N in hours.
+
+    The default (``DEFAULT_MAX_HOURS`` = 3.0) is the always-on cap; any other
+    value raises the cap, and 0 disables it (which also re-attempts previously
+    abandoned books). Negative or unparseable values are usage errors (argparse
+    exits 2).
+    """
+    try:
+        n = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"--max-hours expects a non-negative number of hours, got '{value}'") from None
+    if n < 0:
+        raise argparse.ArgumentTypeError(f"--max-hours must be >= 0, got {n}")
+    return n
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entry point: parse args, run the pipeline, report results (exit 0/1/2)."""
     parser = argparse.ArgumentParser(
@@ -891,6 +910,13 @@ def main(argv: list[str] | None = None) -> int:
                              "the extraction and EPUB-creation stages; N is a fixed cap override (0 = no "
                              "retries). Only terminal failure events count — a restart/kill consumes none; "
                              "at the cap the book is marked retries-exhausted and skipped on resume")
+    parser.add_argument("--max-hours", type=_max_hours_setting, default=DEFAULT_MAX_HOURS, metavar="N",
+                        help="Per-book wall-time cap in hours (roadmap 89): the default 3 bounds every book's "
+                             "attempt measured from its worker start (queue wait never counts); when the cap "
+                             "binds the book is marked abandoned — no retry event is recorded (manager-kill "
+                             "semantics, it resumes for free) and it is deferred on every resume unless the "
+                             "current cap is strictly higher. Raising the cap converts it; 0 disables the cap "
+                             "and re-attempts abandoned books. Cross-refs B99 (per-call budgets stay)")
     parser.add_argument("--order", choices=["alpha", "size", "pages"], default="alpha",
                         help="Processing order: alpha (default, by path), size (smallest first — "
                              "large books last, restart-friendly; ties by path, unreadable last), "
@@ -1393,7 +1419,7 @@ def main(argv: list[str] | None = None) -> int:
         lang=lang, preserve_folders=preserve_folders, strict_epub=strict_epub,
         dry_run=args.dry_run, verbose=args.verbose, page_range=args.pages,
         force_ocr=args.force_ocr, force=args.reconvert, jobs=args.jobs,
-        retries=args.retries,
+        retries=args.retries, max_hours=args.max_hours,
         window_end_hour=window_end_hour, settings_start=settings_start,
         emit=_emit, consensus=args.consensus, layout=args.layout,
         bench_file=bench_file))
@@ -1428,6 +1454,8 @@ def main(argv: list[str] | None = None) -> int:
     failures = state.failures
     generated_markdowns = state.generated_markdowns
     retries_exhausted = state.retries_exhausted  # roadmap 88: cap-exhausted resume skips
+    abandoned = state.abandoned  # roadmap 89: books abandoned at the wall-time cap this run
+    abandoned_deferred = state.abandoned_deferred  # roadmap 89: resume skips of abandoned books
 
     # Wait for background EPUB jobs
     _emit()
@@ -1588,6 +1616,10 @@ def main(argv: list[str] | None = None) -> int:
         _emit(f"   Skipped (done):    {skipped}")
     if retries_exhausted:
         _emit(f"   Retries exhausted: {retries_exhausted}")
+    if abandoned:
+        _emit(f"   Abandoned (wall-time): {abandoned}")
+    if abandoned_deferred:
+        _emit(f"   Abandoned (deferred at resume): {abandoned_deferred}")
     _emit(f"   This window:       {window_count}")
     # Per-file durations (item 20): only the files this run actually processed
     # (converted/failed) — resume-skips and dry-runs carry no timing.
@@ -1635,6 +1667,8 @@ def main(argv: list[str] | None = None) -> int:
             "converted": total_converted,
             "skipped": skipped,
             "retries_exhausted": retries_exhausted,
+            "abandoned": abandoned,
+            "abandoned_deferred": abandoned_deferred,
             "failed": len(failures),
             "epub_failures": epub_failures,
             "window_count": window_count,
@@ -1670,7 +1704,9 @@ def main(argv: list[str] | None = None) -> int:
 
 def _pdf_code(status: str, epub: str) -> int:
     """Numeric per-PDF status code: 0 ok · 1 failed · 2 EPUB failed ·
-    3 skipped · 4 retries exhausted (roadmap 88)."""
+    3 skipped · 4 retries exhausted (roadmap 88) · 5 abandoned (roadmap 89)."""
+    if status == "abandoned":
+        return 5
     if status == "retries-exhausted":
         return 4
     if status == "skipped":
@@ -1696,6 +1732,8 @@ def _per_pdf_with_epub(per_pdf: list[dict], epub_status: dict, epub_failures: di
             epub = "skipped"  # OCR never completed; no EPUB outcome
         elif status == "retries-exhausted":
             epub = "skipped"  # cap exhausted (roadmap 88); no EPUB outcome this run
+        elif status == "abandoned":
+            epub = "skipped"  # wall-time cap bound (roadmap 89); no EPUB outcome this run
         elif status == "epub-rebuilt":
             # EPUB-REBUILD files get the same outcome mapping as converted files.
             epub = epub_status.get(rel, "failed" if rel in epub_failures else "built")

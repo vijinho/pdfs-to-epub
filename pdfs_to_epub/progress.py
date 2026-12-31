@@ -1,10 +1,12 @@
 """Per-run progress tracking for crash-resume.
 
 A `.progress.json` file in the output folder records each PDF's status
-(pending/done/failed/retries-exhausted) plus a short failure reason per
-failed PDF. On a resume, PDFs marked "done" are skipped; PDFs marked
-"pending" or "failed" are retried; PDFs marked "retries-exhausted" (the
-roadmap 88 cross-resume retry cap) are skipped for good. PDFs with no
+(pending/done/failed/retries-exhausted/abandoned) plus a short failure
+reason per failed PDF. On a resume, PDFs marked "done" are skipped; PDFs
+marked "pending" or "failed" are retried; PDFs marked "retries-exhausted"
+(the roadmap 88 cross-resume retry cap) are skipped for good; PDFs marked
+"abandoned" (the roadmap 89 wall-time cap) are deferred unless the current
+cap is strictly higher than the one recorded in `abandon_caps`. PDFs with no
 status fall back to the Markdown-existence check (current behavior).
 
 This module is the persistence layer of the pdfs-to-epub pipeline: it is
@@ -16,13 +18,14 @@ or corrupt status.
 
 On-disk layout (`<output_dir>/.progress.json`)::
 
-    {"pdfs": {"<source-relative key>": "pending"|"done"|"failed"|"retries-exhausted", ...},
+    {"pdfs": {"<source-relative key>": "pending"|"done"|"failed"|"retries-exhausted"|"abandoned", ...},
      "failures": {"<key>": "<short reason>", ...},
      "timestamps": {"<key>": {"created_at": "<iso>", "finished_at": "<iso>"}, ...},
      "epub_done": {"<key>": true, ...},   # key present => EPUB build succeeded
      "page_counts": {"<key>": <int>, ...},  # page-count cache for --order pages
-     "retry_attempts": {"<key>": <int>, ...}}  # terminal-failure counter (roadmap 88)
-                                           # (roadmap 70) — measured once, reused
+     "retry_attempts": {"<key>": <int>, ...},  # terminal-failure counter (roadmap 88)
+     "abandon_caps": {"<key>": <float>, ...}}  # wall-time cap that abandoned each
+                                           # book (roadmap 89) — measured once, reused
 
 Keys are source-relative paths (roadmap 64 — portable across hosts: the same
 library resumed under a different source root still matches its done marks).
@@ -97,7 +100,7 @@ def progress_corrupt(output_dir: Path) -> bool:
     except Exception:
         return True  # unreadable/invalid JSON
     return not (isinstance(data, dict) and isinstance(data.get("pdfs"), dict))
-VALID_STATUSES = {"pending", "done", "failed", "retries-exhausted"}  # the only statuses accepted
+VALID_STATUSES = {"pending", "done", "failed", "retries-exhausted", "abandoned"}  # the only statuses accepted
 
 
 @contextmanager
@@ -137,10 +140,11 @@ def _read_all(output_dir: Path) -> dict:
     pdfs keep only keys whose value is a valid status; failures keep only
     string reasons; page_counts and retry_attempts keep only int values
     (bools dropped — JSON true/false is neither a page count nor an attempt
-    count). Tolerates a corrupt/missing file by returning empty dicts. Every
-    writer round-trips through this, so a section listed here survives every
-    save (roadmap 70: page_counts must not be dropped by the status/epub_done
-    writers; roadmap 88: retry_attempts likewise).
+    count); abandon_caps keeps only numeric caps (roadmap 89). Tolerates a
+    corrupt/missing file by returning empty dicts. Every writer round-trips
+    through this, so a section listed here survives every save (roadmap 70:
+    page_counts must not be dropped by the status/epub_done writers; roadmap
+    88: retry_attempts likewise; roadmap 89: abandon_caps likewise).
     """
     data = load_json(Path(output_dir) / PROGRESS_FILE, default=None)
     if isinstance(data, dict):
@@ -156,6 +160,8 @@ def _read_all(output_dir: Path) -> dict:
         page_counts = _page_counts if isinstance(_page_counts, dict) else {}
         _retry_attempts = data.get("retry_attempts")
         retry_attempts = _retry_attempts if isinstance(_retry_attempts, dict) else {}
+        _abandon_caps = data.get("abandon_caps")
+        abandon_caps = _abandon_caps if isinstance(_abandon_caps, dict) else {}
         return {
             "pdfs": {k: v for k, v in pdfs.items() if v in VALID_STATUSES},  # drop unknown statuses
             "failures": {k: str(v) for k, v in failures.items() if isinstance(v, str)},  # drop non-string reasons
@@ -165,9 +171,11 @@ def _read_all(output_dir: Path) -> dict:
                             if isinstance(v, int) and not isinstance(v, bool)},  # drop non-int counts
             "retry_attempts": {k: v for k, v in retry_attempts.items()
                                if isinstance(v, int) and not isinstance(v, bool)},  # drop non-int counts
+            "abandon_caps": {k: v for k, v in abandon_caps.items()
+                             if isinstance(v, (int, float)) and not isinstance(v, bool)},  # drop non-numeric caps
         }
     return {"pdfs": {}, "failures": {}, "timestamps": {}, "epub_done": {},
-            "page_counts": {}, "retry_attempts": {}}
+            "page_counts": {}, "retry_attempts": {}, "abandon_caps": {}}
 
 
 def load_progress(output_dir: Path) -> dict:
@@ -193,11 +201,11 @@ def save_progress(output_dir: Path, pdfs: dict) -> None:
 
 
 def _apply_timestamps(ts: dict, status: str, now: str) -> None:
-    """Apply the pending/done/failed timestamp semantics to one key's ts dict."""
+    """Apply the pending/done/failed/terminal timestamp semantics to one key's ts dict."""
     if status == "pending" and "created_at" not in ts:
         ts["created_at"] = now  # first attempt stamp
-    if status in ("done", "failed", "retries-exhausted"):
-        ts["finished_at"] = now  # terminal stamp
+    if status in ("done", "failed", "retries-exhausted", "abandoned"):
+        ts["finished_at"] = now  # terminal stamp (abandoned ends this attempt — roadmap 89)
     if status == "pending":
         ts.pop("finished_at", None)  # new attempt: clear stale terminal stamp
 
@@ -340,6 +348,39 @@ def record_retry_failure(output_dir: Path, key: str, reason: str, cap: int) -> s
     return status
 
 
+def record_abandonment(output_dir: Path, key: str, cap_hours: float) -> None:
+    """Record a wall-time abandonment for `key` and set its status (roadmap 89).
+
+    Sets the status to "abandoned", records the cap that abandoned it in the
+    ``abandon_caps`` section, stores a short reason, and stamps the terminal
+    timestamp — all under one lock acquisition (atomic). Deliberately does NOT
+    touch the item-88 retry counter: an abandonment is not a terminal failure
+    event (the manager-kill semantics), so the book resumes for free. On resume
+    the book is deferred unless the current cap is strictly higher than
+    `cap_hours` (``walltime_policy.abandon_retry_due`` owns that comparison).
+    """
+    with _locked_progress(output_dir):
+        data = _read_all(output_dir)
+        data["timestamps"] = data.get("timestamps", {})
+        ts = data["timestamps"].setdefault(key, {})
+        _apply_timestamps(ts, "abandoned", datetime.now(timezone.utc).isoformat())
+        data["pdfs"][key] = "abandoned"
+        data["abandon_caps"][key] = float(cap_hours)
+        data["failures"][key] = f"wall-time cap ({cap_hours:g}h) exceeded"
+        _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
+
+
+def load_abandon_caps(output_dir: Path) -> dict:
+    """Load the per-key abandonment cap hours ({key: float}) — roadmap 89.
+
+    Keys follow the same portable convention as every other section
+    (source-relative, roadmap 64; legacy absolute keys still read via
+    ``map_get``); values are validated numerics by ``_read_all``. A missing or
+    corrupt file yields an empty map — every key reads as no recorded cap.
+    """
+    return dict(_read_all(output_dir)["abandon_caps"])
+
+
 def page_counts_for(output_dir: Path, source: Path, pdfs: list[Path]) -> dict:
     """Resolve per-PDF page counts for --order pages (roadmap 70).
 
@@ -402,7 +443,8 @@ def _normalize_legacy_keys(data: dict, source: Path) -> bool:
     """
     source = Path(source)
     changed = False
-    for section in ("pdfs", "failures", "timestamps", "epub_done", "page_counts", "retry_attempts"):
+    for section in ("pdfs", "failures", "timestamps", "epub_done", "page_counts",
+                    "retry_attempts", "abandon_caps"):
         sec = data.get(section)
         if not isinstance(sec, dict):
             continue

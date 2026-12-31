@@ -44,14 +44,17 @@ from .epub_jobs import EpubJobTracker
 from .paths import epub_exists_nonempty, md_exists_nonempty, md_path_for
 from .pipeline import cover_for
 from .progress import (  # map_get/rel_key: portable keys (roadmap 64)
+    load_abandon_caps,  # roadmap 89: the per-key abandonment cap hours
     load_progress,
     map_get,
+    record_abandonment,  # roadmap 89: the wall-time abandonment writer
     rel_key,
     resolve_resume,
     save_progress,
     set_status,
 )
 from .retry_policy import record_failure  # roadmap 88: the shared terminal-failure owner
+from .walltime_policy import DEFAULT_MAX_HOURS, abandon_retry_due  # roadmap 89: the wall-time cap
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +108,12 @@ class RunConfig:
     # the fixed --retries N override. The cap bounds terminal failure events
     # across resumes (both stages — extraction and EPUB creation); a manager
     # kill or hard crash records no event, so the book resumes for free.
+    max_hours: float = DEFAULT_MAX_HOURS
+    # Per-book wall-time cap in hours (roadmap 89): the deadline bounds each
+    # in-flight attempt (measured from the worker start, not dispatch); an
+    # abandoned book records no retry event (the manager-kill semantics) and is
+    # deferred on resume unless the current cap is strictly higher. 0 disables.
+    # The CLI --max-hours flag overrides; the GUI worker uses the default.
 
 
 class RunState:
@@ -127,6 +136,13 @@ class RunState:
         # Books skipped at resume because their roadmap 88 retry cap is
         # exhausted (status "retries-exhausted") — reported in the summary.
         self.retries_exhausted = 0
+        # Books abandoned this run because their roadmap 89 wall-time cap bound
+        # (status "abandoned") — no retry event recorded (the manager-kill
+        # semantics); reported in the summary.
+        self.abandoned = 0
+        # Books deferred at resume because they were abandoned at or above the
+        # current cap (roadmap 89) — skipped without a new abandonment; reported.
+        self.abandoned_deferred = 0
         self.window_count = 0
         self.total_converted = 0
         # Collectors consumed by the downstream summary/EPUB/Calibre stages
@@ -168,7 +184,7 @@ class RunState:
                     backend=cfg.backend, lang=cfg.lang, page_range=cfg.page_range,
                     preserve_folders=cfg.preserve_folders,
                     force_ocr=cfg.force_ocr, consensus=cfg.consensus, layout=cfg.layout,
-                    force=cfg.force,
+                    force=cfg.force, max_hours=cfg.max_hours,
                 )
             except Exception as e:
                 self._results[key] = {"status": "failed",
@@ -265,6 +281,26 @@ class RunState:
                 if _proc is not None:
                     self.epub_tracker.add(_proc, rel_path)
                 self.tracked_epubs[rel_path] = epub_file_path
+            return
+
+        if status == "abandoned":
+            # Wall-time cap bound (roadmap 89) — an abandonment, NOT a failure:
+            # record it through the owner (status "abandoned" + the cap in the
+            # abandon_caps section) with NO retry-counter increment (the
+            # manager-kill semantics — the book resumes for free), and move on.
+            record_abandonment(cfg.output, rel_path, cfg.max_hours)
+            entry = {"pdf": rel_path, "status": "abandoned"}
+            # Attach the measured wall time when the worker recorded one
+            # (item 20) — missing when the worker thread died before timing.
+            secs = self._results.get(key, {}).get("seconds")
+            if secs is not None:
+                entry["seconds"] = secs
+            self.per_pdf.append(entry)
+            self.abandoned += 1
+            line = f"  [ABANDONED] {rel_path} (wall-time cap {cfg.max_hours:g}h)"
+            if secs is not None:
+                line += f" ({secs:.1f}s)"
+            cfg.emit(line)
             return
 
         if status == "failed":
@@ -369,7 +405,12 @@ class _Heartbeat(threading.Thread):
         queued = max(0, self._total - len(st._handle_jobs) - st.skipped)
         epubs = sum(1 for p in st.tracked_epubs.values() if epub_exists_nonempty(p))
         elapsed = time.time() - st._t0
-        completed = st.skipped + st.total_converted + len(st.failures)
+        # completed counts every book that advanced the queue this run — done,
+        # EPUB-rebuilt, failed, AND abandoned (roadmap 89: an abandoned book
+        # consumed its full wall-time cap and moved on, so it is work done). The
+        # resume skips (retries-exhausted / abandoned-deferred) are instant and
+        # are NOT counted here.
+        completed = st.skipped + st.total_converted + st.abandoned + len(st.failures)
         if completed >= self._total:
             eta = "ETA 0.0h"
         elif completed > 0 and elapsed > 0:
@@ -412,6 +453,11 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict, epub_done:
     """
     cfg = state.cfg
     total = len(pdfs)
+    # Abandonment cap hours (roadmap 89): loaded once at run start (the same
+    # read point as the progress/epub_done maps the caller passes in) so the
+    # resume loop can decide whether a previously abandoned book is deferred or
+    # re-attempted — the current cap must be strictly higher to re-attempt.
+    abandon_caps = load_abandon_caps(cfg.output)
     # Progress heartbeat (roadmap 65): the loop blocks on the jobs semaphore
     # while huge books convert — an in-loop check cannot fire for hours — so
     # the heartbeat is a timer thread reading the counters through the emit
@@ -455,6 +501,24 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict, epub_done:
                 cfg.emit("━" * 64)
                 cfg.emit(f"  [SKIPPED] {rel_ex} (retries exhausted — --retries)")
                 continue
+            if status == "abandoned" and not cfg.force:
+                # Roadmap 89: the book was abandoned at its wall-time cap.
+                # Defer it unless the current cap is strictly higher (or the cap
+                # is disabled with 0) — raising --max-hours re-attempts it.
+                # force (--reconvert) bypasses, like the done mark. A missing
+                # recorded cap (anomalous) re-attempts — it is bounded by the
+                # current cap anyway, and re-abandoning records one (self-heal).
+                cap_recorded = map_get(abandon_caps, pdf, cfg.source)
+                if cap_recorded is not None and not abandon_retry_due(cfg.max_hours, cap_recorded):
+                    state.abandoned_deferred += 1
+                    rel_ab = str(pdf.relative_to(cfg.source))
+                    state.per_pdf.append({"pdf": rel_ab, "status": "abandoned"})
+                    cfg.emit()
+                    cfg.emit("━" * 64)
+                    cfg.emit(f"  [SKIPPED] {rel_ab} (abandoned at cap {cap_recorded:g}h — --max-hours)")
+                    continue
+                # else: cap raised/disabled (or no recorded cap) — fall through
+                # and re-attempt; the new attempt is bounded by the current cap.
             resume = resolve_resume(cfg.output, cfg.source, pdf, cfg.explicit_output,
                                     status, map_get(epub_done, pdf, cfg.source),
                                     cfg.preserve_folders)

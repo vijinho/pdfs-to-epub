@@ -16,12 +16,14 @@ from helpers import make_pdf, touch_pdf
 from pdfs_to_epub.paths import epub_path_for, md_path_for
 from pdfs_to_epub.progress import (
     init_resume,
+    load_abandon_caps,
     load_page_counts,
     load_progress,
     load_retry_attempts,
+    record_abandonment,
     set_status,
 )
-from pdfs_to_epub.run_state import RunConfig, RunState, run_conversion
+from pdfs_to_epub.run_state import RunConfig, RunState, _Heartbeat, run_conversion
 
 
 def make_env(tmp_path, **over):
@@ -60,7 +62,7 @@ def fake_process(result_factory):
     def fake(pdf, source_dir, output_dir, parallel, dpi, cpu_cores,
              explicit_output, dry_run=False, verbose=False, backend=None,
              lang="en", page_range=None, preserve_folders=True, force_ocr=False,
-             consensus=False, layout=False, force=False):
+             consensus=False, layout=False, force=False, max_hours=3.0):
         """Test helper: fake — record and return the factory's result."""
         calls.append(Path(pdf))
         return result_factory(Path(pdf))
@@ -723,3 +725,133 @@ def test_auto_tier_reads_the_real_page_count(tmp_path):
     assert load_page_counts(output)["book.pdf"] == 260  # the real file was probed
     assert load_retry_attempts(output)["book.pdf"] == 3
     assert load_progress(output)["book.pdf"] == "retries-exhausted"
+
+# ── Roadmap 89: the per-book wall-time cap (--max-hours) ─────────────────────
+
+
+def test_abandoned_result_records_without_retry_event(tmp_path):
+    """Roadmap 89: an abandoned result records the abandonment (status
+    "abandoned" + the cap in abandon_caps) with NO retry event — the
+    manager-kill semantics; the counter advances and the book never enters
+    the failures map."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+
+    def result_factory(p):
+        """Test helper: result_factory — an abandoned result."""
+        return {"status": "abandoned", "rel_path": p.name, "stem": p.stem,
+                "md_file": "", "epub_file": "", "already_converted": False,
+                "error": "wall-time cap exceeded"}
+
+    fake, calls = fake_process(result_factory)
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([]))
+    assert state.abandoned == 1
+    assert state.abandoned_deferred == 0
+    assert len(state.failures) == 0          # not a failure
+    assert state.per_pdf[0]["status"] == "abandoned"
+    assert any("[ABANDONED]" in ln for ln in emit_lines)
+    # The owner's record: status + cap written, retry counter untouched.
+    assert load_progress(output)["book.pdf"] == "abandoned"
+    assert load_abandon_caps(output) == {"book.pdf": 3.0}
+    assert load_retry_attempts(output) == {}  # manager-kill semantics
+
+
+def test_resume_defers_abandoned_book(tmp_path):
+    """Roadmap 89: a book abandoned at the current cap is deferred on resume —
+    counted, emitted, never dispatched (it never blocks the queue)."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+    record_abandonment(output, "book.pdf", 3.0)  # abandoned at the default cap
+
+    def result_factory(p):
+        """Test helper: result_factory — converted (must NOT run)."""
+        return {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                "md_file": "", "epub_file": "", "already_converted": False}
+
+    fake, calls = fake_process(result_factory)
+    state = RunState(cfg)
+    run_conversion(state, [pdf], load_progress(output), {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([]))
+    assert state.abandoned_deferred == 1
+    assert calls == []  # never dispatched
+    assert any("abandoned at cap 3h" in ln for ln in emit_lines)
+
+
+def test_resume_retries_when_cap_raised(tmp_path):
+    """Roadmap 89: raising --max-hours above the recorded cap converts the
+    book — it re-attempts (bounded by the new cap)."""
+    cfg, source, output, emit_lines = make_env(tmp_path, max_hours=4.0)
+    pdf = touch_pdf(source / "book.pdf")
+    record_abandonment(output, "book.pdf", 3.0)  # abandoned below the new cap
+
+    def result_factory(p):
+        """Test helper: result_factory — converted."""
+        return {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                "md_file": "", "epub_file": "", "already_converted": False}
+
+    fake, calls = fake_process(result_factory)
+    state = RunState(cfg)
+    run_conversion(state, [pdf], load_progress(output), {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([]))
+    assert state.abandoned_deferred == 0
+    assert len(calls) == 1  # re-attempted
+
+
+def test_resume_retries_when_cap_disabled(tmp_path):
+    """Roadmap 89: --max-hours 0 disables the cap — abandoned books become
+    due for re-attempt (the disabled cap never re-stalls)."""
+    cfg, source, output, emit_lines = make_env(tmp_path, max_hours=0.0)
+    pdf = touch_pdf(source / "book.pdf")
+    record_abandonment(output, "book.pdf", 3.0)
+
+    def result_factory(p):
+        """Test helper: result_factory — converted."""
+        return {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                "md_file": "", "epub_file": "", "already_converted": False}
+
+    fake, calls = fake_process(result_factory)
+    state = RunState(cfg)
+    run_conversion(state, [pdf], load_progress(output), {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([]))
+    assert state.abandoned_deferred == 0
+    assert len(calls) == 1  # re-attempted
+
+
+def test_force_bypasses_abandon_deferral(tmp_path):
+    """Roadmap 89 + 85: --reconvert (force) bypasses the abandon deferral
+    like the done mark — the book re-attempts regardless of the cap."""
+    cfg, source, output, emit_lines = make_env(tmp_path, force=True)
+    pdf = touch_pdf(source / "book.pdf")
+    record_abandonment(output, "book.pdf", 3.0)  # recorded at the current cap
+
+    def result_factory(p):
+        """Test helper: result_factory — converted."""
+        return {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                "md_file": "", "epub_file": "", "already_converted": False}
+
+    fake, calls = fake_process(result_factory)
+    state = RunState(cfg)
+    run_conversion(state, [pdf], load_progress(output), {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([]))
+    assert state.abandoned_deferred == 0
+    assert len(calls) == 1  # re-attempted despite the deferral rule
+
+
+def test_heartbeat_counts_abandoned_as_completed(tmp_path):
+    """Roadmap 89: an abandoned book consumed its cap and moved on — the
+    heartbeat counts it as completed (the ETA denominator includes it)."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    touch_pdf(source / "book.pdf")
+    state = RunState(cfg)
+    state.abandoned = 1
+    hb = _Heartbeat(state, 1, 60)  # total 1 — abandoned is the whole queue
+    hb._emit_line()
+    lines = [ln for ln in emit_lines if "[HEARTBEAT]" in ln]
+    assert lines and "ETA 0.0h" in lines[0]  # completed >= total -> no ETA

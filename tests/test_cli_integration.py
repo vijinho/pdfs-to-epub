@@ -630,3 +630,118 @@ def test_retries_invalid_value_is_usage_error(monkeypatch, fake_pdf, settings_fi
         main(["--retries", "lots", "--settings", str(settings_file),
               str(tmp_path / "src"), str(tmp_path / "out")])
     assert exc.value.code == 2
+
+
+# ── Roadmap 89: the per-book wall-time cap (--max-hours) ─────────────────────
+
+
+def test_max_hours_invalid_value_is_usage_error(monkeypatch, fake_pdf, settings_file, tmp_path):
+    """Roadmap 89: --max-hours accepts a non-negative number of hours —
+    anything else is a usage error (argparse exits 2)."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    fake_pdf("a.pdf")
+    for bad in ("lots", "-1"):
+        with pytest.raises(SystemExit) as exc:
+            main(["--max-hours", bad, "--settings", str(settings_file),
+                  str(tmp_path / "src"), str(tmp_path / "out")])
+        assert exc.value.code == 2
+
+
+def test_max_hours_wires_into_process_pdf(monkeypatch, fake_pdf, settings_file, tmp_path):
+    """Roadmap 89: --max-hours threads through RunConfig into every per-PDF
+    call; the default is the always-on 3 h cap."""
+    import pdfs_to_epub.cli as cli_mod
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    # The converted files launch background EPUB jobs — stub the launcher so
+    # the test stays hermetic (no pandoc dependency; the CI test job has none,
+    # and a real EPUB failure would flip rc to 1 — the file's established
+    # pattern, the item-25/88 tests above).
+    def fake_make_epub_bg(md_file, epub_file, strict_epub=False, cover=None, force=False):
+        """Launch a fake job that succeeds (rc 0)."""
+        return FakeProc(0)
+
+    monkeypatch.setattr(cli_mod, "_make_epub_bg", fake_make_epub_bg)
+    fake_pdf("book.pdf")
+    out_dir = tmp_path / "out"
+    md = out_dir / "book" / "book.md"
+    seen_kwargs: list = []
+
+    def recording_process(pdf, source, output, *a, **k):
+        """Test helper: recording_process — record kwargs, report converted."""
+        seen_kwargs.append(k)
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# Hello\n")
+        return {"status": "converted", "rel_path": md.parent.name + ".pdf",
+                "stem": md.parent.name, "md_file": str(md),
+                "epub_file": str(tmp_path / "book.epub"),
+                "already_converted": False}
+
+    monkeypatch.setattr(pipeline, "process_pdf", recording_process)
+    rc = main(["--json", "--max-hours", "6", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out_dir)])
+    assert rc == 0
+    assert seen_kwargs[0]["max_hours"] == 6.0  # the flag reaches the worker
+
+    # Default: the always-on 3 h cap (no flag).
+    seen_kwargs.clear()
+    out2 = tmp_path / "out2"
+    rc = main(["--json", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out2)])
+    assert rc == 0
+    assert seen_kwargs[0]["max_hours"] == 3.0
+
+
+def test_resume_defers_abandoned_book_cli(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
+    """Roadmap 89: a book abandoned at the current cap is deferred at resume —
+    counted in the summary and reported per-file (status code 5), never dispatched."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    fake_pdf("book.pdf")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / ".progress.json").write_text(json.dumps(
+        {"pdfs": {"book.pdf": "abandoned"}, "failures": {}, "timestamps": {},
+         "epub_done": {}, "page_counts": {}, "retry_attempts": {},
+         "abandon_caps": {"book.pdf": 3.0}}))
+
+    rc = main(["--json", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out_dir)])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert data["abandoned_deferred"] == 1
+    assert data["converted"] == 0
+    assert data["per_pdf"][0]["status"] == "abandoned"
+    assert data["per_pdf"][0]["code"] == 5
+
+
+def test_abandoned_result_reported_without_failure(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
+    """Roadmap 89: an abandoned result is reported as abandoned (summary +
+    JSON, code 5) — never as a failure — and the owner records the status +
+    cap with no retry event."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    fake_pdf("book.pdf")
+    out_dir = tmp_path / "out"
+
+    def abandoned_process(pdf, source, output, *a, **k):
+        """Test helper: abandoned_process — report an abandoned result."""
+        return {"status": "abandoned", "rel_path": "book.pdf", "stem": "book",
+                "md_file": "", "epub_file": "", "already_converted": False,
+                "error": "wall-time cap exceeded"}
+
+    monkeypatch.setattr(pipeline, "process_pdf", abandoned_process)
+    rc = main(["--json", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out_dir)])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 0  # an abandonment is not a failure — the exit code is unaffected
+    assert data["abandoned"] == 1
+    assert data["abandoned_deferred"] == 0
+    assert data["failed"] == 0
+    assert data["per_pdf"][0]["status"] == "abandoned"
+    assert data["per_pdf"][0]["code"] == 5
+    progress = json.loads((out_dir / ".progress.json").read_text())
+    assert progress["pdfs"]["book.pdf"] == "abandoned"
+    assert progress["abandon_caps"]["book.pdf"] == 3.0
+    assert progress["retry_attempts"] == {}  # manager-kill semantics

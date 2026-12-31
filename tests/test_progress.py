@@ -51,7 +51,7 @@ def test_set_status_ignores_invalid_status(tmp_path):
 
 def test_all_valid_statuses_accepted(tmp_path):
     """Tests all valid statuses accepted."""
-    assert VALID_STATUSES == {"pending", "done", "failed", "retries-exhausted"}
+    assert VALID_STATUSES == {"pending", "done", "failed", "retries-exhausted", "abandoned"}
     for i, status in enumerate(VALID_STATUSES):
         set_status(tmp_path, f"/p{i}.pdf", status)
     assert set(load_progress(tmp_path).values()) == VALID_STATUSES
