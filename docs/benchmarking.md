@@ -272,7 +272,7 @@ default fast path would skip OCR), `--window off`, fresh output folder,
 **Cost and the window option (Economy 7).** Energy cost = `energy_wh / 1000 ×
 tariff`. UK Economy 7 (and similar overnight tariffs) run at roughly 1/3 of
 the day rate — the window option (`--window` / running hours) schedules
-conversion into exactly those hours (docs/user-guide.md §Window), so an
+conversion into exactly those hours (docs/user-guide.md §Control the conversion), so an
 unattended overnight run converts at the cheap tariff. The sampler excludes
 the window pause from the energy figure, so the Wh number stays the
 conversion cost regardless of how long the pause was.

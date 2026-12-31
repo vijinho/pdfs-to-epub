@@ -273,14 +273,14 @@ filesystem, real progress file. `tmp_path` everywhere.
 | `test_structure.py` | Structure-aware born-digital extraction (roadmap 34) — heading tiers, list markers, boilerplate stripping (page numbers + repeated headers/footers), paragraph joining, table detection, [pymupdf4llm](https://pymupdf.readthedocs.io/pymupdf4llm/) enhancement + page-mismatch fallback, flat-text fallback, run_surya_single integration; column/margin reading order (roadmap 51) — `_column_bands` two-band detection + single-column/thin-side/vertical-disjoint/sub-floor-gutter None paths, `_assemble_lines` margin-not-interleaved (body first, notes after, no mixed lines; single-column contrast interleaves), table-page guard (cells stay per row), spanning head reads first + left-before-right columns; two-column and margin-note PDF integration via make_pdf's explicit x/y lines; hand-written PDFs via make_pdf's lines |
 | `test_text_quality.py` | Text-layer quality gate (roadmap 45) — page metrics (U+FFFD ratio, dictionary hit rate decidable/undecidable/no-vocab, short/long token shares, alphabetic ratio), verdict gates (garbled + lexical implausibility demote; suspect U+FFFD + artifacts flag; clean passes), TextLayerRule protocol conformance + per-page score recording + book-level Finding + empty pages, bundled vocabulary load + missing-file fallback, run_surya_single integration (damaged layer demoted to OCR + quality.json rules/text_scores; clean layer passes and skips OCR); hermetic via make_pdf + injected vocabulary |
 
-**3. GUI widget tests (pytest-qt, [marker](https://github.com/datalab-to/marker) `gui`)** — `test_gui_widgets.py` (20
+**3. GUI widget tests (pytest-qt, [marker](https://github.com/datalab-to/marker) `gui`)** — `test_gui_widgets.py` (22
 tests). Drives the real `MainWindow`/`SettingsDialog` offscreen via the
 `qtbot` fixture and `QTest` clicks; widgets are located by `objectName`.
 Covers:
 
 - construction and objectName findability;
-- empty-list Convert disabled; add/clear list state; theme toggle; log toggle;
-- settings dialog running-hours/save-logs toggles; values round-trip;
+- empty-list Convert disabled; add/clear list state; dry-run checkbox defaults unchecked (roadmap 42); theme toggle; log toggle;
+- settings dialog running-hours/save-logs toggles; on-complete field round-trip (roadmap 41); values round-trip;
 - repopulate-failed honours `preserve_folders` (B30); empty-list warning;
 - the pre-run ETA label (roadmap 39 — estimate on file-list change, reset on clear);
 - the inbox watcher pane (roadmap 40 — hidden-by-default toggle, folder-choose
@@ -292,15 +292,18 @@ Covers:
 Skips nothing; never starts OCR or pandoc.
 
 **4. Integration-gated golden test** — real subprocess, opt-in:
-`test_epub_integration.py` (4 tests, `@pytest.mark.integration`, needs pandoc):
+`test_epub_integration.py` (7 tests, `@pytest.mark.integration`, needs pandoc):
 
 - sanitize→epub golden;
 - golden-fixture [epubcheck](https://github.com/w3c/epubcheck);
 - cover embedded in EPUB;
-- EPUB 3.3 accessibility metadata.
+- EPUB 3.3 accessibility metadata;
+- legacy-emphasis renders as `<strong>`/`<em>` (the B46 escape preserves real emphasis — the JHR lesson);
+- `<b>**…**</b>` index entries stay literal (the JHR ch213 guard);
+- heading math passes the strict gate (mathml property declared post-build — B82).
 
 **Script tests** — `test_setup_scripts.py` (12) +
-`test_setup_scripts_isolated.py` (24) exercise `setup.sh` / `launch-gui.sh` /
+`test_setup_scripts_isolated.py` (26) exercise `setup.sh` / `launch-gui.sh` /
 `pdfs-to-epub.sh` / `scripts/ensure-env.sh` / `scripts/lib/env.sh` /
 `scripts/verify-fleet.sh` via subprocess (never creates envs, never
 installs). The isolated file also drives `env_nvidia_backend_fallback` and

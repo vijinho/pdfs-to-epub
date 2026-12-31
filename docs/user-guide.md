@@ -37,7 +37,7 @@ The full option reference is README.md §Usage (canonical). The most common:
 
 | Option | Effect |
 |--------|--------|
-| `--window off` / `--window default` | no pause (default) / run only 00:00–06:59, then sleep until midnight |
+| `--window off` / `--window default` | no pause (default) / run only 00:00–07:00, then sleep until midnight |
 | `--parallel N` / `--dpi N` | override the auto-detected OCR inference workers / raster DPI |
 | `--jobs N` | cross-PDF thread count (default 1 = serial) |
 | `--json` | machine-readable summary to stdout |
@@ -437,9 +437,10 @@ pdfs-to-epub --fix-epub --rebuild ./books       # rebuild from the source Markdo
 
 `--fix-markdown [PATH]` repairs OCR-derived Markdown in place — PATH is a
 single `.md` file or a folder walked for `*.md` (default: the working
-directory). It applies the same repairs the EPUB build runs, backs each file
-up first (`book.md` → `book.bak`; `--backup=orig` changes the extension,
-`--no-backup` skips it — an existing backup is never overwritten), and
+directory). It applies the same repairs the EPUB build runs, backs up each
+file with findings first (a clean file gets no backup; `book.md` → `book.bak`;
+`--backup=orig` changes the extension, `--no-backup` skips it — an existing
+backup is never overwritten), and
 prints a per-file repairs table. Every file is also classified after repair
 (clean / repaired / partial / needs-reconversion / undecidable — the
 word-form rescore against the quality reference): needs-reconversion tells

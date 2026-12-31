@@ -514,7 +514,7 @@ computation, hardware auto-detection, summary — lives in `pdfs_to_epub/pipelin
 
 If the current time is outside the window, the script sleeps until the window next opens, then resumes. Two window sources:
 
-- **Named windows** (`--window`, default `off`): `default` (00:00–06:59), `off`/`none` (no pause). A named window always starts at midnight, so "outside" means the current hour ≥ the window's end hour and the sleep is until midnight.
+- **Named windows** (`--window`, default `off`): `default` (00:00–07:00), `off`/`none` (no pause). A named window always starts at midnight, so "outside" means the current hour ≥ the window's end hour and the sleep is until midnight.
 - **Settings window** (`--window off` with `running_hours_enabled` in `settings.yml`): the window comes from `start_hour`/`stop_hour` (wraps midnight, e.g. 22–06). Inside-window check is `start <= hour < stop` (or the wrap); outside, the sleep is until the window next opens — not necessarily midnight.
 
 The window is time-based, not quota-based — it caps runtime hours, not files per window. The inside/outside predicate and the wait-until-open math live in `pdfs_to_epub/window_hours.py` (`in_window()`, `seconds_until_open()`, `settings_bounds()`) — shared by CLI and GUI. The GUI does not sleep: it shows a warning dialog when outside the window.
