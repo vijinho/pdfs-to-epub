@@ -324,7 +324,7 @@ outside the repo in `~/fleet/tests/` (roadmap 99).
 |---|---|
 | `test_benchlog.py` | benchmark row schema + `bench.py` wiring |
 | `test_born_digital.py` | born-digital text-layer fast path |
-| `test_cli_help.py` | CLI help surface — every long flag carries a unique single-dash short alias; the gui_bridge mirror carries the identical mapping (AGENTS.md §Conventions "CLI help surface") |
+| `test_cli_help.py` | CLI help surface (AGENTS.md §Conventions "CLI help surface") — every long flag carries a unique single-dash short alias; the gui_bridge mirror carries the identical mapping; both parsers register options in hyphen-insensitive alphabetical order; help strings carry no internal references (roadmap items, B-numbers) |
 | `test_cli_list_backends.py` | `--list-backends` inventory |
 | `test_epub_retry.py` | `retry_failed_epubs` bounded retry + backoff + cancel |
 | `test_gpu_warning.py` | GPU-detected-but-disabled warning |

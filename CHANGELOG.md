@@ -105,6 +105,15 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   (README, user-guide, design.md) list the short forms; the surface is
   pinned by tests/test_cli_help.py (existence, uniqueness, bridge
   mirror — new row in testing.md).
+- fix: strip last internal references from CLI help; add help-surface
+  rules and pins — AGENTS.md §Conventions "CLI help surface" records the
+  standing rules (every flag carries a unique single-dash short alias;
+  options registered alphabetically so `--help` lists them sorted; help
+  strings carry no internal item references), the help strings lose
+  their last internal references (items 46/47, item-80, item 70, the B99
+  cross-ref — the behaviour notes stay: "Per-call budgets stay"), and
+  tests/test_cli_help.py gains the ordering + no-internal-reference pins
+  (testing.md row updated).
 
 ## v3.12.0 — tagged v3.12.0 (main) (2026-12-31)
 

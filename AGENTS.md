@@ -78,6 +78,15 @@ When a commit addresses a roadmap item, **tick its box (`- [x]`) and remove the 
 - **Every function and class carries a docstring** — top-level and nested; one line is fine; says *what* and, where the *why* isn't obvious, *why*. No empty docstrings. `ruff` does not check this; it is a review rule.
 - **New/modified code blocks are fully commented and tested before commit.** Every new or modified block (function, class, module-level statement, shell stanza) carries a docstring/comment explaining why where the why is non-obvious, and has a real test that pins its behavior (or a named stub). A commit that adds or changes logic without a corresponding test, comment, or stub is not complete — no exceptions for "small" changes. Existing functions touched must stay docstring-complete; a modified function that loses its docstring is regressed code.
 - **Docs-sync grep on user-visible changes.** When adding or renaming anything user-visible (a CLI flag, settings key, [conda](https://docs.conda.io) env name, GUI help text), grep every surface in the same change — `grep -rn '<old-name>' docs/ README.md gui/ pdfs_to_epub/ launch-gui.* *.sh scripts/` — and update every hit. `tests/test_docs_sync.py` mechanically pins the main surfaces (README flags vs `cli.py`, design.md key list vs `DEFAULTS`, launcher env names vs `constants.CONDA_ENV`, GUI help terms, CI toolchain vs `environment.lock`) — drift fails the suite instead of waiting for a later audit (B16/B19/B20/B22 lessons).
+- **CLI help surface stays clean.** Every CLI flag carries a single-dash
+  short alias — first letter of the flag, lowercase then uppercase, else
+  the next free letter alphabetically; keep them all unique (the `-v`/`-V`
+  precedent stays). Options are registered alphabetically
+  (hyphen-insensitive) so `--help` lists them sorted; help strings
+  describe behaviour only — no internal item references (roadmap items,
+  B-numbers). The `gui_bridge` mirror parser carries the identical
+  mapping. `tests/test_cli_help.py` pins all of it; a new flag follows
+  the same rules in the same commit (docs-sync for the flag tables).
 - **Verify a fix against behaviour, not against other docs.** A doc fix that restates how the code behaves must be checked against the code itself (read the implementation or run it) — neighbouring docs can be stale too (B24 lesson: a "fix" asserted output-folder placement, but `epub_path_for` puts the EPUB beside the source PDF by default).
 - **Every code change satisfies `docs/dev/security.md`.** Its per-change checklist (trust-boundary validation at the boundary, argv-list subprocesses with explicit timeouts, contained output paths, no secrets, pinned dependencies, gates green, docs synced) is mandatory for every commit — the audit rules at the end of that file apply to review and to any audit pass. `tests/test_security.py` pins the mechanical rules (no `shell=True`, `yaml.safe_load` only, CI type + dependency-audit gates).
 - `CONDA_DEFAULT_ENV` is read-only (detect the active env).

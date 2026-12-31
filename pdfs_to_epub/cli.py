@@ -1023,7 +1023,7 @@ def main(argv: list[str] | None = None) -> int:
                              "semantics, it resumes for free) and it is deferred on every resume unless the "
                              "current cap is strictly higher. Raising the cap converts it; 0 disables the cap "
                              "and re-attempts abandoned books. Without the flag the `max_hours` settings key "
-                             "applies (its default is 3). Cross-refs B99 (per-call budgets stay)")
+                             "applies (its default is 3). Per-call budgets stay.")
     parser.add_argument("--max-pages", "-M", type=_non_negative_int, default=None, metavar="N",
                         help="Convert only PDFs with at most N pages (inclusive) — "
                              "the upper side of the page-count band; combines with --min-pages "
@@ -1042,7 +1042,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="Convert only PDFs with at least N pages (inclusive) — "
                              "a discovery-stage page-count band; combines with --max-pages (AND). "
                              "Counts resolve through the .progress.json page-count cache "
-                             "(probe-and-persist, item 70); undecidable counts ride through with "
+                             "(probe-and-persist); undecidable counts ride through with "
                              "a warning. Applied after the --files-from/--reconvert restrictions; "
                              "resume state unchanged. Without the flag the `min_pages` settings key "
                              "applies.")
@@ -1081,8 +1081,8 @@ def main(argv: list[str] | None = None) -> int:
                               "back to in-place patching (reported)")
     parser.add_argument("--reconvert", "-K", action="store_true",
                         help="Re-run conversion for the sources named in the reprocessing queue "
-                             "(.reprocess.jsonl beside the output root — items 46/47 quality "
-                             "flags and item-80 repair-triage records). Done marks and existing "
+                             "(.reprocess.jsonl beside the output root — quality "
+                             "flags and repair-triage records). Done marks and existing "
                              "Markdown are bypassed; deliverables overwrite in place. Every "
                              "queue reason triggers; an unreadable queue warns and converts "
                              "everything discovered.")
@@ -1094,7 +1094,7 @@ def main(argv: list[str] | None = None) -> int:
                              "failure stages record — an EPUB-build failure records an "
                              "'epub failed' reason through the same retry-cap owner, "
                              "separating it from an OCR failure) or "
-                             "quality-flagged (the items 46/47 queue flags). "
+                             "quality-flagged (the queue's quality flags). "
                              "A deferred book (server health) records no "
                              "reason — it resumes for free. Replaces the "
                              "--reconvert queue restriction when given (the reason is the "
