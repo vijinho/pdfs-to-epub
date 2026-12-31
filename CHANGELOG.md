@@ -84,6 +84,12 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   (README.md, AGENTS.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md) are now real
   relative links (`../…`) instead of bold names, matching the linked style
   of every other section in the index.
+- fix: CLI `--help` no longer carries internal roadmap-item references —
+  the `(roadmap N)` annotations are stripped from the `--reconvert-reason`,
+  `--min-pages`, `--max-pages`, `--retries`, `--max-hours`, `--max-size`,
+  and `--lm-correct` help strings; behaviour descriptions unchanged (the
+  deferred-book note keeps its substance — server health — minus the item
+  number).
 
 ## v3.12.0 — tagged v3.12.0 (main) (2026-12-31)
 

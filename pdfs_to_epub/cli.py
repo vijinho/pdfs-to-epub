@@ -948,53 +948,53 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--reconvert-reason", action="append", default=None,
                         metavar="REASON", choices=RECONVERT_REASONS,
                         help="Repeatable — reconvert only the books whose recorded evidence "
-                             "matches REASON (roadmap 95): ocr-failed, epub-failed, "
+                             "matches REASON: ocr-failed, epub-failed, "
                              "retries-exhausted or abandoned (the .progress.json statuses the "
                              "failure stages record — an EPUB-build failure records an "
                              "'epub failed' reason through the same retry-cap owner, "
                              "separating it from an OCR failure) or "
                              "quality-flagged (the items 46/47 queue flags). "
-                             "A deferred book (roadmap 98 — server health) records no "
+                             "A deferred book (server health) records no "
                              "reason — it resumes for free. Replaces the "
                              "--reconvert queue restriction when given (the reason is the "
                              "selector; --files-from still intersects); requires --reconvert; "
                              "resume state unchanged.")
     parser.add_argument("--min-pages", type=_non_negative_int, default=None, metavar="N",
-                        help="Convert only PDFs with at least N pages (inclusive; roadmap 90) — "
+                        help="Convert only PDFs with at least N pages (inclusive) — "
                              "a discovery-stage page-count band; combines with --max-pages (AND). "
                              "Counts resolve through the .progress.json page-count cache "
                              "(probe-and-persist, item 70); undecidable counts ride through with "
                              "a warning. Applied after the --files-from/--reconvert restrictions; "
                              "resume state unchanged. Without the flag the `min_pages` settings key "
-                             "applies (roadmap 96).")
+                             "applies.")
     parser.add_argument("--max-pages", type=_non_negative_int, default=None, metavar="N",
-                        help="Convert only PDFs with at most N pages (inclusive; roadmap 90) — "
+                        help="Convert only PDFs with at most N pages (inclusive) — "
                              "the upper side of the page-count band; combines with --min-pages "
                              "(AND). Same count resolution and undecidable-rides-through "
                              "convention; resume state unchanged. Without the flag the `max_pages` "
-                             "settings key applies (roadmap 96).")
+                             "settings key applies.")
     parser.add_argument("--retries", type=_retries_setting, default="auto", metavar="{auto,N}",
-                        help="Cross-resume retry cap (roadmap 88): 'auto' (default) caps a failed book by "
+                        help="Cross-resume retry cap: 'auto' (default) caps a failed book by "
                              "size tier — <250 pp: 3 retries, 251-500: 2, 501-1000: 1, 1001+: 0 — across both "
                              "the extraction and EPUB-creation stages; N is a fixed cap override (0 = no "
                              "retries). Only terminal failure events count — a restart/kill consumes none; "
                              "at the cap the book is marked retries-exhausted and skipped on resume")
     parser.add_argument("--max-hours", type=_max_hours_setting, default=None, metavar="N",
-                        help="Per-book wall-time cap in hours (roadmap 89): the default 3 bounds every book's "
+                        help="Per-book wall-time cap in hours: the default 3 bounds every book's "
                              "attempt measured from its worker start (queue wait never counts); when the cap "
                              "binds the book is marked abandoned — no retry event is recorded (manager-kill "
                              "semantics, it resumes for free) and it is deferred on every resume unless the "
                              "current cap is strictly higher. Raising the cap converts it; 0 disables the cap "
                              "and re-attempts abandoned books. Without the flag the `max_hours` settings key "
-                             "applies (roadmap 96 — its default is 3). Cross-refs B99 (per-call budgets stay)")
+                             "applies (its default is 3). Cross-refs B99 (per-call budgets stay)")
     parser.add_argument("--max-size", type=_max_size_setting, default=None, metavar="{auto,N}",
-                        help="Skip PDFs larger than N MB at discovery (roadmap 91) — a per-run file-size cap: "
+                        help="Skip PDFs larger than N MB at discovery — a per-run file-size cap: "
                              "'auto' estimates the ceiling from available RAM/VRAM + the hardware tier (the "
                              "memory-proportional formula, hardware.auto_max_size_mb); N is a fixed whole-MB "
                              "ceiling (0 = no filter). Books too large to finish inside one run's wall-time "
                              "cap (--max-hours) still consume a slot on every resume; the cap skips them "
                              "instead. Composes with --min-pages/--max-pages (AND); resume state unchanged. "
-                             "Without the flag the `max_size` settings key applies (roadmap 96).")
+                             "Without the flag the `max_size` settings key applies.")
     parser.add_argument("--order", choices=["alpha", "size", "pages"], default="alpha",
                         help="Processing order: alpha (default, by path), size (smallest first — "
                              "large books last, restart-friendly; ties by path, unreadable last), "
@@ -1011,7 +1011,7 @@ def main(argv: list[str] | None = None) -> int:
                              "lists rendered); optional Docling refinement (layout extra) adds "
                              "footnote/code regions; predictions cached; born-digital pages untouched")
     parser.add_argument("--lm-correct", action="store_true",
-                        help="Opt-in quality-gated LM post-correction (roadmap 48): after conversion, "
+                        help="Opt-in quality-gated LM post-correction: after conversion, "
                               "correct flagged books from the reprocessing queue (.reprocess.jsonl) with "
                               "a small local LM (MLX backend; PDFS_EPUB_LM_MODEL overrides the model), "
                               "self-verify (rewrite cap + word-form non-regression), and rebuild verified "
