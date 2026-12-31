@@ -503,6 +503,18 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
     Macoy EPUB is still building on k12).
   Anomalies: none open; the k12 relaunch is the only pending wave action.
 
+- **2026-12-31 ~11:55 UTC — Item-89 implementation decisions confirmed
+  (user, interactive prompt).** All five kept as landed: (1) the cap is measured
+  from worker start — queue wait never penalised; (2) `--max-hours 0` disables
+  the cap AND re-attempts abandoned books (strictly-greater or 0 both
+  re-attempt); (3) the GUI worker hardcodes the 3 h cap (a settings key may
+  follow later per the GUI-surface precedent), abandoned books counted as
+  `skipped` with an `[ABANDONED]` log, never `failed`; (4) the exit code is
+  unaffected by abandons — summary counters `abandoned`/`abandoned_deferred`,
+  the heartbeat counts an abandoned book as completed; (5) the `run_pipeline`
+  batch-API extension (`max_hours` + `abandoned` key, bench row schema
+  unchanged) stays. Task closed — no code change.
+
 ## 5. Pointers
 
 - docs/large-library-guide.md — fleet operations canonical (split §6, monitoring, copy-back).
