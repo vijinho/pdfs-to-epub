@@ -152,6 +152,25 @@ def _triage_counts(records: list[dict]) -> dict:
     return counts
 
 
+def _failed_record(path: Path, *, epub: bool) -> dict:
+    """The record for a file whose repair raised (B89) — the batch
+    continues past a per-file failure; one bad file never kills the run.
+
+    Fixed shape per mode: status ``failed``, findings empty, backup
+    ``—`` (the write that failed never completed), triage undecidable
+    (no evidence to judge). The EPUB shape carries the epubcheck/documents
+    keys the table and summary read. Shared by both repair runners so the
+    failure shape stays in sync (the ``_triage_counts`` convention).
+    """
+    record: dict = {"file": str(path), "findings": {}, "status": "failed",
+                    "backup": "—", "triage": TRIAGE_UNDECIDABLE}
+    if epub:
+        record["epubcheck_before"] = None
+        record["epubcheck_after"] = None
+        record["documents"] = 0
+    return record
+
+
 def _resolve_targets(path: Path, suffix: str, *, file_label: str,
                      files_label: str) -> list[Path]:
     """Resolve a repair PATH to the files to process (shared by both modes).
@@ -453,9 +472,14 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
     through ``emit`` (the ``run_pattern_review`` seam convention — None is
     silent, used with ``--json``), and returns::
 
-        {"dry_run", "files", "repaired", "clean", "unreadable",
+        {"dry_run", "files", "repaired", "clean", "unreadable", "failed",
          "findings_total", "backups_written", "backups_kept",
          "triage", "records"}
+
+    A per-file failure (write-path ``OSError``, a decode error) records
+    status ``failed`` (triage undecidable) and the batch continues — one
+    bad file never kills the run (B89). ``failed`` counts as findings in
+    ``exit_code_for``.
 
     ``findings_total`` sums every repair count across every file; the CLI
     maps the summary to its exit code via ``exit_code_for``. ``triage``
@@ -469,8 +493,18 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
     """
     say = emit if emit is not None else (lambda *a, **k: None)
     targets = resolve_markdown_targets(path)
-    records = [repair_markdown_file(t, backup_ext=backup_ext, dry_run=dry_run)
-               for t in targets]
+    # B89: a per-file failure (write-path OSError, a decode error) records
+    # a failure record and the batch continues — one bad file never kills
+    # the run (the same shape the rebuild path documents: a failed build
+    # records, never raises).
+    records: list[dict] = []
+    for t in targets:
+        try:
+            records.append(repair_markdown_file(t, backup_ext=backup_ext,
+                                                dry_run=dry_run))
+        except (OSError, ValueError):
+            logger.warning("markdown repair failed for %s", t, exc_info=True)
+            records.append(_failed_record(t, epub=False))
 
     triage_counts = _triage_counts(records)
 
@@ -484,6 +518,7 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
         "repaired": sum(1 for r in records if r["status"] == "repaired"),
         "clean": sum(1 for r in records if r["status"] == "clean"),
         "unreadable": sum(1 for r in records if r["status"] == "unreadable"),
+        "failed": sum(1 for r in records if r["status"] == "failed"),
         "findings_total": sum(sum(r["findings"].values()) for r in records),
         "backups_written": sum(1 for r in records if r["backup"] == "written"),
         "backups_kept": sum(1 for r in records if r["backup"] == "kept"),
@@ -511,8 +546,9 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
             f"{status:<13}  {r['triage']:<18}  {r['backup']}")
     verb = "would-change" if dry_run else "repaired"
     line = (f"  Summary: {summary['files']} file(s) — {changed} {verb}, "
-            f"{summary['clean']} clean, {summary['unreadable']} unreadable — "
-            f"{summary['findings_total']} finding(s)")
+            f"{summary['clean']} clean, {summary['unreadable']} unreadable, "
+            f"{summary['failed']} failed — {summary['findings_total']} "
+            f"finding(s)")
     if not dry_run:
         line += (f"; backups: {summary['backups_written']} written, "
                  f"{summary['backups_kept']} kept")
@@ -817,9 +853,14 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
     silent, used with ``--json``), and returns::
 
         {"dry_run", "files", "repaired", "restored", "clean", "unreadable",
-         "findings_total", "backups_written", "backups_kept",
+         "failed", "findings_total", "backups_written", "backups_kept",
          "epubcheck_residual", "triage", "rebuilt", "no_source",
          "rebuild_failed", "records"}
+
+    A per-file failure (write-path ``OSError``, a non-UTF-8 source killing
+    the rebuild's strict read) records status ``failed`` (triage
+    undecidable) and the batch continues — one bad file never kills the
+    run (B89). ``failed`` counts as findings in ``exit_code_for``.
 
     ``rebuild=True`` (the ``--rebuild`` modifier, roadmap 74) changes the
     per-file path: each EPUB whose source ``<stem>.md`` exists beside it
@@ -853,17 +894,26 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
     records: list[dict] = []
     no_source = 0
     for t in targets:
-        # Roadmap 74: --rebuild re-derives each EPUB from the source
-        # Markdown beside it; EPUBs with no source fall back to the
-        # in-place patching path and are counted (reported).
-        if rebuild and t.with_suffix(".md").is_file():
-            records.append(rebuild_epub_file(t, backup_ext=backup_ext,
-                                             dry_run=dry_run))
-        else:
-            if rebuild:
-                no_source += 1
-            records.append(repair_epub_file(t, backup_ext=backup_ext,
-                                            dry_run=dry_run))
+        try:
+            # Roadmap 74: --rebuild re-derives each EPUB from the source
+            # Markdown beside it; EPUBs with no source fall back to the
+            # in-place patching path and are counted (reported).
+            if rebuild and t.with_suffix(".md").is_file():
+                records.append(rebuild_epub_file(t, backup_ext=backup_ext,
+                                                 dry_run=dry_run))
+            else:
+                if rebuild:
+                    no_source += 1
+                records.append(repair_epub_file(t, backup_ext=backup_ext,
+                                                dry_run=dry_run))
+        except (OSError, ValueError):
+            # B89: a per-file failure (write-path OSError, a non-UTF-8
+            # source killing the rebuild's strict read) records a failure
+            # record and the batch continues — one bad file never kills
+            # the run (the rebuild contract's shape: a failed build
+            # records, never raises).
+            logger.warning("epub repair failed for %s", t, exc_info=True)
+            records.append(_failed_record(t, epub=True))
 
     triage_counts = _triage_counts(records)
 
@@ -878,6 +928,7 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
         "restored": sum(1 for r in records if r["status"] == "restored"),
         "clean": sum(1 for r in records if r["status"] == "clean"),
         "unreadable": sum(1 for r in records if r["status"] == "unreadable"),
+        "failed": sum(1 for r in records if r["status"] == "failed"),
         "findings_total": sum(sum(r["findings"].values()) for r in records),
         "backups_written": sum(1 for r in records if r["backup"] == "written"),
         "backups_kept": sum(1 for r in records if r["backup"] == "kept"),
@@ -926,8 +977,9 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
             f"{r['triage']}")
     verb = "would-change" if dry_run else "repaired"
     line = (f"  Summary: {summary['files']} file(s) — {changed} {verb}, "
-            f"{summary['clean']} clean, {summary['unreadable']} unreadable — "
-            f"{summary['findings_total']} finding(s)")
+            f"{summary['clean']} clean, {summary['unreadable']} unreadable, "
+            f"{summary['failed']} failed — {summary['findings_total']} "
+            f"finding(s)")
     if not dry_run:
         line += (f"; backups: {summary['backups_written']} written, "
                  f"{summary['backups_kept']} kept")
@@ -997,18 +1049,20 @@ def _epubcheck_count(epub_file: Path) -> int | None:
 
 def exit_code_for(summary: dict) -> int:
     """Triage exit code for a repair summary: 1 when any findings or
-    unreadable files (or a guard-restored EPUB — roadmap 75, or a failed
-    rebuild — roadmap 74), else 0.
+    unreadable/failed files (or a guard-restored EPUB — roadmap 75, or a
+    failed rebuild — roadmap 74), else 0.
 
     The CLI maps usage errors (bad path, no Markdown files) to EXIT_ERROR
     itself before calling this — the ``corpus_verify.exit_code_for``
     convention. A restored record always carried findings (the repair
     pass changed something), so the findings term already covers it —
     the explicit ``restored`` term keeps the triage signal honest if that
-    ever stops holding.
+    ever stops holding. ``failed`` (B89 — a per-file write-path failure)
+    counts as findings: the batch ran but a file could not be repaired.
     """
     return (EXIT_FINDINGS if (summary["findings_total"]
                               or summary["unreadable"]
+                              or summary.get("failed")
                               or summary.get("epubcheck_residual")
                               or summary.get("restored")
                               or summary.get("rebuild_failed"))

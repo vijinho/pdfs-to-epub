@@ -444,7 +444,9 @@ backup is never overwritten), and
 prints a per-file repairs table. Every file is also classified after repair
 (clean / repaired / partial / needs-reconversion / undecidable — the
 word-form rescore against the quality reference): needs-reconversion tells
-the quality-flag workflow to re-convert the book, not re-repair it. Exit 0
+the quality-flag workflow to re-convert the book, not re-repair it. A
+per-file failure records `failed` and the batch continues — one bad file
+never kills the run. Exit 0
 clean / 1 findings / 2 error. The repairs target OCR output feeding pandoc
 — safe on hand-written Markdown (real emphasis stays raw) but not a
 general-purpose formatter.
@@ -471,7 +473,8 @@ xhtml manifest items dropped with their itemrefs), and the EPUB3 nav
 (entries whose anchor href does not resolve dropped) — every finding an
 actual repair, a healthy archive comes back byte-identical, and the pass
 is idempotent. The `--rebuild` path skips it — pandoc re-derives the
-structure from the source Markdown. Backup semantics
+structure from the source Markdown. A per-file failure records `failed`
+and the batch continues — one bad file never kills the run. Backup semantics
 as `--fix-markdown`. Exit 0 clean / 1 findings (including any residual
 epubcheck ERROR/FATAL lines after the repair) / 2 error.
 

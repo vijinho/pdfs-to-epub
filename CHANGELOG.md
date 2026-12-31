@@ -610,6 +610,20 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - docs: README gains a "Show your appreciation" section (after Author) — a personal thanks with no transactional framing (nothing to unlock, no payment required): PayPal (vijay@yoyo.org), gift vouchers (UK preferred; international vouchers to the UK or emailed codes), and hardware donations (spare machines/drives, UK preferred, email to arrange collection or postage).
 
 ### Fixed
+- Repair-mode batches survive a per-file failure (B89) — a write-path
+  OSError or a non-UTF-8 source killing the rebuild's strict read escaped
+  the per-file loop: a read-only directory + dirty EPUB raised through the
+  CLI's ValueError-only catch as a raw traceback (exit 1), and a raising
+  rebuild killed the whole batch — no table, no summary, no records for
+  the remaining EPUBs, breaking the documented contract that a failed
+  build records `rebuild-failed`, never raises. Both runners now guard
+  each file: a failure records status `failed` (triage undecidable, the
+  shared `_failed_record` shape), the batch continues, `failed` joins the
+  fixed-shape summary and counts as findings in `exit_code_for`;
+  `_run_repair_mode` broadened to `(ValueError, OSError)` with the `Error:`
+  message (an IO failure on the target path is a usage error, never a raw
+  traceback). 4 new tests + the exit-code mapping extended; README,
+  user-guide.md, and design.md (both repair modes) synced.
 - Structural pass keeps fragment-only nav hrefs (B88) — `_repair_nav`
   treated every `<nav>` anchor href that did not resolve against the
   archive as dangling, so a fragment-only href (`#toc`) read as dangling

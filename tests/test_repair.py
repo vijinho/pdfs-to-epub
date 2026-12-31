@@ -222,11 +222,38 @@ def test_run_fix_markdown_dry_run(tmp_path):
 
 
 def test_exit_code_mapping():
-    """Exit codes: 1 when findings or unreadable files, else 0."""
+    """Exit codes: 1 when findings, unreadable files, or failed files
+    (B89), else 0."""
     assert rp.exit_code_for({"findings_total": 0, "unreadable": 0}) == 0
     assert rp.exit_code_for({"findings_total": 3, "unreadable": 0}) == 1
     assert rp.exit_code_for({"findings_total": 0, "unreadable": 1}) == 1
+    assert rp.exit_code_for({"findings_total": 0, "unreadable": 0,
+                             "failed": 1}) == 1
     assert (rp.EXIT_CLEAN, rp.EXIT_FINDINGS, rp.EXIT_ERROR) == (0, 1, 2)
+
+
+def test_fix_markdown_write_failure_records_and_continues(tmp_path,
+                                                           monkeypatch):
+    """B89: a per-file write failure (OSError from the atomic write)
+    records status "failed" (triage undecidable) and the batch continues —
+    the clean file never reaches the write and stays clean; the failed
+    record counts as findings in the exit code."""
+    (tmp_path / "a.md").write_text(CLEAN)     # clean — returns before write
+    (tmp_path / "b.md").write_text(DIRTY)     # dirty — the write raises
+
+    def raise_oserror(target, text):
+        raise PermissionError(13, "read-only file system")
+
+    monkeypatch.setattr(rp, "_write_text_atomically", raise_oserror)
+    summary = rp.run_fix_markdown(tmp_path, backup_ext="bak",
+                                  emit=lambda *a: None)
+    by_name = {Path(r["file"]).name: r for r in summary["records"]}
+    assert by_name["a.md"]["status"] == "clean"
+    assert by_name["b.md"]["status"] == "failed"
+    assert by_name["b.md"]["triage"] == rp.TRIAGE_UNDECIDABLE
+    assert by_name["b.md"]["backup"] == "—"
+    assert summary["failed"] == 1 and summary["clean"] == 1
+    assert rp.exit_code_for(summary) == 1
 
 
 # ── CLI wiring ────────────────────────────────────────────────────────────
@@ -338,6 +365,20 @@ def test_cli_fix_markdown_json(tmp_path, capsys):
     assert payload["files"] == 1 and payload["repaired"] == 1
     assert payload["findings_total"] == 2
     assert "FILE" not in out  # table suppressed under --json
+
+
+def test_cli_repair_mode_oserror_exit_2(tmp_path, monkeypatch, capsys):
+    """B89: an OSError on the target path maps to the usage exit code with
+    an Error: message — never a raw traceback (the no-traceback convention;
+    per-file failures never reach this catch — they record "failed")."""
+
+    def raise_oserror(path):
+        raise OSError(13, "permission denied")
+
+    monkeypatch.setattr(rp, "resolve_epub_targets", raise_oserror)
+    rc = main(["--fix-epub", str(tmp_path)])
+    assert rc == 2
+    assert "Error: [Errno 13] permission denied" in capsys.readouterr().err
 
 
 # ── GUI bridge: CLI-only flag ──────────────────────────────────────────────
@@ -711,6 +752,30 @@ def test_exit_code_epub_residual():
     assert rp.exit_code_for({"findings_total": 0, "unreadable": 0}) == 0
     assert rp.exit_code_for({"findings_total": 0, "unreadable": 0,
                              "epubcheck_residual": 2}) == 1
+
+
+def test_fix_epub_write_failure_records_and_continues(tmp_path, monkeypatch):
+    """B89: a per-file write failure (OSError from the atomic zip write)
+    records status "failed" (triage undecidable) and the batch continues —
+    the clean EPUB never reaches the write and stays clean; the failed
+    record counts as findings in the exit code."""
+    _no_epubcheck(monkeypatch)
+    _build_epub(tmp_path / "a.epub", DIRTY_CHAPTER)   # dirty — write raises
+    _build_epub(tmp_path / "b.epub", CLEAN_CHAPTER)   # clean — no write
+
+    def raise_oserror(target, entries):
+        raise PermissionError(13, "read-only file system")
+
+    monkeypatch.setattr(rp, "_write_repaired_zip", raise_oserror)
+    summary = rp.run_fix_epub(tmp_path, backup_ext="bak",
+                              emit=lambda *a: None)
+    by_name = {Path(r["file"]).name: r for r in summary["records"]}
+    assert by_name["a.epub"]["status"] == "failed"
+    assert by_name["b.epub"]["status"] == "clean"
+    assert by_name["a.epub"]["triage"] == rp.TRIAGE_UNDECIDABLE
+    assert by_name["a.epub"]["backup"] == "—"
+    assert summary["failed"] == 1 and summary["clean"] == 1
+    assert rp.exit_code_for(summary) == 1
 
 
 # ── CLI wiring: --fix-epub ─────────────────────────────────────────────────
@@ -1337,6 +1402,36 @@ def test_cli_fix_epub_rebuild_end_to_end(tmp_path, monkeypatch, capsys):
     assert "rebuilt" in out and "book.epub" in out
     assert captured[0]["kw"]["force"] is True
     assert (tmp_path / "book.bak").exists()
+
+
+def test_fix_epub_rebuild_decode_error_records_and_continues(tmp_path,
+                                                              monkeypatch):
+    """B89: a non-UTF-8 source Markdown kills the rebuild's strict read —
+    the UnicodeDecodeError (a ValueError subclass, the confirmed trigger)
+    records status "failed" and the batch continues with the next EPUB's
+    rebuild; the documented contract (a failed build records, never
+    raises) holds for a raising build too."""
+    _no_epubcheck(monkeypatch)
+    _build_epub(tmp_path / "a.epub", CLEAN_CHAPTER)
+    (tmp_path / "a.md").write_bytes(b"\xff\xfe not valid utf-8\n")
+    _build_epub(tmp_path / "b.epub", CLEAN_CHAPTER)
+    (tmp_path / "b.md").write_text("# T\n\nBody.\n")
+
+    def fake_make_epub(md_file, epub_file, **kw):
+        md_file.read_text(encoding="utf-8")   # the real strict-read trigger
+        epub_file.write_bytes(b"rebuilt-not-an-epub")
+        return True, []
+
+    monkeypatch.setattr(rp, "make_epub", fake_make_epub)
+    summary = rp.run_fix_epub(tmp_path, backup_ext=None, rebuild=True,
+                              emit=lambda *a: None)
+    by_name = {Path(r["file"]).name: r for r in summary["records"]}
+    assert by_name["a.epub"]["status"] == "failed"
+    assert by_name["a.epub"]["triage"] == rp.TRIAGE_UNDECIDABLE
+    assert by_name["b.epub"]["status"] == "rebuilt"
+    assert summary["failed"] == 1 and summary["rebuilt"] == 1
+    assert summary["no_source"] == 0
+    assert rp.exit_code_for(summary) == 1
 
 
 # ── roadmap 78: structural EPUB doctor ─────────────────────────────────────

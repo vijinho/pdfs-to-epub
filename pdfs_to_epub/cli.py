@@ -502,9 +502,11 @@ def _run_repair_mode(args: argparse.Namespace, value: str | None,
     the flag's PATH, bare flag → cwd), run the mode's repair function
     (``run`` — the caller passes its own runner plus any mode-specific
     kwargs), map a ``ValueError`` (bad path / wrong file type / nothing
-    found) to the usage exit code, emit the summary as JSON under
-    ``--json``, and return the triage exit code. The callers keep their
-    own target semantics — documented at the call sites.
+    found) or ``OSError`` (an IO failure on the target path) to the usage
+    exit code, emit the summary as JSON under ``--json``, and return the
+    triage exit code. Per-file failures inside the runners record status
+    ``failed`` and never reach here (B89). The callers keep their own
+    target semantics — documented at the call sites.
     """
     from .repair import EXIT_ERROR, exit_code_for
 
@@ -513,7 +515,7 @@ def _run_repair_mode(args: argparse.Namespace, value: str | None,
         summary = run(target, backup_ext=_backup_ext(args),
                       dry_run=args.dry_run,
                       emit=None if args.json else print, **extra)
-    except ValueError as e:
+    except (ValueError, OSError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return EXIT_ERROR
     if args.json:
