@@ -454,6 +454,15 @@ and repo hygiene.
   and pin the observed slow-MLX plans.
 
 ### Docs
+- docs: v3.12.0 release-readiness pass — docs audit found one trivial
+  drift (design.md mid-book-checkpointing entry: the single-dispatch
+  enumeration missed the fully-checkpointed case — fixed in the same
+  commit); bug sweep (fresh review of the post-v3.11.0 cap surfaces —
+  retry cap, wall-time cap, server-health guard, mid-book checkpointing,
+  heartbeat, GUI cap levers; every finding probe-confirmed) filed
+  B100–B104 (Low) + three §E observations; refactor/cohesion scan found
+  no candidates (policy modules single-owner, no duplication). No
+  findings block the release.
 - docs: roadmap.md anti-bloat trim (user request 2026-12-31) — dropped
   the two append-logs that had grown the file to 104 KB: the 61 KB
   Landed history and the ~16 KB cumulative Last-reviewed line. The
