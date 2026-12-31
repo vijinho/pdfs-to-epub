@@ -171,6 +171,37 @@ Tiered rule (2026-12-31, user — isolation beats waiting):
    push rejected between fetch and push: wait 10–30 s and retry, ≤ ~2
    minutes total, then surface. §Sync before pushing covers the push-
    rejection rebase; this covers every other transient race.
+ 5. **Verify the base before landing — the other session may amend `main`.**
+    Both sessions push to the same `main`; a fix cycle there can **amend** a
+    commit you already based on (force-push), silently invalidating your
+    merge parent or rebase base. Before landing: `git fetch origin`, then
+    `git merge-base --is-ancestor <base> origin/main` — false means the base
+    was amended or replaced, true means a follow-up commit on top. On an
+    amend: abort any in-flight merge and redo it against the new
+    `origin/main`; replay an unpushed docs-only commit with `git rebase
+    --onto origin/main <old-base> <branch>` — a plain `git rebase
+    origin/main` can try to re-apply the dangling original itself.
+    (2026-12-31 lesson: an item-89 CI fix amended `6af5c3e`→`2697d19` under
+    an in-flight merge and rebase; both had to be redone against the new
+    base.)
+ 6. **Triage a red `main` before blocking on it.** The other session's red
+    CI does not automatically block dependent work: reproduce the failing
+    test locally (own venv, against the failing commit's code). A test-only
+    or environment-dependent red — the failing test passes locally — does
+    not block ops work on that code (fleet pull/restart may proceed on the
+    commit); a code red does. Record the judgment and who owns the fix
+    cycle (fleet-handoff log) so the next session doesn't re-litigate it.
+    (2026-12-31 lesson: item 89's CI red was a missing test stub that
+    passed locally; the fleet restart proceeded on the code while the fix
+    cycle owned the CI.)
+ 7. **Split the surfaces: the quiet window serialises `main`, not ops.**
+    The quiet window (3) gates only git work touching `main`. Remote/ops
+    work — fleet probes, pulls, restarts, verifications — proceeds in
+    parallel and never idles behind a main hold; conversely, ops work on
+    remote hosts does not reset the quiet timer unless it touches the
+    shared checkout. Track other-session state changes with **bounded
+    background watchers** (fix-landed, quiet-window-open, fleet-drain-done),
+    each with a timeout and a single report, instead of manual polling.
 
 ## Reminder of the hard gates
 
@@ -178,7 +209,7 @@ Tiered rule (2026-12-31, user — isolation beats waiting):
 - **Pre-commit self-review — code and tests.** Before staging a commit, run a deliberate defect-review pass over every changed file (read the full diff). For code: edge/error paths (exceptions, signals, empty/missing/corrupt input), concurrency hazards (locks, shared state, thread lifetimes), side effects on callers. For tests: assertions pin the intended behaviour, not implementation details; no test passes for the wrong reason (e.g. asserting a default that would pass regardless); no timing-dependent flakiness; helpers/fixtures match what the code actually calls. Findings follow the BUGS.md discipline — record first, then fix; a pass that finds nothing still runs. This is a review step, not a gate: ruff/mypy/pytest do not catch a wrong assertion or a missed error path.
 - Roadmap items and bug fixes land via their own working branch (`roadmap/<N>-…` / `fix/B<N>-…`), squash-merged into `main` — never committed directly on `main`.
 - Sync before starting; land immediately: fetch + fresh `main` before every cycle, and every completed item/bug lands on `main` in the same sitting (§Sync before starting; land on `main` immediately).
-- Concurrent sessions: isolate via worktree; never move HEAD or edit under a live session (dirty-file mtime within 10 min or a known-live agent → defer); 15-minute quiet window before touching `main` while a session is active; transient git races get bounded retry (10–30 s, ≤ ~2 min) (§Concurrent sessions in a shared checkout).
+- Concurrent sessions: isolate via worktree; never move HEAD or edit under a live session (dirty-file mtime within 10 min or a known-live agent → defer); 15-minute quiet window before touching `main` while a session is active; transient git races get bounded retry (10–30 s, ≤ ~2 min); verify the base before landing — the other session may amend `main` (`git merge-base --is-ancestor <base> origin/main`); triage a red `main` by reproducing the failing test locally before blocking on it; ops/fleet work proceeds in parallel — the quiet window serialises `main` only (§Concurrent sessions in a shared checkout).
 - `CHANGELOG.md` `## Unreleased` entry + docs check in the same commit as the change.
 - Verify step is not optional — see CONTRIBUTING §5.
 - Push only when the user asks; after every push, verify via `gh` that CI is green and fix red forward, retrying until green (§After pushing: verify, don't assume). Agents never open PRs — the human owner does.
