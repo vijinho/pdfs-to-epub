@@ -65,6 +65,24 @@ Push only when the user asks (push `main` after the merge). Agents never open
 PRs; for review-before-landing work the human owner may push the branch and
 `gh pr create` instead.
 
+### Sync before starting; land on `main` immediately
+
+Rule (2026-12-31, user): cycles never start on a stale base, and completed
+work never lingers off `main`. Two halves, both mandatory:
+
+1. **Land immediately on completion.** The cycle above ends on `main`: one
+   squash commit per item/bug, pushed, CI watched green. No completed item
+   sits on a working branch across sessions — that is how this checkout and
+   the fleet drift.
+2. **Sync before starting or resuming.** Before step 1 — and before any
+   session resumes an item it did not start — `git fetch origin` and bring
+   local `main` to `origin/main` (`git pull --rebase` on `main`, clean tree).
+   Cut the working branch from that fresh main. If `main` moves while an item
+   is in progress, bring it into the working branch before continuing or
+   pushing: `git merge main` when the tree is dirty (checkpoint first if you
+   own the WIP; never `--autostash`), rebase when clean. §Sync before pushing
+   is the last line of defence; this is the first.
+
 ### Sync before pushing
 
 `git pull --rebase` before pushing, so the push lands first try — fleet drift
@@ -128,6 +146,7 @@ When using a code agent (see `docs/refactoring-guide.md`):
 - `checkpoint:` before every change; never `git add -A`; new files staged by name.
 - **Pre-commit self-review — code and tests.** Before staging a commit, run a deliberate defect-review pass over every changed file (read the full diff). For code: edge/error paths (exceptions, signals, empty/missing/corrupt input), concurrency hazards (locks, shared state, thread lifetimes), side effects on callers. For tests: assertions pin the intended behaviour, not implementation details; no test passes for the wrong reason (e.g. asserting a default that would pass regardless); no timing-dependent flakiness; helpers/fixtures match what the code actually calls. Findings follow the BUGS.md discipline — record first, then fix; a pass that finds nothing still runs. This is a review step, not a gate: ruff/mypy/pytest do not catch a wrong assertion or a missed error path.
 - Roadmap items and bug fixes land via their own working branch (`roadmap/<N>-…` / `fix/B<N>-…`), squash-merged into `main` — never committed directly on `main`.
+- Sync before starting; land immediately: fetch + fresh `main` before every cycle, and every completed item/bug lands on `main` in the same sitting (§Sync before starting; land on `main` immediately).
 - `CHANGELOG.md` `## Unreleased` entry + docs check in the same commit as the change.
 - Verify step is not optional — see CONTRIBUTING §5.
 - Push only when the user asks; after every push, verify via `gh` that CI is green and fix red forward, retrying until green (§After pushing: verify, don't assume). Agents never open PRs — the human owner does.
@@ -137,6 +156,7 @@ When using a code agent (see `docs/refactoring-guide.md`):
 - Don't commit roadmap-item or bug-fix work directly on `main` — it gets `roadmap/<N>-…` / `fix/B<N>-…` and a squash-merge.
 - Don't mix a bug fix and a feature in the same branch.
 - Don't let a branch live for more than a day or two.
+- Don't start or resume work on a stale base — sync `main` to `origin/main` first, and bring `main` into a working branch that has fallen behind before continuing (§Sync before starting; land on `main` immediately).
 - Don't force-push to `main`.
 - Don't skip the verification step just because "it's small."
 - Don't `git add -A` — stage only the files you changed; a new file is never left untracked for the next commit.
