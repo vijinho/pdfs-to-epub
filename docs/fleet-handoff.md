@@ -459,6 +459,35 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   order-note sequencing ("fleet follows the cycles"); roadmap.md updated in
   the same commit.
 
+- 2026-12-31 ~11:40 UTC — **Item 89 landed + fleet restart pass.** Item 89
+  (`--max-hours` per-book wall-time cap) landed as `2697d19` (amended from
+  `6af5c3e` — test-only delta: the CI-red `test_max_hours_wires_into_process_pdf`
+  was a missing `no_epubs` stub; reproduced green locally, full suite 1173; CI
+  run 52952086620 green). CI-red triage decision (codified — git-workflow.md
+  §Concurrent sessions item 6): a test-only red does not block ops work on the
+  code — the fleet restart proceeded on `6af5c3e`'s production code (identical
+  to `2697d19`) while the parallel session's fix cycle owned the CI. **Fleet
+  restart pass** (user-granted; book boundaries): `kill -INT` on macmini 76535,
+  k12 2009840, m1pro 79981 (~10:52 UTC) → none reached a boundary within the
+  600 s drain window → `kill -TERM` escalation (bounded loss per the user's
+  tolerance): macmini lost John Dee (large, quality-flagged), k12 lost
+  Principles of Psychology (5500 pp re-OCR, the prior bounded-loss decision) —
+  both redone under the new 3 h cap. Relaunch verified: macmini pid 61158 ✓
+  (2541/5417 already converted; in flight The Riddle of the Jew's Success; 0
+  failures); k12 pid 2942558 ✓ (in flight You Can't Print That! — George
+  Seldes; 0 failures); m1pro ✗ stale `.run.lock` blocked the relaunch
+  ("output folder is locked by another instance") — lock removal + restart
+  pending on wake (host asleep ~11:10+; retry watcher running). m1 asleep
+  (No route to host) — checkout update deferred. Pre-restart probe: zero retry
+  counters + zero failed/special statuses on all hosts → all resumes free
+  under item-88 tiering (nothing to skip). Fleet checkouts at `6af5c3e`
+  (pre-amend; test-only delta — no re-pull needed); the docs wave
+  (`5849bcb`/`79ce0d1`/`654c14b`) is docs-only. Duplicate macmini watch pids
+  72351 + 99040 noted (passive 60 s display monitors, one likely in the user's
+  screen — left alone). Item 90 landed `3991aad` (CI green, run 52956873348);
+  items 92–98 added to the roadmap (user multi-select; difficulty order 95, 92,
+  93, 94, 98, 96, 97); harness config `opencode.json` committed. Next: second
+  fleet wave after 90/91 land; item 91 cycle.
 - **2026-12-31 ~11:45 UTC — Item 89 landed + fleet wave executed (watch tick).**
   Item 89 (`--max-hours`, main `2697d19`, CI green — run 52952086620):
   squash-merged from `roadmap/89-max-hours`, branch deleted local + remote.
