@@ -347,6 +347,13 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   at Implement with 87, then 86, then 85.
 
 ### Fixed
+- `--fix-markdown` + `--fix-epub` conflict error (B92) — the two repair
+  modes silently pre-ordered: passing both ran only the markdown table
+  and ignored `--fix-epub` (and `--rebuild` passed its validation only
+  to be silently ignored). The CLI now fails fast with a mutually-
+  exclusive conflict error (exit 2) before any mode dispatch, matching
+  the existing option-conflict convention; pinned by a CLI test, and
+  README/user-guide/design.md updated in the same commit.
 - OCR subprocess timeout budget raised 10 → 15 s/page (B99) —
   `ocr_timeout_seconds` now caps at `max(1 h, 15 s/page)`: three dense
   scans on a slower M1 Pro machine exceeded the B45 10 s/page

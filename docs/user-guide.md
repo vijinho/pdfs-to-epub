@@ -444,6 +444,9 @@ pdfs-to-epub --fix-epub ./books                 # repair in place (.bak backups)
 pdfs-to-epub --fix-epub --rebuild ./books       # rebuild from the source Markdown
 ```
 
+The two repair modes are mutually exclusive — passing both `--fix-markdown`
+and `--fix-epub` in one invocation exits 2; run one mode per invocation.
+
 `--fix-markdown [PATH]` repairs OCR-derived Markdown in place — PATH is a
 single `.md` file or a folder walked for `*.md` (default: the working
 directory). It applies the same repairs the EPUB build runs, backs up each

@@ -307,6 +307,28 @@ def test_cli_fix_markdown_no_backup(tmp_path):
     assert "## <span" not in (tmp_path / "book.md").read_text()
 
 
+def test_cli_repair_modes_mutually_exclusive(tmp_path, capsys):
+    """B92: the two repair modes are mutually exclusive — passing both
+    exits 2 with a conflict error instead of silently running the markdown
+    mode and ignoring --fix-epub (the pre-order B92 reported). The check
+    also closes the --rebuild silent-ignore case: the conflict fires
+    before any mode dispatch, so nothing runs."""
+    (tmp_path / "book.md").write_text(DIRTY)
+    rc = main(["--fix-markdown", str(tmp_path), "--fix-epub", str(tmp_path)])
+    assert rc == 2
+    assert "mutually exclusive" in capsys.readouterr().err
+    # nothing ran — the markdown file is untouched and carries no backup
+    assert (tmp_path / "book.md").read_text() == DIRTY
+    assert not (tmp_path / "book.bak").exists()
+    # the same conflict fires with the --rebuild modifier attached
+    capsys.readouterr()
+    rc = main(["--fix-markdown", str(tmp_path), "--fix-epub", str(tmp_path),
+               "--rebuild"])
+    assert rc == 2
+    assert "mutually exclusive" in capsys.readouterr().err
+    assert (tmp_path / "book.md").read_text() == DIRTY
+
+
 def test_cli_fix_markdown_existing_backup_kept(tmp_path, capsys):
     """An existing backup wins — the STATUS column reports 'backup-kept'
     (recorded decision 2026-12-30) and the backup survives untouched."""

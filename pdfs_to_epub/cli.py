@@ -1138,6 +1138,16 @@ def main(argv: list[str] | None = None) -> int:
         print("Error: --inbox-wait must be ≥ 0.", file=sys.stderr)
         return 2
 
+    # The two repair modes are separate early-exit paths — _report_modes
+    # dispatches --fix-markdown before --fix-epub, so passing both would
+    # silently pre-order (B92): fail fast instead, like every other option
+    # conflict (exit 2). This also closes the --rebuild silent-ignore case:
+    # both repair flags → conflict error before any mode dispatch.
+    if args.fix_markdown is not None and args.fix_epub is not None:
+        print("Error: --fix-markdown and --fix-epub are mutually exclusive —"
+              " run one mode per invocation.", file=sys.stderr)
+        return 2
+
     # Backup flags (roadmap 71/72) tune the repair modes only — a repair mode
     # must be present, and --backup/--no-backup together is a conflict
     # (fail fast, exit 2, like every other option validation).

@@ -56,7 +56,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## C. Medium
 
-- [ ] B92 (2/10) confirmed by repro (2026-12-31). `--fix-markdown` + `--fix-epub` together silently pre-order — no mutual exclusion in argparse; `_report_modes` checks markdown (cli.py:667) before epub (cli.py:679): both flags → only the markdown table runs, `--fix-epub` is ignored, and `--rebuild` passes its validation then is silently ignored too. Undocumented anywhere. Repro: `--fix-markdown DIR --fix-epub DIR` → only the markdown table, EPUB untouched, rc 0. Expected vs actual: either a conflict error or a documented precedence; currently silent. Decision (2026-12-31): confirmed at the post-release bug triage pass — fix: conflict error (exit 2) when both repair flags are passed, a manual check beside the existing `--backup`/`--no-backup` and `--rebuild` validations (cli.py:1141–1157 pattern); pinned by a CLI test.
+(empty)
 
 ## D. Low
 
