@@ -404,6 +404,20 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   48.5% — more books completing); copy-back 0/0. Zero failures on all
   machines; only expected noise.
 
+- **2026-12-31 ~08:55 UTC — Catterall streak over (watch tick).** Vol 5
+  timed out at 3990 s (6th and last B99-family timeout on the pre-B99
+  CLI: Mr Jacobs 3600 floor + Vols 1–5 5300/6790/7720/6040/3990 ≈ 9.3 h
+  wasted on the series alone). The remaining samisdat queue is no longer
+  this series. **m1pro restart decision ripe at a fresh boundary** (user
+  decision, not applied): Vol 5 resolved ~08:36; a new book (*The Riddle
+  Of The Jews Success*, 9,361 word forms) dispatched 08:48 — restarting
+  now loses ~4 min of in-flight work and the checkout is verified at
+  `ead5b43`, so the B99 fix is picked up immediately. Fleet otherwise
+  healthy: macmini queued 3264→3221 (server +10:40 CPU/30 min; dedup
+  failure lines 5 of the expected ~46); k12 queued 139→136 (engine
+  +27 min CPU/30 min, GPU 64–71%); copy-back 0/0; git static at
+  `6c2324b`.
+
 ## 5. Pointers
 
 - docs/large-library-guide.md — fleet operations canonical (split §6, monitoring, copy-back).
