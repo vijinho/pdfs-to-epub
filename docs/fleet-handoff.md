@@ -566,6 +566,22 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   92–98 implementation decisions recorded `f79a82e` (all (a) via interactive
   pre-decisions — cycles start at Implement with 95; CI green, run 52969666031).
 
+- **2026-12-31 ~13:52 UTC — user decisions: `--max-size auto` opt-in (a) all
+  three launchers + GUI max-hours reconfirms item 96.** The two-phase
+  execution docs landed `0f6a33f` (merge of `docs/two-phase-drain` onto main
+  carrying item 95's `77d3c0a` — clean merge, CI green, run 52975770007:
+  design.md two-phase paragraph + user-guide cross-ref + CHANGELOG Docs
+  entry). User decisions (interactive): (1) `--max-size auto` fleet opt-in —
+  option (a) all three launchers: applied to the host launchers macmini
+  `~/run-calibre.sh`, k12 `~/run-k12-share.sh`, m1pro `~/run-samisdat-ocr.sh`
+  ~13:47 UTC (`--max-size auto` appended to each conversion command,
+  `bash -n` verified, `.bak` backup kept on each host; the launchers are
+  host-local, not repo-versioned — no repo sync needed; inert until the next
+  restart — the running CLIs 76346/3082461/92612 are unaffected). Resolves
+  the pending line above. (2) GUI `--max-hours` settings key — already open
+  as item 96 (decision (a) recorded on the entry); the user decision
+  reconfirms it — no new item, no duplication.
+
 ## 5. Pointers
 
 - docs/large-library-guide.md — fleet operations canonical (split §6, monitoring, copy-back).
