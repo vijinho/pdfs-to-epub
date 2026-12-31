@@ -448,6 +448,16 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   and pin the observed slow-MLX plans.
 
 ### Docs
+- docs: roadmap.md anti-bloat trim (user request 2026-12-31) — dropped
+  the two append-logs that had grown the file to 104 KB: the 61 KB
+  Landed history and the ~16 KB cumulative Last-reviewed line. The
+  roadmap now carries only the format/lifecycle spec + the live backlog
+  (3 open items: 67/77/84, each with its recorded Decision); done
+  history stays in CHANGELOG.md (canonical). Capped convention recorded
+  in AGENTS.md §Roadmap discipline + the roadmap §Implementation order:
+  each landing replaces a one-line "Last landed" pointer (never appends
+  mechanism detail); the "Last reviewed" line carries only the latest
+  round — replace, never append. 104 KB → 18 KB.
 - post-release bug triage pass (B91/B92/B93/B97/B98) — every open bug
   re-validated by repro against current main, all confirmed: B92 the
   repair-mode silent pre-order, B91 the entity-skip of the structural
