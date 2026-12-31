@@ -176,6 +176,20 @@ def _failed_record(path: Path, *, epub: bool, backup: str = "—") -> dict:
     return record
 
 
+def _observe_backup(state: dict | None, record: dict) -> None:
+    """B95: land the backup state in the caller's observation slot.
+
+    The runners pass ``state`` so a per-file failure recorded through
+    ``_failed_record`` reports the backup state ``_prepare_backup``
+    computed before the failing write — a backup that exists is never
+    hidden; the "—" fallback stays for failures before the backup phase.
+    One owner for the three repair/rebuild entry points so the observation
+    stays in sync (the ``_failed_record`` shared-shape convention).
+    """
+    if state is not None:
+        state["backup"] = record["backup"]
+
+
 def _resolve_targets(path: Path, suffix: str, *, file_label: str,
                      files_label: str) -> list[Path]:
     """Resolve a repair PATH to the files to process (shared by both modes).
@@ -441,9 +455,7 @@ def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
     # never blocks the repair itself.
     record["triage"] = _md_triage(original, text)
     record["backup"] = _prepare_backup(md_file, backup_ext, dry_run)
-    if state is not None:
-        state["backup"] = record["backup"]  # B95: the failure backstop
-                                           # reports the real state
+    _observe_backup(state, record)
     record["status"] = "would-change" if dry_run else "repaired"
     if not dry_run:
         # Atomic write (roadmap 75): a crash mid-write must never leave a
@@ -684,9 +696,7 @@ def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
         return record
 
     record["backup"] = _prepare_backup(epub_file, backup_ext, dry_run)
-    if state is not None:
-        state["backup"] = record["backup"]  # B95: the failure backstop
-                                           # reports the real state
+    _observe_backup(state, record)
     record["status"] = "would-change" if dry_run else "repaired"
     record["epubcheck_before"] = _epubcheck_count(epub_file)
     if dry_run:
@@ -824,9 +834,7 @@ def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
         return record
 
     record["backup"] = _prepare_backup(epub_file, backup_ext, dry_run)
-    if state is not None:
-        state["backup"] = record["backup"]  # B95: the failure backstop
-                                           # reports the real state
+    _observe_backup(state, record)
     record["status"] = "would-rebuild" if dry_run else "rebuilt"
     record["epubcheck_before"] = _epubcheck_count(epub_file)
 

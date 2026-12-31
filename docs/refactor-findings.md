@@ -72,6 +72,19 @@ no finding); the B/A23/A24 verdicts carry over untouched.
 | R2 | `repair.py` `run_fix_markdown` / `run_fix_epub` | per-file guard try/except ×2 (B89) | evaluated — **no action**: different per-file functions, different record modes (markdown vs the epub shape), and the `no_source` counter interaction makes the tails diverge — false friend, the A23 verdict | evaluated |
 | R3 | `repair.py` both runners | base Summary-line construction ×2 | evaluated — **no action**: the A23 verdict stands — the tails diverge immediately (triage/queue vs restored/rebuild/epubcheck); the `failed` bucket joins both identically without unifying them | evaluated |
 
+### Re-audit cycle 4 refactor scan (2026-12-31)
+
+Scope: everything landed since v3.10.2 — the B94–B96 fix code (`epub.py`
+mathml write-phase guard, `repair.py` state slot + `_failed_record` backup
+kwarg + rebuild raise-restore wrapper), the new test files
+(`tests/test_release.py`, `tests/test_fleet_sync.py`), the CI workflow
+action bump, and `scripts/release.sh`. Protocol unchanged.
+
+| ID | Files | Duplicated logic | Shared home / fix | Status |
+|----|-------|------------------|-------------------|--------|
+| R1 | `tests/test_fleet_sync.py` / `tests/test_release.py` | `_git`/`_git_config` fixture helpers ×2 (verbatim) | done: both import them from tests/helpers.py — the sanctioned test-reuse home; same names, same bodies, call sites unchanged | done |
+| R2 | `repair.py` `repair_markdown_file` / `repair_epub_file` / `rebuild_epub_file` | B95 state-slot observation block ×3 (`state["backup"] = record["backup"]` after `_prepare_backup`) | done: `_observe_backup(state, record)` owner beside `_failed_record`; the three call sites collapse to one call — behaviour-preserving | done |
+
 ---
 
 ## Completed cohesion pass (2026-12-29 → 2026-12-30; PR #9 / `4badb55`)

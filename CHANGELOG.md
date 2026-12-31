@@ -509,6 +509,14 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - feat: scripts/fleet-sync.sh — keeps every fleet host up to date with main while code is being updated. Per ssh alias: fetch origin, compare HEAD against `origin/main`, report drift (commits behind/ahead, and whether the gap touches runtime code — `pdfs_to_epub/` or `environment.lock` — or is docs-only); `--pull` applies `git pull --ff-only` per host. Production-box pull safety is reported (the running CLI keeps its loaded modules; EPUB builds pick up new code at spawn; OCR-path changes need a restart). Motivated by the 2026-12-29 observation that the production box sat 14 commits behind main, missing the B46 strict-epub fix — its EPUB builds would have failed on dense scans. Check-before-act and idempotent like the other fleet scripts; env-overridable config, no secrets/IPs. README §Project structure + large-library-guide §7 synced. bash -n clean; dry-run tested against the live fleet.
 
 ### Changed
+- refactor: cycle 4 — `_observe_backup` owner for the backup-state
+  observation (R2): the B95 state-slot block (`state["backup"] =
+  record["backup"]`) appeared verbatim at all three per-file repair/rebuild
+  owners (`repair_markdown_file`, `repair_epub_file`, `rebuild_epub_file`);
+  one owner beside `_failed_record` receives the state slot and the record,
+  the three call sites collapse to a single call. Behaviour-preserving —
+  tests are never edited for the refactor. Gates green: 1094 tests, ruff,
+  mypy.
 - refactor: cycle 4 — shared git fixture helpers (R1): `_git`/`_git_config`
   were duplicated verbatim between test_fleet_sync.py and test_release.py
   (each defines them inline for its fixture git repo); both now import them
