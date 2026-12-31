@@ -33,6 +33,7 @@ import subprocess  # Popen/run of the surya_ocr CLI
 import sys  # sys.stderr/sys.exit in the CLI entry point
 import threading  # reader thread draining subprocess stdout to avoid pipe-buffer deadlock
 import time  # wall-time deadline math for the per-book cap (roadmap 89)
+from collections.abc import Callable  # chunk progress-hook type (roadmap 100)
 from pathlib import Path  # path handling for pdf/output_dir
 
 from .agreement import AgreementRule  # sampled agreement cross-check (roadmap 46)
@@ -457,6 +458,26 @@ def ocr_timeout_seconds(n_pages: int) -> float:
 CHECKPOINT_CHUNK_PAGES = 25
 CHECKPOINT_DIR_NAME = ".checkpoint"
 
+# ── Chunk-boundary progress hook (roadmap 100) ──────────────────────────
+# The CLI run installs one emitter (run_conversion wires the run's emit
+# seam through set_progress_hook); every completed OCR chunk of a chunked
+# book then emits one `[HEARTBEAT] in flight: <book> — N/M pages OCR'd`
+# line through it, so a long book stays judgeable from the log alone —
+# the fleet watch tick no longer needs worker probing mid-book (the
+# progress-file mtime stalls while the OCR server bursts on huge books).
+# None (the default) keeps every other caller — the GUI worker, the
+# stage-chain entry points, tests without an install — silent. The hook
+# fires only above the chunk size (the roadmap 97 chunk boundaries): a
+# single-dispatch book has no boundary to report, and its completion
+# line follows immediately anyway.
+_progress_hook: Callable[[str], None] | None = None
+
+
+def set_progress_hook(cb: Callable[[str], None] | None) -> None:
+    """Install (or clear with None) the chunk-boundary progress emitter (roadmap 100)."""
+    global _progress_hook
+    _progress_hook = cb
+
 
 def _checkpoint_dir(mdc_dir: Path) -> Path:
     """The per-book checkpoint folder (<mdc_dir>/.checkpoint)."""
@@ -792,6 +813,10 @@ def run_surya_single(
     the manifest's page count against the source PDF (mismatch discards the
     checkpoint; undecidable keeps it) and dispatches only the pages without
     fragments. The checkpoint is consumed when the book completes.
+    Chunk-boundary progress (roadmap 100): each completed chunk of a
+    chunked book emits one ``[HEARTBEAT] in flight`` line through the
+    installed ``set_progress_hook`` emitter (best-effort; no hook installed
+    → silent), so a long book stays judgeable from the log alone.
     """
     stem = pdf_path.stem
     _bbox_warned.clear()  # reset per-run warning dedup for this PDF's stem
@@ -959,6 +984,13 @@ def run_surya_single(
         merged: dict | None = (
             {stem: [ck_pages[p] for p in sorted(ck_pages) if p in scope]}
             if ck_pages else None)
+        # Roadmap 100: in-flight page counters for the chunk-boundary
+        # progress hook — checkpointed pages in scope seed the done count
+        # (a resumed book reports its resumed position, not zero); the
+        # total is this run's planned OCR pages (a None plan means a
+        # single dispatch, so no boundary lines fire).
+        done_pages = len(scope & set(ck_pages))
+        total_pages = len(planned_ocr) if planned_ocr is not None else 0
 
         # Scale the timeout with the OCR workload (B45): the planned OCR page
         # count when the fast path decided; else the book's own page count
@@ -1062,6 +1094,19 @@ def run_surya_single(
             # actually chunked; a single dispatch completes the whole book.
             if len(dispatch_chunks) > 1:
                 _save_checkpoint(ck_dir, chunk_pages, book_page_count)
+                # Roadmap 100: one in-flight progress line per completed
+                # chunk boundary through the installed hook (best-effort —
+                # a raising emitter never kills the book; same
+                # swallow-own-errors contract as the heartbeat thread).
+                if _progress_hook is not None:
+                    done_pages += len(chunk) if chunk is not None else 0
+                    try:
+                        _progress_hook(
+                            f"[HEARTBEAT] in flight: {pdf_path.name} — "
+                            f"{done_pages}/{total_pages} pages OCR'd")
+                    except Exception:
+                        logger.debug("chunk progress emission failed",
+                                     exc_info=True)
         results = merged
 
     images = extract_block_images(results or {}, stem, pdf_path, mdc_dir, dpi) if results else {}

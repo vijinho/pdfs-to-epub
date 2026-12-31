@@ -12,6 +12,10 @@ fragment per page + a manifest). Pins:
   corrupt fragments are dropped individually,
 - chunked dispatch: a 60-page plan dispatches in 25+25+10 chunks, every
   page lands in the Markdown, and the checkpoint is consumed on completion,
+- chunk-boundary progress (roadmap 100): each completed chunk of a chunked
+  book emits one in-flight line through the installed hook; a resumed book
+  reports its resumed position, not a zero-based count; a raising hook
+  never kills the book,
 - resume: a seeded checkpoint dispatches only the remaining pages,
 - abandonment mid-book keeps the checkpointed pages; the resume continues,
 - a fully-checkpointed book needs no dispatch at all,
@@ -171,6 +175,76 @@ def test_chunked_dispatch_writes_checkpoints_and_consumes_them(
     for p in (1, 25, 26, 50, 51, 60):  # chunk boundaries carry through
         assert f"page {p} text" in text
     assert not (md.parent / surya_worker.CHECKPOINT_DIR_NAME).exists()
+
+
+def test_chunk_boundary_progress_hook(tmp_path, monkeypatch):
+    """Roadmap 100: each completed chunk of a chunked book emits one
+    in-flight progress line through the installed hook —
+    "[HEARTBEAT] in flight: <book> — done/total pages OCR'd" — so a long
+    book stays judgeable from the log alone. The done count is cumulative
+    across the run's chunks (25 → 50 → 60 of 60)."""
+    out = tmp_path / "out"
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
+    monkeypatch.setattr(surya_worker, "_plan_pages", _plan_n(60))
+    fake, calls = _chunked_fake(out, "book")
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess", fake)
+    lines: list[str] = []
+    monkeypatch.setattr(surya_worker, "_progress_hook",
+                        lambda line: lines.append(line))
+    md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert md is not None
+    assert len(calls) == 3
+    assert lines == [
+        "[HEARTBEAT] in flight: book.pdf — 25/60 pages OCR'd",
+        "[HEARTBEAT] in flight: book.pdf — 50/60 pages OCR'd",
+        "[HEARTBEAT] in flight: book.pdf — 60/60 pages OCR'd",
+    ]
+
+
+def test_chunk_progress_resume_counts_checkpointed_pages(tmp_path, monkeypatch):
+    """Roadmap 100 on resume: the in-flight line counts the checkpointed
+    pages from page 1 — after seeding 30 of 60, the first boundary line
+    reports the resumed position (55/60), not a zero-based count."""
+    out = tmp_path / "out"
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
+    monkeypatch.setattr(surya_worker, "_pdf_page_count", lambda p: 60)
+    monkeypatch.setattr(surya_worker, "_plan_pages", _plan_n(60))
+    _seed_checkpoint(out, "book", [_text_page(i, "seeded") for i in range(1, 31)], 60)
+    fake, calls = _chunked_fake(out, "book")
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess", fake)
+    lines: list[str] = []
+    monkeypatch.setattr(surya_worker, "_progress_hook",
+                        lambda line: lines.append(line))
+    md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert md is not None
+    assert len(calls) == 2  # remaining = 30 pages -> 25 + 5
+    assert lines == [
+        "[HEARTBEAT] in flight: book.pdf — 55/60 pages OCR'd",
+        "[HEARTBEAT] in flight: book.pdf — 60/60 pages OCR'd",
+    ]
+
+
+def test_chunk_progress_raising_hook_does_not_kill_book(tmp_path, monkeypatch):
+    """Roadmap 100: the emission is best-effort — a raising progress hook
+    never kills the book; the OCR completes and the Markdown lands."""
+    out = tmp_path / "out"
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
+    monkeypatch.setattr(surya_worker, "_plan_pages", _plan_n(60))
+    fake, calls = _chunked_fake(out, "book")
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess", fake)
+
+    def raising_hook(line):
+        """Test helper: a progress hook that always raises."""
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(surya_worker, "_progress_hook", raising_hook)
+    md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert md is not None
+    assert len(calls) == 3
+    assert "page 60 text" in md.read_text(encoding="utf-8")
 
 
 def test_resume_dispatches_only_remaining_pages(tmp_path, monkeypatch):

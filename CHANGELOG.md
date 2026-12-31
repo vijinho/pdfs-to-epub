@@ -22,6 +22,19 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat: chunk-boundary progress visibility for long books (roadmap 100) —
+  each completed OCR chunk of a chunked book emits one `[HEARTBEAT] in
+  flight: <book> — N/M pages OCR'd` line through a progress hook installed
+  by the CLI run (`surya_worker.set_progress_hook`, wired by `run_conversion`
+  around the run and cleared in its finally) — so a long book stays
+  judgeable from the log alone without worker probing mid-book (the
+  progress-file mtime stalls while the OCR server bursts on huge books).
+  The done count seeds from the checkpointed pages in scope (a resumed book
+  reports its resumed position); single-dispatch books emit nothing; the
+  GUI worker and the stage-chain entry points stay silent (no hook
+  installed); best-effort — a raising emitter never kills the book. Pinned
+  by three tests in tests/test_surya_checkpoint.py + tests/test_run_state.py;
+  design.md + large-library-guide.md §7 synced; roadmap item 100 removed.
 - docs: roadmap 101 — Agent Skills adaptation — research the
   agentskills.io specification (SKILL.md frontmatter + scripts/
   references/ assets, progressive disclosure, skills-ref validation),

@@ -173,10 +173,13 @@ Waiting for EPUB generation (up to 3 hours)…
 Long runs emit a `[HEARTBEAT]` progress line every 10 minutes (`converted
 X/M · in flight K · queued J · EPUBs built N · failures F · ETA`), so a
 multi-day run that goes quiet between book boundaries still shows life.
-Through the OCR phase of a long run, `converted` and `EPUBs built` sit at 0
-by design — the CLI defers every EPUB build to the end of the run (the
-drain), where the counters advance; that is not a stall ([docs/design.md](design.md)
-§CLI-specific design — "Two-phase execution").
+Books over 25 pages also emit an `[HEARTBEAT] in flight: <book> — N/M
+pages OCR'd` line at each OCR chunk boundary, so in-book progress is
+visible in the log. Through the OCR phase of a long run, `converted` and
+`EPUBs built` sit at 0 by design — the CLI defers every EPUB build to the
+end of the run (the drain), where the counters advance; that is not a
+stall ([docs/design.md](design.md) §CLI-specific design — "Two-phase
+execution").
 
 ### Machine-readable output — `--json`
 

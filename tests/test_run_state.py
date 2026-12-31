@@ -13,6 +13,7 @@ from pathlib import Path
 
 from helpers import make_pdf, touch_pdf
 
+import pdfs_to_epub.surya_worker as surya_worker
 from pdfs_to_epub.paths import epub_path_for, md_path_for
 from pdfs_to_epub.progress import (
     init_resume,
@@ -126,6 +127,34 @@ def test_converted_path_counters_and_progress(tmp_path):
     assert load_progress(output).get("book.pdf") == "done"  # portable rel key (roadmap 64)
     assert len(make_calls) == 1  # the EPUB job was launched for the converted file
     assert any("[CONVERT] book.pdf" in line for line in emit_lines)
+
+
+def test_chunk_progress_hook_wired_to_emit_seam(tmp_path):
+    """Roadmap 100: run_conversion wires the chunk-boundary progress hook
+    to the run's emit seam and clears it in the finally — the CLI's long
+    books emit [HEARTBEAT] in-flight lines; every other caller (the GUI
+    worker, the stage-chain entry points) leaves the hook unset — silent."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)  # not on disk pre-run — the OCR creates it
+    epub = epub_path_for(pdf, source, output, False, True)
+    seen: list = []
+
+    def recording_process(pdf_arg, *a, **k):
+        """Test helper: fake — record the hook visible during the OCR."""
+        seen.append(surya_worker._progress_hook)
+        return {"status": "converted", "rel_path": Path(pdf_arg).name,
+                "stem": Path(pdf_arg).stem, "md_file": str(md),
+                "epub_file": str(epub), "already_converted": False}
+
+    make_calls: list = []
+    wait_calls: list = []
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=recording_process, make_epub_bg=fake_make(make_calls),
+                   wait_for_window=fake_wait(wait_calls))
+    assert seen == [cfg.emit]                    # installed during the run
+    assert surya_worker._progress_hook is None   # cleared in the finally
 
 
 def test_bench_file_fires_on_converted_only(tmp_path):

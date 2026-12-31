@@ -54,6 +54,7 @@ from .progress import (  # map_get/rel_key: portable keys (roadmap 64)
     set_status,
 )
 from .retry_policy import record_failure  # roadmap 88: the shared terminal-failure owner
+from .surya_worker import set_progress_hook  # roadmap 100: the chunk-boundary progress emitter
 from .walltime_policy import DEFAULT_MAX_HOURS, abandon_retry_due  # roadmap 89: the wall-time cap
 
 logger = logging.getLogger(__name__)
@@ -467,7 +468,11 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict, epub_done:
     [HEARTBEAT] line per `heartbeat_interval` seconds (default 600; <= 0
     disables) through the emit seam, stopped in the run's finally. It exists
     because the loop blocks on the jobs semaphore while huge books convert —
-    an in-loop check cannot fire for hours.
+    an in-loop check cannot fire for hours. The chunk-boundary progress hook
+    (roadmap 100) is wired to the same emit seam for the run and cleared in
+    the same finally: every completed OCR chunk of a chunked book emits one
+    [HEARTBEAT] in-flight line, so a long book stays judgeable from the log
+    alone without worker probing mid-book.
 
     The injectables are the extraction's test seam: is_stopped probes the CLI's
     Ctrl-C flag; process_pdf / make_epub_bg / wait_for_window are the real
@@ -489,6 +494,13 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict, epub_done:
                  if total and cfg.heartbeat_interval > 0 else None)
     if heartbeat is not None:
         heartbeat.start()
+    # Roadmap 100: the chunk-boundary progress hook — the CLI run wires the
+    # emit seam so every completed OCR chunk of a chunked book emits one
+    # [HEARTBEAT] in-flight line, keeping long books judgeable from the log
+    # alone (the fleet tick needs no worker probing mid-book). Cleared in
+    # the finally below; every other caller (the GUI worker, the stage-chain
+    # entry points) leaves it unset — silent.
+    set_progress_hook(cfg.emit)
     try:
         for pdf in pdfs:
             state.rel_to_pdf[str(pdf.relative_to(cfg.source))] = pdf
@@ -618,5 +630,6 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict, epub_done:
             except Exception:
                 logger.debug("progress flush failed", exc_info=True)
     finally:
+        set_progress_hook(None)
         if heartbeat is not None:
             heartbeat.stop()

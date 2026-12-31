@@ -365,7 +365,10 @@ progress file + logs, never from log silence:
 - **Huge-book rule:** restart only when the worker is dead or frozen at ~0%
   CPU **and** the inference server has been idle for more than 45 minutes.
   Judge by worker/GPU CPU and the queue trend — never by a quiet log (a huge
-  book is legitimately silent mid-book).
+  book is legitimately silent mid-book; CLI runs emit a `[HEARTBEAT] in
+  flight: <book> — N/M pages OCR'd` line at each OCR chunk boundary —
+  roadmap 100 — so a chunked book shows log progress, but a single-dispatch
+  book or the gap between boundaries is still quiet).
 - **No-double-restart:** if the running command line already carries the
   restart marker (e.g. an `--order` flag added at the last restart), a
   restart already happened — verify health only.
