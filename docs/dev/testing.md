@@ -264,7 +264,7 @@ filesystem, real progress file. `tmp_path` everywhere.
 | `test_pattern_review.py` | Batched pattern review queue (roadmap 56) — extract_edits (space-repair instances + context, no-op/empty edges), classify_edit (every operation name), confidence_for tiers, group_patterns (identical-pair grouping + reasoning + count-descending order), make_batches (batch sizing + hard-case flagging), find_markdown (flat/nested/glob-hostile/missing), record_decision (JSONL append + swallow), run_pattern_review (corrected books reviewed, missing skipped, malformed lines, no report), apply_accepted (accepted patterns applied to rejected books + backup + spot-check, no-decisions no-op), CLI wiring (--pattern-review exit codes) + GUI-bridge ignore; hermetic via fixture diff pairs |
 | `test_corpus_verify.py` | Corpus verifier (roadmap 58) — clean-EPUB baseline + epubcheck-unavailable recording + ERROR/FATAL-line findings (warnings ignored), U+FFFD/literal-emphasis/page-span-leak/malformed-tag/missing-image findings with contrasts, corrupt-zip + directory-named-EPUB never-raise paths, date-match finding + matching-clean + undecidable-no-finding, audit_corpus summary + JSONL + missing-dir ValueError, exit_code_for, CLI `--corpus-verify` exit codes (0/1/2) + `--json` summary, GUI-bridge CLI-only ignore; hermetic via zipfile fixtures + monkeypatched epubcheck probe |
 | `test_epub_text.py` | EPUB paragraphisation heuristics (roadmap 52) — wrapped-line joining, paragraph boundaries at sentence end, line-end hyphen repair (lowercase joins / uppercase keeps the compound), drop-cap rejoin ("I" exempt), page-break merge after a clause, whitespace collapse, front-matter/code-fence/structural pass-through, make_epub scratch-copy wiring; hermetic, no pandoc |
-| `test_gui_worker.py` | GUI `ConversionWorker` — skip/done/failed loop, signals, resume + LM post-correction stage (roadmap 62): absent-backend warning, stage run with Calibre gating, dry-run skip; roadmap 89 — abandoned-book resume deferral (+ dry-run mirror), WallTimeAbandoned recorded as an abandonment (skipped, never failed; no retry event); roadmap 98 — ServerUnhealthy recorded as a deferral (skipped, never failed; `[DEFERRED]` logged); roadmap 96 — `max_hours` settings key threads into the abandon deferral + `run_single_pdf` + the abandonment record, page-band/size-cap settings apply the CLI's discovery filters to the picked list |
+| `test_gui_worker.py` | GUI `ConversionWorker` — skip/done/failed loop, signals, resume + LM post-correction stage (roadmap 62): absent-backend warning, stage run with Calibre gating, dry-run skip; roadmap 89 — abandoned-book resume deferral (+ dry-run mirror), WallTimeAbandoned recorded as an abandonment (skipped, never failed; no retry event); roadmap 98 — ServerUnhealthy recorded as a deferral (skipped, never failed; `[DEFERRED]` logged); roadmap 96 — `max_hours` settings key threads into the abandon deferral + `run_single_pdf` + the abandonment record, page-band/size-cap settings apply the CLI's discovery filters to the picked list; empty run records `no_work_reason` naming the filters that emptied the list (the status bar surfaces it), a non-empty run leaves it empty |
 | `test_helper_failure_modes.py` | Shared-fake failure modes (B48/B49/B50) — fake_backend `available=False` reaches the unavailable-backend warning (control: available returns None), raising `run` fails `run_single_pdf` (control: default succeeds), fake_ocr_writing_results `rc=1` makes `run_surya_single` return None with results.json still written, no_epubs `rc=1` records a CLI EPUB failure (epub_failures 1, rc 1), no_gui_epubs `rc=1` marks the worker's file failed after retry exhaustion; hermetic via the shared helpers + FakeProc |
 | `test_inbox.py` | Inbox watcher mode (roadmap 38) — size-stability guard, quarantine record + containment, re-drop policy, report shape, observation window ([watchdog](https://pypi.org/project/watchdog/) + polling fallback); CLI `--inbox` end-to-end (quarantine on failure, unchanged re-drop skip, validation exits, `--json` quarantined field) |
 | `test_layout.py` | Layout-aware structure pass over OCR'd pages (roadmap 35) — boilerplate stripping, heading-level preservation, list rendering, table/TOC pass-through, image parity, footnote/code role refinement via bbox coordinate conversion, annotation cache with fingerprint invalidation, run_surya_single integration (quality.json `layout` record + flag-off base path unchanged), CLI/GUI-bridge flag wiring; hermetic via injected `layout_fn` ([Docling](https://github.com/docling-project/docling) never required) |
@@ -278,7 +278,7 @@ filesystem, real progress file. `tmp_path` everywhere.
 | `test_text_quality.py` | Text-layer quality gate (roadmap 45) — page metrics (U+FFFD ratio, dictionary hit rate decidable/undecidable/no-vocab, short/long token shares, alphabetic ratio), verdict gates (garbled + lexical implausibility demote; suspect U+FFFD + artifacts flag; clean passes), TextLayerRule protocol conformance + per-page score recording + book-level Finding + empty pages, bundled vocabulary load + missing-file fallback, run_surya_single integration (damaged layer demoted to OCR + quality.json rules/text_scores; clean layer passes and skips OCR); hermetic via make_pdf + injected vocabulary |
 | `test_walltime_policy.py` | Per-book wall-time cap (roadmap 89 — `--max-hours`) — walltime_policy units (DEFAULT_MAX_HOURS 3, make_deadline 0 disables, abandon_retry_due truth table, WallTimeAbandoned type), progress abandon storage (record_abandonment round-trip, abandon_caps section survives other writers + numeric-only validation, legacy-key normalization, no retry event — manager-kill semantics), surya enforcement (effective timeout = min(per-call, remaining wall time); wall-bound timeout raises WallTimeAbandoned, per-call timeout stays a normal failure, spent cap raises before the call), pipeline abandonment (process_pdf status "abandoned", run_single_pdf re-raise, run_full_pipeline abandoned flag); hermetic via fake_backend run_error + fake OCR subprocess |
 
-**3. GUI widget tests (pytest-qt, the `gui` marker)** — `test_gui_widgets.py` (27
+**3. GUI widget tests (pytest-qt, the `gui` marker)** — `test_gui_widgets.py` (34
 tests). Drives the real `MainWindow`/`SettingsDialog` offscreen via the
 `qtbot` fixture and `QTest` clicks; widgets are located by `objectName`.
 Covers:
@@ -287,7 +287,16 @@ Covers:
   placement and the Help dialog's rich-text About panel (project link, MIT
   license, author, usage summary);
 - empty-list Convert disabled; add/clear list state; dry-run checkbox defaults unchecked (roadmap 42); theme toggle; log toggle;
-- settings dialog running-hours/save-logs toggles; on-complete field round-trip (roadmap 41); cap controls round-trip (roadmap 96 — wall-time spinbox, min/max-pages spinboxes, Off/Auto/Fixed size combo + MB spinbox, 0/Off → the disabled settings values); out-of-range cap values preserved on dialog open (B104); values round-trip;
+- the log console's automatic scrollbar + stick-to-bottom autoscroll; the
+  settings.yml editor's monospace font (construction + `_apply_fonts`); the
+  Convert hover affordance (running → "Pause" under the pointer, reverts on
+  leave, click pauses); the Cancel button's red background while a run is in
+  flight and its revert at run end, and the yellow "Stopping…" indication
+  after Cancel is clicked (status bar explains the current file finishes
+  first; label + theme styling revert at run end); the empty-run reason on the
+  status bar (the worker's `no_work_reason` surfaces as "Done — 0 of N PDF(s)
+  matched — …" instead of the bare zero counts);
+- settings dialog running-hours/save-logs toggles; on-complete field round-trip (roadmap 41); cap controls round-trip (roadmap 96 — wall-time spinbox, min/max-pages spinboxes, Off/Auto/Fixed size combo + MB spinbox, 0/Off → the disabled settings values); out-of-range cap values preserved on dialog open (B104); values round-trip; the 🔄 Defaults label pin + the Defaults button refilling every field from `default_settings()` (fonts compared against the resolved default families, since DEFAULTS carry "" = auto-resolve);
 - repopulate-failed honours `preserve_folders` (B30); empty-list warning;
 - the pre-run ETA label (roadmap 39 — estimate on file-list change, reset on clear);
 - the inbox watcher pane (roadmap 40 — hidden-by-default toggle, folder-choose
@@ -521,6 +530,13 @@ any step causes a traceback or a silent freeze, that is a bug.
 **Expected Result:** the preview labels ("PDF → EPUB Converter 0123456789") update
   to the chosen families live.
 
+- [ ] **Defaults button.**
+**Steps to take:**
+- [ ] change some values, then click "🔄 Defaults"; inspect the form; click Cancel.
+**Expected Result:** every field refills with the default settings (parallel/DPI
+  machine-derived; page band off); clicking Cancel discards — the next open shows
+  the pre-Defaults values again. OK applies the defaults.
+
 - [ ] **Dialog accept/cancel.**
 **Steps to take:**
 - [ ] change some values, click Cancel; then change again and click OK.
@@ -534,10 +550,18 @@ any step causes a traceback or a silent freeze, that is a bug.
 - [ ] **Start conversion.**
 **Steps to take:**
 - [ ] queue 2+ PDFs, click "▶ Convert".
-**Expected Result:** Convert button becomes "Processing…", Cancel becomes enabled,
-  status bar reads "Converting…", overall progress bar fills ("Overall: %p% (v / m)"),
-  per-file bar + current-file label track the active PDF, ETA label shows a time or
-  "ETA: —" once done. Log view (if shown) logs each stage.
+**Expected Result:** Convert button becomes "Processing…", Cancel becomes enabled
+  and carries a red background, status bar reads "Converting…", overall progress bar
+  fills ("Overall: %p% (v / m)"), per-file bar + current-file label track the active
+  PDF, ETA label shows a time or "ETA: —" once done. Log view (if shown) logs each
+  stage.
+
+- [ ] **Convert hover affordance.**
+**Steps to take:**
+- [ ] during a conversion (not paused), hover the Convert button without clicking,
+    then move the pointer away.
+**Expected Result:** the button label flips to "Pause" under the pointer and back
+  to "Processing…" on leave; clicking still pauses (no click needed for the label).
 
 - [ ] **Empty-list guard.**
 **Steps to take:**
@@ -562,9 +586,12 @@ any step causes a traceback or a silent freeze, that is a bug.
 - [ ] **Cancel.**
 **Steps to take:**
 - [ ] during a conversion, click "Cancel".
-**Expected Result:** status bar shows "Cancelled — N converted, M skipped, K failed",
-  the conversion stops at the next file boundary, Cancel is disabled and Convert
-  is back to "▶ Convert".
+**Expected Result:** the button flips to a yellow "Stopping…" and the status bar
+  reads "Cancelling — the current file finishes first" (the current file always
+  completes first); at the next file boundary the status bar shows "Cancelled —
+  N converted, M skipped, K failed", Cancel is disabled and back to the theme
+  styling (label "Cancel", no longer yellow), and Convert is back to
+  "▶ Convert".
 
 - [ ] **Per-file outcome.**
 **Steps to take:**
@@ -630,7 +657,7 @@ any step causes a traceback or a silent freeze, that is a bug.
 **Steps to take:**
 - [ ] set a Sans font and a Mono font in Settings; restart the GUI.
 **Expected Result:** all Sans-family text (title, buttons, labels) uses the Sans
-  font; log view and previews use the Mono font.
+  font; the log view, the settings.yml editor, and the previews use the Mono font.
 
 - [ ] **Show/Hide Log.**
 **Steps to take:**

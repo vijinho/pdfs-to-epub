@@ -568,7 +568,17 @@ is the only channel that reaches it):
 Schema detail: [docs/user/settings.md](settings.md) §CLI-args → GUI bridge.
 
 1. Drag & drop PDFs/folders onto the drop zone (or 📄 Add PDFs… / 📁 Add Folder…).
-2. Press **Convert** — toggles ▶ Convert / Processing… / ▶ Resume / Cancel. Pause is between files only; Cancel stops immediately.
+2. Press **Convert** — toggles ▶ Convert / Processing… / ▶ Resume. While a run
+   is in flight, hovering the **Convert** button reveals "Pause" under the
+   pointer; clicking it pauses between files only (the current file finishes
+   first). **Cancel** — red while a run is in flight — stops the conversion at
+   the next file boundary and kills any outstanding EPUB jobs immediately.
+   Clicking it flips the button to a yellow "Stopping…" state until the
+   current file finishes, and the status bar explains the wait.
+   If the page band or file-size cap filters out every queued PDF, the run
+   ends immediately and the status bar names the reason (e.g. "Done — 0 of 6
+   PDF(s) matched — page-count band (>= 2000000 and <= 3000000 pages)")
+   instead of bare zero counts.
 3. Watch the overall bar + ETA and the per-file bar. Before a run, the ETA
    label shows an estimate for the queued files (from this machine's benchmark
    history, or hardware-tier defaults — best-effort, never blocks Convert);
@@ -619,7 +629,8 @@ no resident process):
    decision; the CLI `--inbox` mode quarantines automatically after the run.
 
 **settings.yml editor** — press the **✎ Config** header button to open the
-`settings.yml` editor pane (hidden by default): edit the file directly,
+`settings.yml` editor pane (hidden by default); it uses the monospace font so
+keys stay column-aligned. Edit the file directly,
 **💾 Save** validates the YAML and reloads it into the running settings (the next
 conversion uses the new values), **🔄 Reload** discards unsaved edits and re-reads
 the file.
@@ -645,7 +656,15 @@ Settings dialog — each row and its default:
   `--min-pages`/`--max-pages`);
 - file-size skip (off / auto / fixed MB — roadmap 96, the GUI counterpart of
   `--max-size`);
+- language (default `en`);
+- on-complete script (empty = disabled — a user script run after each EPUB
+  build completes, warn-only on failure);
 - sans/mono fonts, dark/light theme.
+
+A **🔄 Defaults** button (left of the OK/Cancel row) refills every field with the
+default settings — the CLI's no-file defaults, with machine-derived values for
+parallel workers and DPI. It only refills the form; press **OK** to apply
+(**Cancel** still discards).
 
 Settings persist to `settings.yml`.
 

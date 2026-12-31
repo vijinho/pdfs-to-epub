@@ -6,11 +6,15 @@ widgets by objectName, exactly what a user does. Heavy parts (OCR, pandoc)
 are never started here.
 """
 
+import sys
+import threading
+
 import pytest
 from helpers import count_driven_size, load_gui_module, touch_pdf
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt, Signal
+from PySide6.QtGui import QEnterEvent, QMouseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QFileDialog, QStyle, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QStyle, QWidget
 
 pytestmark = pytest.mark.gui
 
@@ -23,6 +27,58 @@ def gui(qtbot):
     qtbot.addWidget(win)
     win.show()
     return module, win
+
+
+class FakeRunningWorker(QObject):
+    """ConversionWorker stand-in shared by the interaction tests (2026-12-31):
+    the nine wired signals plus every attribute/method the UI's hover,
+    pause/resume, finish, and close paths read. start() keeps it "running" —
+    the finish path is driven explicitly by the test emitting finished, so
+    mid-run state stays observable. no_work_reason carries the empty-run
+    reason the status bar surfaces ("" = a normal run)."""
+
+    log = Signal(str)
+    file_started = Signal(str, int)
+    file_done = Signal(str, bool, float, int)
+    file_progress = Signal(str, float)
+    failed = Signal(str, str)
+    markdown_created = Signal(str)
+    overall_progress = Signal(int, int)
+    epub_outcome = Signal(str, bool)
+    finished = Signal(int, int, int)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__()
+        self._cancel = threading.Event()
+        self.dry_run = kwargs.get("dry_run", False)
+        self.running = True
+        self.paused = False
+        self.pause_calls = 0
+        self.resume_calls = 0
+        self.no_work_reason = ""
+
+    def start(self):
+        pass  # stay "running"; the test drives finished explicitly
+
+    def isRunning(self):
+        return self.running
+
+    def is_paused(self):
+        return self.paused
+
+    def pause(self):
+        self.paused = True
+        self.pause_calls += 1
+
+    def resume(self):
+        self.paused = False
+        self.resume_calls += 1
+
+    def cancel(self):
+        self._cancel.set()
+
+    def wait(self, ms):
+        return True
 
 
 def test_window_constructs_and_idle(gui):
@@ -124,6 +180,150 @@ def test_action_button_icons(gui):
     assert win.btn_toggle_log.text() == "📜 Show Log"
 
 
+def test_log_console_autoscroll_and_scrollbar(gui):
+    """The log console keeps the automatic scrollbar (2026-12-31 pin):
+    content taller than the viewport scrolls, and _log sticks to the
+    bottom."""
+    module, win = gui
+    # Show the pane, then overflow it: the scrollbar appears (AsNeeded) and
+    # stays pinned to the newest line.
+    QTest.mouseClick(win.btn_toggle_log, Qt.LeftButton)
+    for i in range(200):
+        win._log(f"line {i}")
+    assert win.log_view.verticalScrollBarPolicy() == Qt.ScrollBarAsNeeded
+    sb = win.log_view.verticalScrollBar()
+    assert sb.maximum() > 0
+    assert sb.value() == sb.maximum()
+
+
+def test_yaml_editor_keeps_mono_font(gui):
+    """The settings.yml editor uses the monospace font at construction and
+    survives _apply_fonts (2026-12-31) — YAML reads column-aligned."""
+    module, win = gui
+    # Construction-time font matches the log console's (both "Monospace")
+    assert win.yaml_editor.font().family() == win.log_view.font().family()
+    # Re-applying fonts: empty settings fall back to the platform defaults,
+    # whose sans and mono paths always differ — the editor must stay on the
+    # mono family like the log console, not take the sans one
+    win.settings["font_sans"] = ""
+    win.settings["font_mono"] = ""
+    win._apply_fonts()
+    assert win.yaml_editor.font().family() == win.log_view.font().family()
+    assert win.yaml_editor.font().family() != win.btn_add_files.font().family()
+
+
+def test_convert_hover_shows_pause_while_running(gui, tmp_path):
+    """While a conversion runs, the Convert button reveals "Pause" under the
+    pointer and reverts on leave (2026-12-31); clicking it pauses."""
+    module, win = gui
+    # A queued PDF keeps the Convert button enabled (idle with an empty
+    # queue it is disabled, and disabled buttons swallow clicks)
+    win._add_paths([touch_pdf(tmp_path / "a.pdf")])
+
+    fw = FakeRunningWorker()
+    win.worker = fw
+
+    def hover(event_type):
+        """Deliver a real enter/leave event through the app's event
+        dispatch. QTest.mouseMove does not synthesize enter/leave on xcb,
+        so the events are sent directly (works on every platform)."""
+        b = win.btn_convert
+        g = b.mapToGlobal(QPoint(5, 5))
+        if event_type == "enter":
+            QApplication.sendEvent(b, QEnterEvent(QPoint(5, 5), QPoint(5, 5), g))
+        else:
+            QApplication.sendEvent(b, QMouseEvent(QEvent.Leave, QPointF(5, 5),
+                                                  QPointF(g), Qt.LeftButton,
+                                                  Qt.LeftButton, Qt.NoModifier))
+
+    # Hover reveals "Pause" while running
+    hover("enter")
+    assert win.btn_convert.text() == "Pause"
+    # Leaving reverts to the running label
+    hover("leave")
+    assert win.btn_convert.text() == "Processing…"
+    # Clicking pauses (the click wins over the hover label)
+    QTest.mouseClick(win.btn_convert, Qt.LeftButton)
+    assert fw.pause_calls == 1
+    assert win.btn_convert.text() == "▶ Resume"
+    # Hovering while paused leaves "▶ Resume" alone
+    fw.paused = True
+    win.btn_convert.setText("▶ Resume")
+    hover("enter")
+    assert win.btn_convert.text() == "▶ Resume"
+    # Idle: hover changes nothing
+    win.worker = None
+    win.btn_convert.setText("▶ Convert")
+    hover("enter")
+    assert win.btn_convert.text() == "▶ Convert"
+
+
+def test_cancel_red_while_running(gui, monkeypatch, tmp_path):
+    """The Cancel button carries a red background while a conversion is in
+    flight and reverts when the run ends (2026-12-31) — driven through the
+    real start/finish paths with a stand-in worker."""
+    module, win = gui
+
+    # Patch the module _start_conversion actually resolves in (gui.app —
+    # the entry module only re-exports the name)
+    monkeypatch.setattr(sys.modules["gui.app"], "ConversionWorker", FakeRunningWorker)
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    win._add_paths([pdf])
+    win.settings["running_hours_enabled"] = False  # hermetic: no hours gate
+    assert win.btn_cancel.styleSheet() == ""  # idle: theme QSS only
+    win._start_conversion()
+    # Running: Cancel enabled and red (start() leaves the worker running;
+    # the finish path is driven explicitly below)
+    assert win.btn_cancel.isEnabled()
+    assert "d9534f" in win.btn_cancel.styleSheet()
+    # Drive the finish path: the worker reports completion
+    win.worker.finished.emit(1, 0, 0)
+    assert not win.btn_cancel.isEnabled()
+    assert win.btn_cancel.styleSheet() == ""
+
+
+def test_cancel_stopping_indication_while_running(gui, monkeypatch, tmp_path):
+    """Clicking Cancel mid-run flips the button to a yellow "Stopping…"
+    state and the status bar explains that the current file finishes first
+    (2026-12-31); the label and theme styling revert at run end."""
+    module, win = gui
+    # Patch the module _start_conversion actually resolves in (gui.app —
+    # the entry module only re-exports the name)
+    monkeypatch.setattr(sys.modules["gui.app"], "ConversionWorker", FakeRunningWorker)
+    win._add_paths([touch_pdf(tmp_path / "book.pdf")])
+    win.settings["running_hours_enabled"] = False  # hermetic: no hours gate
+    win._start_conversion()
+    # Cancel requested: the worker's cancel flag is set and the button shows
+    # the stopping state (Cancel takes effect between files)
+    QTest.mouseClick(win.btn_cancel, Qt.LeftButton)
+    assert win.worker._cancel.is_set()
+    assert win.btn_cancel.text() == "Stopping…"
+    assert "f0ad4e" in win.btn_cancel.styleSheet()
+    assert win.status.currentMessage() == "Cancelling — the current file finishes first"
+    # Run end: the label and the theme styling revert
+    win.worker.finished.emit(1, 0, 0)
+    assert win.btn_cancel.text() == "Cancel"
+    assert win.btn_cancel.styleSheet() == ""
+
+
+def test_empty_run_reason_surfaces_in_status(gui, monkeypatch, tmp_path):
+    """A run that filters everything out names the reason in the status bar
+    (2026-12-31): the discovery filters emptied the queue, so the bare zero
+    counts would leave the user guessing (the log console is hidden)."""
+    module, win = gui
+    # Patch the module _start_conversion actually resolves in (gui.app —
+    # the entry module only re-exports the name)
+    monkeypatch.setattr(sys.modules["gui.app"], "ConversionWorker", FakeRunningWorker)
+    win._add_paths([touch_pdf(tmp_path / "a.pdf"), touch_pdf(tmp_path / "b.pdf")])
+    win.settings["running_hours_enabled"] = False  # hermetic: no hours gate
+    win._start_conversion()
+    # The worker reports the empty-run reason (as the discovery filters set it)
+    reason = "0 of 2 PDF(s) matched — page-count band (>= 100 pages)"
+    win.worker.no_work_reason = reason
+    win.worker.finished.emit(0, 0, 0)
+    assert win.status.currentMessage() == f"Done — {reason}"
+
+
 def test_convert_disabled_with_empty_list(gui):
     module, win = gui
     assert win.btn_convert.isEnabled() is False
@@ -210,6 +410,33 @@ def test_settings_dialog_on_complete_roundtrip(gui, qtbot):
     dlg.show()
     assert dlg.on_complete_edit.text() == "/tmp/hook.sh"
     assert dlg.values()["on_complete"] == "/tmp/hook.sh"
+
+
+def test_settings_defaults_button_refills_form(gui):
+    """The Defaults button refills every field from settings.default_settings()
+    (2026-12-31) — the CLI's no-file defaults with machine-derived
+    parallel/dpi. It only refills the form; OK still applies, Cancel discards."""
+    module, win = gui
+    from gui.fonts import default_mono, default_sans
+    from pdfs_to_epub.settings import default_settings
+    # Non-default starting values so the refill is observable
+    settings = dict(win.settings)
+    settings.update({"min_pages": 2000000, "max_pages": 3000000, "lang": "fr",
+                     "keep_markdown": False, "output_dir": "/tmp/out",
+                     "max_hours": 0.5, "on_complete": "/tmp/hook.sh"})
+    dlg = module.SettingsDialog(settings, win)
+    # The button carries the app's action-button icon convention (🔄 = restore)
+    assert dlg.btn_defaults.text() == "🔄 Defaults"
+    QTest.mouseClick(dlg.btn_defaults, Qt.LeftButton)
+    expected = default_settings()
+    # Fonts resolve to installed families — DEFAULTS carry "" (= auto-resolve);
+    # the form stores the resolved family name
+    expected["font_sans"] = default_sans()
+    expected["font_mono"] = default_mono()
+    actual = dlg.values()
+    # Every field the dialog carries matches the defaults (nothing skipped)
+    for key, got in actual.items():
+        assert got == expected[key], key
 
 
 def test_dry_run_checkbox_defaults_unchecked(gui, qtbot):

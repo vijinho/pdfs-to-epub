@@ -672,7 +672,7 @@ App starts → MainWindow (gui/app.py):
   hardware info bar (QApplication.setFont; explicit-font widgets swap family only — title 20pt bold, drop label 13pt bold, Convert 12pt bold)
   drop zone (drag & drop, folders scanned recursively)
   file list (extended selection; color-coded: muted=queued, amber=active, green=done, red=failed)
-  controls (📄 Add PDFs, 📁 Add Folder, - Remove, 🗑 Clear, Dry run, LM post-correction, ▶ Convert/Pause/Resume, Cancel (themed cancel icon), ⚠️ Re-queue Failed, 📜 Show Log)
+  controls (📄 Add PDFs, 📁 Add Folder, - Remove, 🗑 Clear, Dry run, LM post-correction, ▶ Convert/Pause/Resume — hovering it while running reveals "Pause", Cancel (themed cancel icon, red background while a run is in flight), ⚠️ Re-queue Failed, 📜 Show Log)
   inbox watcher pane (hidden by default; 📥 Inbox header toggle — roadmap 40:
     folder picker + 🔄 Refresh + queue status + 🦠 Quarantine/🔁 Retry Failed actions)
   overall progress bar + ETA (rolling avg of last 5 durations × remaining; "ETA: —" with no timing yet)
@@ -784,9 +784,16 @@ emit finished(converted, skipped, failed)
 
 **Pause/Resume:**
 - The Convert button is a single toggle: idle → "▶ Convert" (enabled only when the queue is non-empty); running → "Processing…" (click pauses); paused → "▶ Resume" (click resumes); finished → back to "▶ Convert".
+- Hover affordance (2026-12-31): the Convert button is a `HoverButton` (`gui/app.py`) — hovering it while a conversion runs (not paused) reveals "Pause" under the pointer; leaving restores the state-correct label ("Processing…" / "▶ Resume" / "▶ Convert"). The click behaviour is unchanged.
 - Pause is between files only: the current file runs to completion, then the worker waits (re-checking cancel every 0.1 s) until resumed. Cancel still works during pause.
-- Cancel takes effect between files only (B15): Cancel never aborts mid-file OCR. The worker blocks in `run_single_pdf` for the duration of the current file; the cancel flag is only checked between files, and on cancel the worker kills outstanding EPUB jobs immediately (`EpubJobTracker.kill_all()`) rather than waiting.
+- Cancel takes effect between files only (B15): Cancel never aborts mid-file OCR. The worker blocks in `run_single_pdf` for the duration of the current file; the cancel flag is only checked between files, and on cancel the worker kills outstanding EPUB jobs immediately (`EpubJobTracker.kill_all()`) rather than waiting. The Cancel button carries a red background while a conversion is in flight and reverts to the theme styling when the run ends or is cancelled (`_set_cancel_running` owns the label + styling). Clicking Cancel flips the button to a yellow "Stopping…" state and the status bar reports "Cancelling — the current file finishes first", so the wait for the current file is visible; the revert happens at run end.
 - The worker holds a `_pause` event; the UI sets/clears it via `pause()` / `resume()`.
+- Empty-run reason (2026-12-31): when the GUI worker's discovery filters (the
+  page-count band / the file-size cap — roadmap 96) empty the picked list, the
+  worker records which filters ran (`no_work_reason`) and `_on_finished`
+  surfaces it in the status bar — "Done — 0 of N PDF(s) matched — page-count
+  band (>= X and <= Y pages)" — instead of the bare zero counts (the log
+  console is hidden by default, so the reason would otherwise be invisible).
 
 **Progress tracking / ETA / failures:**
 - The worker records per-file elapsed seconds and emits `file_done(path, ok, elapsed, done_count)` — the done-count is carried through the signal so the ETA is computed from the live count, not the stale overall-bar value. The GUI keeps the last 5 durations and computes remaining time as `avg × remaining` via `pdfs_to_epub/eta.py` (`eta_seconds` / `format_eta`, unit-tested), shown in the ETA label next to the overall bar. With no completed file yet the label shows "ETA: —".
@@ -819,16 +826,25 @@ emit finished(converted, skipped, failed)
 | Run during set hours | checkbox | ❌ |
 | Start hour | dropdown (00–23) | 00 |
 | Stop hour | dropdown (00–23) | 08 |
-| Parallel workers | number spinner (1–64) | auto |
+| Parallel workers | number spinner (1–64) | auto (hardware-derived) |
+| Max hours per book | number spinner (0 = disabled) | 3 |
+| Min pages (0 = off) | number spinner | unset (off) |
+| Max pages (0 = off) | number spinner | unset (off) |
+| Skip PDFs larger than | combo (Off / Auto (hardware) / Fixed) + MB spinner | Off |
+| OCR backend | dropdown | surya |
+| Language | text field | en |
 | DPI | dropdown (50, 64, 96, 128, 150, 192, 200, 300, 400, 500, 600, 1200) | auto-detected (96/192) |
 | Output folder | text field + Browse… button | empty |
 | Save logs | checkbox | ❌ |
 | Log file | text field + Browse… button | default `<first-pdf-folder>/pdfs-to-epub-<YYYY-MM-DD-HHMMSS>.log`; a custom path gets the timestamp inserted before its extension |
 | Keep intermediary markdown | checkbox | ✅ |
+| Preserve folder structure | checkbox | ✅ |
+| Append benchmark history row | checkbox | ❌ |
+| On-complete script | text field + Browse… button | empty (disabled) |
 | Sans font | combo (system + bundled) + preview label | `Sora` |
 | Mono font | combo (system + bundled) + preview label | `Intel One Mono` |
 
-Settings persist to `settings.yml` on save and on close; the schema and precedence are in the Re-implementation guide + [docs/user/settings.md](../user/settings.md). The GUI shows a warning dialog (no sleep) when outside the configured window.
+Settings persist to `settings.yml` on save and on close; the schema and precedence are in the Re-implementation guide + [docs/user/settings.md](../user/settings.md). The GUI shows a warning dialog (no sleep) when outside the configured window. A **🔄 Defaults** button (left of the OK/Cancel row) refills every field from `settings.default_settings()` — the CLI's no-file defaults, with the machine-derived parallel/DPI; it only refills the form (OK applies, Cancel discards) and leaves the theme untouched (header toggle).
 
 **Drag & drop / file selection:**
 - **Drop zone:** accepts `.pdf` files and folders. Folders are recursively scanned.
@@ -838,7 +854,7 @@ Settings persist to `settings.yml` on save and on close; the schema and preceden
 - **Delete key:** removes the selected file(s) from the list.
 
 **Fonts (sans / mono)** (`gui/fonts.py`): two configurable families — variable-width sans (UI)
-and fixed-width mono (log console).
+and fixed-width mono (log console + settings.yml editor).
 - Bundled OFL 1.1 fonts ship in `assets/fonts/`: Sora + Intel One Mono (regular +
   bold) with `OFL.txt`; loaded at startup via `QFontDatabase.addApplicationFont`,
   so they work regardless of system availability.
@@ -849,7 +865,8 @@ and fixed-width mono (log console).
   immediately + persists.
 - Applied: `QApplication.setFont(QFont(sans, 10))` at startup; explicit-font widgets
   keep size/weight and only swap family (title 20pt bold, drop label 13pt bold,
-  Convert 12pt bold); log console swaps to mono (9pt).
+  Convert 12pt bold); log console and the settings.yml editor swap to mono (9pt —
+  YAML reads column-aligned).
 
 **Themes (dark / light)** (`gui/themes.py`): custom stylesheet on the whole window; `dark` (default) and `light`.
 - Built from a single color dict (`THEMES` in `gui/themes.py`); `build_qss(theme)` renders the app-level stylesheet.

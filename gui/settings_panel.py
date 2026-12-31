@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from pdfs_to_epub.settings import DEFAULTS
+from pdfs_to_epub.settings import DEFAULTS, default_settings
 
 from .fonts import available_families, default_mono, default_sans, resolve_font
 
@@ -256,10 +256,25 @@ class SettingsDialog(QDialog):
         btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         btns.accepted.connect(self.accept)
         btns.rejected.connect(self.reject)
+        # Defaults button (2026-12-31): refills every field with the default
+        # settings dict (settings.default_settings — the CLI's no-file defaults
+        # with machine-derived parallel/dpi). It only fills the form; OK still
+        # applies and Cancel still discards. The 🔄 glyph matches the app's
+        # action-button icon convention (restore/reload family).
+        self.btn_defaults = QPushButton("🔄 Defaults")
+        self.btn_defaults.setObjectName("defaultsButton")
+        self.btn_defaults.setToolTip(
+            "Fill the form with the default settings (machine-derived values for parallel/DPI). "
+            "Click OK to apply.")
+        self.btn_defaults.clicked.connect(self._apply_defaults)
+        btn_row = QHBoxLayout()
+        btn_row.addWidget(self.btn_defaults)
+        btn_row.addStretch()
+        btn_row.addWidget(btns)
 
         layout = QVBoxLayout(self)
         layout.addLayout(form)
-        layout.addWidget(btns)
+        layout.addLayout(btn_row)
 
     def _toggle_running_hours(self, enabled: bool) -> None:
         """Show/hide the start/stop hour combos with the running-hours toggle."""
@@ -307,6 +322,58 @@ class SettingsDialog(QDialog):
         # Refresh both preview labels to the chosen families
         self.font_preview_sans.setFont(QFont(sans, 13, QFont.Bold))
         self.font_preview_mono.setFont(QFont(mono, 9))
+
+    def _apply_defaults(self) -> None:
+        """Refill every field with the default settings (2026-12-31).
+
+        The values come from settings.default_settings() — the same dict the
+        CLI uses with no settings file: the static schema defaults plus the
+        machine-derived parallel/dpi. The dialog is only refilled; OK applies
+        and Cancel discards as usual. The theme is not part of the dialog
+        (header toggle) and is left untouched.
+        """
+        d = default_settings()
+        self.running_hours_check.setChecked(bool(d["running_hours_enabled"]))
+        self.start_hour_combo.setCurrentText(f"{d['start_hour']:02d}")
+        self.stop_hour_combo.setCurrentText(f"{d['stop_hour']:02d}")
+        self.parallel.setValue(int(d["parallel"]))
+        self.max_hours.setValue(float(d["max_hours"]))
+        # The page band carries None when off; the form shows 0 = off
+        _min = d["min_pages"]
+        self.min_pages.setValue(int(_min) if isinstance(_min, int) else 0)
+        _max = d["max_pages"]
+        self.max_pages.setValue(int(_max) if isinstance(_max, int) else 0)
+        self.max_size_mode.setCurrentIndex(0)  # Off
+        self.max_size_mb.setValue(0)
+        idx = self.ocr_backend.findText(str(d["ocr_backend"]))
+        if idx >= 0:
+            self.ocr_backend.setCurrentIndex(idx)
+        self.lang.setText(str(d["lang"]))
+        # DPI: the combo carries the common values; an uncommon auto value is
+        # appended rather than silently rewritten (same rule as __init__)
+        cur_dpi = str(d["dpi"])
+        idx = self.dpi.findText(cur_dpi)
+        if idx < 0:
+            self.dpi.addItem(cur_dpi)
+            idx = self.dpi.count() - 1
+        self.dpi.setCurrentIndex(idx)
+        self.output_edit.setText(str(d["output_dir"]))
+        self.save_logs.setChecked(bool(d["save_logs"]))
+        self.keep_markdown.setChecked(bool(d["keep_markdown"]))
+        self.preserve_folders.setChecked(bool(d["preserve_folders"]))
+        self.benchmark.setChecked(bool(d["benchmark"]))
+        self.on_complete_edit.setText(str(d["on_complete"]))
+        # Fonts: the default families (bundled first choice, else platform);
+        # setCurrentIndex fires the preview refresh via currentTextChanged
+        sans = default_sans()
+        idx = self.font_sans.findText(sans)
+        if idx >= 0:
+            self.font_sans.setCurrentIndex(idx)
+        mono = default_mono()
+        idx = self.font_mono.findText(mono)
+        if idx >= 0:
+            self.font_mono.setCurrentIndex(idx)
+        self.log_file_edit.setText(str(d["log_file"]))
 
     def values(self) -> dict:
         """Return the current form values as a settings dict.

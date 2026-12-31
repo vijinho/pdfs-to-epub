@@ -805,6 +805,36 @@ def test_worker_page_band_filter(monkeypatch, tmp_path):
     assert calls == ["big"]  # 5 pp < 10 — filtered out; 500 pp — dispatched
     assert any("Page-count band (>= 10 pages): 1/2 PDF(s) selected." in ln
                for ln in logs)
+    assert worker.no_work_reason == ""  # non-empty run — no empty-run reason
+
+
+def test_worker_empty_run_reports_no_work_reason(monkeypatch, tmp_path):
+    """A run whose discovery filters empty the picked list records the reason
+    (no_work_reason, 2026-12-31) — the status bar surfaces it instead of the
+    bare zero counts (the log console is hidden by default)."""
+    import pdfs_to_epub.progress as progress_mod
+
+    app()
+    src = tmp_path / "src"
+    src.mkdir()
+    a = touch_pdf(src / "a.pdf")
+    b = touch_pdf(src / "b.pdf")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    # The item-70 owner returns fixed counts — no PDF probing (hermetic)
+    monkeypatch.setattr(progress_mod, "page_counts_for",
+                        lambda output, source, pdfs: {p.resolve(): 5 for p in pdfs})
+    no_gui_epubs(gui, monkeypatch)
+    settings = {"parallel": 1, "dpi": 96, "keep_markdown": True, "theme": "dark",
+                "min_pages": 100}
+    worker = gui.ConversionWorker([a, b], out_dir, settings)
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+    worker.run()
+
+    assert finished == [(0, 0, 0)]
+    assert worker.no_work_reason == (
+        "0 of 2 PDF(s) matched — page-count band (>= 100 pages)")
 
 
 def test_worker_max_size_filter(monkeypatch, tmp_path):

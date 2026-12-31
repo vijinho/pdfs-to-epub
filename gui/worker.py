@@ -49,6 +49,10 @@ class ConversionWorker(QThread):
         self._cancel = threading.Event()  # set by cancel(); checked between files and in _wait_for_epub_jobs
         self._pause = threading.Event()   # set by pause(); polled between files (wait 0.1s)
         self._epub_jobs = EpubJobTracker()  # tracks background pandoc subprocesses so they can be waited/killed
+        # Why a run produced 0/0/0 — set when the discovery filters (page band
+        # / file-size cap) empty the picked list, so the status bar can name
+        # the reason instead of the bare zero counts (2026-12-31).
+        self.no_work_reason = ""
 
     def _source_dir(self):
         """Common ancestor of all dragged PDFs — the source root for the preserved layout."""
@@ -172,6 +176,11 @@ class ConversionWorker(QThread):
 
         pdfs = [p.resolve() for p in self.pdfs]
         src_dir = self._source_dir()
+        # Discovery-refiner bookkeeping (2026-12-31): the pre-filter count and
+        # the list of filters that ran — drives the empty-result reason the
+        # status bar surfaces (the log console is hidden by default).
+        n_queued = len(pdfs)
+        ran_filters: list[str] = []
         # Roadmap 96: the GUI mirrors the CLI's discovery refiners — the
         # page-count band (item 90) and the file-size cap (item 91) restrict
         # the picked list before dispatch, through the same pure filters and
@@ -195,6 +204,7 @@ class ConversionWorker(QThread):
                 bounds.append(f"<= {max_pages}")
             self.log.emit(f"Page-count band ({' and '.join(bounds)} pages): "
                           f"{len(pdfs)}/{before} PDF(s) selected.")
+            ran_filters.append(f"page-count band ({' and '.join(bounds)} pages)")
         max_size = self.settings.get("max_size")
         if max_size is not None:
             from pdfs_to_epub.hardware import max_size_default_mb
@@ -206,6 +216,7 @@ class ConversionWorker(QThread):
                 origin = "auto" if max_size == "auto" else "fixed"
                 self.log.emit(f"File-size cap (<= {cap_mb} MB, {origin}): "
                               f"{len(pdfs)}/{before} PDF(s) selected.")
+                ran_filters.append(f"file-size cap (<= {cap_mb} MB, {origin})")
         # Roadmap 96: the per-book wall-time cap is a settings key (default
         # DEFAULT_MAX_HOURS — the always-on CLI cap); 0 disables it. The
         # settings loader validates the range; coerce defensively so a raw
@@ -227,6 +238,12 @@ class ConversionWorker(QThread):
         if not pdfs:
             # Nothing to do — emit an empty summary so the UI resets cleanly
             self.log.emit("No PDFs to convert.")
+            # Name the filters that emptied the list (2026-12-31): _on_finished
+            # surfaces this in the status bar so an all-filtered run explains
+            # itself without opening the hidden log console.
+            self.no_work_reason = (
+                f"0 of {n_queued} PDF(s) matched — {'; '.join(ran_filters)}"
+                if ran_filters else "No PDFs to convert.")
             self.finished.emit(0, 0, 0)
             return
 

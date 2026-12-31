@@ -49,6 +49,32 @@ from .widgets import DroppableFrame, _FileListWidget
 from .worker import ConversionWorker
 
 
+class HoverButton(QPushButton):
+    """QPushButton that reports mouse enter/leave (2026-12-31).
+
+    The Convert button uses this to reveal "Pause" while the pointer is
+    over it during a running conversion and to revert its label on leave.
+    """
+
+    def __init__(self, *args, on_enter=None, on_leave=None, **kwargs):
+        """Forward text/parent to QPushButton; store the hover hooks."""
+        super().__init__(*args, **kwargs)
+        self._on_enter = on_enter
+        self._on_leave = on_leave
+
+    def enterEvent(self, event):
+        """Mouse entered the button — forward to the hover hook."""
+        super().enterEvent(event)
+        if self._on_enter is not None:
+            self._on_enter()
+
+    def leaveEvent(self, event):
+        """Mouse left the button — forward to the hover hook."""
+        super().leaveEvent(event)
+        if self._on_leave is not None:
+            self._on_leave()
+
+
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         # Build the UI, load settings, and log a ready message
@@ -140,6 +166,9 @@ class MainWindow(QMainWindow):
         self.yaml_editor.setObjectName("yamlEditor")
         self.yaml_editor.setPlaceholderText("Loading settings.yml…")
         self.yaml_editor.setMaximumHeight(180)
+        # settings.yml is YAML — a fixed-width font keeps the keys aligned
+        # (2026-12-31); _apply_fonts keeps it mono like the log console.
+        self.yaml_editor.setFont(QFont("Monospace", 9))
         yaml_layout.addWidget(self.yaml_editor)
         yaml_btns = QHBoxLayout()
         # Pane buttons carry leading icons (2026-12-31 icon pass): 💾 save, 🔄 reload.
@@ -278,7 +307,9 @@ class MainWindow(QMainWindow):
         self.chk_lm_correct.setToolTip("After conversion, repair flagged books with a small local LM (optional mlx-lm backend; absent backend warns and skips)")
         btn_row.addWidget(self.chk_lm_correct)
         # Convert button — styled green; toggles pause/resume while running
-        self.btn_convert = QPushButton("▶ Convert")
+        self.btn_convert = HoverButton("▶ Convert",
+                                       on_enter=self._convert_hover_enter,
+                                       on_leave=self._convert_hover_leave)
         self.btn_convert.setObjectName("convertButton")
         self.btn_convert.setFont(QFont("Sans", 12, QFont.Bold))  # family swapped by _apply_fonts
         self.btn_convert.setStyleSheet("background: #2ea02e; color: white; padding: 8px 22px; border-radius: 6px; border: 1px solid #2ea02e;")
@@ -387,6 +418,21 @@ class MainWindow(QMainWindow):
         self._apply_theme()
         self._apply_fonts()
 
+    def showEvent(self, event) -> None:
+        """Re-assert the console fonts after Qt's style polish (2026-12-31).
+
+        Under the app-wide theme QSS, showing a window that is not the first
+        in the process resets the settings.yml editor's font to the platform
+        monospace alias (observed on both offscreen and xcb); re-applying the
+        configured mono family here keeps both consoles correct in every
+        window. Single-window runs (the normal case) are unaffected — the
+        re-apply sets the same values _apply_fonts already applied.
+        """
+        super().showEvent(event)
+        mono = resolve_font(self.settings.get("font_mono"), default_mono())
+        self.yaml_editor.setFont(QFont(mono, 9))
+        self.log_view.setFont(QFont(mono, 9))
+
     # ── Drag & drop ──
 
     def _add_paths(self, paths: list[Path]) -> None:
@@ -486,7 +532,7 @@ class MainWindow(QMainWindow):
         QApplication.setFont only re-styles widgets created after it — widgets
         constructed earlier keep their explicit family (e.g. "Sans"). So walk
         the widget tree and re-set every widget's family (mono for the log
-        view), preserving size/weight/italic.
+        view and the settings.yml editor), preserving size/weight/italic.
         """
         sans = resolve_font(self.settings.get("font_sans"), default_sans())
         mono = resolve_font(self.settings.get("font_mono"), default_mono())
@@ -500,9 +546,12 @@ class MainWindow(QMainWindow):
         self.drop_label.setFont(QFont(sans, 13, QFont.Bold))
         self.btn_convert.setFont(QFont(sans, 12, QFont.Bold))
         self.log_view.setFont(QFont(mono, 9))
+        # The settings.yml editor stays mono too — YAML is read column-aligned
+        self.yaml_editor.setFont(QFont(mono, 9))
         for w in self.findChildren(QWidget):
-            # Log view keeps mono; everything else takes the sans family, preserving size/weight/italic
-            if w is self.log_view:
+            # Log view and the YAML editor keep mono; everything else takes
+            # the sans family, preserving size/weight/italic
+            if w is self.log_view or w is self.yaml_editor:
                 continue
             f = w.font()
             w.setFont(QFont(sans, f.pointSize() if f.pointSize() > 0 else 10, f.weight(), f.italic()))
@@ -804,6 +853,38 @@ class MainWindow(QMainWindow):
 
     # ── Conversion ──
 
+    def _convert_hover_enter(self) -> None:
+        """Hover affordance (2026-12-31): while a conversion is running
+        (not paused), the Convert button shows "Pause" under the pointer —
+        clicking it pauses between files."""
+        if self.worker is not None and self.worker.isRunning() \
+                and not self.worker.is_paused():
+            self.btn_convert.setText("Pause")
+
+    def _convert_hover_leave(self) -> None:
+        """Revert the Convert button to its state-correct label when the
+        pointer leaves it (hover only ever overrides the running state)."""
+        if self.worker is not None and self.worker.isRunning():
+            if self.worker.is_paused():
+                self.btn_convert.setText("▶ Resume")
+            else:
+                self.btn_convert.setText("Processing…")
+        else:
+            self.btn_convert.setText("▶ Convert")
+
+    def _set_cancel_running(self, active: bool) -> None:
+        """Cancel button visual state (2026-12-31): red background while a
+        conversion is in flight, and on run end the plain "Cancel" label +
+        theme styling (this also reverts the yellow "Stopping…" state set by
+        _cancel_conversion). The widget-level stylesheet overrides the app-wide
+        QSS and survives a theme switch mid-run."""
+        self.btn_cancel.setText("Cancel")
+        if active:
+            self.btn_cancel.setStyleSheet(
+                "background: #d9534f; color: white; border: 1px solid #d9534f;")
+        else:
+            self.btn_cancel.setStyleSheet("")
+
     def _on_convert_clicked(self) -> None:
         # Toggle: idle -> start, running -> pause, paused -> resume
         # (Convert button stays enabled; it is the pause/resume control while running)
@@ -872,10 +953,11 @@ class MainWindow(QMainWindow):
             return
         out.mkdir(parents=True, exist_ok=True)  # create before the worker writes into it
 
-        # Button -> Processing, enable Cancel, reset progress bars
+        # Button -> Processing, enable Cancel (red while running), reset bars
         self.btn_convert.setEnabled(True)
         self.btn_convert.setText("Processing…")
         self.btn_cancel.setEnabled(True)
+        self._set_cancel_running(True)
         self.overall_bar.setMaximum(len(self.pdfs))
         self.overall_bar.setValue(0)
         self.current_bar.setValue(0)
@@ -974,9 +1056,17 @@ class MainWindow(QMainWindow):
 
     def _cancel_conversion(self) -> None:
         """Ask the worker to stop and log the request."""
-        if self.worker:
+        if self.worker and self.worker.isRunning():
             self.worker.cancel()  # worker checks the flag between files and when waiting on EPUBs
             self._log("Cancellation requested…")
+            # Stopping indication (2026-12-31): Cancel takes effect between
+            # files, so the button turns yellow "Stopping…" — the current
+            # file finishes first. _on_finished reverts both the label and
+            # the styling when the run ends.
+            self.btn_cancel.setText("Stopping…")
+            self.btn_cancel.setStyleSheet(
+                "background: #f0ad4e; color: white; border: 1px solid #f0ad4e;")
+            self.status.showMessage("Cancelling — the current file finishes first")
 
     def _set_item_color(self, path: str, color: str) -> None:
         """Color a queue-list item by status (muted/active/done/failed)."""
@@ -1118,6 +1208,7 @@ class MainWindow(QMainWindow):
             self._update_inbox_status(force=True)
         self.btn_convert.setEnabled(bool(self.pdfs))
         self.btn_cancel.setEnabled(False)
+        self._set_cancel_running(False)
         cancelled = self.worker is not None and self.worker._cancel.is_set()
         dry = self.worker is not None and getattr(self.worker, "dry_run", False)
         if cancelled:
@@ -1133,8 +1224,16 @@ class MainWindow(QMainWindow):
         else:
             self.current_label.setText("Done")
             self.eta_label.setText("ETA: —")
-            self.status.showMessage(f"Done — {converted} converted, {skipped} skipped, {failed} failed")
-            self._log(f"Finished: {converted} converted, {skipped} skipped, {failed} failed")
+            # Empty run — the worker names the discovery filters that excluded
+            # everything (no_work_reason, 2026-12-31); surface it instead of
+            # the bare zero counts (the log console is hidden by default).
+            reason = getattr(self.worker, "no_work_reason", "") if self.worker else ""
+            if converted == 0 and skipped == 0 and failed == 0 and reason:
+                self.status.showMessage(f"Done — {reason}")
+                self._log(f"Finished: {reason}")
+            else:
+                self.status.showMessage(f"Done — {converted} converted, {skipped} skipped, {failed} failed")
+                self._log(f"Finished: {converted} converted, {skipped} skipped, {failed} failed")
         # Delete or keep intermediary markdown per settings
         self._apply_keep_markdown()
 

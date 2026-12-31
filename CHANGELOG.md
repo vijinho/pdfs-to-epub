@@ -142,6 +142,49 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   checkboxes and the Convert button's ▶ are unchanged, and the settings
   dialog keeps its own buttons (separate window). The user guide and design.md
   button references follow, and the widget test pins every label.
+- feat: GUI polish batch — three main-window changes: the settings.yml editor
+  uses the monospace font so keys stay column-aligned (`_apply_fonts` keeps it
+  mono, like the log console, and a `showEvent` re-apply holds it through the
+  theme QSS's style polish — a Qt quirk that reset the editor's font to the
+  platform monospace alias on non-first windows in a process, observed
+  2026-12-31); the Convert button becomes a `HoverButton` —
+  while a conversion runs (not paused), hovering reveals "Pause" under the
+  pointer and leaving restores the state-correct label (clicking still
+  pauses); the Cancel button carries a red background while a conversion is
+  in flight and reverts to the theme styling when the run ends or is
+  cancelled. Widget tests pin the log console's automatic scrollbar +
+  stick-to-bottom autoscroll, the YAML editor's mono font, the hover label
+  cycle, and the Cancel red/revert transitions; design.md, the user guide,
+  and the testing.md manual checklist follow. User-guide drift fixed in the
+  same commit: Cancel stops at the next file boundary (matching design.md
+  §Pause/Resume), not "immediately".
+- feat: GUI — an empty run now names its reason in the status bar: when the
+  discovery filters (page-count band / file-size cap) empty the picked list,
+  the worker records which filters ran (`no_work_reason`) and the finish path
+  surfaces "Done — 0 of N PDF(s) matched — page-count band (>= X and <= Y
+  pages)" instead of the bare zero counts (the log console is hidden by
+  default — the motivating report: clicking Convert "did nothing" because the
+  saved page-band filtered every queued PDF, with no visible explanation).
+  A widget test drives the real start/finish paths and pins the status-bar
+  surface; a worker test pins the reason string and the empty summary; the
+  page-band filter test additionally pins `no_work_reason == ""` on a
+  non-empty run.
+- feat: GUI settings dialog gains a "🔄 Defaults" button (the icon follows the
+  app's action-button convention — 🔄 is the established restore glyph) — it
+  refills every field from `settings.default_settings()` (the CLI's no-file
+  defaults: the static schema defaults plus the machine-derived
+  parallel/DPI). It only refills the form — OK still applies and Cancel
+  discards; the theme is untouched (header toggle). A widget test pins the
+  label and the full refill against `default_settings()` (fonts compared
+  against the resolved default families, since DEFAULTS carry "" =
+  auto-resolve).
+- feat: GUI Cancel button gains a "Stopping…" indication — clicking Cancel
+  mid-run flips the button to a yellow background ("Stopping…") and the
+  status bar reports "Cancelling — the current file finishes first", making
+  the between-files cancel semantics visible (Cancel never aborts mid-file
+  OCR, B15); `_set_cancel_running` owns the revert (plain label + theme
+  styling) at run end. A widget test pins the click → stopping state →
+  revert cycle; design.md and the user guide follow.
 
 ## v3.12.0 — tagged v3.12.0 (main) (2026-12-31)
 
