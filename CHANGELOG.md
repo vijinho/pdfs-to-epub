@@ -22,6 +22,14 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- docs: roadmap 101 — Agent Skills adaptation — research the
+  agentskills.io specification (SKILL.md frontmatter + scripts/
+  references/ assets, progressive disclosure, skills-ref validation),
+  create skills from examining the codebase, adapt the code to use them;
+  Decision recorded (added at user request; the concrete skill set +
+  directory layout is chosen at the cycle's Decide step). The roadmap
+  implementation-order note gains entries for 100 (back-fill — b49d598
+  added the item without a note update) and 101.
 - docs: fleet-management guide (`docs/fleet-management.md`) — a generic
   operational guide for managing a fleet of machines: machine classes and
   roles, SSH access and aliases, fleet state outside the repo
