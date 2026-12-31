@@ -429,6 +429,73 @@ def _resolve_rebuild_target(src: Path, md: Path, source_dir: Path,
                          preserve_folders)
 
 
+def _repair_triage_archaic(src: Path, output_dir: Path, source_dir: Path,
+                           preserve_folders: bool,
+                           explicit_output: bool) -> bool:
+    """Whether a repair-triage record's book predates the archaic cliff (roadmap 86).
+
+    Repair-triage records are keyed by the repaired file the repair pass saw
+    (``.md``/``.epub``), so ``is_archaic_era`` on the record source never
+    resolves — it expects a PDF (the curated ``metadata.opf`` beside it, the
+    PDF's embedded date a fallback proxy). The era comes from the original
+    source instead, best-effort, in order:
+
+    1. the source PDF — beside the EPUB (same folder, same stem: the default
+       layout keeps the EPUB beside the source PDF) when the record is
+       EPUB-keyed, or derived from the Markdown by inverting the layout (the
+       Markdown sits at ``<output>/<rel_parent>/<stem>/<stem>.md``; the PDF
+       at ``<source>/<rel_parent>/<stem>.pdf`` — the same inversion the
+       roadmap 80 rebuild target uses). ``is_archaic_era`` — the curated OPF
+       wins (roadmap 57);
+    2. the EPUB's own OPF ``dc:date`` (``epub.epub_year``) — the record's
+       EPUB itself when EPUB-keyed, the layout-derived rebuild target
+       otherwise (the roadmap 80 helper). A pipeline build carries the
+       curated date in its front matter; an EPUB built elsewhere carries its
+       own.
+
+    Undecidable — no candidate, no date, any failure — returns False: the
+    standard path applies (undecidable is not evidence of damage). Never
+    raises.
+    """
+    from .epub import epub_year
+    from .metadata import ARCHAIC_CUTOFF_YEAR, is_archaic_era
+    try:
+        if src.suffix == ".epub":
+            # The source PDF beside the EPUB — same folder, same stem.
+            pdf = src.parent / f"{src.stem}.pdf"
+            if pdf.is_file() and is_archaic_era(pdf):
+                return True
+            # The EPUB's own OPF date.
+            year = epub_year(src)
+            return year is not None and year < ARCHAIC_CUTOFF_YEAR
+        # Markdown-keyed (and a defensive PDF-keyed record — the layout
+        # derivation resolves a PDF source through md_path_for as before):
+        # resolve the Markdown, invert the layout to the source PDF, then
+        # try the rebuild target's EPUB date.
+        md = _resolve_queued_markdown(src, output_dir, source_dir,
+                                      preserve_folders)
+        if md is None or md.suffix != ".md":
+            return False
+        try:
+            rel = md.parent.parent.relative_to(Path(output_dir))
+            pdf = Path(source_dir) / rel / f"{md.stem}.pdf"
+            if pdf.is_file() and is_archaic_era(pdf):
+                return True
+        except ValueError:
+            pass                          # Markdown outside the output layout
+        target = _resolve_rebuild_target(src, md, Path(source_dir),
+                                         Path(output_dir), explicit_output,
+                                         preserve_folders)
+        if target is not None and target.is_file():
+            year = epub_year(target)
+            if year is not None and year < ARCHAIC_CUTOFF_YEAR:
+                return True
+        return False
+    except Exception:
+        logger.debug("era resolution failed for %s", src, exc_info=True)
+        return False
+
+
 def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
                       source_dir: Path, preserve_folders: bool = True,
                       explicit_output: bool = True, strict_epub: bool = False,
@@ -443,9 +510,11 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
     records are keyed by the source PDF; repair-triage records are keyed
     by the repaired Markdown/EPUB the repair pass saw, resolved through
     the layout convention, best-effort — an undecidable target is a
-    recorded verdict, never a raise), skips archaic-era
-    book-quality flags (item 57 — the word-form ratio is advisory for
-    pre-1826 books, so there is nothing damaged to repair), corrects the
+    recorded verdict, never a raise), skips archaic-era book-quality and
+    repair-triage flags (items 57 + 86 — the word-form ratio is advisory
+    for pre-1826 books, so there is nothing damaged to repair; the
+    repair-triage era resolves through the original source, undecidable
+    keeps the standard path), corrects the
     text through ``generate``, verifies it, and on verification writes the
     corrected Markdown in place (the original preserved as
     ``<stem>.lm-original.md`` for review/diff — item 56's pattern review
@@ -543,11 +612,25 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
         result: dict[str, Any] = {"source": str(src), "stem": stem,
                                   "flag_reason": reason_flag}
         try:
-            # Archaic-era guard: a pre-1826 book's word-form flag is advisory
-            # (item 57) — the low ratio is archaic vocabulary, not damage, so
-            # there is nothing for a repair pass to fix. Agreement-fail flags
-            # are era-independent and still corrected.
-            if reason_flag == "book-quality" and src.exists() and is_archaic_era(src):
+            # Archaic-era guard (items 57 + 86): a pre-1826 book's word-form
+            # flag is advisory — the low ratio is archaic vocabulary, not
+            # damage, so there is nothing for a repair pass to fix. Roadmap 86
+            # extends the guard to repair-triage records: the repair-mode triage
+            # rescore uses the same word-form metric, so a pre-1826 book can
+            # queue a spurious needs-reconversion verdict; the era resolves
+            # through the original source (best-effort — undecidable keeps the
+            # standard path). Agreement-fail flags are era-independent and
+            # still corrected.
+            if reason_flag == "book-quality":
+                archaic = src.exists() and is_archaic_era(src)
+            elif reason_flag == "repair-triage":
+                archaic = _repair_triage_archaic(src, Path(output_dir),
+                                                Path(source_dir),
+                                                preserve_folders,
+                                                explicit_output)
+            else:
+                archaic = False
+            if archaic:
                 result["verdict"] = "skipped-archaic"
                 summary["skipped_archaic"] += 1
                 _append_result(report_path, result)

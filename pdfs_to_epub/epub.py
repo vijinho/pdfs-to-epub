@@ -1049,6 +1049,37 @@ def read_zip_entries(epub_file: Path) -> list[tuple[zipfile.ZipInfo, bytes]]:
         return [(zi, zf.read(zi.filename)) for zi in zf.infolist()]
 
 
+def epub_year(epub_file: Path) -> int | None:
+    """Best-effort publication year from an EPUB's OPF ``dc:date`` (roadmap 86).
+
+    Locates the OPF read-only — the container rootfile, the sole-``.opf``
+    fallback (the ``_find_opf_name`` convention; no container repair: the
+    archive is read untouched) — and returns the year of its ``dc:date``
+    (``metadata._year_from_date``, the shared year extractor), or None when
+    the date is absent, unparseable, or the archive is unreadable. Never
+    raises.
+
+    >>> epub_year(Path("book.epub"))  # OPF dated 1776-01-01
+    1776
+    """
+    try:
+        from .metadata import _year_from_date  # lazy — the import-cycle guard
+        by_name = {zi.filename: data for zi, data in read_zip_entries(epub_file)}
+        opf_name = _find_opf_name(by_name)
+        if opf_name is None:
+            return None
+        opf = ET.fromstring(by_name[opf_name])
+        for node in opf.iter():
+            if node.tag.endswith("}date"):
+                year = _year_from_date(node.text)
+                if year is not None:
+                    return year
+        return None
+    except Exception:
+        logger.debug("EPUB date read failed: %s", epub_file, exc_info=True)
+        return None
+
+
 def write_zip_entries(tmp: Path,
                       entries: list[tuple[zipfile.ZipInfo, bytes]]) -> None:
     """Write ``entries`` to ``tmp`` preserving order, ``compress_type``,

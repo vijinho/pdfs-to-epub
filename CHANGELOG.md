@@ -40,6 +40,23 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   dry-run no-write, cached-wins).
 
 ### Changed
+- feat(lm-correction): era-aware triage guard extended to repair-triage
+  records (roadmap 86) — the archaic-era skip (item 57) now covers item-80
+  repair-triage records: the repair-mode triage rescore uses the same
+  word-form metric item 57 made era-aware, so a pre-1826 book could queue a
+  spurious needs-reconversion verdict. `lm_correction._repair_triage_archaic`
+  resolves the era through the original source — the source PDF beside the
+  EPUB (same folder, same stem — the default layout) or the layout-inverted
+  PDF derived from the Markdown (`is_archaic_era` — the curated OPF wins);
+  otherwise the EPUB's OPF `dc:date` via the new `epub.epub_year` (read-only
+  OPF location — container rootfile / sole-`.opf` fallback — the shared
+  `_year_from_date` extractor); undecidable → the standard path, never
+  raises. Same verdict (skipped-archaic) and counter (skipped_archaic);
+  book-quality and agreement-fail behaviour unchanged. design.md
+  (LM post-correction entry) + README `--lm-correct` queue-producer accuracy
+  (item-80 gap fixed in the same commit) synced; 5 new tests in
+  tests/test_lm_correction.py (hermetic — dated-EPUB fixtures, curated-OPF
+  fixtures).
 - docs: roadmap candidates 85–87 added (post-v3.11.0 triage, decisions via
   interactive prompts) — 85 (--reconvert, 5/10): CLI --reconvert consumes
   the reprocessing queue (.reprocess.jsonl — items 46/47 quality flags +

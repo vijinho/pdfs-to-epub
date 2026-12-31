@@ -19,8 +19,9 @@ No GPU, no real LM — the correction pass injects a ``generate`` callable
   accommodation (roadmap 80 — repair-triage records keyed by the repaired
   Markdown/EPUB: the md resolves directly, the EPUB rebuild goes in place
   or follows the layout convention, an undecidable target skips the
-  rebuild), archaic-era skip (item 57
-  advisory flag), agreement-fail corrected regardless of era, missing-markdown
+  rebuild), archaic-era skip (items 57 + 86 — book-quality and
+  repair-triage records, era through the original source), agreement-fail
+  corrected regardless of era, missing-markdown
   skip, already-corrected skip, crash-recovery retry (backup identical to the
   Markdown), original backup + in-place corrected write,
   EPUB rebuild call + failure recording, report JSONL shape, malformed lines,
@@ -32,10 +33,11 @@ No GPU, no real LM — the correction pass injects a ``generate`` callable
 """
 
 import json
+import zipfile
 from pathlib import Path
 
 import pytest
-from helpers import touch_pdf, write_md
+from helpers import touch_pdf, write_md, write_opf
 
 import pdfs_to_epub.lm_correction as lm_correction
 import pdfs_to_epub.text_quality as text_quality
@@ -542,6 +544,136 @@ def test_run_lm_correction_agreement_fail_corrected_when_archaic(tmp_path, monke
         preserve_folders=False, explicit_output=True,
         build_epub=lambda *a: True, vocab=_VOCAB, emit=lambda *a: None)
     assert summary["corrected"] == 1
+
+
+def _write_dated_epub(path: Path, date: str | None) -> Path:
+    """Minimal EPUB zip whose OPF carries a dc:date (roadmap 86 fixtures).
+
+    The date rides in the package metadata — the shape a pipeline build
+    carries (the curated date injected at front matter) or a third-party
+    build carries (its own). ``date=None`` writes no dc:date element; the
+    archive holds no container (the sole-.opf OPF fallback locates it).
+    """
+    meta = f"<dc:date>{date}</dc:date>" if date else ""
+    opf = ("<?xml version='1.0' encoding='utf-8'?>\n"
+           "<package xmlns='http://www.idpf.org/2007/opf' version='3.0'>"
+           f"<metadata xmlns:dc='http://purl.org/dc/elements/1.1/'>{meta}</metadata>"
+           "<manifest><item id='c1' href='ch1.xhtml' "
+           "media-type='application/xhtml+xml'/></manifest>"
+           "<spine><itemref idref='c1'/></spine></package>")
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("mimetype", "application/epub+zip",
+                    compress_type=zipfile.ZIP_STORED)
+        zf.writestr("content.opf", opf)
+        zf.writestr("ch1.xhtml", "<html><body><p>text</p></body></html>")
+    return path
+
+
+def test_run_lm_correction_skips_archaic_repair_triage_epub_date(tmp_path):
+    """Roadmap 86: a repair-triage record keyed by an EPUB whose OPF
+    carries a pre-1826 date is skipped as archaic — the same verdict and
+    counter as the book-quality guard, and the Markdown is untouched."""
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    ep = _write_dated_epub(src_dir / "book.epub", "1776-01-01")
+    out = tmp_path / "out"
+    md = write_md(out, "book", _book_text())
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(ep), "stem": "book",
+                    "reason": "repair-triage"}) + "\n", encoding="utf-8")
+    summary = run_lm_correction(
+        out, lambda p: p, source_dir=src_dir, preserve_folders=True,
+        explicit_output=False, build_epub=lambda *a: True, vocab=_VOCAB,
+        emit=lambda *a: None)
+    assert summary["skipped_archaic"] == 1
+    assert summary["corrected"] == 0
+    rec = json.loads((out / ".lm-correction.jsonl").read_text(encoding="utf-8"))
+    assert rec["verdict"] == "skipped-archaic"
+    assert rec["flag_reason"] == "repair-triage"
+    assert md.read_text(encoding="utf-8") == _book_text()   # untouched
+
+
+def test_run_lm_correction_repair_triage_epub_modern_date_corrected(tmp_path):
+    """A post-1826 EPUB date keeps the standard path — the extended
+    guard does not over-skip (roadmap 86 + 57)."""
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    ep = _write_dated_epub(src_dir / "book.epub", "1901-01-01")
+    out = tmp_path / "out"
+    md = write_md(out, "book", _book_text())
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(ep), "stem": "book",
+                    "reason": "repair-triage"}) + "\n", encoding="utf-8")
+    summary = run_lm_correction(
+        out, lambda p: p.split("---\n", 1)[1], source_dir=src_dir,
+        preserve_folders=True, explicit_output=False,
+        build_epub=lambda *a: True, vocab=_VOCAB, emit=lambda *a: None)
+    assert summary["corrected"] == 1
+    assert summary["skipped_archaic"] == 0
+    rec = json.loads((out / ".lm-correction.jsonl").read_text(encoding="utf-8"))
+    assert rec["verdict"] == "corrected"
+    assert md.read_text(encoding="utf-8") == _book_text()
+
+
+def test_run_lm_correction_skips_archaic_repair_triage_pdf_sibling_wins(tmp_path):
+    """The curated source PDF beside the EPUB wins over the EPUB's own
+    OPF date — the original source outranks the build (roadmap 86 + 57:
+    the curated OPF is the publication date; a build's front matter
+    date is only a proxy)."""
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    touch_pdf(src_dir / "book.pdf")
+    write_opf(src_dir, date="1776-01-01")
+    _write_dated_epub(src_dir / "book.epub", "1901-01-01")   # modern in the EPUB
+    out = tmp_path / "out"
+    write_md(out, "book", _book_text())
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(src_dir / "book.epub"), "stem": "book",
+                    "reason": "repair-triage"}) + "\n", encoding="utf-8")
+    summary = run_lm_correction(
+        out, lambda p: p, source_dir=src_dir, preserve_folders=True,
+        explicit_output=False, build_epub=lambda *a: True, vocab=_VOCAB,
+        emit=lambda *a: None)
+    assert summary["skipped_archaic"] == 1
+    assert summary["corrected"] == 0
+
+
+def test_run_lm_correction_skips_archaic_repair_triage_md_keyed(tmp_path):
+    """Roadmap 86: a repair-triage record keyed by the Markdown — the
+    era resolves through the layout-inverted source PDF (the curated
+    OPF wins, roadmap 57); a pre-1826 book is skipped."""
+    pdf, md, src_dir = _setup_book(tmp_path, "oldbook", _book_text())
+    write_opf(src_dir, date="1776-01-01")
+    out = tmp_path / "out"          # _setup_book writes the Markdown here
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(md), "stem": "oldbook",
+                    "reason": "repair-triage"}) + "\n", encoding="utf-8")
+    summary = run_lm_correction(
+        out, lambda p: p, source_dir=src_dir, preserve_folders=True,
+        explicit_output=True, build_epub=lambda *a: True, vocab=_VOCAB,
+        emit=lambda *a: None)
+    assert summary["skipped_archaic"] == 1
+    assert summary["corrected"] == 0
+    rec = json.loads((out / ".lm-correction.jsonl").read_text(encoding="utf-8"))
+    assert rec["verdict"] == "skipped-archaic"
+    assert md.read_text(encoding="utf-8") == _book_text()   # untouched
+
+
+def test_run_lm_correction_repair_triage_undecidable_standard_path(tmp_path):
+    """No era evidence anywhere — no curated OPF, no parseable PDF
+    date, no EPUB — the standard path applies (undecidable is not
+    evidence of damage; roadmap 86)."""
+    pdf, md, src_dir = _setup_book(tmp_path, "youngbook", _book_text())
+    out = tmp_path / "out"
+    (out / ".reprocess.jsonl").write_text(
+        json.dumps({"source": str(md), "stem": "youngbook",
+                    "reason": "repair-triage"}) + "\n", encoding="utf-8")
+    summary = run_lm_correction(
+        out, lambda p: p.split("---\n", 1)[1], source_dir=src_dir,
+        preserve_folders=True, explicit_output=True,
+        build_epub=lambda *a: True, vocab=_VOCAB, emit=lambda *a: None)
+    assert summary["corrected"] == 1
+    assert summary["skipped_archaic"] == 0
 
 
 def test_run_lm_correction_missing_markdown_skipped(tmp_path):
