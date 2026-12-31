@@ -494,6 +494,34 @@ def _backup_ext(args: argparse.Namespace) -> str | None:
     return (args.backup or "").strip().lstrip(".") or BACKUP_EXT_DEFAULT
 
 
+def _run_repair_mode(args: argparse.Namespace, value: str | None,
+                     run: Callable[..., dict], **extra) -> int:
+    """Run one early-exit repair mode (--fix-markdown / --fix-epub).
+
+    Shared flow (release-readiness A25): resolve the target (``value`` —
+    the flag's PATH, bare flag → cwd), run the mode's repair function
+    (``run`` — the caller passes its own runner plus any mode-specific
+    kwargs), map a ``ValueError`` (bad path / wrong file type / nothing
+    found) to the usage exit code, emit the summary as JSON under
+    ``--json``, and return the triage exit code. The callers keep their
+    own target semantics — documented at the call sites.
+    """
+    from .repair import EXIT_ERROR, exit_code_for
+
+    target = Path(value) if value else Path.cwd()
+    try:
+        summary = run(target, backup_ext=_backup_ext(args),
+                      dry_run=args.dry_run,
+                      emit=None if args.json else print, **extra)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return EXIT_ERROR
+    if args.json:
+        from .json_utils import emit_json
+        emit_json(summary)
+    return exit_code_for(summary)
+
+
 def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int | None:
     """Run the early-exit report modes; None when none matched.
 
@@ -638,21 +666,9 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
         # markdown tree, not the conversion output layout. --dry-run (the
         # global flag) computes the repairs and writes nothing — the same
         # code path as the real run via repair.run_fix_markdown.
-        from .repair import EXIT_ERROR, exit_code_for, run_fix_markdown
+        from .repair import run_fix_markdown
 
-        target = Path(args.fix_markdown) if args.fix_markdown else Path.cwd()
-        try:
-            summary = run_fix_markdown(target, backup_ext=_backup_ext(args),
-                                       dry_run=args.dry_run,
-                                       emit=None if args.json else print)
-        except ValueError as e:
-            # Bad path / non-.md file / no Markdown found — usage error.
-            print(f"Error: {e}", file=sys.stderr)
-            return EXIT_ERROR
-        if args.json:
-            from .json_utils import emit_json
-            emit_json(summary)
-        return exit_code_for(summary)
+        return _run_repair_mode(args, args.fix_markdown, run_fix_markdown)
 
     if args.fix_epub is not None:
         # Post-hoc EPUB repair (roadmap 72) — early-exit mode. PATH is a
@@ -661,22 +677,10 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
         # (no output/source fallback chain). --dry-run computes the repairs
         # and writes nothing — the same code path as the real run via
         # repair.run_fix_epub.
-        from .repair import EXIT_ERROR, exit_code_for, run_fix_epub
+        from .repair import run_fix_epub
 
-        target = Path(args.fix_epub) if args.fix_epub else Path.cwd()
-        try:
-            summary = run_fix_epub(target, backup_ext=_backup_ext(args),
-                                   dry_run=args.dry_run,
-                                   emit=None if args.json else print,
-                                   rebuild=args.rebuild)
-        except ValueError as e:
-            # Bad path / non-.epub file / no EPUB found — usage error.
-            print(f"Error: {e}", file=sys.stderr)
-            return EXIT_ERROR
-        if args.json:
-            from .json_utils import emit_json
-            emit_json(summary)
-        return exit_code_for(summary)
+        return _run_repair_mode(args, args.fix_epub, run_fix_epub,
+                                rebuild=args.rebuild)
 
     if args.info:
         from .json_utils import emit_json

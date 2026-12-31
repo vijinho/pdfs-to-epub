@@ -47,15 +47,10 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-from .constants import EPUBCHECK_TIMEOUT
+from .constants import EPUBCHECK_TIMEOUT, EXIT_CLEAN, EXIT_FINDINGS
 from .epub import run_epubcheck
 
 logger = logging.getLogger(__name__)
-
-#: Triage exit codes — 0 clean, 1 findings present, 2 usage/audit error.
-EXIT_CLEAN = 0
-EXIT_FINDINGS = 1
-EXIT_ERROR = 2
 
 #: Full ISO dates (YYYY-MM-DD) — the date-match check compares these only;
 #: year-only mentions are undecidable noise and are ignored.

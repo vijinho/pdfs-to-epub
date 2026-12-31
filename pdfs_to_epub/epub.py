@@ -884,6 +884,34 @@ def compute_structural_repairs(
     return out, findings
 
 
+def read_zip_entries(epub_file: Path) -> list[tuple[zipfile.ZipInfo, bytes]]:
+    """Read every entry of ``epub_file`` as ``(ZipInfo, bytes)`` in archive
+    order — the shared zip-read mechanics of the repair and structural
+    passes (release-readiness A20). Raises ``zipfile.BadZipFile`` /
+    ``OSError`` on a bad archive; each caller keeps its own error policy
+    (the repair modes record "unreadable", the mathml pass returns 0).
+    """
+    with zipfile.ZipFile(epub_file) as zf:
+        return [(zi, zf.read(zi.filename)) for zi in zf.infolist()]
+
+
+def write_zip_entries(tmp: Path,
+                      entries: list[tuple[zipfile.ZipInfo, bytes]]) -> None:
+    """Write ``entries`` to ``tmp`` preserving order, ``compress_type``,
+    and ``external_attr`` — the EPUB ordering rule (mimetype first, stored
+    uncompressed; every other entry untouched). ``_ensure_mathml_props``
+    established the convention; the repair write and the mathml pass share
+    it (release-readiness A21). The caller owns the tmp naming, the atomic
+    replace, and the cleanup.
+    """
+    with zipfile.ZipFile(tmp, "w") as zf:
+        for zi, data in entries:
+            new = zipfile.ZipInfo(zi.filename, date_time=zi.date_time)
+            new.compress_type = zi.compress_type
+            new.external_attr = zi.external_attr
+            zf.writestr(new, data)
+
+
 def _ensure_mathml_props(epub_file: Path) -> int:
     """Add ``properties="mathml"`` to every manifest item whose document
     contains ``<math`` (B82).
@@ -898,8 +926,7 @@ def _ensure_mathml_props(epub_file: Path) -> int:
     import posixpath
 
     try:
-        with zipfile.ZipFile(epub_file) as zf:
-            entries = [(zi, zf.read(zi.filename)) for zi in zf.infolist()]
+        entries = read_zip_entries(epub_file)
     except zipfile.BadZipFile:
         # Best-effort structural pass: an unreadable result is for epubcheck
         # to report — this pass only declares properties, never fails a build.
@@ -953,13 +980,9 @@ def _ensure_mathml_props(epub_file: Path) -> int:
         return 0  # everything already declared — leave the file alone
 
     tmp = epub_file.with_suffix(".tmp.epub")
-    with zipfile.ZipFile(tmp, "w") as zout:
-        for i, (zi, nd) in enumerate(entries):
-            data = new_opf if i == opf_i else nd
-            ni = zipfile.ZipInfo(zi.filename, date_time=zi.date_time)
-            ni.compress_type = zi.compress_type
-            ni.external_attr = zi.external_attr
-            zout.writestr(ni, data)
+    swapped = [(zi, new_opf if i == opf_i else nd)
+               for i, (zi, nd) in enumerate(entries)]
+    write_zip_entries(tmp, swapped)
     os.replace(tmp, epub_file)  # atomic — a failed rewrite never halves the EPUB
     logger.info("mathml property added to %d manifest item(s): %s", n, epub_file.name)
     return n

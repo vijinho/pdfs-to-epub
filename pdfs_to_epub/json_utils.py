@@ -12,6 +12,7 @@ Usage:
 
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -40,13 +41,17 @@ def atomic_replace(tmp: Path, path: Path, text: str, *, mkdir: bool = False,
     this helper raises on failure after optional cleanup; sites that swallow
     wrap the call, sites that propagate let it through. ``tmp`` naming belongs
     to the caller: the family legitimately uses several conventions
-    (name+".tmp", with_suffix(".tmp"), with_suffix(suffix+".tmp")).
+    (name+".tmp", with_suffix(".tmp"), with_suffix(suffix+".tmp")). The
+    rename is ``os.replace``, not ``Path.replace``: the crash-safety tests
+    patch ``os.replace`` on the module singleton, and Python ≤ 3.12 resolves
+    ``Path.replace`` through an import-time-bound accessor that ignores the
+    patch — the direct call keeps the seam live on every supported version.
     """
     if mkdir:
         path.parent.mkdir(parents=True, exist_ok=True)
     try:
         tmp.write_text(text, encoding="utf-8")
-        tmp.replace(path)
+        os.replace(tmp, path)
     except Exception:
         if unlink_tmp_on_error:
             try:

@@ -1,6 +1,68 @@
 # Refactor pass — findings table
 
-Status: **in progress** (2026-12-29). One refactoring per step on
+## v3.11.0 release-readiness pass (2026-12-31) — IN PROGRESS
+
+Scope: the surfaces touched after the completed cohesion pass (`4badb55`,
+2026-12-29) — the repair wave (items 71–80), roadmap items 63–70, and the
+B48–B85 fix waves (post-cohesion diff: 75 files, +7680). Read-only scan of
+that diff across `pdfs_to_epub/`, `gui/`, and scripts. Protocol:
+[refactoring-guide.md](refactoring-guide.md) — behaviour-preserving, one
+refactoring per step on `refactor/release-pass`, gates between each
+(`.venv/bin/python -m pytest tests/` + `ruff check .` + `mypy .`),
+squash-merge into `main` when done. Tests are never edited for the refactor;
+confirmed defects go to `BUGS.md`.
+
+B86 (EPUB repair write drops the file's permission bits) surfaced during the
+scan and is a bug, not a refactor finding — recorded in `BUGS.md` and fixed
+on its own branch first (`5ba07cd`).
+
+### A. Repeated code blocks
+
+| ID | Files | Duplicated logic | Shared home / fix | Status |
+|----|-------|------------------|-------------------|--------|
+| A20 | `repair.py:577`, `repair.py:745`, `epub.py:901` | zip-entry read `with ZipFile … [(zi, zf.read(zi.filename)) for zi in zf.infolist()]` ×3; error policies differ (repair: BadZipFile+OSError → unreadable record; epub: BadZipFile → 0) | done (step 3): `epub.read_zip_entries(path)` owner — epub.py owns the EPUB zip mechanics (`run_epubcheck` home; repair.py already imports from it); each site keeps its own try/except, so the error policies are unchanged | done (step 3) |
+| A21 | `repair.py:_write_repaired_zip`, `epub.py:_ensure_mathml_props` | zip-entry rewrite loop ×2 — same `ZipInfo` reconstruction preserving order, `compress_type`, `external_attr` (the mathml site established the convention; `_write_repaired_zip` copied it) | done (step 4): `epub.write_zip_entries(tmp, entries)` beside the A20 owner; each site keeps its own tmp naming, atomic replace, and cleanup — the mathml site builds the payload-swapped list before the call, the repair write keeps its mkstemp + mode preservation (B86) | done (step 4) |
+| A22 | `repair.py:_write_text_atomically` | atomic text write bypasses `json_utils.atomic_replace` — the A1-family owner exists and is ignored by this new site | done (step 1): the site routes the tmp write + rename through `atomic_replace`, keeping its mkstemp naming, mode preservation, and finally-cleanup. Enabling fix: the owner's rename unified from `Path.replace` to `os.replace` — the crash-safety tests patch `os.replace` on the module singleton, and Python ≤ 3.12 resolves `Path.replace` through an import-time-bound accessor that ignores the patch (verified on 3.10); the direct call keeps the seam live on every supported version. `_write_repaired_zip` does **not** fit — zip serialization is not a payload write (evaluated, no action) | done (step 1) |
+| A23 | `repair.py` heading blocks (`run_fix_markdown` / `run_fix_epub`) | `verb` line + base Summary line ×2 | evaluated — **no action**: the tails diverge immediately (triage/queue vs restored/rebuild/epubcheck) and the changed tuple is inherently mode-specific (B85 territory); a shared renderer over-parameterises (columns, status precedence, tail terms) — false friend, the D4/A15 verdict | evaluated |
+| A24 | `progress.rel_key`, `gui/worker._rel_key` | similar-shape source-relative key derivation | evaluated — **no action**: different key spaces with deliberate fallbacks (resume key: absolute path, no resolve; benchmark key: file name, resolved) — benign divergence, no shared block — false friend | evaluated |
+| A25 | `cli.py` `--fix-markdown` / `--fix-epub` blocks | identical 15-line early-exit flow ×2 (target resolution, ValueError → EXIT_ERROR, run, JSON emit, exit_code_for); differ only in the runner and the rebuild kwarg | done (step 6): `_run_repair_mode` adapter in `cli.py` — the D3 precedent (shared flow, caller keeps its seam and mode-specific kwargs); the per-mode comments stay at the call sites | done (step 6) |
+| A26 | `repair.py` `run_fix_markdown` / `run_fix_epub` | triage-count block ×2 — the fixed-shape five-class key set restated (the machine-readable surface the quality-flag workflow consumes) | done (step 5): `_triage_counts(records)` owner beside the TRIAGE constants — both runners call it, so the key set stays in sync across the machine-readable surface | done (step 5) |
+
+### B. Constants defined in more than one place
+
+| Constant | Occurrences | Fix |
+|----------|-------------|-----|
+| `EXIT_CLEAN`/`EXIT_FINDINGS`/`EXIT_ERROR` | `corpus_verify.py:56-58` + `repair.py:121-123` (repair's docstring cites the corpus_verify convention) | done (step 2): → `constants.py`; both modules import the names — the module attributes the tests reference (`cv.EXIT_*`, `rp.EXIT_*`) survive the import, no test edits; corpus_verify drops the unused `EXIT_ERROR` import, repair re-exports it for the CLI (`# noqa: F401`, the pipeline.py convention). The `exit_code_for` bodies genuinely differ (repair adds unreadable/residual/restored/rebuild_failed terms) — they stay site-side | done (step 2) |
+
+### C. Dead-code candidates
+
+None — every new helper on the wave surfaces has production call sites
+(verified per function: `rel_key`, `map_get`, the page-count cache trio, the
+structural-doctor helpers, `record_file_row`, `order_pdfs`, `exit_code_for`,
+`_md_triage`, `_epub_triage`, `_prepare_backup`, `_cached_cover`).
+
+### D. CLI↔GUI cohesion
+
+The wave is CLI-only; the worker/run_state changes are clean seams (bench
+callback + serialisation lock, heartbeat thread). No duplication.
+
+### Execution order
+
+Owner-exists-and-is-ignored first, then constant consolidation, then family
+extractions, then the CLI set (the completed pass's ordering rule):
+
+1. ~~**A22** — route `_write_text_atomically` through `atomic_replace`.~~ done (step 1; owner rename unified to `os.replace` for the test seam). Next: **B** — `EXIT_*` triplet → `constants.py`.
+2. ~~**B** — `EXIT_*` triplet → `constants.py`.~~ done (step 2). Next: **A20** — `read_zip_entries` owner + 3 sites.
+3. ~~**A20** — `read_zip_entries` owner + 3 sites.~~ done (step 3). Next: **A21** — `write_zip_entries` owner + 2 sites.
+4. ~~**A21** — `write_zip_entries` owner + 2 sites.~~ done (step 4). Next: **A26** — `_triage_counts` owner + 2 runners.
+5. ~~**A26** — `_triage_counts` owner + 2 runners.~~ done (step 5). Next: **A25** — CLI repair-block adapter.
+6. ~~**A25** — CLI repair-block adapter.~~ done (step 6). **All steps complete** — the pass awaits the release-readiness re-audit cycle (docs/releases.md step 4).
+
+---
+
+## Completed cohesion pass (2026-12-29 → 2026-12-30; PR #9 / `4badb55`)
+
+Status: **complete** (24 steps). One refactoring per step on
 `refactor/cohesion-pass`, gates between each (`.venv/bin/python -m pytest tests/`
 + `ruff check .` + `mypy .`), squash-merge into `main` when done (protocol:
 [refactoring-guide.md](refactoring-guide.md)). No behavior change; tests are

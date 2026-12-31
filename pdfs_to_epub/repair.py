@@ -103,6 +103,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .book_quality import BOOK_FORM_RATIO_MIN, book_metrics
+from .constants import EXIT_CLEAN, EXIT_ERROR, EXIT_FINDINGS  # noqa: F401  # EXIT_ERROR re-exported: cli imports repair.EXIT_ERROR
 from .epub import (
     STRUCTURAL_REPAIR_CATEGORIES,
     XHTML_REPAIR_CATEGORIES,
@@ -110,17 +111,14 @@ from .epub import (
     compute_structural_repairs,
     compute_xhtml_repairs,
     make_epub,
+    read_zip_entries,
     run_epubcheck,
+    write_zip_entries,
 )
-from .json_utils import append_jsonl
+from .json_utils import append_jsonl, atomic_replace
 from .text_quality import load_vocabulary
 
 logger = logging.getLogger(__name__)
-
-#: Triage exit codes — 0 clean, 1 findings present, 2 usage/audit error.
-EXIT_CLEAN = 0
-EXIT_FINDINGS = 1
-EXIT_ERROR = 2
 
 #: Default backup extension — ``<stem>.bak`` beside the repaired file.
 BACKUP_EXT_DEFAULT = "bak"
@@ -138,6 +136,20 @@ TRIAGE_REPAIRED = "repaired"
 TRIAGE_PARTIAL = "partial"
 TRIAGE_NEEDS_RECONVERSION = "needs-reconversion"
 TRIAGE_UNDECIDABLE = "undecidable"
+
+
+def _triage_counts(records: list[dict]) -> dict:
+    """Count the per-file repairability verdicts across all five classes
+    (fixed-shape keys, zeros included) — the machine-readable surface the
+    quality-flag workflow consumes (roadmap 73). Shared by both repair
+    runners so the key set stays in sync (release-readiness A26).
+    """
+    counts = dict.fromkeys(
+        (TRIAGE_CLEAN, TRIAGE_REPAIRED, TRIAGE_PARTIAL,
+         TRIAGE_NEEDS_RECONVERSION, TRIAGE_UNDECIDABLE), 0)
+    for r in records:
+        counts[r["triage"]] += 1
+    return counts
 
 
 def _resolve_targets(path: Path, suffix: str, *, file_label: str,
@@ -413,17 +425,19 @@ def _write_text_atomically(target: Path, text: str) -> None:
     The tmp file is created in the target's directory (same filesystem, so
     the replace is atomic) and the target's permission bits are preserved
     (``mkstemp`` creates 0600). A failure anywhere before the replace
-    leaves the original file untouched and the tmp cleaned up.
+    leaves the original file untouched and the tmp cleaned up. The tmp
+    write + atomic rename mechanics belong to ``json_utils.atomic_replace``
+    (the A1-family owner); this site keeps its mkstemp naming, mode
+    preservation, and cleanup.
     """
     mode = target.stat().st_mode if target.exists() else None
     fd, tmp_name = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
     os.close(fd)
     tmp = Path(tmp_name)
     try:
-        tmp.write_text(text, encoding="utf-8")
         if mode is not None:
             os.chmod(tmp, mode)
-        os.replace(tmp, target)
+        atomic_replace(tmp, target, text)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -458,11 +472,7 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
     records = [repair_markdown_file(t, backup_ext=backup_ext, dry_run=dry_run)
                for t in targets]
 
-    triage_counts = dict.fromkeys(
-        (TRIAGE_CLEAN, TRIAGE_REPAIRED, TRIAGE_PARTIAL,
-         TRIAGE_NEEDS_RECONVERSION, TRIAGE_UNDECIDABLE), 0)
-    for r in records:
-        triage_counts[r["triage"]] += 1
+    triage_counts = _triage_counts(records)
 
     # Roadmap 80: needs-reconversion verdicts join the reprocessing queue
     # beside the repair root (never on a dry run — it writes nothing).
@@ -574,8 +584,7 @@ def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
                     "epubcheck_after": None, "documents": 0,
                     "triage": TRIAGE_CLEAN}
     try:
-        with zipfile.ZipFile(epub_file) as zf:
-            entries = [(zi, zf.read(zi.filename)) for zi in zf.infolist()]
+        entries = read_zip_entries(epub_file)
     except (zipfile.BadZipFile, OSError):
         record["status"] = "unreadable"
         record["triage"] = TRIAGE_UNDECIDABLE
@@ -742,8 +751,7 @@ def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
                     "triage": TRIAGE_CLEAN}
     md_file = epub_file.with_suffix(".md")
     try:
-        with zipfile.ZipFile(epub_file) as zf:
-            entries = [(zi, zf.read(zi.filename)) for zi in zf.infolist()]
+        entries = read_zip_entries(epub_file)
     except (zipfile.BadZipFile, OSError):
         record["status"] = "unreadable"
         record["triage"] = TRIAGE_UNDECIDABLE
@@ -857,11 +865,7 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
             records.append(repair_epub_file(t, backup_ext=backup_ext,
                                             dry_run=dry_run))
 
-    triage_counts = dict.fromkeys(
-        (TRIAGE_CLEAN, TRIAGE_REPAIRED, TRIAGE_PARTIAL,
-         TRIAGE_NEEDS_RECONVERSION, TRIAGE_UNDECIDABLE), 0)
-    for r in records:
-        triage_counts[r["triage"]] += 1
+    triage_counts = _triage_counts(records)
 
     residual = sum(r["epubcheck_after"] or 0 for r in records)
     # Roadmap 80: needs-reconversion verdicts join the reprocessing
@@ -953,24 +957,20 @@ def _write_repaired_zip(target: Path,
     """Write the repaired zip to ``target`` atomically, preserving order.
 
     Entries keep their original order, ``compress_type``, and
-    ``external_attr`` — the EPUB ordering rule (mimetype first, stored
-    uncompressed; every other entry untouched). ``_ensure_mathml_props``
-    established the convention; shared with the dry-run epubcheck probe.
-    The target's permission bits are preserved (``mkstemp`` creates 0600)
-    — B86: the same convention ``_write_text_atomically`` documents, so a
-    repaired or guard-restored EPUB keeps the mode it had before the run.
+    ``external_attr`` — the EPUB ordering rule (the ``write_zip_entries``
+    owner); shared with the dry-run epubcheck probe. The target's
+    permission bits are preserved (``mkstemp`` creates 0600) — B86: the
+    same convention ``_write_text_atomically`` documents, so a repaired or
+    guard-restored EPUB keeps the mode it had before the run. The caller
+    keeps its mkstemp naming, mode preservation, and cleanup; the write
+    mechanics belong to ``epub.write_zip_entries``.
     """
     mode = target.stat().st_mode if target.exists() else None
     fd, tmp_name = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
     os.close(fd)
     tmp = Path(tmp_name)
     try:
-        with zipfile.ZipFile(tmp, "w") as zf:
-            for zi, data in entries:
-                new = zipfile.ZipInfo(zi.filename, date_time=zi.date_time)
-                new.compress_type = zi.compress_type
-                new.external_attr = zi.external_attr
-                zf.writestr(new, data)
+        write_zip_entries(tmp, entries)
         if mode is not None:
             os.chmod(tmp, mode)
         os.replace(tmp, target)
