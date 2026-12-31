@@ -395,6 +395,19 @@ and repo hygiene.
   at Implement with 87, then 86, then 85.
 
 ### Fixed
+- fix: server-health probe gated on having a dispatch (B100) — the
+  roadmap-98 probe ran for every book in the `need_ocr` branch, so a
+  resumed book whose every planned page was already checkpointed (zero
+  dispatches needed) with a dead server was deferred instead of
+  completing from its fragments — while the wall-time cap (checked
+  inside the chunk loop) did not gate the zero-dispatch case. The probe
+  is now gated on `dispatch_chunks` being non-empty: both caps bind
+  attempts, not books that need none. design.md health-guard entry
+  synced (also correcting the pre-chunking "before each OCR dispatch /
+  after the wall-time check" wording against the code shape); pinned by
+  test_fully_checkpointed_book_ignores_unhealthy_server. Decision
+  (2026-12-31): gate the probe on dispatch_chunks (user, interactive
+  prompt — option (a) fix-all-first). BUGS.md entry removed.
 - quote-aware tag scan in the balancer (B98) — the tag regex ended a
   match at the first `>`, so a `>` inside a quoted attribute value
   (`<span title="a>b"/>`) misread a well-formed self-closing tag as an

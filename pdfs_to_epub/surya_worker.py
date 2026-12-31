@@ -1002,10 +1002,18 @@ def run_surya_single(
         # kills the server (the restart follows the huge-book rule, roadmap 94).
         # A cold start (no keep-alive server recorded) is healthy — surya
         # spawns one on demand and the first book absorbs the model-load cost.
-        healthy, detail = server_health_check()
-        if not healthy:
-            logger.warning("Surya server unhealthy — deferring %s: %s", pdf_path.name, detail)
-            raise ServerUnhealthy(f"{pdf_path.name}: {detail}")
+        # B100: probe only when there is something to dispatch — a fully
+        # checkpointed book (dispatch_chunks == []) completes from its
+        # fragments with zero OCR, so a dead server must not defer it; the
+        # wall-time cap already does not gate the zero-dispatch case (its
+        # check lives inside the chunk loop), so this makes the gating
+        # consistent: both caps bind attempts, not books that need none.
+        if dispatch_chunks:
+            healthy, detail = server_health_check()
+            if not healthy:
+                logger.warning("Surya server unhealthy — deferring %s: %s",
+                               pdf_path.name, detail)
+                raise ServerUnhealthy(f"{pdf_path.name}: {detail}")
         # --page_range is passed when the run has an explicit page set (the
         # fast-path subset — today's shape) or when the chunk is a strict
         # subset of the full-book dispatch (roadmap 97 chunking). A single

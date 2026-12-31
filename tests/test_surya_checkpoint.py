@@ -18,7 +18,8 @@ fragment per page + a manifest). Pins:
   never kills the book,
 - resume: a seeded checkpoint dispatches only the remaining pages,
 - abandonment mid-book keeps the checkpointed pages; the resume continues,
-- a fully-checkpointed book needs no dispatch at all,
+- a fully-checkpointed book needs no dispatch at all, and an unhealthy
+  server does not defer it (B100 — the probe is gated on dispatch_chunks),
 - small books (<= the chunk size) keep today's single-dispatch shape with
   no checkpoint folder.
 
@@ -337,6 +338,31 @@ def test_fully_checkpointed_book_needs_no_dispatch(tmp_path, monkeypatch):
     md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
     assert md is not None
     assert calls == []  # nothing dispatched
+    text = md.read_text(encoding="utf-8")
+    assert "seeded 1" in text and "seeded 60" in text
+    assert not (md.parent / surya_worker.CHECKPOINT_DIR_NAME).exists()
+
+
+def test_fully_checkpointed_book_ignores_unhealthy_server(tmp_path, monkeypatch):
+    """B100: a fully-checkpointed book needs zero OCR dispatches, so a dead
+    server must not defer it — the health probe is gated on dispatch_chunks
+    being non-empty (the wall-time cap already does not gate the
+    zero-dispatch case; both caps bind attempts, not books that need
+    none). The book completes from its fragments."""
+    out = tmp_path / "out"
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
+    monkeypatch.setattr(surya_worker, "_pdf_page_count", lambda p: 60)
+    monkeypatch.setattr(surya_worker, "_plan_pages", _plan_n(60))
+    _seed_checkpoint(out, "book", [_text_page(i, "seeded") for i in range(1, 61)], 60)
+    monkeypatch.setattr(surya_worker, "server_health_check",
+                        lambda: (False, "dead (test override)"))  # re-stub per the conftest contract
+
+    fake, calls = _chunked_fake(out, "book")
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess", fake)
+    md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert md is not None
+    assert calls == []  # nothing dispatched — the probe never gated the book
     text = md.read_text(encoding="utf-8")
     assert "seeded 1" in text and "seeded 60" in text
     assert not (md.parent / surya_worker.CHECKPOINT_DIR_NAME).exists()
