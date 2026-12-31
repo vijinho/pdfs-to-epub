@@ -45,7 +45,7 @@ WINDOW_SETTINGS: dict[str, dict[str, int | bool]] = {
 # reported once on stderr and ignored. Kept as argparse dests.
 CLI_ONLY_FLAGS = (
     "jobs", "pages", "force_ocr", "files_from", "reconvert",
-    "min_pages", "max_pages", "retries", "max_hours",
+    "min_pages", "max_pages", "retries", "max_hours", "max_size",
     "consensus", "layout", "lm_correct",
     "benchmark", "bench_report", "order",
     "corpus_verify", "pattern_review", "fix_markdown", "fix_epub", "rebuild",
@@ -91,6 +91,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-pages", default=None)
     parser.add_argument("--retries", default=None)
     parser.add_argument("--max-hours", default=None)
+    parser.add_argument("--max-size", default=None)
     parser.add_argument("--order", default=None)
     parser.add_argument("--consensus", action="store_true")
     parser.add_argument("--layout", action="store_true")

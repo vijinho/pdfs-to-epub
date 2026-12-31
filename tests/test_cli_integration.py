@@ -314,6 +314,76 @@ def test_page_count_band_filters_conversion(monkeypatch, settings_file, tmp_path
     assert load_page_counts(out_dir) == {"small.pdf": 100, "mid.pdf": 400, "large.pdf": 900}
 
 
+def test_max_size_cap_filters_conversion(monkeypatch, settings_file, tmp_path, capsys):
+    """Roadmap 91: --max-size N skips PDFs over the whole-MB ceiling —
+    over-cap PDFs are left untouched."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
+    src = tmp_path / "src"
+    src.mkdir()
+    touch_pdf(src / "small.pdf", data=b"%PDF-1.4" + b"x" * (500 * 1024))    # ~500 KB
+    touch_pdf(src / "large.pdf", data=b"%PDF-1.4" + b"x" * (3 * 1024 * 1024))  # ~3 MB
+    out_dir = tmp_path / "out"
+
+    processed: list = []
+
+    def fake_process(pdf, source, output, *a, **k):
+        """Record the PDF and write a per-PDF Markdown file (converted)."""
+        processed.append(Path(pdf).name)
+        stem = Path(pdf).stem
+        md = output / stem / f"{stem}.md"
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# Hello\n")
+        return {"status": "converted", "rel_path": Path(pdf).name, "stem": stem,
+                "md_file": str(md), "epub_file": str(tmp_path / "book.epub"),
+                "already_converted": False}
+
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+    rc = main(["--json", "--settings", str(settings_file),
+               "--max-size", "2", str(src), str(out_dir)])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert data["converted"] == 1                    # only the in-cap PDF
+    assert processed == ["small.pdf"]
+    assert not (out_dir / "large" / "large.md").exists()   # over-cap untouched
+
+
+def test_max_size_auto_resolves_hardware_ceiling(monkeypatch, settings_file, tmp_path, capsys):
+    """Roadmap 91: --max-size auto resolves the ceiling through
+    hardware.max_size_default_mb (the memory-proportional owner)."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
+    monkeypatch.setattr("pdfs_to_epub.hardware.max_size_default_mb", lambda: 2)
+    src = tmp_path / "src"
+    src.mkdir()
+    touch_pdf(src / "small.pdf", data=b"%PDF-1.4" + b"x" * (500 * 1024))    # ~500 KB
+    touch_pdf(src / "large.pdf", data=b"%PDF-1.4" + b"x" * (3 * 1024 * 1024))  # ~3 MB
+    out_dir = tmp_path / "out"
+
+    processed: list = []
+
+    def fake_process(pdf, source, output, *a, **k):
+        """Record the PDF and write a per-PDF Markdown file (converted)."""
+        processed.append(Path(pdf).name)
+        stem = Path(pdf).stem
+        md = output / stem / f"{stem}.md"
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# Hello\n")
+        return {"status": "converted", "rel_path": Path(pdf).name, "stem": stem,
+                "md_file": str(md), "epub_file": str(tmp_path / "book.epub"),
+                "already_converted": False}
+
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+    rc = main(["--json", "--settings", str(settings_file),
+               "--max-size", "auto", str(src), str(out_dir)])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert processed == ["small.pdf"]
+    assert data["converted"] == 1
+
+
 def test_failed_path_records_failure(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
     """Tests failed path records failure."""
     no_conda(monkeypatch)

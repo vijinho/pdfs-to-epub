@@ -164,6 +164,16 @@ def test_page_band_cli_only_ignored(tmp_path, capsys):
     assert "--max-pages" in err
 
 
+def test_max_size_cli_only_ignored(tmp_path, capsys):
+    """Roadmap 91: --max-size is CLI-only — the GUI bridge reports it
+    ignored and writes nothing (the GUI surface is item 96)."""
+    cfg = tmp_path / "settings.yml"
+    cfg.write_text(_BASE)
+    bridge(["--max-size", "auto"], settings_file=str(cfg))
+    assert _load(cfg) == yaml.safe_load(_BASE)      # settings untouched
+    assert "--max-size" in capsys.readouterr().err
+
+
 def test_source_positional_ignored_output_mapped(tmp_path, capsys):
     """First positional (source) has no settings key; second maps to output_dir."""
     cfg = tmp_path / "settings.yml"

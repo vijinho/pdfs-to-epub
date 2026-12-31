@@ -593,6 +593,54 @@ def default_dpi() -> int:
     return auto_dpi(detect_vram_mb(), detect_cpu_cores(), detect_ram_mb())
 
 
+# Roadmap 91: memory-proportional file-size ceiling calibration (docs/design.md).
+# K = MB of ceiling per GB of memory basis per tier unit. Derivation (fleet
+# anchors, 2026-12-31): k12 (~400 pp/h on dense scans — Principles of
+# Psychology, 5500 pp, in flight ~13.5 h on the pre-cap CLI) completes ~1200 pp
+# under the 3 h wall-time cap (item 89 default) ≈ 0.6–1.2 GB of dense scan;
+# K = 10 lands the 16 GB / tier-6 fleet machines (macmini M6, k12 RTX 5060 Ti)
+# at ~960 MB and the 24 GB / tier-8 desktop (RX 7900 XTX) at ~1.9 GB. The
+# refinement path records measured fleet anchors (largest book completing
+# within the cap) as they accumulate and re-calibrates K if they drift.
+MAX_SIZE_MB_PER_GB_TIER = 10.0
+MAX_SIZE_FALLBACK_MB = 512
+
+
+def auto_max_size_mb(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
+    """Auto-detect per-run file-size ceiling in MB (roadmap 91).
+
+    Memory-proportional formula (maintainer decision, 2026-12-31):
+    ``ceiling = K × (memory basis in GB) × tier``, where the basis is GPU
+    VRAM when detected and system RAM otherwise (the ``auto_parallel`` basis
+    rule), and the tier is the ``auto_parallel`` worker count — a
+    machine-class proxy (a faster machine both holds more memory and sits in
+    a higher tier, so the product double-counts memory class by design).
+    K = ``MAX_SIZE_MB_PER_GB_TIER`` (10 MB per GB per tier — see the
+    constant's derivation). No detectable memory → ``MAX_SIZE_FALLBACK_MB``
+    (conservative — skip more rather than waste a wall-time slot on an
+    unprocessable book). The ``--max-size auto`` flag selects this estimate;
+    ``paths.filter_pdfs_by_size`` applies it at discovery.
+
+    Args:
+        vram_mb: GPU VRAM in MB.
+        cpu_cores: Number of CPU cores.
+        ram_mb: Total system RAM in MB.
+
+    Returns:
+        Per-run file-size ceiling in MB (>= 1).
+    """
+    tier = auto_parallel(vram_mb, cpu_cores, ram_mb)
+    basis_mb = vram_mb or ram_mb
+    if not basis_mb:
+        return MAX_SIZE_FALLBACK_MB
+    return max(1, round(MAX_SIZE_MB_PER_GB_TIER * (basis_mb / 1024) * tier))
+
+
+def max_size_default_mb() -> int:
+    """Hardware-derived default file-size ceiling in MB (single entry point, roadmap 91)."""
+    return auto_max_size_mb(detect_vram_mb(), detect_cpu_cores(), detect_ram_mb())
+
+
 if __name__ == "__main__":
     import json
 

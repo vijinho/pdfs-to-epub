@@ -14,6 +14,7 @@ from pdfs_to_epub.paths import (
     filter_pdfs_by_file_list,
     filter_pdfs_by_page_count,
     filter_pdfs_by_queue,
+    filter_pdfs_by_size,
     order_pdfs,
     queue_source_pdf,
 )
@@ -353,3 +354,28 @@ def test_filter_pdfs_by_page_count_undecidable_warns(caplog):
         kept = filter_pdfs_by_page_count([a], {a: None}, 100)
     assert kept == [a]
     assert "undecidable" in caplog.text
+
+
+def test_filter_pdfs_by_size_cap(tmp_path):
+    """Roadmap 91: inclusive upper bound — over-cap PDFs are dropped,
+    under-cap PDFs kept, discovery order preserved."""
+    a = tmp_path / "a.pdf"
+    a.write_bytes(b"x" * 500)            # 500 bytes — under the cap
+    b = tmp_path / "b.pdf"
+    b.write_bytes(b"x" * 5000)           # 5000 bytes — over the cap
+    c = tmp_path / "c.pdf"
+    c.write_bytes(b"x" * 1024)           # exactly the cap — inclusive
+    kept = filter_pdfs_by_size([a, b, c], 1024)
+    assert kept == [a, c]                # b dropped; order preserved
+
+
+def test_filter_pdfs_by_size_unreadable_warns(tmp_path, caplog):
+    """Roadmap 91: unreadable sizes ride through with one warning line
+    (never a hard gate — the item 54/90 convention)."""
+    a = tmp_path / "a.pdf"
+    a.write_bytes(b"x" * 500)
+    missing = tmp_path / "m.pdf"         # never created — stat fails
+    with caplog.at_level(logging.WARNING, logger="pdfs_to_epub.pipeline"):
+        kept = filter_pdfs_by_size([a, missing], 1024)
+    assert kept == [a, missing]
+    assert "1 PDF(s) unreadable" in caplog.text

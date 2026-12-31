@@ -10,7 +10,7 @@ import os
 
 import pytest
 
-from pdfs_to_epub.hardware import auto_dpi, auto_parallel
+from pdfs_to_epub.hardware import auto_dpi, auto_max_size_mb, auto_parallel
 
 
 def test_auto_parallel_gpu_thresholds():
@@ -41,6 +41,44 @@ def test_auto_dpi_thresholds(monkeypatch):
     assert auto_dpi(0, 10, 32768) == 192   # M1 Pro (32 GB)
     assert auto_dpi(0, 8, 16384) == 96     # M1 (16 GB)
     assert auto_dpi(0, 12, 16384) == 96    # M6 (16 GB)
+
+
+def test_auto_max_size_mb_memory_proportional(monkeypatch):
+    """Roadmap 91: memory-proportional ceiling — K × (basis GB) × tier.
+    Fleet anchors pinned (docs/design.md): the 16 GB / tier-6 machines land
+    at ~960 MB, the 24 GB / tier-8 desktop at ~1.9 GB; the basis is VRAM when
+    detected, else RAM."""
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")
+    # k12 (RTX 5060 Ti 16 GB, tier 6, basis = VRAM): 10 × 15.93 × 6 ≈ 956
+    assert auto_max_size_mb(16311, 16, 15231) == 956
+    # macmini (M6 16 GB unified reported as VRAM, tier 6): 10 × 16 × 6 = 960
+    assert auto_max_size_mb(16384, 12, 16384) == 960
+    # ryzen (RX 7900 XTX 24 GB, tier 8): 10 × 23.98 × 8 ≈ 1919
+    assert auto_max_size_mb(24560, 24, 63893) == 1919
+    # CPU-only box (4 cores, 8 GB RAM → tier 4, RAM basis): 10 × 8 × 4 = 320
+    assert auto_max_size_mb(0, 4, 8192) == 320
+
+
+def test_auto_max_size_mb_no_memory_falls_back(monkeypatch):
+    """Roadmap 91: no detectable memory → the conservative fallback (512 MB)."""
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")
+    assert auto_max_size_mb(0, 1, 0) == 512
+
+
+def test_auto_max_size_mb_macos_no_vram_uses_ram_basis(monkeypatch):
+    """Roadmap 91: macOS VRAM-probe failure → RAM basis + the core-count tier
+    (M1 Pro 10C → tier 5): 10 × 16 × 5 = 800."""
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "macos")
+    assert auto_max_size_mb(0, 10, 16384) == 800
+
+
+def test_max_size_default_mb_entry_point(monkeypatch):
+    """The single entry point wires the live probes into auto_max_size_mb."""
+    from pdfs_to_epub import hardware
+    monkeypatch.setattr(hardware, "detect_vram_mb", lambda: 16384)
+    monkeypatch.setattr(hardware, "detect_cpu_cores", lambda: 12)
+    monkeypatch.setattr(hardware, "detect_ram_mb", lambda: 16384)
+    assert hardware.max_size_default_mb() == 960
 
 
 def test_auto_parallel_caps_at_cpu_cores():

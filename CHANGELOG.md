@@ -22,6 +22,17 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat(cli): file-size cap for a run (roadmap 91) — `--max-size {auto,N}`
+  (CLI-only) skips PDFs larger than N MB at discovery: `auto` estimates the
+  ceiling from available RAM/VRAM + the hardware tier (memory-proportional
+  formula `hardware.auto_max_size_mb` — K = 10 MB per GB per tier,
+  fleet-anchored), `N` is a fixed whole-MB ceiling (`0` = no filter). Books
+  too large to finish inside one run's wall-time cap (`--max-hours`) still
+  consume a slot on every resume; the cap skips them instead. New
+  `paths.filter_pdfs_by_size` pure filter (unreadable sizes ride through —
+  never-a-hard-gate); composes with the page-count band (AND); resume state
+  unchanged; gui_bridge CLI_ONLY_FLAGS += max_size; README + design.md +
+  settings.md/user-guide.md CLI-only lists synced.
 - feat(cli): page-count band for a run (roadmap 90) — `--min-pages N` /
   `--max-pages N` (CLI-only) convert only PDFs within the inclusive
   page-count band, AND-combined; counts resolve through the item-70

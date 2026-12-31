@@ -303,6 +303,7 @@ Tool            Status    Hint
 | `--reconvert` | Re-run conversion for the sources named in the reprocessing queue (`.reprocess.jsonl` beside the output root); done marks and existing Markdown are bypassed, deliverables overwrite in place | a `Reconvert queue: N source(s) matched` line, then the queued books re-convert like any other run |
 | `--min-pages N` | Convert only PDFs with at least N pages (inclusive; roadmap 90) — combines with `--max-pages` (AND); undecidable page counts ride through with a warning | a `Page-count band (>= N pages): X/Y PDF(s) selected.` line, then only the in-band books convert |
 | `--max-pages N` | Convert only PDFs with at most N pages (inclusive; roadmap 90) — combines with `--min-pages` (AND); undecidable page counts ride through with a warning | a `Page-count band (<= N pages): X/Y PDF(s) selected.` line, then only the in-band books convert |
+| `--max-size {auto,N}` | Skip PDFs larger than N MB at discovery (roadmap 91); `auto` = hardware-calibrated ceiling from RAM/VRAM + tier, `N` = fixed whole-MB ceiling, `0` = no filter; unreadable sizes ride through with a warning | a `File-size cap (<= N MB, auto): X/Y PDF(s) selected.` line, then only the in-cap books convert |
 | `--verbose` / `-v` | extra debug output | plumbed through the pipeline; today's visible effect is minimal (reserved) |
 
 ### OCR quality
@@ -540,7 +541,7 @@ is the only channel that reaches it):
 - **The write is persistent:** the values also apply to later plain GUI
   launches.
 - **CLI-only flags warn once and are ignored:** `--jobs`, `--pages`,
-  `--force-ocr`, `--files-from`, `--reconvert`, `--min-pages`, `--max-pages`, `--retries`, `--max-hours`, `--consensus`, `--layout`, `--lm-correct`,
+  `--force-ocr`, `--files-from`, `--reconvert`, `--min-pages`, `--max-pages`, `--retries`, `--max-hours`, `--max-size`, `--consensus`, `--layout`, `--lm-correct`,
   `--benchmark`,
   `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--backup`, `--no-backup`, `--json`, `--verbose`, `--version`,
   `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,

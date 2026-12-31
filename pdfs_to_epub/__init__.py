@@ -2,12 +2,14 @@
 
 from .hardware import (
     auto_dpi,
+    auto_max_size_mb,
     auto_parallel,
     default_dpi,
     detect_cpu_cores,
     detect_hardware,
     detect_ram_mb,
     detect_vram_mb,
+    max_size_default_mb,
 )
 from .ocr import (
     available_backends,
@@ -33,6 +35,7 @@ from .surya_worker import (
 __all__ = [
     "SETTINGS_FILE",
     "auto_dpi",
+    "auto_max_size_mb",
     "auto_parallel",
     "available_backends",
     "cli_settings_json",
@@ -48,6 +51,7 @@ __all__ = [
     "inject_metadata",
     "load_settings",
     "make_epub",
+    "max_size_default_mb",
     "parse_settings",
     "resolve_backend_name",
     "resolve_context",

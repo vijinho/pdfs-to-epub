@@ -869,6 +869,28 @@ def _max_hours_setting(value: str) -> float:
     return n
 
 
+def _max_size_setting(value: str) -> str | int:
+    """Parse --max-size (roadmap 91): 'auto' or a fixed ceiling N in whole MB.
+
+    'auto' selects the hardware-calibrated estimate
+    (``hardware.max_size_default_mb`` — the memory-proportional formula); an
+    integer is a fixed ceiling in whole MB (parsed to bytes internally at
+    filter time). 0 disables the filter (no size bound). Negative or
+    unparseable values are usage errors (argparse exits 2 — the ``--retries``
+    precedent).
+    """
+    if value == "auto":
+        return "auto"
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"--max-size expects 'auto' or a non-negative integer number of MB, got '{value}'") from None
+    if n < 0:
+        raise argparse.ArgumentTypeError(f"--max-size must be >= 0, got {n}")
+    return n
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entry point: parse args, run the pipeline, report results (exit 0/1/2)."""
     parser = argparse.ArgumentParser(
@@ -946,6 +968,13 @@ def main(argv: list[str] | None = None) -> int:
                              "semantics, it resumes for free) and it is deferred on every resume unless the "
                              "current cap is strictly higher. Raising the cap converts it; 0 disables the cap "
                              "and re-attempts abandoned books. Cross-refs B99 (per-call budgets stay)")
+    parser.add_argument("--max-size", type=_max_size_setting, default=None, metavar="{auto,N}",
+                        help="Skip PDFs larger than N MB at discovery (roadmap 91) — a per-run file-size cap: "
+                             "'auto' estimates the ceiling from available RAM/VRAM + the hardware tier (the "
+                             "memory-proportional formula, hardware.auto_max_size_mb); N is a fixed whole-MB "
+                             "ceiling (0 = no filter). Books too large to finish inside one run's wall-time "
+                             "cap (--max-hours) still consume a slot on every resume; the cap skips them "
+                             "instead. Composes with --min-pages/--max-pages (AND); resume state unchanged.")
     parser.add_argument("--order", choices=["alpha", "size", "pages"], default="alpha",
                         help="Processing order: alpha (default, by path), size (smallest first — "
                              "large books last, restart-friendly; ties by path, unreadable last), "
@@ -1374,6 +1403,22 @@ def main(argv: list[str] | None = None) -> int:
             bounds.append(f"<= {args.max_pages}")
         _emit(f"Page-count band ({' and '.join(bounds)} pages): "
               f"{len(pdfs)}/{before} PDF(s) selected.")
+    if args.max_size is not None:
+        # Roadmap 91: file-size cap — skip PDFs too large to finish inside one
+        # run's wall-time cap (item 89). 'auto' resolves the hardware-calibrated
+        # ceiling (hardware.max_size_default_mb — the memory-proportional
+        # formula); N is a fixed whole-MB ceiling (parsed to bytes here); 0 =
+        # no filter. Applied after the page-count band — the discovery refiners
+        # intersect (AND); resume state unchanged (the cap steers discovery only).
+        from .hardware import max_size_default_mb
+        from .paths import filter_pdfs_by_size
+        cap_mb = max_size_default_mb() if args.max_size == "auto" else args.max_size
+        if cap_mb > 0:
+            before = len(pdfs)
+            pdfs = filter_pdfs_by_size(pdfs, cap_mb * 1024 * 1024)
+            origin = "auto" if args.max_size == "auto" else "fixed"
+            _emit(f"File-size cap (<= {cap_mb} MB, {origin}): "
+                  f"{len(pdfs)}/{before} PDF(s) selected.")
     # Roadmap 68: processing order — applied after the subset restrictions so
     # the requested order steers dispatch of the final list. Resume state is
     # keyed by source path, so ordering never affects resume.

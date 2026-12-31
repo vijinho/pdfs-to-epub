@@ -240,6 +240,37 @@ def filter_pdfs_by_page_count(pdfs: list[Path], counts: dict,
     return kept
 
 
+def filter_pdfs_by_size(pdfs: list[Path], max_bytes: int) -> list[Path]:
+    """Keep only the PDFs whose file size is at most ``max_bytes`` (roadmap 91).
+
+    Inclusive upper bound (``st_size <= max_bytes``) — the ``--max-size``
+    discovery filter skips books too large to finish inside one run's
+    wall-time cap (item 89); the exclude counterpart of ``--order size``
+    (item 68). Unreadable sizes ride through with one warning — the
+    never-a-hard-gate convention (item 54/90 precedent; a failed stat may
+    be transient). Discovery order preserved; a pure function (no writes).
+
+    >>> from pathlib import Path
+    >>> filter_pdfs_by_size([Path("/s/a.pdf")], 1024)
+    [PosixPath('/s/a.pdf')]  # /s/a.pdf unreadable in the doctest — rides through
+    """
+    kept: list[Path] = []
+    unreadable = 0
+    for p in pdfs:
+        try:
+            size = p.stat().st_size
+        except OSError:
+            kept.append(p)              # unreadable — rides through
+            unreadable += 1
+            continue
+        if size <= max_bytes:
+            kept.append(p)
+    if unreadable:
+        logger.warning("file-size cap: %d PDF(s) unreadable — riding "
+                       "through (a failed stat may be transient)", unreadable)
+    return kept
+
+
 def common_ancestor(paths: list) -> Path:
     """Common ancestor directory of `paths` — the source root for the preserved layout."""
     dirs = [Path(p).resolve().parent for p in paths]
