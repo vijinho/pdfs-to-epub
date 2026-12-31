@@ -1098,23 +1098,32 @@ def run_surya_single(
             if merged is None:
                 merged = {stem: []}
             merged[stem].extend(chunk_pages)
-            # Persist the completed chunk (roadmap 97) — only when the run is
-            # actually chunked; a single dispatch completes the whole book.
-            if len(dispatch_chunks) > 1:
-                _save_checkpoint(ck_dir, chunk_pages, book_page_count)
-                # Roadmap 100: one in-flight progress line per completed
-                # chunk boundary through the installed hook (best-effort —
-                # a raising emitter never kills the book; same
-                # swallow-own-errors contract as the heartbeat thread).
-                if _progress_hook is not None:
-                    done_pages += len(chunk) if chunk is not None else 0
-                    try:
-                        _progress_hook(
-                            f"[HEARTBEAT] in flight: {pdf_path.name} — "
-                            f"{done_pages}/{total_pages} pages OCR'd")
-                    except Exception:
-                        logger.debug("chunk progress emission failed",
-                                     exc_info=True)
+            # Persist the completed chunk (roadmap 97 — B101): EVERY
+            # completed chunk persists its per-page results, not only the
+            # multi-chunk case. Under the old `len(dispatch_chunks) > 1`
+            # gate a single-chunk-remainder resume (e.g. 50/60 checkpointed,
+            # 10 left) completed that chunk without persisting it; a kill
+            # between chunk completion and the Markdown write (quality pass +
+            # image extraction + md write run after the loop) lost the
+            # chunk's work and the next resume redid those pages. The
+            # completion consumption (rmtree) still deletes the folder when
+            # the book finishes, so a fresh single-dispatch run ends exactly
+            # as before.
+            _save_checkpoint(ck_dir, chunk_pages, book_page_count)
+            # Roadmap 100: one in-flight progress line per completed chunk
+            # boundary — multi-chunk runs only (a single dispatch has no
+            # boundary to report) — through the installed hook (best-effort —
+            # a raising emitter never kills the book; same
+            # swallow-own-errors contract as the heartbeat thread).
+            if len(dispatch_chunks) > 1 and _progress_hook is not None:
+                done_pages += len(chunk) if chunk is not None else 0
+                try:
+                    _progress_hook(
+                        f"[HEARTBEAT] in flight: {pdf_path.name} — "
+                        f"{done_pages}/{total_pages} pages OCR'd")
+                except Exception:
+                    logger.debug("chunk progress emission failed",
+                                 exc_info=True)
         results = merged
 
     images = extract_block_images(results or {}, stem, pdf_path, mdc_dir, dpi) if results else {}

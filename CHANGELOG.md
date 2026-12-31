@@ -395,6 +395,20 @@ and repo hygiene.
   at Implement with 87, then 86, then 85.
 
 ### Fixed
+- fix: every completed chunk persists its checkpoint, not only the
+  multi-chunk case (B101) — the roadmap-97 save was gated on
+  `len(dispatch_chunks) > 1`, so a resume whose remaining pages fit one
+  chunk (e.g. 50/60 checkpointed, 10 left) completed that chunk without
+  persisting it; a kill between chunk completion and the Markdown write
+  (quality pass + image extraction + md write run after the loop) lost the
+  chunk's work and the next resume redid those pages. The save now runs for
+  every completed chunk (the module docstring's "each completed chunk
+  persists" contract now holds in all shapes); the completion consumption
+  still deletes the folder, so fresh single-dispatch runs end exactly as
+  before; the roadmap-100 boundary line stays multi-chunk-only. Pinned by
+  test_single_chunk_remainder_resume_checkpoints_its_chunk. Decision
+  (2026-12-31): persist every completed chunk (user, interactive prompt —
+  option (a) fix-all-first). BUGS.md entry removed.
 - fix: server-health probe gated on having a dispatch (B100) — the
   roadmap-98 probe ran for every book in the `need_ocr` branch, so a
   resumed book whose every planned page was already checkpointed (zero

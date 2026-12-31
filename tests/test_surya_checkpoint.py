@@ -17,6 +17,9 @@ fragment per page + a manifest). Pins:
   reports its resumed position, not a zero-based count; a raising hook
   never kills the book,
 - resume: a seeded checkpoint dispatches only the remaining pages,
+- a single-chunk-remainder resume persists its completed chunk (B101 —
+  the save is not gated on multi-chunk runs; fresh single-dispatch runs
+  still end with no folder, the completion consumption deletes it),
 - abandonment mid-book keeps the checkpointed pages; the resume continues,
 - a fully-checkpointed book needs no dispatch at all, and an unhealthy
   server does not defer it (B100 — the probe is gated on dispatch_chunks),
@@ -365,6 +368,39 @@ def test_fully_checkpointed_book_ignores_unhealthy_server(tmp_path, monkeypatch)
     assert calls == []  # nothing dispatched — the probe never gated the book
     text = md.read_text(encoding="utf-8")
     assert "seeded 1" in text and "seeded 60" in text
+    assert not (md.parent / surya_worker.CHECKPOINT_DIR_NAME).exists()
+
+
+def test_single_chunk_remainder_resume_checkpoints_its_chunk(tmp_path, monkeypatch):
+    """B101: a resume whose remaining pages fit one chunk persists that
+    completed chunk — the old `len(dispatch_chunks) > 1` gate skipped the
+    save, so a kill between chunk completion and the Markdown write lost
+    the chunk's work. Every completed chunk persists now; the completion
+    consumption still deletes the folder, so a fresh single-dispatch run
+    ends exactly as before."""
+    out = tmp_path / "out"
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
+    monkeypatch.setattr(surya_worker, "_pdf_page_count", lambda p: 60)
+    monkeypatch.setattr(surya_worker, "_plan_pages", _plan_n(60))
+    _seed_checkpoint(out, "book", [_text_page(i, "seeded") for i in range(1, 51)], 60)
+
+    fake, calls = _chunked_fake(out, "book")
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess", fake)
+    saved: list = []
+    real_save = surya_worker._save_checkpoint
+
+    def spy(*a, **k):
+        """Test helper: record every _save_checkpoint call, then run it."""
+        saved.append(a)
+        return real_save(*a, **k)
+
+    monkeypatch.setattr(surya_worker, "_save_checkpoint", spy)
+    md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert md is not None
+    assert len(calls) == 1          # remaining = 10 pages -> one chunk
+    assert len(saved) == 1          # the completed chunk was persisted (B101)
+    assert len(saved[0][1]) == 10   # the 10 remaining pages, per page
     assert not (md.parent / surya_worker.CHECKPOINT_DIR_NAME).exists()
 
 
