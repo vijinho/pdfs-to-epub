@@ -60,14 +60,14 @@ check `/metrics` `tokens_predicted_total` deltas over ~10 s instead of process
 liveness; wedged → kill and relaunch (the 8082 slot was wedged and killed
 2026-12-30).
 
-## 2. Fleet state (snapshot 2026-12-31 ~02:30 UTC — update on material change)
+## 2. Fleet state (snapshot 2026-12-31 ~04:15 UTC — update on material change)
 
 | Machine | Role | CLI / backend | Source → output | Launcher / log |
 |---|---|---|---|---|
-| macmini | production Calibre, 5,417 PDFs / 5,753 books (post-dedup, §2 note) | pid 76535 (nohup, restarted 15:42), MLX | `/Volumes/m1ssd/Calibre Library` → `/Volumes/m1ssd/calibre-epubs` | `~/run-calibre.sh` / `~/calibre-conversion.log`; `--order size`; pending ~2096 / done 40 / 0 failures — done 41→40 = first dedup-noise demotion (Toward Soviet America, §4 2026-12-31 ~00:40) |
+| macmini | production Calibre, 5,417 PDFs / 5,753 books (post-dedup, §2 note) | pid 76535 (nohup, restarted 15:42), MLX | `/Volumes/m1ssd/Calibre Library` → `/Volumes/m1ssd/calibre-epubs` | `~/run-calibre.sh` / `~/calibre-conversion.log`; `--order size`; pending 2242 / done 38 / 0 failures — done count churn-prone (dedup noise reaching done-marked duplicate families, §4 2026-12-31 ~02:55); judge health by server CPU + queued trend, not the done count |
 | k12 | share band, 183 books | pid 2009840 (nohup, migrated 2026-12-30 ~21:25 UTC), surya via llamacpp engine on RTX 5060 Ti | `/mnt/net/Calibre-Library` (fuse.rclone of macmini's rclone-serve share) → `~/k12-share` | `~/run-k12-share.sh` / `~/k12-share.log`; `--files-from ~/k12-share-files.txt`; giant book + Vol XXIX (1039pp) done — md landed, resume EPUB-rebuilds them; Principles of Psychology re-OCRing (bounded-loss decision) |
-| m1pro | Samisdat wave, 83 books | pid 23602 (nohup), surya (verify engine with `--info`) | rclone mount `~/mnt/macmini` → `/Users/vijay/samisdat-ocr-out` | `~/run-samisdat-ocr.sh` / `~/samisdat-ocr.log` |
-| m1 | idle spare — flaky network sleep/wake (reachable briefly ~01:53 with load 1.5–2.2; "No route to host" ~02:25 — asleep again; host itself up 3 days, not down) | — | — | provisioned 2026-12-30: ollama auto-start (`dev.olama.serve`, keep-alive 1m, max 1 loaded), RANA imported (ctx 16384, 100% GPU), opencode 2.7.0 + fleet config + conversation DB; repo on main |
+| m1pro | Samisdat wave, 83 books | pid 23602 (nohup), surya (verify engine with `--info`) | rclone mount `~/mnt/macmini` → `/Users/vijay/samisdat-ocr-out` | `~/run-samisdat-ocr.sh` / `~/samisdat-ocr.log` — B99: 3 dense-book timeouts (Mr Jacobs, Catterall Vols 1/2); fix on main `ead5b43`, this CLI predates it (restart boundary picks it up) |
+| m1 | idle spare — flaky network sleep/wake (asleep ~02:25–04:00; reachable again ~04:10 — fleet-sync pulled it to `ead5b43`; host itself up, not down) | — | — | provisioned 2026-12-30: ollama auto-start (`dev.olama.serve`, keep-alive 1m, max 1 loaded), RANA imported (ctx 16384, 100% GPU), opencode 2.7.0 + fleet config + conversation DB; repo on main |
 | ryzen (this machine) | LLM host + **new third conversion machine** (§3) | no conversion CLI yet; `pdfs-to-epub` conda env ready (surya-ocr 0.24.1 + pypdfium2, no torch — the llama.cpp engine path needs none), `llama-server` at `/usr/sbin/llama-server`, surya HF cache present, rclone `macmini` sftp remote, /home 487 GB free | — | launcher to be created (§3) |
 
 k12 **migrated to current code at the book boundary** (2026-12-30 ~21:25 UTC,
@@ -377,6 +377,32 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   running CLIs unaffected (no restarts); fleet-sync deferred until the
   wave completes (item 87 pending). Fleet healthy: macmini queued
   3525→3497 ↓ (server 44.8% R, fresh worker 02:52); copy-back 0/0.
+
+- 2026-12-31 ~04:15 UTC — watch tick + B99 cycle: m1pro's second timeout
+  fired (Catterall Vol 2, 6790 s — past the predicted 03:12 boundary; the
+  budget is per-invocation, not per-book wall time) — plus a third earlier
+  one (Mr Jacobs, 3600 s floor). Root cause recorded as **B99** (0812118,
+  record-first per protocol): the B45 per-page OCR budget (10 s/page) was
+  calibrated against macmini's MLX rate; m1pro's M1 Pro is slower — dense
+  scans exceed 10 s/page there (Mr Jacobs 314pp > 3600 s floor → >11.5
+  s/page; Vol 1 530pp plan > 5300 s; Vol 2 679pp plan > 6790 s; each
+  logged "OCR failed", CLI skipped-and-continued, resume re-fails with the
+  identical budget). Fixed on `fix/B99-ocr-timeout-margin` → squash-merged
+  `ead5b43` (CI green): `OCR_TIMEOUT_PER_PAGE_S` 10.0 → 15.0 (30–50%
+  margin on the observed lower bound; floor boundary 360 → 240 pages;
+  tests + design.md + testing.md synced). Escalation path: per-hardware
+  budget if retries still time out. **The running m1pro CLI predates the
+  fix** — Vol 3 (777pp, in flight since 03:38, 7770 s budget — boundary
+  ~05:47), Vol 4 (608pp) and Vol 5 (404pp) keep timing out (~1.1–2.2 h
+  each) until a restart; recommend restarting m1pro at its next book
+  boundary (user decision, not applied). Post-release wave complete:
+  roadmap 87 (80b5c09) + 86 (cd50dff) + 85 (82f9a61) all landed;
+  fleet-sync pulled all four hosts (k12/m1pro/macmini/m1) to `ead5b43` —
+  m1 reachable again ~04:10 after its sleep episode. Fleet healthy:
+  macmini queued 3473→3450 (server active +2:18 CPU/10 min; done 38 —
+  churn-prone per the 02:55 entry); k12 queued 151→149 (GPU 69%, engine
+  48.5% — more books completing); copy-back 0/0. Zero failures on all
+  machines; only expected noise.
 
 ## 5. Pointers
 
