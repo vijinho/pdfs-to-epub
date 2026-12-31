@@ -80,6 +80,10 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   two-phase-execution and background-EPUB mega-paragraphs split at topic
   seams; user-guide.md settings-dialog and `--fix-epub` blocks split;
   reimplementation.md `[toc]` removed (under the ~60-line rule).
+- docs: index.md §Repo-root conventions — the four repo-root files
+  (README.md, AGENTS.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md) are now real
+  relative links (`../…`) instead of bold names, matching the linked style
+  of every other section in the index.
 
 ## v3.12.0 — tagged v3.12.0 (main) (2026-12-31)
 

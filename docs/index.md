@@ -57,7 +57,7 @@ rather than restating it.
 
 ## Repo-root conventions
 
-- **README.md** — the front door: what the project is, quick start, installation, usage.
-- **AGENTS.md** — standing rules for coding agents: boundaries, git workflow, conventions, docs maintenance.
-- **CONTRIBUTING.md** — the contributor workflow for humans.
-- **CODE_OF_CONDUCT.md** — conduct expectations.
+- [README.md](../README.md) — the front door: what the project is, quick start, installation, usage.
+- [AGENTS.md](../AGENTS.md) — standing rules for coding agents: boundaries, git workflow, conventions, docs maintenance.
+- [CONTRIBUTING.md](../CONTRIBUTING.md) — the contributor workflow for humans.
+- [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) — conduct expectations.
