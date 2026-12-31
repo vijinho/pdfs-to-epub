@@ -70,6 +70,15 @@ liveness; wedged → kill and relaunch (the 8082 slot was wedged and killed
 | m1 | idle spare — flaky network sleep/wake (asleep ~02:25–04:00; reachable again ~04:10 — fleet-sync pulled it to `ead5b43`; host itself up, not down) | — | — | provisioned 2026-12-30: ollama auto-start (`dev.olama.serve`, keep-alive 1m, max 1 loaded), RANA imported (ctx 16384, 100% GPU), opencode 2.7.0 + fleet config + conversation DB; repo on main |
 | ryzen (this machine) | LLM host + **new third conversion machine** (§3) | no conversion CLI yet; `pdfs-to-epub` conda env ready (surya-ocr 0.24.1 + pypdfium2, no torch — the llama.cpp engine path needs none), `llama-server` at `/usr/sbin/llama-server`, surya HF cache present, rclone `macmini` sftp remote, /home 487 GB free | — | launcher to be created (§3) |
 
+**Re-probe before acting (2026-12-31 lesson):** the table is a snapshot of
+the last material change, not of the current state — pids and checkout heads
+drift between sessions. At the start of every fleet session, re-probe each
+host (`pgrep -fl pdfs_to_epub.cli` for the pid; `git -C <checkout> log
+--oneline -1` for the head) before acting on it. Tonight the m1pro row was
+stale (recorded pid 23602, "CLI predates B99"; live: pid 79981, checkout at
+`ead5b43` — verify the running CLI's currency after a pid change) and m1 was
+unreachable (sleep/wake — documented behaviour).
+
 k12 **migrated to current code at the book boundary** (2026-12-30 ~21:25 UTC,
 watch tick — user decision executed): the in-flight book changed from "The laws
 of England - 29 - Volume XXIX" (1039pp — OCR finished, md landed) to
