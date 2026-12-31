@@ -147,6 +147,41 @@ flag … 0.NNNN" advisories; "Agreement re-OCR flag" lines (consensus gate alive
 since B82); occasional "tesseract exit 1 on page N" (sustained 100% =
 regression). k12 "2 pending / in flight 1" is expected (jobs=1 serial).
 
+**Watchdog tick (roadmap 94)** — the per-tick procedure (user decision
+2026-12-31, option (a): tick-based via the OpenCode automation tooling +
+scripts/fleet-status.sh; no new daemon; the 30-min cycle):
+
+1. **Probe** — run `scripts/fleet-status.sh` from the canonical checkout:
+   one aggregated read-only status per host (CLI liveness + lifetime CPU,
+   checkout head vs origin/main, newest HEARTBEAT + last per-book activity,
+   PROGRESS counts, EPUB count). It never pulls or restarts; an m1
+   UNREACHABLE (sleeping spare) is expected, not a violation.
+2. **Evaluate** — each reported host against the watch rules above and the
+   huge-book / frozen-worker rules: worker CPU (CLI_PCPU), progress trend
+   (HEARTBEAT converted/queued + PROGRESS done), queue trend, surya
+   reachability (in-flight + log activity). A violation = the CLI dead, the
+   worker dead or frozen ~0% AND the server idle >45 min, or a stuck file
+   >45 min without progress. Expected noise (never a violation):
+   quality/agreement flags, tesseract exit 1, 0 EPUBs mid-run, low done
+   counts (drain-only), k12 "2 pending / in flight 1". Drift findings are
+   fleet-sync's concern (the freshness step), not violations.
+3. **Act — bounded, 1 restart per tick** — on a violation: `kill -INT` the
+   CLI, wait a bounded drain for the in-flight book (≤12 min — the observed
+   macmini/k12 drain practice; the book's own wall-time cap is the hard
+   bound), then `kill -TERM` if still running, and relaunch via
+   `nohup bash ~/run-<host>.sh` (the launcher the §2 row names). At most ONE
+   restart per tick — a further violation waits for the next tick. The
+   no-double-restart rule stands: `--order size` / `--order pages` in the
+   running cmdline = a restart already happened — verify health only.
+4. **Record + escalate** — append every violation + action to the §4 handoff
+   log (the durable state). Before acting, check §4 for the same host +
+   violation: on recurrence, do NOT restart again — escalate to an alert to
+   the user (the watchdog job's session) and hold automatic restarts for
+   that violation until the user clears it.
+
+The fleet watch automation job (30-min tick) runs this procedure; its manual
+per-host re-probe steps are superseded by step 1.
+
 Scheduler and clone facts (ryzen): no cron daemon runs — schedule watch cycles
 via OpenCode automation tooling (the `~/.crontab` entries are uninstalled
 remnants). Two checkouts exist on ryzen: `~/src/pdfs-to-epub` (canonical;

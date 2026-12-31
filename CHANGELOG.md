@@ -22,6 +22,17 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat(fleet): fleet watchdog tick procedure (roadmap 94) —
+  docs/fleet-handoff.md §2 gains the "Watchdog tick" procedure (user
+  decision (a): tick-based via the automation tooling + the item-93 status
+  script; no new daemon): probe via scripts/fleet-status.sh, evaluate per
+  the §2 watch rules + huge-book/frozen-worker rules, bounded restart of 1
+  per tick (INT → bounded drain ≤12 min → TERM → relaunch via the host's
+  launcher), record in the §4 handoff log, escalate to an alert on
+  recurrence. The "fleet watchdog (roadmap 94)" automation job (30-min
+  tick) now runs it — its manual per-host re-probe steps are superseded,
+  its delivery target moved to the live session (the old one was gone —
+  the cause of the last failed run), and it is resumed.
 - feat(fleet): aggregated fleet status script (roadmap 93) —
   `scripts/fleet-status.sh`: read-only per-host status over ssh — CLI
   liveness + lifetime-average CPU, checkout head vs origin/main with
