@@ -21,6 +21,12 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+MINOR bump rationale (docs/releases.md §Choosing the version): new
+user-visible capabilities — the Agent Skills surface (`skills/`, roadmap
+101) and chunk-boundary progress lines for long books (roadmap 100);
+everything else in this release is fixes (B91/B92/B93/B97/B98), docs,
+and repo hygiene.
+
 ### Added
 - feat: Agent Skills for agent clients (roadmap 101) — `skills/` at the
   repo root packages the project's agent-facing guidance in the Agent
