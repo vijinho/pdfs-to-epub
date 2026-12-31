@@ -967,9 +967,11 @@ def _ensure_mathml_props(epub_file: Path) -> int:
 
     try:
         entries = read_zip_entries(epub_file)
-    except zipfile.BadZipFile:
-        # Best-effort structural pass: an unreadable result is for epubcheck
-        # to report — this pass only declares properties, never fails a build.
+    except (zipfile.BadZipFile, OSError):
+        # Best-effort structural pass: an unreadable result (bad zip or an
+        # IO failure — the repair callers' convention) is for epubcheck to
+        # report — this pass only declares properties, never fails a build
+        # (B90).
         logger.debug("mathml pass skipped — not a readable zip: %s", epub_file)
         return 0
 

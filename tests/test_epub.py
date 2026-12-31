@@ -63,6 +63,14 @@ def test_ensure_mathml_props_no_math_leaves_zip_alone(tmp_path):
     assert epub.read_bytes() == before
 
 
+def test_ensure_mathml_props_oserror_returns_zero(tmp_path):
+    """B90: the mathml pass never fails a build — an OSError (missing or
+    unreadable file) degrades silently like the BadZipFile path; before
+    the fix the OSError propagated (the background-job path turned it into
+    a traceback + exit 1 even though the EPUB built fine)."""
+    assert _ensure_mathml_props(tmp_path / "missing.epub") == 0
+
+
 def test_sanitize_strips_empty_src_image(tmp_path):
     """Tests sanitize strips empty src image."""
     md = tmp_path / "a.md"

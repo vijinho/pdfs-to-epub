@@ -610,6 +610,13 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - docs: README gains a "Show your appreciation" section (after Author) — a personal thanks with no transactional framing (nothing to unlock, no payment required): PayPal (vijay@yoyo.org), gift vouchers (UK preferred; international vouchers to the UK or emailed codes), and hardware donations (spare machines/drives, UK preferred, email to arrange collection or postage).
 
 ### Fixed
+- MathML property pass survives an IO failure (B90) — `_ensure_mathml_props`
+  caught only `BadZipFile`, so an `OSError` (missing/unreadable file)
+  propagated through the unwrapped call site — in the background-job path
+  it became a traceback + exit 1 even though the EPUB built fine, against
+  the pass's own "never fails a build" promise and the repair callers'
+  `(BadZipFile, OSError)` convention. The except is widened to match;
+  1 new test pins the degrade-silently path.
 - Repair-mode batches survive a per-file failure (B89) — a write-path
   OSError or a non-UTF-8 source killing the rebuild's strict read escaped
   the per-file loop: a read-only directory + dirty EPUB raised through the
