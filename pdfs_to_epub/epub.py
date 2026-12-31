@@ -282,7 +282,10 @@ def _balance_block_tags(text: str) -> tuple[str, int]:
     outside code fences: well-formed multi-line markup (pandoc tables,
     navs) would otherwise be churned — an open on its own line gets its
     close appended and the real closes on later lines are stripped as
-    orphans of the empty per-line stack.
+    orphans of the empty per-line stack. The tag scan is quote-aware
+    (B98): a ``>`` inside a quoted attribute value does not end the match,
+    so a well-formed self-closing tag is never misread as an unclosed
+    open; unbalanced-quote garbage falls back to the first-``>`` misparse.
     Shared by the markdown and the XHTML repair engines (roadmap 71/72) —
     one owner, both paths; the count is the changed-line count.
     """
@@ -293,7 +296,14 @@ def _balance_block_tags(text: str) -> tuple[str, int]:
         "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote",
         "pre", "i", "b", "em", "strong", "sup", "sub", "u", "span", "a",
     }
-    tag_re = re.compile(r"<(/?)([a-zA-Z][a-zA-Z0-9]*)\b[^>]*?(/?)>")
+    # B98: quote-aware attribute scan — a `>` inside a quoted attribute
+    # value (<span title="a>b"/>) no longer ends the match early, so a
+    # well-formed self-closing tag is not misread as an unclosed open (the
+    # B87 gate would fire and append a spurious close). Unbalanced-quote
+    # garbage falls back to the first-`>` misparse (conservative); the
+    # count gate below and the per-line pass share this one regex, so both
+    # stay consistent.
+    tag_re = re.compile(r"<(/?)([a-zA-Z][a-zA-Z0-9]*)\b(?:\"[^\"]*\"|'[^']*'|[^>])*?(/?)>")
     # B87: count raw opens vs closes per tag outside code fences. A
     # balanced document comes back untouched — the per-line pass below
     # only serves genuinely unbalanced documents (OCR garbage). Void

@@ -60,7 +60,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## D. Low
 
-- [ ] B98 (2/10) confirmed by repro (2026-12-31). Tag regex misparses `>` inside attribute values — the balancer's `tag_re` (epub.py:295) parses `<span title="a>b"/>` as an open tag (the quoted `>` ends the match before `/>`), so a well-formed self-closing tag with a quoted `>` counts as an unclosed open → the B87 gate fires → a spurious `</span>` is appended. Pre-existing (the regex predates B87); the gate neither causes nor prevents the churn; idempotent on re-run. Repro: `<span title="a>b"/>` in a document → one spurious close, stable on re-run. Expected vs actual: well-formed self-closing tags with quoted `>` should not churn; actual: one spurious close. Decision (2026-12-31): confirmed at the post-release bug triage pass — fix: quoted-aware `tag_re` (an attribute-value-aware alternation replaces `[^>]*?`); unbalanced-quote garbage falls back to the current misparse (conservative, no regression); the count gate and the per-line pass share the one regex. Cross-refs: B87.
+(empty)
 
 ## E. Not bugs (by design / out of scope)
 

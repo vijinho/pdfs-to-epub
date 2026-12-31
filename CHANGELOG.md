@@ -347,6 +347,15 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   at Implement with 87, then 86, then 85.
 
 ### Fixed
+- quote-aware tag scan in the balancer (B98) — the tag regex ended a
+  match at the first `>`, so a `>` inside a quoted attribute value
+  (`<span title="a>b"/>`) misread a well-formed self-closing tag as an
+  unclosed open and the B87 gate fired, appending a spurious close. The
+  scan is now quote-aware (double- and single-quoted attribute values are
+  consumed as units); unbalanced-quote garbage falls back to the
+  first-`>` misparse (conservative, no regression). The count gate and
+  the per-line pass share the one regex. Pinned by three tests in
+  tests/test_epub.py; design.md synced.
 - nav empty-href anchors are same-document references (B97) — the
   structural pass dropped `<a href="">` anchors as dangling, though
   HTML5 treats an empty href as a reference to the current document (the

@@ -540,6 +540,37 @@ def test_balance_gate_excludes_code_fences():
     assert n == 0
 
 
+def test_balance_quoted_gt_in_attribute_untouched():
+    """B98: a `>` inside a quoted attribute value no longer ends the tag
+    match — a well-formed self-closing tag with a quoted `>` is not
+    misread as an unclosed open, so the B87 gate skips the document and
+    it comes back byte-identical (no spurious close appended)."""
+    text = "<p>keep</p>\n<span title=\"a>b\"/>\n"
+    out, n = _balance_block_tags(text)
+    assert out == text
+    assert n == 0
+
+
+def test_balance_quoted_gt_single_quotes():
+    """B98: the quote-aware scan covers single-quoted attribute values
+    too — the same well-formed self-closing tag survives untouched."""
+    text = "<p>keep</p>\n<span title='a>b'/>\n"
+    out, n = _balance_block_tags(text)
+    assert out == text
+    assert n == 0
+
+
+def test_balance_unbalanced_quote_falls_back():
+    """B98: unbalanced-quote garbage falls back to the first-`>` misparse
+    (conservative — the pre-B98 behaviour is unchanged): the unclosed open
+    still counts, the gate fires, and the per-line pass appends its
+    close."""
+    text = "<span title=\"a>\n"
+    out, n = _balance_block_tags(text)
+    assert out == "<span title=\"a></span>\n"
+    assert n == 1
+
+
 def test_sanitize_legacy_emphasis_kept_raw(tmp_path):
     """Magazine lesson: calibre/marker-era markdown emphasis survives — a body
     with >= LEGACY_EMPHASIS_MIN_PAIRS balanced pairs and no <b>** index
