@@ -1,0 +1,286 @@
+"""Hermetic tests for mid-book checkpointing (roadmap 97).
+
+A killed book (wall-time cap, manager kill, server wedge) used to lose all
+of its in-book progress — Markdown is written at completion only. The OCR
+dispatch is now chunked at CHECKPOINT_CHUNK_PAGES pages; each completed
+chunk persists its per-page results under <mdc_dir>/.checkpoint/ (one JSON
+fragment per page + a manifest). Pins:
+
+- ``_save_checkpoint`` / ``_load_checkpoint`` round-trip + manifest shape,
+- validation: a stale page count discards the checkpoint (the folder is
+  removed — the stale state is dead), an undecidable count keeps it,
+  corrupt fragments are dropped individually,
+- chunked dispatch: a 60-page plan dispatches in 25+25+10 chunks, every
+  page lands in the Markdown, and the checkpoint is consumed on completion,
+- resume: a seeded checkpoint dispatches only the remaining pages,
+- abandonment mid-book keeps the checkpointed pages; the resume continues,
+- a fully-checkpointed book needs no dispatch at all,
+- small books (<= the chunk size) keep today's single-dispatch shape with
+  no checkpoint folder.
+
+Hermetic: the fast path is bypassed by injecting the page plan; the OCR
+subprocess is faked by writing per-chunk results.json payloads (surya's
+1..N renumbering mirrored); the conftest autouse stub keeps the server
+healthy (roadmap 98).
+"""
+
+import json
+from pathlib import Path
+
+import pytest
+from helpers import touch_pdf
+
+import pdfs_to_epub.surya_worker as surya_worker
+from pdfs_to_epub.walltime_policy import WallTimeAbandoned
+
+
+def _parse_range(spec: str) -> list[int]:
+    """Expand surya's 0-indexed range string ("0-24,55") to 1-indexed pages."""
+    pages: list[int] = []
+    for token in spec.split(","):
+        if "-" in token:
+            a, b = token.split("-")
+            pages.extend(range(int(a), int(b) + 1))
+        else:
+            pages.append(int(token))
+    return [p + 1 for p in pages]
+
+
+def _chunked_fake(out_dir, stem, fail=None):
+    """Build a _run_ocr_subprocess stand-in writing per-chunk results.
+
+    Each call reads the --page_range it was given and writes a results.json
+    holding one text block per requested page (page numbers 1..N in
+    processed order — surya's renumbering, which the worker remaps back).
+    Returns (fake, calls); `calls` receives each cmd. `fail` = (ordinal,
+    exception): the Nth call raises it instead of running (1-indexed) —
+    the abandonment/resume tests fail a mid-book chunk.
+    """
+    calls: list = []
+
+    def fake(cmd, env, pdf_name, timeout=3600, health_probe=None):
+        """Test helper: fake."""
+        calls.append(cmd)
+        if fail is not None and len(calls) == fail[0]:
+            raise fail[1]
+        pages = (_parse_range(cmd[cmd.index("--page_range") + 1])
+                 if "--page_range" in cmd else list(range(1, 61)))
+        mdc = Path(out_dir) / stem
+        mdc.mkdir(parents=True, exist_ok=True)
+        results = {stem: [{"page": i + 1,
+                           "blocks": [{"label": "text", "reading_order": 0,
+                                       "confidence": 0.9,
+                                       "html": f"page {p} text"}]}
+                          for i, p in enumerate(pages)]}
+        (mdc / "results.json").write_text(json.dumps(results), encoding="utf-8")
+        return ("ok\n", 0)
+
+    return fake, calls
+
+
+def _plan_n(n):
+    """Inject an all-OCR page plan for n pages (the fast path bypass)."""
+    def plan(pdf_path, page_range, force_ocr):
+        """Test helper: plan."""
+        return ({p: "ocr" for p in range(1, n + 1)}, set())
+    return plan
+
+
+def _seed_checkpoint(out_dir, stem, pages, page_count):
+    """Pre-seed a checkpoint folder with the given pages."""
+    ck = out_dir / stem / surya_worker.CHECKPOINT_DIR_NAME
+    ck.mkdir(parents=True, exist_ok=True)
+    surya_worker._save_checkpoint(ck, pages, page_count)
+    return ck
+
+
+def _text_page(i, prefix="page"):
+    """A one-block text page entry (the fake's shape)."""
+    return {"page": i, "blocks": [{"label": "text", "reading_order": 0,
+                                   "confidence": 0.9, "html": f"{prefix} {i}"}]}
+
+
+# ── Unit: the checkpoint owner ───────────────────────────────────────────────
+
+
+def test_checkpoint_roundtrip_and_manifest_shape(tmp_path):
+    """Fragments persist per page; the manifest carries the validation key."""
+    ck = tmp_path / "ck"
+    pages = [_text_page(1), _text_page(2)]
+    surya_worker._save_checkpoint(ck, pages, 100)
+    assert surya_worker._load_checkpoint(ck, 100) == {1: pages[0], 2: pages[1]}
+    manifest = json.loads((ck / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["page_count"] == 100
+    assert manifest["completed"] == [1, 2]
+    assert manifest["updated"]
+
+
+def test_stale_page_count_discards_and_removes(tmp_path):
+    """A manifest whose page count mismatches the source discards the
+    checkpoint — and removes the folder (the stale state is dead)."""
+    ck = tmp_path / "ck"
+    surya_worker._save_checkpoint(ck, [_text_page(1)], 100)
+    assert surya_worker._load_checkpoint(ck, 200) == {}
+    assert not ck.exists()
+
+
+def test_undecidable_page_count_keeps_checkpoint(tmp_path):
+    """An unprobeable source (None) never discards — the probe may be
+    transient (never-a-hard-gate)."""
+    ck = tmp_path / "ck"
+    surya_worker._save_checkpoint(ck, [_text_page(1)], 100)
+    assert 1 in surya_worker._load_checkpoint(ck, None)
+
+
+def test_corrupt_fragments_dropped_individually(tmp_path):
+    """A missing, unreadable, or page-mismatched fragment re-OCRs only its
+    own page; the rest of the checkpoint survives."""
+    ck = tmp_path / "ck"
+    surya_worker._save_checkpoint(ck, [_text_page(1), _text_page(2), _text_page(3)], 100)
+    (ck / "page-000001.json").write_text("{not json", encoding="utf-8")   # unreadable
+    (ck / "page-000002.json").unlink()                                     # missing
+    (ck / "page-000003.json").write_text(json.dumps(_text_page(9)),
+                                         encoding="utf-8")                 # mismatch
+    assert surya_worker._load_checkpoint(ck, 100) == {}
+
+
+def test_absent_checkpoint_is_empty(tmp_path):
+    """No manifest — nothing to resume."""
+    assert surya_worker._load_checkpoint(tmp_path / "nope", 100) == {}
+
+
+# ── Integration: chunked dispatch + resume ───────────────────────────────────
+
+
+def test_chunked_dispatch_writes_checkpoints_and_consumes_them(
+        tmp_path, monkeypatch):
+    """A 60-page plan dispatches in 25+25+10 chunks; every page lands in
+    the Markdown; the checkpoint is consumed when the book completes."""
+    out = tmp_path / "out"
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
+    monkeypatch.setattr(surya_worker, "_plan_pages", _plan_n(60))
+    fake, calls = _chunked_fake(out, "book")
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess", fake)
+
+    md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert md is not None
+    assert len(calls) == 3
+    assert all("--page_range" in c for c in calls)
+    text = md.read_text(encoding="utf-8")
+    for p in (1, 25, 26, 50, 51, 60):  # chunk boundaries carry through
+        assert f"page {p} text" in text
+    assert not (md.parent / surya_worker.CHECKPOINT_DIR_NAME).exists()
+
+
+def test_resume_dispatches_only_remaining_pages(tmp_path, monkeypatch):
+    """A seeded checkpoint (pages 1-30) makes the resume dispatch only
+    pages 31-60 (25 + 5); the finished Markdown carries seeded + fresh."""
+    out = tmp_path / "out"
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
+    monkeypatch.setattr(surya_worker, "_pdf_page_count", lambda p: 60)
+    monkeypatch.setattr(surya_worker, "_plan_pages", _plan_n(60))
+    _seed_checkpoint(out, "book", [_text_page(i, "seeded") for i in range(1, 31)], 60)
+
+    fake, calls = _chunked_fake(out, "book")
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess", fake)
+    md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert md is not None
+    assert len(calls) == 2  # remaining = 30 pages -> 25 + 5
+    text = md.read_text(encoding="utf-8")
+    assert "seeded 1" in text and "seeded 30" in text   # checkpointed pages
+    assert "page 31 text" in text and "page 60 text" in text  # fresh pages
+    assert not (md.parent / surya_worker.CHECKPOINT_DIR_NAME).exists()
+
+
+def test_abandonment_keeps_checkpoint_and_resume_continues(
+        tmp_path, monkeypatch):
+    """A wall-time abandonment mid-book keeps the checkpointed pages (the
+    attempt's progress survives); the resume continues from the furthest
+    completed page instead of restarting from page 1."""
+    out = tmp_path / "out"
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
+    monkeypatch.setattr(surya_worker, "_plan_pages", _plan_n(60))
+
+    # First attempt: the third chunk call abandons (the cap binds mid-book).
+    fake1, _ = _chunked_fake(out, "book",
+                             fail=(3, WallTimeAbandoned("cap spent")))
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess", fake1)
+    with pytest.raises(WallTimeAbandoned):
+        surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    # Two chunks checkpointed (50 pages); no Markdown written.
+    ck = out / "book" / surya_worker.CHECKPOINT_DIR_NAME
+    assert not (out / "book" / "book.md").exists()
+    manifest = json.loads((ck / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["completed"] == list(range(1, 51))
+
+    # Resume: the remaining 10 pages dispatch in one chunk; the book
+    # completes and the checkpoint is consumed.
+    fake2, calls2 = _chunked_fake(out, "book")
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess", fake2)
+    md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert md is not None
+    assert len(calls2) == 1
+    text = md.read_text(encoding="utf-8")
+    assert "page 1 text" in text and "page 60 text" in text
+    assert not ck.exists()
+
+
+def test_stale_checkpoint_discarded_on_resume(tmp_path, monkeypatch):
+    """A checkpoint whose page count mismatches the source is discarded —
+    the resume re-OCRs everything and rebuilds the checkpoint cleanly."""
+    out = tmp_path / "out"
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
+    monkeypatch.setattr(surya_worker, "_pdf_page_count", lambda p: 60)
+    monkeypatch.setattr(surya_worker, "_plan_pages", _plan_n(60))
+    _seed_checkpoint(out, "book", [_text_page(1, "stale")], 999)  # wrong count
+
+    fake, calls = _chunked_fake(out, "book")
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess", fake)
+    md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert md is not None
+    assert len(calls) == 3          # full dispatch — the checkpoint was ignored
+    assert "stale" not in md.read_text(encoding="utf-8")
+    # The book completed — any rebuilt checkpoint was consumed with it.
+    assert not (md.parent / surya_worker.CHECKPOINT_DIR_NAME).exists()
+
+
+def test_fully_checkpointed_book_needs_no_dispatch(tmp_path, monkeypatch):
+    """Every planned page checkpointed — zero dispatches; the Markdown is
+    assembled from the fragments and the checkpoint is consumed."""
+    out = tmp_path / "out"
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
+    monkeypatch.setattr(surya_worker, "_pdf_page_count", lambda p: 60)
+    monkeypatch.setattr(surya_worker, "_plan_pages", _plan_n(60))
+    _seed_checkpoint(out, "book", [_text_page(i, "seeded") for i in range(1, 61)], 60)
+
+    fake, calls = _chunked_fake(out, "book")
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess", fake)
+    md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert md is not None
+    assert calls == []  # nothing dispatched
+    text = md.read_text(encoding="utf-8")
+    assert "seeded 1" in text and "seeded 60" in text
+    assert not (md.parent / surya_worker.CHECKPOINT_DIR_NAME).exists()
+
+
+def test_small_book_keeps_single_dispatch_shape(tmp_path, monkeypatch):
+    """A book at or below the chunk size keeps today's single-dispatch
+    shape — one call, no checkpoint folder."""
+    out = tmp_path / "out"
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
+    monkeypatch.setattr(
+        surya_worker, "_plan_pages",
+        lambda p, pr, fo: ({q: "ocr" for q in range(1, 21)}, set()))  # 20 pages
+    fake, calls = _chunked_fake(out, "book")
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess", fake)
+
+    md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert md is not None
+    assert len(calls) == 1
+    assert not (md.parent / surya_worker.CHECKPOINT_DIR_NAME).exists()

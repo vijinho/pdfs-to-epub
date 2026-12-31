@@ -22,6 +22,36 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat(ocr): mid-book checkpointing (roadmap 97) — a book killed mid-attempt
+  (wall-time cap, manager kill, server wedge) no longer loses its in-book
+  progress: `run_surya_single` dispatches the OCR in 25-page chunks
+  (`surya_worker.CHECKPOINT_CHUNK_PAGES`) and each completed chunk persists
+  its per-page results as checkpoint fragments under `<mdc_dir>/.checkpoint/`
+  (one JSON fragment per page + a manifest carrying the page-count
+  validation key; `_load_checkpoint`/`_save_checkpoint` own the format). A
+  resume validates the manifest's page count against the source PDF (mismatch
+  discards the checkpoint and removes the folder; undecidable keeps it —
+  never-a-hard-gate; corrupt fragments re-OCR only their own page) and
+  dispatches only the pages without fragments, merging checkpointed + fresh
+  results before the unchanged assembly (the fragments hold the raw per-page
+  results — the work unit images/layout/consensus/quality all read — so
+  nothing downstream changes). The checkpoint is consumed when the book
+  completes. Books at or below the chunk size keep the single-dispatch shape
+  (no `--page_range` unless the fast path decided a subset, no checkpoint
+  folder). The wall-time check re-runs before every chunk; abandonment and
+  deferral propagate as today and the attempt's checkpointed pages survive —
+  the wall-time cap turns the redo into a continuation (an abandoned book
+  still defers until the cap is raised — roadmap 89 semantics unchanged —
+  and its re-attempt continues from the furthest completed page; a manager
+  kill consumes no retry — roadmap 88 — and resumes for free). Per-chunk B45
+  timeout (`ocr_timeout_seconds(chunk size)`); the server-health probe runs
+  once before the first chunk and one `ServerMonitor` spans the attempt's
+  chunks (roadmap 98 semantics unchanged). Docs synced: design.md (checkpoint
+  entry + pseudocode + `--order` rationale + resume logic + inventory),
+  testing.md. Tests: tests/test_surya_checkpoint.py new (11 — unit owner
+  round-trip + validation, chunked dispatch + consumption, resume,
+  abandon-then-continue, stale discard, no-dispatch, small-book shape) +
+  test_ocr_timeout pins updated to the chunked dispatch.
 - feat(gui): GUI levers for the new caps (roadmap 96) — four settings keys
   join the schema (`settings.DEFAULTS` + `validate_settings`): `max_hours`
   (number ≥ 0, default `DEFAULT_MAX_HOURS` = 3 — the `--max-hours`

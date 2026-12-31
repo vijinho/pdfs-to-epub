@@ -438,6 +438,127 @@ def ocr_timeout_seconds(n_pages: int) -> float:
     return max(OCR_TIMEOUT_BASE_S, n_pages * OCR_TIMEOUT_PER_PAGE_S)
 
 
+# ── Mid-book checkpointing (roadmap 97) ─────────────────────────────────
+# A killed book (wall-time cap, manager kill, server wedge) used to lose
+# all of its in-book progress — Markdown is written at completion only, so
+# every resume restarted from page 1. The OCR dispatch is now chunked at
+# CHECKPOINT_CHUNK_PAGES pages and each completed chunk's per-page results
+# are persisted as checkpoint fragments under <mdc_dir>/.checkpoint/ (one
+# JSON per page + a manifest). A resume validates the manifest's page count
+# against the source PDF and dispatches only the pages without fragments —
+# the wall-time cap turns the redo into a continuation. The fragments hold
+# the raw per-page results (the work unit every downstream pass reads:
+# images, layout, consensus, quality), so the assembly after the OCR loop
+# is unchanged. Fragments are consumed (deleted) when the book completes;
+# a stale page count discards the checkpoint (full redo); an undecidable
+# current count keeps it (never-a-hard-gate — a failed probe may be
+# transient). Chunking applies only above the chunk size — small books keep
+# today's single-dispatch shape.
+CHECKPOINT_CHUNK_PAGES = 25
+CHECKPOINT_DIR_NAME = ".checkpoint"
+
+
+def _checkpoint_dir(mdc_dir: Path) -> Path:
+    """The per-book checkpoint folder (<mdc_dir>/.checkpoint)."""
+    return Path(mdc_dir) / CHECKPOINT_DIR_NAME
+
+
+def _checkpoint_fragment(ckpt_dir: Path, page: int) -> Path:
+    """The fragment path for one page (page-000001.json)."""
+    return ckpt_dir / f"page-{page:06d}.json"
+
+
+def _load_checkpoint(ckpt_dir: Path, page_count: int | None) -> dict[int, dict]:
+    """Load checkpointed per-page results; {} when absent, stale, or unreadable.
+
+    Roadmap 97 validation: the manifest's page_count must match the source
+    PDF's current page count — a mismatch (a different PDF under the same
+    stem, or a re-paginated source) discards the checkpoint (full redo). An
+    undecidable current count (None — unprobeable) keeps it. Individual
+    unreadable or page-mismatched fragments are dropped; the rest survives.
+    """
+    manifest_path = ckpt_dir / "manifest.json"
+    if not manifest_path.exists():
+        return {}
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        recorded = manifest.get("page_count")
+    except Exception as e:
+        logger.warning("Checkpoint manifest unreadable — discarding: %s", e)
+        return {}
+    if page_count is not None and recorded != page_count:
+        logger.warning("Checkpoint page count %s != source %s — discarding "
+                       "(full redo)", recorded, page_count)
+        shutil.rmtree(ckpt_dir, ignore_errors=True)  # the stale state is dead
+        return {}
+    pages: dict[int, dict] = {}
+    for raw in manifest.get("completed") or []:
+        try:
+            pno = int(raw)
+        except (TypeError, ValueError):
+            continue
+        try:
+            entry = json.loads(_checkpoint_fragment(ckpt_dir, pno)
+                               .read_text(encoding="utf-8"))
+        except Exception:
+            continue  # missing/unreadable fragment — the page re-OCRs
+        if entry.get("page") != pno:
+            continue  # corrupt fragment — the page re-OCRs
+        pages[pno] = entry
+    return pages
+
+
+def _save_checkpoint(ckpt_dir: Path, pages: list[dict],
+                     page_count: int | None) -> None:
+    """Persist completed pages as checkpoint fragments + update the manifest.
+
+    Called after each OCR chunk (roadmap 97). The manifest's page_count is
+    recorded on the first write and kept thereafter (it is the resume
+    validation key). Fragments are written first, the manifest last — it is
+    the commit point: a crash between the two loses only the unindexed
+    fragment (its page re-OCRs), never a half-indexed one.
+    """
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = ckpt_dir / "manifest.json"
+    completed: list[int] = []
+    recorded_count = page_count
+    if manifest_path.exists():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            completed = [int(p) for p in manifest.get("completed") or []]
+            if manifest.get("page_count") is not None:
+                recorded_count = manifest.get("page_count")
+        except Exception:
+            pass  # corrupt manifest — rewrite from scratch
+    for entry in pages:
+        pno = entry.get("page", 0)
+        if not pno:
+            continue
+        try:
+            _checkpoint_fragment(ckpt_dir, pno).write_text(
+                json.dumps(entry), encoding="utf-8")
+        except OSError as e:
+            logger.warning("Checkpoint fragment write failed for page %d: %s",
+                           pno, e)
+            continue
+        if pno not in completed:
+            completed.append(pno)
+    completed.sort()
+    manifest = {"page_count": recorded_count,
+                "completed": completed,
+                "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    tmp = manifest_path.with_suffix(".json.tmp")
+    try:
+        tmp.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        os.replace(tmp, manifest_path)  # atomic commit point
+    except OSError as e:
+        logger.warning("Checkpoint manifest write failed: %s", e)
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def _pdf_page_count(pdf_path: Path) -> int | None:
     """Total page count of a PDF; None when the file cannot be opened.
 
@@ -662,11 +783,22 @@ def run_surya_single(
         89) and ``ServerUnhealthy`` when the inference server is unhealthy at
         dispatch or wedges mid-attempt (roadmap 98 — the book is deferred,
         never failed).
+
+    Mid-book checkpointing (roadmap 97): the OCR dispatch is chunked at
+    ``CHECKPOINT_CHUNK_PAGES`` pages and each completed chunk persists its
+    per-page results under ``<mdc_dir>/.checkpoint/`` (one JSON fragment per
+    page + a manifest). A killed book (wall-time cap, manager kill, server
+    wedge) resumes from its furthest completed page — the resume validates
+    the manifest's page count against the source PDF (mismatch discards the
+    checkpoint; undecidable keeps it) and dispatches only the pages without
+    fragments. The checkpoint is consumed when the book completes.
     """
     stem = pdf_path.stem
     _bbox_warned.clear()  # reset per-run warning dedup for this PDF's stem
     mdc_dir = flat_md_path(output_dir, stem).parent
     mdc_dir.mkdir(parents=True, exist_ok=True)
+    # Roadmap 97: the per-book checkpoint folder (mid-book resume state).
+    ck_dir = _checkpoint_dir(mdc_dir)
 
     # Roadmap 57: era-aware gate bypass — a book published before the
     # archaic-vocabulary cliff (pre-1826) under-scores against the modern
@@ -784,31 +916,54 @@ def run_surya_single(
             logger.error("surya_ocr not found. Please install via conda.")
             return None
 
-        cmd = [ocr_path, str(pdf_path), "--output_dir", str(output_dir)]
-        if ocr_pages:
-            # surya_ocr takes a 0-indexed comma string; our pages are 1-indexed.
-            cmd += ["--page_range", pages_to_surya_string(ocr_pages)]
-        if keep_alive:
-            cmd.append("--keep_server")  # leave OCR server running for batch efficiency
-
-        logger.info("Running surya_ocr: %s", " ".join(cmd))
+        # ── Roadmap 97: mid-book checkpointing ─────────────────────────────
+        # Chunk the OCR dispatch so a killed book resumes from its furthest
+        # completed page: every completed chunk persists its per-page results
+        # as checkpoint fragments (<mdc_dir>/.checkpoint/), and a resume
+        # dispatches only the pages without fragments. The wall-time cap turns
+        # the redo into a continuation — an abandoned book still defers until
+        # the cap is raised (item 89 semantics unchanged), then continues
+        # instead of restarting from page 1.
+        book_page_count = _pdf_page_count(pdf_path)
+        ck_pages = _load_checkpoint(ck_dir, book_page_count)
+        # The OCR pages this run's plan calls for: the fast-path subset when
+        # decided; the whole book when the page count is known; None when
+        # both are undecided/unprobeable (no range to chunk — single dispatch).
+        if ocr_pages is not None:
+            planned_ocr = list(ocr_pages)
+        elif book_page_count:
+            planned_ocr = list(range(1, book_page_count + 1))
+        else:
+            planned_ocr = None
+        if planned_ocr is None:
+            if ck_pages:
+                logger.debug("Checkpoint ignored for %s — plan undecided and "
+                             "page count unprobeable", pdf_path.name)
+            dispatch_chunks: list[list[int] | None] = [None]  # whole book, no range
+        else:
+            rest = [p for p in planned_ocr if p not in ck_pages]
+            if ck_pages and len(rest) < len(planned_ocr):
+                logger.info("Checkpoint resume for %s: %d page(s) done, "
+                            "%d remaining", pdf_path.name,
+                            len(planned_ocr) - len(rest), len(rest))
+            if not rest:
+                dispatch_chunks = []          # every planned page is checkpointed
+            elif len(planned_ocr) <= CHECKPOINT_CHUNK_PAGES:
+                dispatch_chunks = [rest]      # one dispatch — today's shape
+            else:
+                dispatch_chunks = [rest[i:i + CHECKPOINT_CHUNK_PAGES]
+                                   for i in range(0, len(rest), CHECKPOINT_CHUNK_PAGES)]
+        # Checkpointed pages within this run's scope seed the merged results
+        # (a page_range subset never pulls in out-of-scope fragments).
+        scope = set(planned_ocr or [])
+        merged: dict | None = (
+            {stem: [ck_pages[p] for p in sorted(ck_pages) if p in scope]}
+            if ck_pages else None)
 
         # Scale the timeout with the OCR workload (B45): the planned OCR page
         # count when the fast path decided; else the book's own page count
         # (None degrades to the floor — the timeout never gates on a probe).
-        n_ocr_pages = len(ocr_pages) if ocr_pages else (_pdf_page_count(pdf_path) or 0)
-        base_timeout = ocr_timeout_seconds(n_ocr_pages)
-        # Per-book wall-time cap (roadmap 89): the effective timeout is the
-        # tighter of the per-call (B45/B99) budget and the remaining wall time,
-        # so one owner bounds the whole attempt exactly under --jobs > 1 with no
-        # cross-thread kill race. A wall-bound timeout is an abandonment
-        # (WallTimeAbandoned — no retry event); a per-call timeout stays a normal
-        # failure that consumes a retry.
-        wall_remaining = (deadline - time.time()) if deadline is not None else None
-        if wall_remaining is not None and wall_remaining <= 0:
-            raise WallTimeAbandoned(f"{pdf_path.name}: wall-time cap spent before OCR")
-        timeout = min(base_timeout, wall_remaining) if wall_remaining is not None else base_timeout
-        wall_bound = wall_remaining is not None and wall_remaining < base_timeout
+        n_ocr_pages = len(ocr_pages) if ocr_pages else (book_page_count or 0)
         # Roadmap 98: server health guard — probe the inference server before
         # dispatch. A dead/hung server defers the book with a clear report
         # instead of burning wall time on a doomed attempt; the guard never
@@ -819,47 +974,95 @@ def run_surya_single(
         if not healthy:
             logger.warning("Surya server unhealthy — deferring %s: %s", pdf_path.name, detail)
             raise ServerUnhealthy(f"{pdf_path.name}: {detail}")
+        # --page_range is passed when the run has an explicit page set (the
+        # fast-path subset — today's shape) or when the chunk is a strict
+        # subset of the full-book dispatch (roadmap 97 chunking). A single
+        # chunk covering the whole book keeps today's flag-free shape.
+        def _needs_range(chunk: list[int] | None) -> bool:
+            """Whether this chunk's dispatch carries an explicit --page_range."""
+            return (ocr_pages is not None
+                    or (planned_ocr is not None and chunk is not None
+                        and chunk != planned_ocr))
+
         # In-book monitor: the same guard runs periodically while the OCR
         # subprocess is alive — a server that dies or wedges mid-book defers
-        # the attempt instead of failing it opaquely.
+        # the attempt instead of failing it opaquely. One monitor spans the
+        # book's chunks (roadmap 97) — the wedge verdict is per attempt.
         monitor = ServerMonitor()
-        try:
-            output = _run_ocr_subprocess(cmd, env, pdf_path.name, timeout=timeout,
-                                         health_probe=monitor.check)
-        except subprocess.TimeoutExpired:
-            # Wall-bound timeout -> abandon (roadmap 89, no retry event);
-            # per-call timeout -> normal failure (the B45/B99 budget expired).
-            if wall_bound:
-                raise WallTimeAbandoned(
-                    f"{pdf_path.name}: wall-time cap exceeded during OCR") from None
-            return None
-        if output is None:
-            return None
-        if output[1] != 0:
-            logger.warning("surya_ocr exit code %d: %s", output[1], output[0].strip())
-            return None
-        logger.info("surya_ocr succeeded for %s", pdf_path.name)
-        output = output[0]
+        for chunk in dispatch_chunks:
+            cmd = [ocr_path, str(pdf_path), "--output_dir", str(output_dir)]
+            if chunk is not None and _needs_range(chunk):
+                # surya_ocr takes a 0-indexed comma string; our pages are 1-indexed.
+                cmd += ["--page_range", pages_to_surya_string(chunk)]
+            if keep_alive:
+                cmd.append("--keep_server")  # leave OCR server running for batch efficiency
 
-        # results.json lands at <output_dir>/<stem>/results.json
-        results_json = mdc_dir / "results.json"
-        if not results_json.exists():
-            logger.error("surya_ocr output not found: %s", results_json)
-            return None
+            logger.info("Running surya_ocr: %s", " ".join(cmd))
 
-        try:
-            with open(results_json, encoding="utf-8") as f:
-                results = json.load(f)
-        except Exception as e:
-            logger.error("Failed to parse results.json for %s: %s", pdf_path.name, e)
-            return None
+            # Per-chunk B45 budget: the chunk's page count; a None chunk
+            # (undecided plan) degrades to the book-level budget.
+            base_timeout = ocr_timeout_seconds(len(chunk) if chunk else n_ocr_pages)
+            # Per-book wall-time cap (roadmap 89): the effective timeout is the
+            # tighter of the per-call (B45/B99) budget and the remaining wall time,
+            # so one owner bounds the whole attempt exactly under --jobs > 1 with no
+            # cross-thread kill race. A wall-bound timeout is an abandonment
+            # (WallTimeAbandoned — no retry event); a per-call timeout stays a normal
+            # failure that consumes a retry. The check re-runs before every chunk —
+            # the cap can expire between chunks, and the checkpointed pages of
+            # the attempt survive either way (roadmap 97).
+            wall_remaining = (deadline - time.time()) if deadline is not None else None
+            if wall_remaining is not None and wall_remaining <= 0:
+                raise WallTimeAbandoned(f"{pdf_path.name}: wall-time cap spent before OCR")
+            timeout = min(base_timeout, wall_remaining) if wall_remaining is not None else base_timeout
+            wall_bound = wall_remaining is not None and wall_remaining < base_timeout
+            try:
+                output = _run_ocr_subprocess(cmd, env, pdf_path.name, timeout=timeout,
+                                             health_probe=monitor.check)
+            except subprocess.TimeoutExpired:
+                # Wall-bound timeout -> abandon (roadmap 89, no retry event);
+                # per-call timeout -> normal failure (the B45/B99 budget expired).
+                if wall_bound:
+                    raise WallTimeAbandoned(
+                        f"{pdf_path.name}: wall-time cap exceeded during OCR") from None
+                return None
+            if output is None:
+                return None
+            if output[1] != 0:
+                logger.warning("surya_ocr exit code %d: %s", output[1], output[0].strip())
+                return None
+            logger.info("surya_ocr succeeded for %s", pdf_path.name)
+            output = output[0]
 
-        # surya_ocr renumbers results pages 1..N within the range; shift them back
-        # to original page numbers so images/quality/markdown reflect the source.
-        if ocr_pages:
-            # results pages are numbered 1..N in processed order; map them back to
-            # the original PDF page numbers (results list order == processed order).
-            _remap_page_numbers(results, stem, ocr_pages)
+            # results.json lands at <output_dir>/<stem>/results.json — every
+            # chunk invocation overwrites it; read it before the next dispatch.
+            results_json = mdc_dir / "results.json"
+            if not results_json.exists():
+                logger.error("surya_ocr output not found: %s", results_json)
+                return None
+
+            try:
+                with open(results_json, encoding="utf-8") as f:
+                    chunk_results = json.load(f)
+            except Exception as e:
+                logger.error("Failed to parse results.json for %s: %s", pdf_path.name, e)
+                return None
+
+            # surya_ocr renumbers results pages 1..N within the range; shift them back
+            # to original page numbers so images/quality/markdown reflect the source.
+            if chunk is not None and _needs_range(chunk):
+                # results pages are numbered 1..N in processed order; map them back to
+                # the original PDF page numbers (results list order == processed order).
+                _remap_page_numbers(chunk_results, stem, chunk)
+
+            chunk_pages = chunk_results.get(stem) or []
+            if merged is None:
+                merged = {stem: []}
+            merged[stem].extend(chunk_pages)
+            # Persist the completed chunk (roadmap 97) — only when the run is
+            # actually chunked; a single dispatch completes the whole book.
+            if len(dispatch_chunks) > 1:
+                _save_checkpoint(ck_dir, chunk_pages, book_page_count)
+        results = merged
 
     images = extract_block_images(results or {}, stem, pdf_path, mdc_dir, dpi) if results else {}
 
@@ -929,6 +1132,10 @@ def run_surya_single(
     except Exception as e:
         logger.error("Failed to write markdown for %s: %s", pdf_path.name, e)
         return None
+    # Roadmap 97: the checkpoint is consumed when the book completes — the
+    # fragments and manifest are resume state for an unfinished book only.
+    if ck_dir.is_dir():
+        shutil.rmtree(ck_dir, ignore_errors=True)
 
     # B2: emit per-file quality report (low-confidence blocks with page + bbox)
     # Item 18: the per-page chosen mode (text layer vs OCR) rides along.

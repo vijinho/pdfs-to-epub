@@ -180,16 +180,17 @@ def test_wall_bound_timeout_raises_abandonment(tmp_path, monkeypatch):
 def test_per_call_timeout_stays_a_failure(tmp_path, monkeypatch):
     """Roadmap 89 + B99: when the wall time is looser than the per-call
     budget, the per-call timeout is a normal failure (None — it consumes a
-    retry), and the subprocess gets the untouched per-call budget."""
+    retry), and the subprocess gets the untouched per-call budget (roadmap
+    97: the budget is per-chunk — the floor binds at 25 pages)."""
     pdf = touch_pdf(tmp_path / "big.pdf")
     out = tmp_path / "out"
     _plan_400_pages(monkeypatch)
     seen_kw: list = []
     monkeypatch.setattr(surya_worker, "_run_ocr_subprocess", _timeout_raising_fake(seen_kw))
-    deadline = time.time() + 100000  # wall time far above the 6000 s budget
+    deadline = time.time() + 100000  # wall time far above the per-chunk budget
     md = surya_worker.run_surya_single(pdf, out, 1, 96, 4, deadline=deadline)
     assert md is None                # normal failure — no abandonment
-    assert seen_kw[0]["timeout"] == 6000.0  # the per-call budget, untouched
+    assert seen_kw[0]["timeout"] == 3600.0  # the per-chunk budget, untouched
 
 
 def test_spent_cap_raises_before_the_call(tmp_path, monkeypatch):

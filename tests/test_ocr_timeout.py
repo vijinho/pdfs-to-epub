@@ -45,10 +45,11 @@ def test_ocr_timeout_floor_and_scaling():
 
 
 def test_run_surya_single_passes_scaled_timeout(tmp_path, monkeypatch):
-    """Integration: a 400-page OCR plan gets 6000 s (400 * 15), not the floor.
+    """Integration: a 400-page OCR plan dispatches in 25-page chunks
+    (roadmap 97) — 16 invocations, each carrying its --page_range subset
+    and the chunk-scaled timeout (the B45 floor binds at 25 pages).
 
-    The fast path is bypassed by injecting the page plan (400 OCR pages);
-    the worker must scale the subprocess timeout with that workload.
+    The fast path is bypassed by injecting the page plan (400 OCR pages).
     """
     pdf = touch_pdf(tmp_path / "big.pdf")
     out = tmp_path / "out"
@@ -65,8 +66,11 @@ def test_run_surya_single_passes_scaled_timeout(tmp_path, monkeypatch):
 
     md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
     assert md is not None
-    assert len(seen) == 1
-    assert seen_kw[0]["timeout"] == 6000.0
+    assert len(seen) == 16                        # 400 pages / 25-page chunks
+    assert seen_kw[0]["timeout"] == 3600.0        # per-chunk B45 floor
+    # The first chunk carries pages 1-25 (surya's 0-indexed range string).
+    assert "--page_range" in seen[0]
+    assert seen[0][seen[0].index("--page_range") + 1] == "0-24"
 
 
 def test_unprobeable_pdf_degrades_to_timeout_floor(tmp_path, monkeypatch):
