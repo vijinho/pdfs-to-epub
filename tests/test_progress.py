@@ -51,7 +51,7 @@ def test_set_status_ignores_invalid_status(tmp_path):
 
 def test_all_valid_statuses_accepted(tmp_path):
     """Tests all valid statuses accepted."""
-    assert VALID_STATUSES == {"pending", "done", "failed"}
+    assert VALID_STATUSES == {"pending", "done", "failed", "retries-exhausted"}
     for i, status in enumerate(VALID_STATUSES):
         set_status(tmp_path, f"/p{i}.pdf", status)
     assert set(load_progress(tmp_path).values()) == VALID_STATUSES
@@ -279,3 +279,44 @@ def test_page_counts_for_corrupt_file_tolerated(monkeypatch, tmp_path):
     assert counts == {a: 99}                      # probed despite the corrupt file
     assert load_page_counts(tmp_path / "out") == {"a.pdf": 99}    # cache rebuilt
     assert load_progress(tmp_path / "out") == {}  # pdfs section rebuilt empty
+
+
+def test_record_retry_failure_exhausts_at_cap(tmp_path):
+    """Roadmap 88: record_retry_failure is the single failure-event writer —
+    the counter increments per event, the reason is stored, and the status
+    is "failed" until the counter exceeds the cap, then "retries-exhausted"."""
+    from pdfs_to_epub.progress import load_timestamps, record_retry_failure
+    statuses = [record_retry_failure(tmp_path, "a.pdf", "boom", 2) for _ in range(3)]
+    assert statuses == ["failed", "failed", "retries-exhausted"]
+    assert load_progress(tmp_path)["a.pdf"] == "retries-exhausted"
+    assert load_failures(tmp_path)["a.pdf"] == "boom"
+    assert load_timestamps(tmp_path)["a.pdf"]["finished_at"]
+
+
+def test_record_retry_failure_sections_survive_other_writers(tmp_path):
+    """Roadmap 88 + roadmap 70 convention: the retry_attempts section is
+    listed in _read_all, so every other writer preserves it."""
+    from pdfs_to_epub.progress import (
+        load_retry_attempts,
+        record_retry_failure,
+        save_page_counts,
+        set_epub_done,
+    )
+    record_retry_failure(tmp_path, "a.pdf", "boom", 5)
+    save_page_counts(tmp_path, {"a.pdf": 100})
+    set_epub_done(tmp_path, "a.pdf", False)
+    save_progress(tmp_path, {"a.pdf": "failed"})
+    set_status(tmp_path, "a.pdf", "failed", "boom")
+    assert load_retry_attempts(tmp_path) == {"a.pdf": 1}
+
+
+def test_normalize_legacy_keys_rewrites_retry_attempts(tmp_path):
+    """Roadmap 64 + 88: absolute keys under the source root are rewritten
+    to the portable relative form in the retry_attempts section too."""
+    from pathlib import Path
+
+    from pdfs_to_epub.progress import _normalize_legacy_keys
+    data = {"pdfs": {}, "failures": {}, "timestamps": {}, "epub_done": {},
+            "page_counts": {}, "retry_attempts": {"/abs/a.pdf": 2}}
+    assert _normalize_legacy_keys(data, Path("/abs")) is True
+    assert data["retry_attempts"] == {"a.pdf": 2}

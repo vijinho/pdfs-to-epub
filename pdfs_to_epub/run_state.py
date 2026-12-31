@@ -51,6 +51,7 @@ from .progress import (  # map_get/rel_key: portable keys (roadmap 64)
     save_progress,
     set_status,
 )
+from .retry_policy import record_failure  # roadmap 88: the shared terminal-failure owner
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +99,12 @@ class RunConfig:
     heartbeat_interval: float = HEARTBEAT_INTERVAL_SECONDS
     # Progress-heartbeat period in seconds (roadmap 65); <= 0 disables the
     # heartbeat thread. The CLI keeps the default; tests inject a short period.
+    retries: str | int = "auto"
+    # Cross-resume retry cap (roadmap 88): "auto" = the size-tiered default
+    # (<250 pp: 3 · 251–500: 2 · 501–1000: 1 · 1001+: 0 retries); an int is
+    # the fixed --retries N override. The cap bounds terminal failure events
+    # across resumes (both stages — extraction and EPUB creation); a manager
+    # kill or hard crash records no event, so the book resumes for free.
 
 
 class RunState:
@@ -117,6 +124,9 @@ class RunState:
         # Counters (the former nonlocal count/skipped/window_count/total_converted)
         self.count = 0
         self.skipped = 0
+        # Books skipped at resume because their roadmap 88 retry cap is
+        # exhausted (status "retries-exhausted") — reported in the summary.
+        self.retries_exhausted = 0
         self.window_count = 0
         self.total_converted = 0
         # Collectors consumed by the downstream summary/EPUB/Calibre stages
@@ -258,17 +268,25 @@ class RunState:
             return
 
         if status == "failed":
-            # OCR failed — record failure and move on; no EPUB is produced.
-            set_status(cfg.output, rel_path, "failed")  # portable key (roadmap 64)
-            entry = {"pdf": rel_path, "status": "failed"}
+            # OCR failed — record the terminal failure through the shared
+            # retry-cap owner (roadmap 88) and move on; no EPUB is produced.
+            # The counter increments here and only here: a manager kill or a
+            # hard crash records no event (free retry), and at the cap the
+            # status becomes "retries-exhausted" — excluded from every resume.
+            error = str(result.get("error", "OCR failed"))
+            new_status = record_failure(cfg.output, cfg.source, pdf, rel_path,
+                                        error, cfg.retries)
+            entry = {"pdf": rel_path, "status": new_status}
             # Attach the measured wall time when the worker recorded one
             # (item 20) — missing when the worker thread died before timing.
             secs = self._results.get(key, {}).get("seconds")
             if secs is not None:
                 entry["seconds"] = secs
             self.per_pdf.append(entry)
-            self.failures.append({"pdf": rel_path, "error": result.get("error", "OCR failed")})
+            self.failures.append({"pdf": rel_path, "error": error})
             line = f"  [WARN]    {rel_path} — OCR failed"
+            if new_status == "retries-exhausted":
+                line += " (retries exhausted)"
             if secs is not None:
                 line += f" ({secs:.1f}s)"
             cfg.emit(line)
@@ -417,13 +435,26 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict, epub_done:
                 cfg.emit("\nInterrupted — exiting.")
                 break
 
-            # Resume: skip PDFs marked done; retry pending/failed;
-            # fall back to the Markdown-existence check for untracked PDFs
+            # Resume: skip PDFs marked done; retry pending/failed; skip
+            # retries-exhausted (roadmap 88 — the cap is spent); fall back
+            # to the Markdown-existence check for untracked PDFs
             key = str(pdf)
             # Portable resume keys (roadmap 64): relative first, legacy
             # absolute fallback — a run resumed under a different source
             # root still matches its done marks.
             status = map_get(progress, pdf, cfg.source)
+            if status == "retries-exhausted" and not cfg.force:
+                # Roadmap 88: the retry cap is exhausted — skip without
+                # recording a new failure (the counter stays as-is; manager
+                # kills never consume one either). force (--reconvert)
+                # bypasses, like the done mark.
+                state.retries_exhausted += 1
+                rel_ex = str(pdf.relative_to(cfg.source))
+                state.per_pdf.append({"pdf": rel_ex, "status": "retries-exhausted"})
+                cfg.emit()
+                cfg.emit("━" * 64)
+                cfg.emit(f"  [SKIPPED] {rel_ex} (retries exhausted — --retries)")
+                continue
             resume = resolve_resume(cfg.output, cfg.source, pdf, cfg.explicit_output,
                                     status, map_get(epub_done, pdf, cfg.source),
                                     cfg.preserve_folders)

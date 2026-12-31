@@ -22,6 +22,34 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat(retry): size-tiered cross-resume retry cap (roadmap 88) —
+  `--retries {auto,N}` (CLI-only): `auto` (default) caps a failed book by
+  size tier — <250 pp: 3 retries · 251–500: 2 · 501–1000: 1 · 1001+: 0 —
+  across both the extraction and EPUB-creation stages; `N` is a fixed cap
+  override (0 = no retries). New `retry_policy.py` — the single owner:
+  `resolve_cap()` (a fixed override skips the page-count probe; `auto`
+  resolves the tier through the item-70 cache; unmeasured → the
+  smallest-book cap 3 — a failed probe may be transient and an
+  unmeasurable file fails fast anyway) and `record_failure()`, called by
+  the OCR-failure branch and the cli.main EPUB-failure pass. `progress.py`
+  gains the `retry_attempts` section + `record_retry_failure` /
+  `load_retry_attempts` (counter, reason, status, timestamps under one
+  lock — the failure event is atomic; the section is carried by every
+  writer, like the item-70 cache). Only terminal failure events count — a
+  manager kill or hard crash records nothing and the book resumes for
+  free (the user's refinement); in-run retries (item 25's EPUB-build
+  retry, pandoc's attempts, LM chunk retries) are untouched. At the cap
+  the book is marked `retries-exhausted` — skipped on every resume
+  (status code 4, JSON `retries_exhausted`, summary line "Retries
+  exhausted: N"), `--reconvert` bypasses like the done mark; gui_bridge
+  CLI_ONLY_FLAGS += retries + mirror parser (warn-and-ignore, the
+  item-68/70/85 precedent). README + settings.md + user-guide.md
+  CLI-only lists + design.md + testing.md synced; 18 new tests — 6 in
+  tests/test_retry_policy.py (tier boundaries, override resolution,
+  recorder semantics, manager-kill consumes nothing) + 3 in
+  test_progress.py + 5 in test_run_state.py (resume skip, force bypass,
+  fixed-cap exhaustion, free interrupt, real-page-count tier probe) + 3
+  in test_cli_integration.py + 1 in test_gui_bridge.py.
 - feat(repair): cover preservation on rebuild (roadmap 87) — `--fix-epub
   --rebuild` keeps the book's cover: the cached `cover-<stem>.png` beside
   the Markdown still wins (roadmap 74), and when absent the cover is

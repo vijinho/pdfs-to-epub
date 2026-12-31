@@ -11,10 +11,16 @@ integration tests pin the same behaviour end-to-end through main().
 import time
 from pathlib import Path
 
-from helpers import touch_pdf
+from helpers import make_pdf, touch_pdf
 
 from pdfs_to_epub.paths import epub_path_for, md_path_for
-from pdfs_to_epub.progress import init_resume, load_progress, set_status
+from pdfs_to_epub.progress import (
+    init_resume,
+    load_page_counts,
+    load_progress,
+    load_retry_attempts,
+    set_status,
+)
 from pdfs_to_epub.run_state import RunConfig, RunState, run_conversion
 
 
@@ -590,3 +596,130 @@ def test_resume_matches_across_source_roots(tmp_path):
                    make_epub_bg=fake_make([]), wait_for_window=fake_wait([]))
     assert state.skipped == 1 and calls == []  # skipped, OCR never invoked
     assert any("[SKIPPED]" in line for line in emit_lines)
+
+
+def test_resume_skips_retries_exhausted(tmp_path):
+    """Roadmap 88: a book marked "retries-exhausted" is skipped at resume —
+    counted separately, reported, and never dispatched (no new failure event;
+    the counter stays as-is)."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+    set_status(output, "book.pdf", "retries-exhausted")
+
+    def result_factory(p):
+        """Test helper: result_factory — must never run (the cap is spent)."""
+        raise AssertionError("the exhausted PDF must not be processed")
+
+    fake, calls = fake_process(result_factory)
+    state = RunState(cfg)
+    run_conversion(state, [pdf], load_progress(output), {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([]))
+    assert state.retries_exhausted == 1
+    assert state.count == 0 and state.skipped == 0
+    assert calls == []
+    assert state.per_pdf[0]["status"] == "retries-exhausted"
+    assert any("retries exhausted" in line for line in emit_lines)
+    assert load_progress(output)["book.pdf"] == "retries-exhausted"  # unchanged
+
+
+def test_force_bypasses_retries_exhausted(tmp_path):
+    """Roadmap 88 + roadmap 85: --reconvert (force) bypasses the exhausted
+    mark like the done mark — the book re-runs from scratch."""
+    cfg, source, output, _emit = make_env(tmp_path, force=True)
+    pdf = touch_pdf(source / "book.pdf")
+    set_status(output, "book.pdf", "retries-exhausted")
+    md = md_path_for(output, source, pdf, True)
+
+    def result_factory(p):
+        """Test helper: result_factory — a converted result."""
+        return {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                "md_file": str(md), "epub_file": str(epub_path_for(p, source, output, False, True)),
+                "already_converted": False}
+
+    fake, calls = fake_process(result_factory)
+    state = RunState(cfg)
+    run_conversion(state, [pdf], load_progress(output), {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([]))
+    assert state.retries_exhausted == 0
+    assert calls == [pdf]
+    assert load_progress(output)["book.pdf"] == "done"
+
+
+def test_ocr_failure_exhausts_at_fixed_cap(tmp_path):
+    """Roadmap 88: with --retries 0 the first OCR failure is terminal — the
+    status becomes "retries-exhausted", the counter is 1, the human line
+    reports the exhaustion, and the failure is still recorded (the run that
+    exhausts a book reports it)."""
+    cfg, source, output, emit_lines = make_env(tmp_path, retries=0)
+    pdf = touch_pdf(source / "book.pdf")
+
+    def result_factory(p):
+        """Test helper: result_factory — a failed result."""
+        return {"status": "failed", "rel_path": p.name, "stem": p.stem,
+                "md_file": "", "epub_file": "", "already_converted": False,
+                "error": "OCR timed out"}
+
+    fake, calls = fake_process(result_factory)
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([]))
+    assert load_progress(output)["book.pdf"] == "retries-exhausted"
+    assert load_retry_attempts(output) == {"book.pdf": 1}
+    assert state.failures[0]["error"] == "OCR timed out"
+    assert state.per_pdf[0]["status"] == "retries-exhausted"
+    assert any("retries exhausted" in line for line in emit_lines)
+
+
+def test_interrupt_consumes_no_retry(tmp_path):
+    """Roadmap 88 refinement: a book interrupted by the manager (the Ctrl-C
+    drain — SIGTERM restart, hard crash — records no failure event) leaves
+    the counter empty; the book resumes for free."""
+    cfg, source, output, _emit = make_env(tmp_path)
+    a = touch_pdf(source / "a.pdf")
+    b = touch_pdf(source / "b.pdf")
+
+    def result_factory(p):
+        """Test helper: result_factory — converted results."""
+        md = md_path_for(output, source, p, True)
+        return {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                "md_file": str(md), "epub_file": str(epub_path_for(p, source, output, False, True)),
+                "already_converted": False}
+
+    fake, calls = fake_process(result_factory)
+    stop = {"v": False}
+    state = RunState(cfg)
+    run_conversion(state, [a, b], {}, {}, is_stopped=lambda: stop["v"],
+                   process_pdf=fake, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([], stop_after=2, stop_flag=stop))
+    assert calls == [a]  # b never reached OCR (the interrupt pattern)
+    assert load_retry_attempts(output) == {}  # no failure event — free retry
+    assert load_progress(output).get("a.pdf") == "done"
+
+
+def test_auto_tier_reads_the_real_page_count(tmp_path):
+    """Roadmap 88: the OCR-failure branch hands the retry-cap owner the
+    (source, pdf) pair in the correct order — 'auto' resolves the size tier
+    through the item-70 page-count cache. A 260-page book (cap 2) exhausts
+    on its THIRD terminal failure; a swapped pair would probe the source
+    directory instead (unmeasured → cap 3) and leave it retryable."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf", make_pdf([{}] * 260))
+
+    def result_factory(p):
+        """Test helper: result_factory — a failed result."""
+        return {"status": "failed", "rel_path": p.name, "stem": p.stem,
+                "md_file": "", "epub_file": "", "already_converted": False,
+                "error": "OCR boom"}
+
+    fake, _calls = fake_process(result_factory)
+    for _ in range(3):  # three terminal failure events — the tier cap is 2
+        state = RunState(cfg)
+        run_conversion(state, [pdf], load_progress(output), {}, is_stopped=lambda: False,
+                       process_pdf=fake, make_epub_bg=fake_make([]),
+                       wait_for_window=fake_wait([]))
+    assert load_page_counts(output)["book.pdf"] == 260  # the real file was probed
+    assert load_retry_attempts(output)["book.pdf"] == 3
+    assert load_progress(output)["book.pdf"] == "retries-exhausted"

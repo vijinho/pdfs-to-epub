@@ -814,6 +814,25 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
     return None
 
 
+def _retries_setting(value: str) -> str | int:
+    """Parse --retries (roadmap 88): 'auto' or a fixed cap N >= 0.
+
+    'auto' selects the size-tiered default (the maintainer's policy — the
+    tiers live in retry_policy.RETRY_TIERS); an integer overrides the tiering
+    with a fixed retry cap. Anything else is a usage error (argparse exits 2).
+    """
+    if value == "auto":
+        return "auto"
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"--retries expects 'auto' or a non-negative integer, got '{value}'") from None
+    if n < 0:
+        raise argparse.ArgumentTypeError(f"--retries must be >= 0, got {n}")
+    return n
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entry point: parse args, run the pipeline, report results (exit 0/1/2)."""
     parser = argparse.ArgumentParser(
@@ -866,6 +885,12 @@ def main(argv: list[str] | None = None) -> int:
                              "Markdown are bypassed; deliverables overwrite in place. Every "
                              "queue reason triggers; an unreadable queue warns and converts "
                              "everything discovered.")
+    parser.add_argument("--retries", type=_retries_setting, default="auto", metavar="{auto,N}",
+                        help="Cross-resume retry cap (roadmap 88): 'auto' (default) caps a failed book by "
+                             "size tier — <250 pp: 3 retries, 251-500: 2, 501-1000: 1, 1001+: 0 — across both "
+                             "the extraction and EPUB-creation stages; N is a fixed cap override (0 = no "
+                             "retries). Only terminal failure events count — a restart/kill consumes none; "
+                             "at the cap the book is marked retries-exhausted and skipped on resume")
     parser.add_argument("--order", choices=["alpha", "size", "pages"], default="alpha",
                         help="Processing order: alpha (default, by path), size (smallest first — "
                              "large books last, restart-friendly; ties by path, unreadable last), "
@@ -1368,6 +1393,7 @@ def main(argv: list[str] | None = None) -> int:
         lang=lang, preserve_folders=preserve_folders, strict_epub=strict_epub,
         dry_run=args.dry_run, verbose=args.verbose, page_range=args.pages,
         force_ocr=args.force_ocr, force=args.reconvert, jobs=args.jobs,
+        retries=args.retries,
         window_end_hour=window_end_hour, settings_start=settings_start,
         emit=_emit, consensus=args.consensus, layout=args.layout,
         bench_file=bench_file))
@@ -1401,6 +1427,7 @@ def main(argv: list[str] | None = None) -> int:
     per_pdf = state.per_pdf
     failures = state.failures
     generated_markdowns = state.generated_markdowns
+    retries_exhausted = state.retries_exhausted  # roadmap 88: cap-exhausted resume skips
 
     # Wait for background EPUB jobs
     _emit()
@@ -1449,6 +1476,14 @@ def main(argv: list[str] | None = None) -> int:
                         epub_failure_msgs.pop(rel, None)
                         epub_status[rel] = "built"
             epub_failures = len(epub_failure_msgs)
+            # Roadmap 88: a surviving EPUB failure is a terminal failure event —
+            # record it through the shared retry-cap owner (the same owner the
+            # OCR-failure branch uses — one attempt per event, both stages).
+            from .retry_policy import record_failure
+            for rel, msg in epub_failure_msgs.items():
+                failed_pdf = rel_to_pdf.get(rel)
+                if failed_pdf is not None:
+                    record_failure(output, source, failed_pdf, rel, msg, args.retries)
             for rel, msg in epub_failure_msgs.items():
                 failures.append({"pdf": rel, "error": msg})
 
@@ -1551,6 +1586,8 @@ def main(argv: list[str] | None = None) -> int:
         _emit("✅ Conversion complete!")
         _emit(f"   Total converted:   {total_converted}")
         _emit(f"   Skipped (done):    {skipped}")
+    if retries_exhausted:
+        _emit(f"   Retries exhausted: {retries_exhausted}")
     _emit(f"   This window:       {window_count}")
     # Per-file durations (item 20): only the files this run actually processed
     # (converted/failed) — resume-skips and dry-runs carry no timing.
@@ -1597,6 +1634,7 @@ def main(argv: list[str] | None = None) -> int:
             "total": total,
             "converted": total_converted,
             "skipped": skipped,
+            "retries_exhausted": retries_exhausted,
             "failed": len(failures),
             "epub_failures": epub_failures,
             "window_count": window_count,
@@ -1631,7 +1669,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _pdf_code(status: str, epub: str) -> int:
-    """Numeric per-PDF status code for machine consumption (0 = ok)."""
+    """Numeric per-PDF status code: 0 ok · 1 failed · 2 EPUB failed ·
+    3 skipped · 4 retries exhausted (roadmap 88)."""
+    if status == "retries-exhausted":
+        return 4
     if status == "skipped":
         return 3
     if status == "failed":
@@ -1653,6 +1694,8 @@ def _per_pdf_with_epub(per_pdf: list[dict], epub_status: dict, epub_failures: di
             epub = "skipped"
         elif status == "failed":
             epub = "skipped"  # OCR never completed; no EPUB outcome
+        elif status == "retries-exhausted":
+            epub = "skipped"  # cap exhausted (roadmap 88); no EPUB outcome this run
         elif status == "epub-rebuilt":
             # EPUB-REBUILD files get the same outcome mapping as converted files.
             epub = epub_status.get(rel, "failed" if rel in epub_failures else "built")

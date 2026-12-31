@@ -566,3 +566,67 @@ def test_epub_failure_retried_by_shared_owner(monkeypatch, fake_pdf, settings_fi
     assert rc == 0
     assert data["converted"] == 1
     assert data["epub_failures"] == 0  # the retry built it — no failure recorded
+
+
+def test_retries_fixed_zero_epub_failure_exhausts(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
+    """Roadmap 88: a surviving EPUB failure with --retries 0 is terminal —
+    the CLI's EPUB stage records through the shared owner (like the OCR
+    stage), so the book is marked retries-exhausted in .progress.json."""
+    import pdfs_to_epub.cli as cli_mod
+    import pdfs_to_epub.epub_jobs as epub_jobs_mod
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    monkeypatch.setattr(epub_jobs_mod, "_backoff_wait", lambda cancel_event, seconds: False)
+    fake_pdf("book.pdf")
+    out_dir = tmp_path / "out"
+    md = out_dir / "book" / "book.md"
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process_factory(md, tmp_path))
+
+    def fake_make_epub_bg(md_file, epub_file, strict_epub=False, cover=None, force=False):
+        """Launch a fake job that always fails."""
+        return FakeProc(1)
+
+    monkeypatch.setattr(cli_mod, "_make_epub_bg", fake_make_epub_bg)
+
+    rc = main(["--json", "--retries", "0", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out_dir)])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 1
+    assert data["epub_failures"] == 1
+    progress = json.loads((out_dir / ".progress.json").read_text())
+    assert progress["pdfs"]["book.pdf"] == "retries-exhausted"
+    assert progress["retry_attempts"]["book.pdf"] == 1
+
+
+def test_resume_skips_retries_exhausted_book(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
+    """Roadmap 88: a retries-exhausted book is skipped at resume — counted
+    in the summary and reported per-file (status code 4), never dispatched."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    fake_pdf("book.pdf")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / ".progress.json").write_text(json.dumps(
+        {"pdfs": {"book.pdf": "retries-exhausted"}, "failures": {}, "timestamps": {},
+         "epub_done": {}, "page_counts": {}, "retry_attempts": {"book.pdf": 4}}))
+
+    rc = main(["--json", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out_dir)])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert data["retries_exhausted"] == 1
+    assert data["converted"] == 0
+    assert data["per_pdf"][0]["status"] == "retries-exhausted"
+    assert data["per_pdf"][0]["code"] == 4
+
+
+def test_retries_invalid_value_is_usage_error(monkeypatch, fake_pdf, settings_file, tmp_path):
+    """Roadmap 88: --retries accepts 'auto' or a non-negative integer —
+    anything else is a usage error (argparse exits 2)."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    fake_pdf("a.pdf")
+    with pytest.raises(SystemExit) as exc:
+        main(["--retries", "lots", "--settings", str(settings_file),
+              str(tmp_path / "src"), str(tmp_path / "out")])
+    assert exc.value.code == 2

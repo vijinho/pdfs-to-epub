@@ -1,10 +1,11 @@
 """Per-run progress tracking for crash-resume.
 
 A `.progress.json` file in the output folder records each PDF's status
-(pending/done/failed) plus a short failure reason per failed PDF. On a
-resume, PDFs marked "done" are skipped; PDFs marked "pending" or "failed"
-are retried. PDFs with no status fall back to the Markdown-existence check
-(current behavior).
+(pending/done/failed/retries-exhausted) plus a short failure reason per
+failed PDF. On a resume, PDFs marked "done" are skipped; PDFs marked
+"pending" or "failed" are retried; PDFs marked "retries-exhausted" (the
+roadmap 88 cross-resume retry cap) are skipped for good. PDFs with no
+status fall back to the Markdown-existence check (current behavior).
 
 This module is the persistence layer of the pdfs-to-epub pipeline: it is
 consulted by the orchestrator before each PDF is processed (to decide whether
@@ -15,11 +16,12 @@ or corrupt status.
 
 On-disk layout (`<output_dir>/.progress.json`)::
 
-    {"pdfs": {"<source-relative key>": "pending"|"done"|"failed", ...},
+    {"pdfs": {"<source-relative key>": "pending"|"done"|"failed"|"retries-exhausted", ...},
      "failures": {"<key>": "<short reason>", ...},
      "timestamps": {"<key>": {"created_at": "<iso>", "finished_at": "<iso>"}, ...},
      "epub_done": {"<key>": true, ...},   # key present => EPUB build succeeded
-     "page_counts": {"<key>": <int>, ...}}  # page-count cache for --order pages
+     "page_counts": {"<key>": <int>, ...},  # page-count cache for --order pages
+     "retry_attempts": {"<key>": <int>, ...}}  # terminal-failure counter (roadmap 88)
                                            # (roadmap 70) — measured once, reused
 
 Keys are source-relative paths (roadmap 64 — portable across hosts: the same
@@ -95,7 +97,7 @@ def progress_corrupt(output_dir: Path) -> bool:
     except Exception:
         return True  # unreadable/invalid JSON
     return not (isinstance(data, dict) and isinstance(data.get("pdfs"), dict))
-VALID_STATUSES = {"pending", "done", "failed"}  # the only statuses accepted
+VALID_STATUSES = {"pending", "done", "failed", "retries-exhausted"}  # the only statuses accepted
 
 
 @contextmanager
@@ -133,11 +135,12 @@ def _read_all(output_dir: Path) -> dict:
 
     Returns {"pdfs": {...}, "failures": {...}} with entries validated:
     pdfs keep only keys whose value is a valid status; failures keep only
-    string reasons; page_counts keeps only int values (bools dropped —
-    JSON true/false is not a page count). Tolerates a corrupt/missing file
-    by returning empty dicts. Every writer round-trips through this, so a
-    section listed here survives every save (roadmap 70: page_counts must
-    not be dropped by the status/epub_done writers).
+    string reasons; page_counts and retry_attempts keep only int values
+    (bools dropped — JSON true/false is neither a page count nor an attempt
+    count). Tolerates a corrupt/missing file by returning empty dicts. Every
+    writer round-trips through this, so a section listed here survives every
+    save (roadmap 70: page_counts must not be dropped by the status/epub_done
+    writers; roadmap 88: retry_attempts likewise).
     """
     data = load_json(Path(output_dir) / PROGRESS_FILE, default=None)
     if isinstance(data, dict):
@@ -151,6 +154,8 @@ def _read_all(output_dir: Path) -> dict:
         epub_done = _epub_done if isinstance(_epub_done, dict) else {}
         _page_counts = data.get("page_counts")
         page_counts = _page_counts if isinstance(_page_counts, dict) else {}
+        _retry_attempts = data.get("retry_attempts")
+        retry_attempts = _retry_attempts if isinstance(_retry_attempts, dict) else {}
         return {
             "pdfs": {k: v for k, v in pdfs.items() if v in VALID_STATUSES},  # drop unknown statuses
             "failures": {k: str(v) for k, v in failures.items() if isinstance(v, str)},  # drop non-string reasons
@@ -158,8 +163,11 @@ def _read_all(output_dir: Path) -> dict:
             "epub_done": {k: bool(v) for k, v in epub_done.items() if isinstance(v, bool)},
             "page_counts": {k: v for k, v in page_counts.items()
                             if isinstance(v, int) and not isinstance(v, bool)},  # drop non-int counts
+            "retry_attempts": {k: v for k, v in retry_attempts.items()
+                               if isinstance(v, int) and not isinstance(v, bool)},  # drop non-int counts
         }
-    return {"pdfs": {}, "failures": {}, "timestamps": {}, "epub_done": {}, "page_counts": {}}
+    return {"pdfs": {}, "failures": {}, "timestamps": {}, "epub_done": {},
+            "page_counts": {}, "retry_attempts": {}}
 
 
 def load_progress(output_dir: Path) -> dict:
@@ -188,7 +196,7 @@ def _apply_timestamps(ts: dict, status: str, now: str) -> None:
     """Apply the pending/done/failed timestamp semantics to one key's ts dict."""
     if status == "pending" and "created_at" not in ts:
         ts["created_at"] = now  # first attempt stamp
-    if status in ("done", "failed"):
+    if status in ("done", "failed", "retries-exhausted"):
         ts["finished_at"] = now  # terminal stamp
     if status == "pending":
         ts.pop("finished_at", None)  # new attempt: clear stale terminal stamp
@@ -292,6 +300,46 @@ def save_page_counts(output_dir: Path, counts: dict) -> None:
         _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
 
 
+def load_retry_attempts(output_dir: Path) -> dict:
+    """Load the terminal-failure counter ({key: int}) — the roadmap 88 retry cap.
+
+    Keys follow the same portable convention as every other section
+    (source-relative, roadmap 64; legacy absolute keys still read via
+    ``map_get``); values are validated ints by ``_read_all``. A missing or
+    corrupt file yields an empty map — every key reads as zero attempts.
+    """
+    return dict(_read_all(output_dir)["retry_attempts"])
+
+
+def record_retry_failure(output_dir: Path, key: str, reason: str, cap: int) -> str:
+    """Record one terminal failure event for `key` and set its status (roadmap 88).
+
+    Increments the per-key attempt counter, stores the failure reason, and
+    sets the status to "failed" — or "retries-exhausted" when the counter
+    exceeds `cap` (the size-tiered default or the fixed --retries N override;
+    ``retry_policy`` owns the cap resolution). Counter, reason, status and
+    timestamps persist under one lock acquisition — the failure event is
+    atomic. Returns the resulting status so the caller can report it.
+
+    This is the only writer that touches the counter: dispatch and resume
+    never record events (the manager-kill semantics — an interrupted book
+    resumes for free), so an attempt is consumed exactly when a stage fails
+    terminally, regardless of which stage it was (the roadmap 88 design).
+    """
+    with _locked_progress(output_dir):
+        data = _read_all(output_dir)
+        attempts = data["retry_attempts"]
+        attempts[key] = int(attempts.get(key, 0)) + 1
+        data["timestamps"] = data.get("timestamps", {})
+        ts = data["timestamps"].setdefault(key, {})
+        status = "failed" if attempts[key] <= cap else "retries-exhausted"
+        _apply_timestamps(ts, status, datetime.now(timezone.utc).isoformat())
+        data["pdfs"][key] = status
+        data["failures"][key] = reason  # record reason for the failed attempt
+        _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
+    return status
+
+
 def page_counts_for(output_dir: Path, source: Path, pdfs: list[Path]) -> dict:
     """Resolve per-PDF page counts for --order pages (roadmap 70).
 
@@ -354,7 +402,7 @@ def _normalize_legacy_keys(data: dict, source: Path) -> bool:
     """
     source = Path(source)
     changed = False
-    for section in ("pdfs", "failures", "timestamps", "epub_done", "page_counts"):
+    for section in ("pdfs", "failures", "timestamps", "epub_done", "page_counts", "retry_attempts"):
         sec = data.get(section)
         if not isinstance(sec, dict):
             continue
