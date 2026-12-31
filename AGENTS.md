@@ -77,6 +77,7 @@ When a commit addresses a roadmap item, **tick its box (`- [x]`) and remove the 
 - **Verify a fix against behaviour, not against other docs.** A doc fix that restates how the code behaves must be checked against the code itself (read the implementation or run it) — neighbouring docs can be stale too (B24 lesson: a "fix" asserted output-folder placement, but `epub_path_for` puts the EPUB beside the source PDF by default).
 - **Every code change satisfies `docs/security.md`.** Its per-change checklist (trust-boundary validation at the boundary, argv-list subprocesses with explicit timeouts, contained output paths, no secrets, pinned dependencies, gates green, docs synced) is mandatory for every commit — the audit rules at the end of that file apply to review and to any audit pass. `tests/test_security.py` pins the mechanical rules (no `shell=True`, `yaml.safe_load` only, CI type + dependency-audit gates).
 - `CONDA_DEFAULT_ENV` is read-only (detect the active env).
+- **Harness config lives in `opencode.json`** (repo root, committed — every machine and session shares it): permission gates (force-push / `rm -rf` / `sudo` ask) + slash commands (`/gates`, `/fleet-status`) only. No workflow rules there — rules stay in this file and docs/ (one canonical home per fact). OpenCode discovers and merges it automatically; edits apply live (no restart).
 
 ## Docs maintenance
 

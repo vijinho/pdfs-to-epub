@@ -1,0 +1,20 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permissions": [
+    { "action": "shell", "resource": "git push --force*", "effect": "ask" },
+    { "action": "shell", "resource": "git push -f*", "effect": "ask" },
+    { "action": "shell", "resource": "git push * --force*", "effect": "ask" },
+    { "action": "shell", "resource": "sudo *", "effect": "ask" },
+    { "action": "shell", "resource": "rm -rf *", "effect": "ask" }
+  ],
+  "commands": {
+    "gates": {
+      "description": "Run the project gates (ruff + mypy + full pytest suite)",
+      "template": "Run the project gates from the repo root and report each result with pass/fail counts: ruff check . ; mypy . (full scope) ; .venv/bin/python -m pytest tests/ . Report only; fix nothing unless asked."
+    },
+    "fleet-status": {
+      "description": "Fleet status pass (no restarts)",
+      "template": "Read docs/fleet-handoff.md section 2 first, then re-probe each fleet host per its re-probe rule (pgrep -fl pdfs_to_epub.cli for the pid; git -C the checkout log --oneline -1 for the head) and report per host: CLI liveness, checkout head vs origin/main, in-flight book, queue and failure counts. Report drift and restart recommendations; do not restart unless asked."
+    }
+  }
+}
