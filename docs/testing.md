@@ -335,6 +335,7 @@ outside the repo in `~/fleet/tests/` (roadmap 99).
 | `test_release.py` | `scripts/release.sh` — release automation (roadmap 83): preflight checks (on main, clean tracked tree — untracked pass, non-empty Unreleased, tag absent), semver bump arithmetic, dry-run no-mutation, full-run version bump + Unreleased rename + commit + tag push; stubbed gh/curl + fixture git repo with a bare origin; the 6582418 SIGPIPE regression pin on a >64 KB section |
 | `test_security.py` | docs/security.md mechanical rules |
 | `test_settings_warning.py` | stale `parallel` pin nudge — settings.yml vs hardware |
+| `test_skills.py` | Agent Skills frontmatter pin (roadmap 101) — every `skills/<name>/SKILL.md` matches the spec (agentskills.io/specification): the name grammar + directory-name match, description length, body under 500 lines |
 | `test_static_assets.py` | GUI/docker static assets exist |
 | `test_summary.py` | run-summary format |
 | `test_viewer.py` | progress TUI |

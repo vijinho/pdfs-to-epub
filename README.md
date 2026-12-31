@@ -470,6 +470,7 @@ Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between releases are tracked
 - [docs/power-cut.md](docs/power-cut.md) — power-cut recovery: what survives a cut, the automated recovery sweep, manual runbook.
 - [docs/large-library-guide.md](docs/large-library-guide.md) — converting a large library across a home fleet: a real-world case study with the decisions and why.
 - [docs/fleet-management.md](docs/fleet-management.md) — managing a fleet of machines: roles, access, work assignment, monitoring, recovery, scaling — a generic operational guide.
+- [skills/](skills/) — Agent Skills for agent clients (convert / repair / fleet): the Agent Skills format packaging the project's agent-facing guidance; skills link to the canonical docs, never restate them.
 - [BUGS.md](BUGS.md) — confirmed defects.
 
 ## Project structure

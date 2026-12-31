@@ -22,6 +22,17 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat: Agent Skills for agent clients (roadmap 101) — `skills/` at the
+  repo root packages the project's agent-facing guidance in the Agent
+  Skills format (agentskills.io/specification): `pdfs-to-epub-convert`
+  (conversion operation), `pdfs-to-epub-repair` (the repair modes),
+  `pdfs-to-epub-fleet` (fleet operation). Each SKILL.md carries spec-valid
+  frontmatter and links to the canonical docs rather than restating them
+  (one canonical home per fact); `tests/test_skills.py` pins the
+  frontmatter against the spec (name rules + directory match, description
+  length, body under 500 lines). README + AGENTS.md point at `skills/`;
+  no pipeline code changes — skills instruct agents, the docs stay
+  canonical. Decision (a) via interactive prompt.
 - feat: chunk-boundary progress visibility for long books (roadmap 100) —
   each completed OCR chunk of a chunked book emits one `[HEARTBEAT] in
   flight: <book> — N/M pages OCR'd` line through a progress hook installed

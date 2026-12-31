@@ -222,6 +222,8 @@ When blocked by a repeating condition (same error recurring, infinite loop, same
 
 See [docs/design.md](docs/design.md) — the unified design reference, plain-English pseudo-code (no programming language syntax). Read it as prose, not code. Standing design principle: **accuracy outranks speed** (docs/design.md §Overview) — it governs trade-offs project-wide.
 
+**Agent Skills:** `skills/` packages the project's agent-facing guidance in the Agent Skills format (https://agentskills.io/specification) — one skill per task surface (`pdfs-to-epub-convert`, `pdfs-to-epub-repair`, `pdfs-to-epub-fleet`). Each skill links to the canonical docs rather than restating them (one canonical home per fact); `tests/test_skills.py` pins the frontmatter against the spec.
+
 **Rule:** any change to the CLI (`cli.py`, `pdfs-to-epub.sh`, `pipeline.py`) or the GUI (`pdfs-to-epub-gui.py`, `launch-gui.sh`) must be reflected in `docs/design.md` in the same change. A change that leaves design.md stale is not complete.
 
 **Rule:** any change to user-visible behavior (commands, options, flags, paths, defaults, output layout, window behavior, settings) must update the matching `docs/*.md` in the same commit — user-facing → `docs/user-guide.md`; design/architecture → `docs/design.md`; roadmap items → `docs/roadmap.md`. Docs-only changes don't need a behavior commit. A commit that changes behavior but leaves docs stale is not complete.
