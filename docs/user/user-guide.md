@@ -445,6 +445,7 @@ pdfs-to-epub --fix-markdown ./books             # repair in place (.bak backups)
 pdfs-to-epub --fix-epub --dry-run ./books       # preview EPUB repairs + epubcheck counts
 pdfs-to-epub --fix-epub ./books                 # repair in place (.bak backups)
 pdfs-to-epub --fix-epub --rebuild ./books       # rebuild from the source Markdown
+pdfs-to-epub --fix-epub --no-epubcheck --jobs 8 ./books  # skip the epubcheck wait, 8 at a time
 ```
 
 The two repair modes are mutually exclusive — passing both `--fix-markdown`
@@ -497,6 +498,17 @@ structure from the source Markdown.
 A per-file failure records `failed` and the batch continues — one bad file
 never kills the run. Backup semantics as `--fix-markdown`. Exit 0 clean / 1 findings (including any residual
 epubcheck ERROR/FATAL lines after the repair) / 2 error.
+
+Large corpora have two speed knobs. `--jobs N` runs the per-file EPUB
+repairs on a thread pool (default 1 — serial; the epubcheck probes are
+subprocess waits, so they run N-way concurrent and the per-file results
+are identical either way). `--no-epubcheck` skips every probe the mode
+triggers — the before/after counts record as None (exactly as when the
+binary is absent), triage is undecidable, the worse-than-before guard
+stays silent, and under `--rebuild` the build-time check is suppressed
+too, so a repair pays only the pandoc build. `--no-epubcheck` is a
+modifier on `--fix-epub` only — without it, exit 2. `--fix-markdown` has
+no probes and stays serial under any `--jobs`.
 
 Both repair modes also feed the reprocessing queue: every
 needs-reconversion verdict appends one record (reason `repair-triage`) to
@@ -560,7 +572,7 @@ is the only channel that reaches it):
 - **CLI-only flags warn once and are ignored:** `--jobs`, `--pages`,
   `--force-ocr`, `--files-from`, `--inbox`, `--inbox-wait`, `--reconvert`, `--reconvert-reason`, `--retries`, `--consensus`, `--layout`, `--lm-correct`,
   `--benchmark`,
-  `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--backup`, `--no-backup`, `--json`, `--verbose`, `--version`,
+  `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--backup`, `--no-backup`, `--no-epubcheck`, `--json`, `--verbose`, `--version`,
   `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,
   `--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`,
   `--verify-restore`, `--lock`, `--gui`.
