@@ -60,14 +60,14 @@ check `/metrics` `tokens_predicted_total` deltas over ~10 s instead of process
 liveness; wedged → kill and relaunch (the 8082 slot was wedged and killed
 2026-12-30).
 
-## 2. Fleet state (snapshot 2026-12-31 ~11:45 UTC — update on material change)
+## 2. Fleet state (snapshot 2026-12-31 ~13:20 UTC — update on material change)
 
 | Machine | Role | CLI / backend | Source → output | Launcher / log |
 |---|---|---|---|---|
-| macmini | production Calibre, 5,417 PDFs / 5,753 books (post-dedup, §2 note) | pid 61158 (restarted 11:00:47 UTC — wave: items 88+89 code), MLX | `/Volumes/m1ssd/Calibre Library` → `/Volumes/m1ssd/calibre-epubs` | `~/run-calibre.sh` / `~/calibre-conversion.log`; `--order size`; post-dedup re-enumeration clean (5417); pending 2552 / done 37 / 0 failures — done count churn-prone (dedup noise reaching done-marked duplicate families, §4 2026-12-31 ~02:55); judge health by server CPU + queued trend, not the done count |
-| k12 | share band, 183 books | wave restart 2026-12-31 ~11:27 UTC (user decision — launcher switched to `--order pages`, item 70): SIGINT drain of the in-flight Seldes book running, relaunch pending (background waiter); items 88+89 code at `3991aad`; surya via llamacpp engine on RTX 5060 Ti | `/mnt/net/Calibre-Library` (fuse.rclone of macmini's rclone-serve share) → `~/k12-share` | `~/run-k12-share.sh` / `~/k12-share.log`; `--files-from ~/k12-share-files.txt`; 58/183 already converted via the md rule at the wave relaunch |
-| m1pro | Samisdat wave, 83 books | pid 88187 (restarted 11:22:16 UTC — wave: items 88+89 code + B99 per-call budget), mlx backend; resume verified 25/83 already converted; server 3014 active | rclone mount `~/mnt/macmini` → `/Users/vijay/samisdat-ocr-out` | `~/run-samisdat-ocr.sh` / `~/samisdat-ocr.log` — the B99-family dense-book timeouts (Mr Jacobs, Catterall Vols 1–5) are behind it; the post-restart CLI carries the `ead5b43` fix |
-| m1 | idle spare — flaky network sleep/wake (asleep ~02:25–04:00; reachable again ~04:10 — fleet-sync pulled it to `ead5b43`; host itself up, not down) | — | — | provisioned 2026-12-30: ollama auto-start (`dev.olama.serve`, keep-alive 1m, max 1 loaded), RANA imported (ctx 16384, 100% GPU), opencode 2.7.0 + fleet config + conversation DB; repo on main |
+| macmini | production Calibre, 5,417 PDFs / 5,753 books (post-dedup, §2 note) | pid 76346 (restarted ~12:51 UTC — second wave: item 91 `--max-size` code at `4d99db3`; INT → 8-min drain timeout → TERM → relaunch; in-flight book abandoned at the timeout — one-book loss, acceptable), MLX | `/Volumes/m1ssd/Calibre Library` → `/Volumes/m1ssd/calibre-epubs` | `~/run-calibre.sh` / `~/calibre-conversion.log`; `--order size`; server 83277 untouched (port 57814); 2603/5417 already converted at the restart enumeration — done count churn-prone (dedup noise reaching done-marked duplicate families, §4 2026-12-31 ~02:55); judge health by server CPU + queued trend, not the done count |
+| k12 | share band, 183 books | relaunch 2026-12-31 ~13:18 UTC — pid 3082461 (second-wave takeover: the 11:27 waiter's 90-min bound expired ~13:00 without relaunching — 2942558 still draining at ~90 min; 2nd INT → 12-min drain timeout → TERM ~13:17, in-flight book abandoned at the timeout — one-book loss, acceptable; relaunch via the launcher — `--order pages` + item 91 `--max-size` code at `4d99db3` in the cmdline); surya via llamacpp engine on RTX 5060 Ti (server untouched) | `/mnt/net/Calibre-Library` (fuse.rclone of macmini's rclone-serve share) → `~/k12-share` | `~/run-k12-share.sh` / `~/k12-share.log` + `~/k12-share-launch.log`; `--files-from ~/k12-share-files.txt`; 58/183 already converted via the md rule at the 11:27 wave relaunch — the ~13:18 relaunch re-enumerates from resume state |
+| m1pro | Samisdat wave, 83 books | pid 92612 (restarted ~12:38 UTC — second wave: item 91 `--max-size` code at `4d99db3`; worker wedged on a stale server connection → worker restart only, server 3014 untouched per the no-blind-kill rule — port 51326), mlx backend; resume verified 25/83 already converted; server 3014 active (OCR on the in-flight book) | rclone mount `~/mnt/macmini` → `/Users/vijay/samisdat-ocr-out` | `~/run-samisdat-ocr.sh` / `~/samisdat-ocr.log` — the B99-family dense-book timeouts (Mr Jacobs, Catterall Vols 1–5) are behind it; the running CLI carries `4d99db3` (item 91) |
+| m1 | idle spare — flaky network sleep/wake (asleep at the second wave ~12:30 UTC — checkout pull deferred, fleet-sync covers it on wake; last known head `ead5b43`) | — | — | provisioned 2026-12-30: ollama auto-start (`dev.olama.serve`, keep-alive 1m, max 1 loaded), RANA imported (ctx 16384, 100% GPU), opencode 2.7.0 + fleet config + conversation DB; repo on main |
 | ryzen (this machine) | LLM host + **new third conversion machine** (§3) | no conversion CLI yet; `pdfs-to-epub` conda env ready (surya-ocr 0.24.1 + pypdfium2, no torch — the llama.cpp engine path needs none), `llama-server` at `/usr/sbin/llama-server`, surya HF cache present, rclone `macmini` sftp remote, /home 487 GB free | — | launcher to be created (§3) |
 
 **Re-probe before acting (2026-12-31 lesson):** the table is a snapshot of
@@ -543,6 +543,28 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   the heartbeat counts an abandoned book as completed; (5) the `run_pipeline`
   batch-API extension (`max_hours` + `abandoned` key, bench row schema
   unchanged) stays. Task closed — no code change.
+
+- **2026-12-31 ~13:20 UTC — item 91 landed + second fleet wave complete (all
+  conversion hosts on `4d99db3`).** Item 91 (`--max-size`) landed `4d99db3`
+  (CI green — run 52964403048); the docs batch followed (`1a7eff3` harness
+  config, `38f6338` roadmap 92–98 + fleet-handoff — CI green, run 52964087290).
+  Second wave (`scripts/fleet-sync.sh --pull`, boundary restarts per the
+  second-wave policy): k12, m1pro, macmini pulled to `4d99db3` (5 behind →
+  up to date; the gap touched code — restarts required). Restarts: m1pro
+  ~12:38 (worker wedged on a stale server connection — worker restart only;
+  server 3014 untouched per the no-blind-kill rule, port 51326; recovered —
+  server OCR active on the in-flight book); macmini ~12:51 (INT → 8-min drain
+  timeout → TERM → relaunch pid 76346; in-flight book abandoned at the timeout
+  — one-book loss, acceptable; server 83277 untouched); k12 ~13:18 (the 11:27
+  waiter's 90-min bound expired ~13:00 without relaunching — 2942558 still
+  draining at ~90 min, actively working past the OCR stage; takeover: 2nd INT
+  → 12-min drain timeout → TERM ~13:17 — in-flight book abandoned, one-book
+  loss; relaunch pid 3082461 via the launcher — `--order pages` + item 91 code
+  confirmed in the cmdline; old launcher 2942531 exited — no duplicates). m1
+  asleep (~12:30) — pull deferred, fleet-sync covers on wake. `--max-size auto`
+  fleet-launcher opt-in: pending user decision at a restart boundary. Roadmap
+  92–98 implementation decisions recorded `f79a82e` (all (a) via interactive
+  pre-decisions — cycles start at Implement with 95; CI green, run 52969666031).
 
 ## 5. Pointers
 
