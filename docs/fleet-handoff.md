@@ -624,6 +624,20 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   as item 96 (decision (a) recorded on the entry); the user decision
   reconfirms it — no new item, no duplication.
 
+- 2026-12-31 ~14:30 UTC — fleet watchdog tick: all healthy, no action.
+  scripts/fleet-status.sh probe: k12 cli=3082461 / m1pro cli=92612 /
+  macmini cli=76346 all running, 0 failed / 0 abandoned / 0 deferred on
+  every host; macmini draining at 93% CPU (in flight 1, queued 2981,
+  done 37, 40 EPUBs — healthy trend, LAST_ACTIVITY a book-quality flag);
+  m1pro in flight 1, queued 59; m1 asleep (spare — expected, fleet-sync
+  covers on wake). All three active hosts 2 behind (e9f276c + 3706ffa —
+  roadmap 98 + 96 code; GIT_CLASS=code): RESTART recommended at the next
+  book boundary per §2 (the running CLIs predate both items; the OCR path
+  rides the restart). Roadmap 98 landed e9f276c, roadmap 96 landed
+  3706ffa (CI green, run 52981742639, headSha verified). Next cycle:
+  roadmap 97 (mid-book checkpointing — per-page fragments, resume-from-
+  page, decision (a) recorded).
+
 ## 5. Pointers
 
 - docs/large-library-guide.md — fleet operations canonical (split §6, monitoring, copy-back).
