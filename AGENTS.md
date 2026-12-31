@@ -81,6 +81,38 @@ When a commit addresses a roadmap item, **tick its box (`- [x]`) and remove the 
 - `CONDA_DEFAULT_ENV` is read-only (detect the active env).
 - **Harness config lives in `opencode.json`** (repo root, committed — every machine and session shares it): permission gates (force-push / `rm -rf` / `sudo` ask) + slash commands (`/gates`, `/fleet-status`) only. No workflow rules there — rules stay in this file and docs/ (one canonical home per fact). OpenCode discovers and merges it automatically; edits apply live (no restart).
 
+## Repo hygiene (product-only)
+
+The repo ships as a product: any machine clones and runs it with no knowledge
+of the maintainer's setup. Personal state lives outside the repo — `~/fleet/`
+(the fleet handoff, the fleet scripts, and their tests; roadmap 99 moved them
+out wholesale — never leave a sanitized in-repo copy beside the external
+original; one canonical home per fact). Rules:
+
+- **No personal setup in committed content.** Hostnames and machine nicknames
+  become machine classes ("AMD desktop", "CUDA laptop", "Mac mini", "M1
+  machine/laptop"); personal absolute paths (`/home/<user>`, `/Users/<user>`,
+  personal `/Volumes/...`) become `$HOME`-based or argument-passed; book
+  titles used as examples become classes ("pilot book", "the library's
+  densest book", "the magazine refresh"); fleet pids, queues, and host state
+  never enter the repo.
+- **User-varying parts are arguments.** CLI flags, `settings.yml` keys,
+  function parameters, and standard-location discovery (`$HOME`, PATH,
+  `/opt/homebrew`) carry the setup-specific values — never hardcode them (the
+  Calibre library path, `on_complete` script paths, and fleet ssh aliases all
+  follow this pattern).
+- **Facts stay; setup goes.** Measured calibration values and timings,
+  author/attribution lines, hardware product names (Apple M1/M1 Pro/M6, AMD
+  Ryzen, Radeon RX 7900 XTX, GeForce RTX 5060 Ti), sample names, and
+  machine-record files (`environment.lock`, `benchmarks/history.jsonl`) are
+  the record — they stay. `docs/large-library-guide.md` is the sanctioned
+  case study.
+- **Mechanical pin.** `tests/test_repo_hygiene.py` scans every tracked file
+  for the forbidden tokens (hostnames, personal paths, the fleet machine-id
+  value, example book titles) with the sanctioned exceptions above — a leak
+  fails the suite instead of waiting for a later audit (same rule as the
+  docs-sync pin, §Conventions).
+
 ## Docs maintenance
 
 The 2026-12 audit and docs pass showed the root cause of most drift: the same

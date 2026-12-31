@@ -331,6 +331,7 @@ outside the repo in `~/fleet/tests/` (roadmap 99).
 | `test_pages.py` | `--pages` range parsing |
 | `test_power.py` | power sampler platform backends + µW/mW unit rules — item 43 |
 | `test_refactor_helpers.py` | refactor-helper public surface |
+| `test_repo_hygiene.py` | repo-hygiene pin (AGENTS.md §Repo hygiene) — tracked files carry no personal-setup tokens outside the sanctioned files |
 | `test_release.py` | `scripts/release.sh` — release automation (roadmap 83): preflight checks (on main, clean tracked tree — untracked pass, non-empty Unreleased, tag absent), semver bump arithmetic, dry-run no-mutation, full-run version bump + Unreleased rename + commit + tag push; stubbed gh/curl + fixture git repo with a bare origin; the 6582418 SIGPIPE regression pin on a >64 KB section |
 | `test_security.py` | docs/security.md mechanical rules |
 | `test_settings_warning.py` | stale `parallel` pin nudge — settings.yml vs hardware |

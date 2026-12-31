@@ -22,6 +22,14 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- Repo-hygiene rule + mechanical pin (roadmap 99 follow-up) — `AGENTS.md`
+  §Repo hygiene (product-only): personal setup state lives outside the repo
+  (`~/fleet/`), user-varying parts are arguments/settings/discovery, facts
+  stay and setup goes, setup-leaking files move out wholesale;
+  `tests/test_repo_hygiene.py` scans every tracked file for
+  hostname/personal-path/machine-id/example-book-title tokens with the
+  sanctioned exceptions — a leak fails the suite. `docs/benchmarking.md`
+  verify-fleet references point at `~/fleet/scripts/`.
 - feat(ocr): mid-book checkpointing (roadmap 97) — a book killed mid-attempt
   (wall-time cap, manager kill, server wedge) no longer loses its in-book
   progress: `run_surya_single` dispatches the OCR in 25-page chunks

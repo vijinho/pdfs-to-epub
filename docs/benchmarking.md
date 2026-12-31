@@ -452,7 +452,7 @@ fleet for this job. Maintainer decisions recorded 2026-12-29:
   `/mnt/net/Calibre-Library` is a `fuse.rclone` rw mount whose Mac mini side is
   a symlink to the **live** library volume on the external SSD — no staging copy.
   Verified against the live source (same folders/counts).
-- **Repo:** `git pull --ff-only` to the released code + `verify-fleet.sh`
+- **Repo:** `git pull --ff-only` to the released code + `~/fleet/scripts/verify-fleet.sh`
   sweep (fleet pattern, docs/testing.md §Remote machine verification).
 - **Env:** conda env `pdfs-to-epub` mirroring the Mac mini
   (docs/conda-env-setup.md) — CUDA inference path; GPU must be free for the
@@ -560,7 +560,7 @@ Maintainer decision 2026-12-29: the M1 Pro machine is the
   its local mount point (macfuse/rclone), so it can open both the source
   PDF and the converted EPUB without staging.
 
-The M1 Pro machine is pulled to the released code and passes `verify-fleet.sh` (0 failures;
+The M1 Pro machine is pulled to the released code and passes `~/fleet/scripts/verify-fleet.sh` (0 failures;
 non-gated drift noted: active conda env `base` though the `pdfs-to-epub` env
 exists). It stays interactive — no long conversion job is scheduled on it.
 
