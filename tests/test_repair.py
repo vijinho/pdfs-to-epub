@@ -498,6 +498,19 @@ def test_fix_epub_preserves_zip_ordering(tmp_path, monkeypatch):
         assert all(i.compress_type == zipfile.ZIP_DEFLATED for i in infos[1:])
 
 
+def test_fix_epub_repair_preserves_mode(tmp_path, monkeypatch):
+    """The repaired EPUB keeps its permission bits (B86) — mkstemp creates
+    0600 and the write preserves the target's mode, the same convention
+    the markdown repair path documents."""
+    _no_epubcheck(monkeypatch)
+    ep = _build_epub(tmp_path / "book.epub", DIRTY_CHAPTER)
+    ep.chmod(0o640)
+    rec = rp.repair_epub_file(ep, backup_ext=None)
+    assert rec["status"] == "repaired"
+    assert (ep.stat().st_mode & 0o777) == 0o640
+    assert not list(tmp_path.glob("*.tmp"))
+
+
 def test_fix_epub_non_xhtml_entries_untouched(tmp_path, monkeypatch):
     """Only *.xhtml documents are repaired; mimetype/container/OPF/CSS are
     byte-identical after the rewrite."""

@@ -603,6 +603,13 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - docs: README gains a "Show your appreciation" section (after Author) — a personal thanks with no transactional framing (nothing to unlock, no payment required): PayPal (vijay@yoyo.org), gift vouchers (UK preferred; international vouchers to the UK or emailed codes), and hardware donations (spare machines/drives, UK preferred, email to arrange collection or postage).
 
 ### Fixed
+- EPUB repair keeps the file's permission bits (B86) — `_write_repaired_zip`
+  mkstemp's a 0600 tmp and `os.replace` moved that inode onto the target, so
+  a repaired or guard-restored EPUB dropped to 0600 while fresh builds land
+  at 0644 (umask) and the markdown repair path explicitly preserves mode
+  (the roadmap-75 convention). The zip write now preserves the target's mode
+  like `_write_text_atomically` documents; new test pins the mode through the
+  public repair path (red against the unfixed code, green with the fix).
 - Heading counts rebuilt EPUBs as changed (B85) — `run_fix_epub`'s Summary
   "changed" bucket keyed on ("would-change", "repaired", "would-rebuild"),
   missing the real-run rebuild status "rebuilt": a successfully rebuilt

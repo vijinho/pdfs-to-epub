@@ -956,7 +956,11 @@ def _write_repaired_zip(target: Path,
     ``external_attr`` — the EPUB ordering rule (mimetype first, stored
     uncompressed; every other entry untouched). ``_ensure_mathml_props``
     established the convention; shared with the dry-run epubcheck probe.
+    The target's permission bits are preserved (``mkstemp`` creates 0600)
+    — B86: the same convention ``_write_text_atomically`` documents, so a
+    repaired or guard-restored EPUB keeps the mode it had before the run.
     """
+    mode = target.stat().st_mode if target.exists() else None
     fd, tmp_name = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
     os.close(fd)
     tmp = Path(tmp_name)
@@ -967,6 +971,8 @@ def _write_repaired_zip(target: Path,
                 new.compress_type = zi.compress_type
                 new.external_attr = zi.external_attr
                 zf.writestr(new, data)
+        if mode is not None:
+            os.chmod(tmp, mode)
         os.replace(tmp, target)
     finally:
         tmp.unlink(missing_ok=True)
