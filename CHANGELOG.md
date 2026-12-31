@@ -21,6 +21,18 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- docs: reorganised the documentation into audience folders — `docs/user/`
+  (converting books, running the tool), `docs/dev/` (changing the project),
+  `docs/agents/` (coding agents), `docs/records/` (history and audit records) —
+  and added `docs/index.md`, the navigation hub and canonical home of the doc
+  list (every doc grouped by audience, Diátaxis kind tagged per entry).
+  README.md gains a §Documentation section near the top; the flat 20-entry
+  §Guides list at the bottom is removed in favour of the index. AGENTS.md
+  §Docs maintenance points at the index (update it when docs move). All
+  cross-links, root-relative doc-path mentions in code comments, and the
+  doc-path strings printed by the CLI were rewritten to the new paths;
+  CHANGELOG history entries deliberately keep their original paths.
+
 ## v3.12.0 — tagged v3.12.0 (main) (2026-12-31)
 
 MINOR bump rationale (docs/releases.md §Choosing the version): new

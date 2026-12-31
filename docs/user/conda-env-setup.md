@@ -57,7 +57,7 @@ Notes:
   `python3 -m venv ~/.venvs/ia` + `~/.venvs/ia/bin/pip install
   internetarchive`, then symlink `ia` into `~/.local/bin`.
 - ✓ lock = the version matches `environment.lock`; the lock's canonical home
-  and update procedure live in [maintenance.md](maintenance.md).
+  and update procedure live in [../dev/maintenance.md](../dev/maintenance.md).
 
 ## 1. Create the env
 
@@ -207,7 +207,7 @@ The OCR backend is chosen at runtime by surya. Failures fall into a few buckets:
   Copy a PDF in (e.g. `ONKYO_A-9030_datasheet_EN.pdf`) before trying a real
   conversion — tests do not need it, real conversions do.
   - For a larger, realistic scan (the kind of old magazine that fills a real
-    archive — and the workload behind docs/benchmarking.md §13), the
+    archive — and the workload behind docs/user/benchmarking.md §13), the
     recommended item is *Science and Invention*, August 1920: 116 pages,
     300-dpi colour scan, public domain —
     [archive.org item page](https://archive.org/details/science-and-invention-1920-08).

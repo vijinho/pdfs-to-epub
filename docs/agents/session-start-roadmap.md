@@ -67,7 +67,7 @@ Instead of filling the template by hand, start the new session with the
 instruction below and let the agent pop the questions itself (opencode's
 question tool):
 
-> Use docs/session-start-roadmap.md as this session's intake: read the
+> Use docs/agents/session-start-roadmap.md as this session's intake: read the
 > template, then ask me to fill every blank with the question tool — one
 > question per blank, batching the independent ones, and offering a
 > recommended option wherever the repo already constrains the answer (the

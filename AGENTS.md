@@ -6,7 +6,7 @@ Guidance for coding agents working on this project. Read this before making
 changes.
 
 **Session start:** the human-facing prompt template for starting a new task
-lives in [docs/session-start.md](docs/session-start.md) — expect a prompt to
+lives in [docs/agents/session-start.md](docs/agents/session-start.md) — expect a prompt to
 name the machine, the task scope, and to verify the user's claims against the
 code before acting.
 
@@ -17,7 +17,7 @@ handoff log; the repo stays product-only) — read it at the start of a
 fleet-watch or model-switch session and append to its handoff log on every
 material change. The generic fleet-watch rules (watch rules, huge-book rule,
 tick procedure) live in
-[docs/large-library-guide.md](docs/large-library-guide.md) §7.
+[docs/user/large-library-guide.md](docs/user/large-library-guide.md) §7.
 
 **Author:** Vijay Mahrra — [https://github.com/vijinho](https://github.com/vijinho) — vijay@yoyo.org
 
@@ -31,26 +31,26 @@ tick procedure) live in
 
 ## Security
 
-Follow [docs/security.md](docs/security.md) during any audit, review, or code change. It covers input validation/escaping, secrets handling, file-system safety, dependency hygiene, logging, subprocess safety, and OCR-content handling. Do not bypass it; fix the root cause instead.
+Follow [docs/dev/security.md](docs/dev/security.md) during any audit, review, or code change. It covers input validation/escaping, secrets handling, file-system safety, dependency hygiene, logging, subprocess safety, and OCR-content handling. Do not bypass it; fix the root cause instead.
 
 ## Git workflow
 
-**Pushing:** commits stay local until the user asks — standing exception for roadmap/bug-fix work: §Boundaries. When asked, push to `origin` (`main`) — the remote is `https://github.com/vijinho/pdfs-to-epub.git` (HTTPS); use `git push` for the branch (or `gh` for GitHub-side inspection and PRs). Sync before pushing: `git pull --rebase` from a clean tree (docs/git-workflow.md §Sync before pushing). See Boundaries.
+**Pushing:** commits stay local until the user asks — standing exception for roadmap/bug-fix work: §Boundaries. When asked, push to `origin` (`main`) — the remote is `https://github.com/vijinho/pdfs-to-epub.git` (HTTPS); use `git push` for the branch (or `gh` for GitHub-side inspection and PRs). Sync before pushing: `git pull --rebase` from a clean tree (docs/dev/git-workflow.md §Sync before pushing). See Boundaries.
 
-**Sync before starting; land immediately on completion.** Before beginning or resuming any roadmap item / bug fix: `git fetch origin`, bring `main` to `origin/main`, and cut the working branch from that fresh main; if `main` moves mid-item, merge it into the branch before continuing or pushing. Every completed item/bug lands on `main` immediately — one squash commit per item, CI watched green — never left on a working branch across sessions. Full rule: [docs/git-workflow.md](docs/git-workflow.md) §Sync before starting; land on `main` immediately.
+**Sync before starting; land immediately on completion.** Before beginning or resuming any roadmap item / bug fix: `git fetch origin`, bring `main` to `origin/main`, and cut the working branch from that fresh main; if `main` moves mid-item, merge it into the branch before continuing or pushing. Every completed item/bug lands on `main` immediately — one squash commit per item, CI watched green — never left on a working branch across sessions. Full rule: [docs/dev/git-workflow.md](docs/dev/git-workflow.md) §Sync before starting; land on `main` immediately.
 
-**Concurrent sessions in a shared checkout (tiered):** isolate first — a second concurrent session works in its own `git worktree`, never moving HEAD or editing files under a live session (a dirty file with mtime inside the last 10 minutes, or a known-live agent session, means defer); wait for a 15-minute quiet window before touching `main` while a session is active; transient git races (`.git/index.lock`, push rejection) get bounded retry-with-backoff (10–30 s waits, ≤ ~2 min) before surfacing; verify the base before landing — the other session may amend `main` (`git merge-base --is-ancestor <base> origin/main`, redo on an amend); triage a red `main` by reproducing the failing test locally before blocking on it; ops/fleet work proceeds in parallel — the quiet window serialises `main` only. Full rule: [docs/git-workflow.md](docs/git-workflow.md) §Concurrent sessions in a shared checkout.
+**Concurrent sessions in a shared checkout (tiered):** isolate first — a second concurrent session works in its own `git worktree`, never moving HEAD or editing files under a live session (a dirty file with mtime inside the last 10 minutes, or a known-live agent session, means defer); wait for a 15-minute quiet window before touching `main` while a session is active; transient git races (`.git/index.lock`, push rejection) get bounded retry-with-backoff (10–30 s waits, ≤ ~2 min) before surfacing; verify the base before landing — the other session may amend `main` (`git merge-base --is-ancestor <base> origin/main`, redo on an amend); triage a red `main` by reproducing the failing test locally before blocking on it; ops/fleet work proceeds in parallel — the quiet window serialises `main` only. Full rule: [docs/dev/git-workflow.md](docs/dev/git-workflow.md) §Concurrent sessions in a shared checkout.
 
 **Remote work with GitHub: use `gh`.** if brew is installed, `gh` maybe at `/home/linuxbrew/.linuxbrew/bin/gh` (not on PATH) — prepend it to PATH or use the full path. Inspect via `gh pr view` / `gh issue view` / `gh run list` / `gh release list`; pushes (`git push`) and [GitHub](https://github.com) writes (`gh pr create`, etc.) are permitted when the user asks. When the user asks to push, run `git push` (or the `gh` write) after the commit and report the result.
 
-**Verify CI after every push — never assume success.** A `git push` returning ≠ done: confirm the push landed (exit status / rejection — resolve and push again if not), then check the CI run via `gh` (`gh run watch <id> --exit-status`; red → `gh run view <id> --log-failed`). If red or the push failed, fix what is necessary, commit, push again, re-check — iterate until green; never leave `main` red across sessions. Local gates ([ruff](https://docs.astral.sh/ruff/) + [pytest](https://docs.pytest.org/) + [mypy](https://mypy-lang.org/)) do not cover CI-only jobs: the `epub-conformance` toolchain surface fails only in CI (B26 lesson: apt [pandoc](https://pandoc.org) 3.7.0.2 vs locked 3.11 sat red for a day before anyone looked). Full rule: [docs/git-workflow.md](docs/git-workflow.md) §After pushing: verify, don't assume.
+**Verify CI after every push — never assume success.** A `git push` returning ≠ done: confirm the push landed (exit status / rejection — resolve and push again if not), then check the CI run via `gh` (`gh run watch <id> --exit-status`; red → `gh run view <id> --log-failed`). If red or the push failed, fix what is necessary, commit, push again, re-check — iterate until green; never leave `main` red across sessions. Local gates ([ruff](https://docs.astral.sh/ruff/) + [pytest](https://docs.pytest.org/) + [mypy](https://mypy-lang.org/)) do not cover CI-only jobs: the `epub-conformance` toolchain surface fails only in CI (B26 lesson: apt [pandoc](https://pandoc.org) 3.7.0.2 vs locked 3.11 sat red for a day before anyone looked). Full rule: [docs/dev/git-workflow.md](docs/dev/git-workflow.md) §After pushing: verify, don't assume.
 
 1. **Before every change:** `git add <files you changed> && git commit -m "checkpoint: before <change>"` — never `git add -A` (sweeps in untracked artifacts). New files are staged by name in the checkpoint commit — never leave a new file untracked for the next commit.
-2. **Self-review before committing:** every commit gets a deliberate defect-review pass over the changed code AND its tests before staging — edge/error paths, concurrency, caller side effects; test assertions pin intended behaviour (no wrong-reason passes, no timing-dependent flakiness). Full rule: [docs/git-workflow.md](docs/git-workflow.md) §Reminder of the hard gates.
+2. **Self-review before committing:** every commit gets a deliberate defect-review pass over the changed code AND its tests before staging — edge/error paths, concurrency, caller side effects; test assertions pin intended behaviour (no wrong-reason passes, no timing-dependent flakiness). Full rule: [docs/dev/git-workflow.md](docs/dev/git-workflow.md) §Reminder of the hard gates.
 3. **After successful verification:** roadmap items and bug fixes commit on their working branch (`roadmap/<N>-<slug>` / `fix/B<N>-<slug>`) and land via squash-merge into `main` — one complete commit per item/bug. Everything else commits on `main` (`fix:`, `feat:`, `docs:`, `chore:`; reserve `checkpoint:` for pre-change checkpoints). Release commits use `chore: release prep for vX.Y.Z`, created by `scripts/release.sh` (the `stable:` prefix is a v1.x-era relic of the manual flow — do not reuse it).
 4. **Docs check before committing** — verify every `docs/*.md` and top-level doc (`README.md`, `CONTRIBUTING.md`) matches the change (see `Design reference` → docs rule); update stale docs in the same commit. Apply the §Docs maintenance checklist; drift found goes to BUGS.md §F or is fixed directly, same commit.
 5. **Update `CHANGELOG.md`** — add entries to `## Unreleased` as you work.
-6. Branches: `main` (working + released — tags are created here) · **every roadmap item and bug fix gets its own working branch** (`roadmap/<N>-<slug>` / `fix/B<N>-<slug>`), squash-merged into `main` and deleted when ready · optional `feat/`/`refactor/`/`chore/`/`docs/` branches for other isolated work; trivial fixes and ad-hoc chores go straight to `main`. Full branch strategy, naming, and the agent-session protocol: [docs/git-workflow.md](docs/git-workflow.md). Release process — version bump, pre-release checklist, tag/rollback — lives in [docs/releases.md](docs/releases.md).
+6. Branches: `main` (working + released — tags are created here) · **every roadmap item and bug fix gets its own working branch** (`roadmap/<N>-<slug>` / `fix/B<N>-<slug>`), squash-merged into `main` and deleted when ready · optional `feat/`/`refactor/`/`chore/`/`docs/` branches for other isolated work; trivial fixes and ad-hoc chores go straight to `main`. Full branch strategy, naming, and the agent-session protocol: [docs/dev/git-workflow.md](docs/dev/git-workflow.md). Release process — version bump, pre-release checklist, tag/rollback — lives in [docs/dev/releases.md](docs/dev/releases.md).
 
 ## Platform support
 
@@ -77,7 +77,7 @@ When a commit addresses a roadmap item, **tick its box (`- [x]`) and remove the 
 - **New/modified code blocks are fully commented and tested before commit.** Every new or modified block (function, class, module-level statement, shell stanza) carries a docstring/comment explaining why where the why is non-obvious, and has a real test that pins its behavior (or a named stub). A commit that adds or changes logic without a corresponding test, comment, or stub is not complete — no exceptions for "small" changes. Existing functions touched must stay docstring-complete; a modified function that loses its docstring is regressed code.
 - **Docs-sync grep on user-visible changes.** When adding or renaming anything user-visible (a CLI flag, settings key, [conda](https://docs.conda.io) env name, GUI help text), grep every surface in the same change — `grep -rn '<old-name>' docs/ README.md gui/ pdfs_to_epub/ launch-gui.* *.sh scripts/` — and update every hit. `tests/test_docs_sync.py` mechanically pins the main surfaces (README flags vs `cli.py`, design.md key list vs `DEFAULTS`, launcher env names vs `constants.CONDA_ENV`, GUI help terms, CI toolchain vs `environment.lock`) — drift fails the suite instead of waiting for a later audit (B16/B19/B20/B22 lessons).
 - **Verify a fix against behaviour, not against other docs.** A doc fix that restates how the code behaves must be checked against the code itself (read the implementation or run it) — neighbouring docs can be stale too (B24 lesson: a "fix" asserted output-folder placement, but `epub_path_for` puts the EPUB beside the source PDF by default).
-- **Every code change satisfies `docs/security.md`.** Its per-change checklist (trust-boundary validation at the boundary, argv-list subprocesses with explicit timeouts, contained output paths, no secrets, pinned dependencies, gates green, docs synced) is mandatory for every commit — the audit rules at the end of that file apply to review and to any audit pass. `tests/test_security.py` pins the mechanical rules (no `shell=True`, `yaml.safe_load` only, CI type + dependency-audit gates).
+- **Every code change satisfies `docs/dev/security.md`.** Its per-change checklist (trust-boundary validation at the boundary, argv-list subprocesses with explicit timeouts, contained output paths, no secrets, pinned dependencies, gates green, docs synced) is mandatory for every commit — the audit rules at the end of that file apply to review and to any audit pass. `tests/test_security.py` pins the mechanical rules (no `shell=True`, `yaml.safe_load` only, CI type + dependency-audit gates).
 - `CONDA_DEFAULT_ENV` is read-only (detect the active env).
 - **Harness config lives in `opencode.json`** (repo root, committed — every machine and session shares it): permission gates (force-push / `rm -rf` / `sudo` ask) + slash commands (`/gates`, `/fleet-status`) only. No workflow rules there — rules stay in this file and docs/ (one canonical home per fact). OpenCode discovers and merges it automatically; edits apply live (no restart).
 
@@ -105,7 +105,7 @@ original; one canonical home per fact). Rules:
   author/attribution lines, hardware product names (Apple M1/M1 Pro/M6, AMD
   Ryzen, Radeon RX 7900 XTX, GeForce RTX 5060 Ti), sample names, and
   machine-record files (`environment.lock`, `benchmarks/history.jsonl`) are
-  the record — they stay. `docs/large-library-guide.md` is the sanctioned
+  the record — they stay. `docs/user/large-library-guide.md` is the sanctioned
   case study.
 - **Mechanical pin.** `tests/test_repo_hygiene.py` scans every tracked file
   for the forbidden tokens (hostnames, personal paths, the fleet machine-id
@@ -118,19 +118,24 @@ original; one canonical home per fact). Rules:
 The 2026-12 audit and docs pass showed the root cause of most drift: the same
 fact restated in several docs with small variations, which then diverged. Rules:
 
+- **The doc list lives in `docs/index.md`.** The navigation hub — every doc,
+  grouped by audience (`user/`, `dev/`, `agents/`, `records/`), one line each —
+  is its canonical home; adding, renaming, or moving a doc updates the index in
+  the same commit. README.md §Documentation and this file point at it, never
+  restate it.
 - **One canonical home per fact.** State a fact in full in exactly one place;
   every other mention is a one-line summary plus a link. Canonical homes:
   CLI flags/defaults/usage examples → README.md §Usage · pipeline internals
   (stages, thresholds, timeouts, retries, failure modes, output layout) →
-  docs/design.md · settings schema → docs/settings.md **and** the guarded key
+  docs/dev/design.md · settings schema → docs/user/settings.md **and** the guarded key
   list in design.md (update both in the same commit — `test_docs_sync.py` pins
-  the latter) · test policy → docs/testing.md · git workflow →
-  docs/git-workflow.md · release process → docs/releases.md · security rules →
-  docs/security.md · env setup + launchers → docs/conda-env-setup.md · macOS
-  deltas → docs/setup-macos.md · per-machine hardware tuning → docs/surya.md ·
-  environment locking + dependency updates → docs/maintenance.md ·
-  benchmarking → docs/benchmarking.md · refactor
-  protocol → docs/refactoring-guide.md · bug format → BUGS.md · roadmap format
+  the latter) · test policy → docs/dev/testing.md · git workflow →
+  docs/dev/git-workflow.md · release process → docs/dev/releases.md · security rules →
+  docs/dev/security.md · env setup + launchers → docs/user/conda-env-setup.md · macOS
+  deltas → docs/user/setup-macos.md · per-machine hardware tuning → docs/user/surya.md ·
+  environment locking + dependency updates → docs/dev/maintenance.md ·
+  benchmarking → docs/user/benchmarking.md · refactor
+  protocol → docs/agents/refactoring-guide.md · bug format → BUGS.md · roadmap format
   → docs/roadmap.md. When a restatement is genuinely needed (user-facing docs),
   update every copy in the same commit.
 - **Docs audit checklist** — apply per change and in the release-readiness
@@ -154,12 +159,12 @@ fact restated in several docs with small variations, which then diverged. Rules:
   never left for a later audit. The fix updates the stale doc in the same
   commit.
 - **Release-readiness pass.** Before every release, run the iterative loop in
-  docs/releases.md §Release-readiness pass (docs audit → bug sweep → refactor
+  docs/dev/releases.md §Release-readiness pass (docs audit → bug sweep → refactor
   pass → re-audit until clean).
 
 ## Tests
 
-Canonical guide: [docs/testing.md](docs/testing.md) — suite layout, grouping,
+Canonical guide: [docs/dev/testing.md](docs/dev/testing.md) — suite layout, grouping,
 coverage gate, keep/remove rules, and the manual GUI checklist. What matters
 for every change:
 
@@ -178,7 +183,7 @@ for every change:
 - **Hard rules:** every function has a real test or a named stub; `cli.main()`,
   `ConversionWorker`, `run_pipeline` are covered end-to-end with the OCR
   subprocess monkeypatched; real OCR is never automated. Deleting a test
-  requires all four keeping conditions (docs/testing.md §Rules for keeping
+  requires all four keeping conditions (docs/dev/testing.md §Rules for keeping
   tests). Settings round-trip (load → save → load returns identical values) is
   a widget-test invariant. Never claim the GUI "looks right" headless — only
   that it constructs and its logic works.
@@ -220,17 +225,17 @@ When blocked by a repeating condition (same error recurring, infinite loop, same
 
 ## Design reference
 
-See [docs/design.md](docs/design.md) — the unified design reference, plain-English pseudo-code (no programming language syntax). Read it as prose, not code. Standing design principle: **accuracy outranks speed** (docs/design.md §Overview) — it governs trade-offs project-wide.
+See [docs/dev/design.md](docs/dev/design.md) — the unified design reference, plain-English pseudo-code (no programming language syntax). Read it as prose, not code. Standing design principle: **accuracy outranks speed** (docs/dev/design.md §Overview) — it governs trade-offs project-wide.
 
 **Agent Skills:** `skills/` packages the project's agent-facing guidance in the Agent Skills format (https://agentskills.io/specification) — one skill per task surface (`pdfs-to-epub-convert`, `pdfs-to-epub-repair`, `pdfs-to-epub-fleet`). Each skill links to the canonical docs rather than restating them (one canonical home per fact); `tests/test_skills.py` pins the frontmatter against the spec.
 
-**Rule:** any change to the CLI (`cli.py`, `pdfs-to-epub.sh`, `pipeline.py`) or the GUI (`pdfs-to-epub-gui.py`, `launch-gui.sh`) must be reflected in `docs/design.md` in the same change. A change that leaves design.md stale is not complete.
+**Rule:** any change to the CLI (`cli.py`, `pdfs-to-epub.sh`, `pipeline.py`) or the GUI (`pdfs-to-epub-gui.py`, `launch-gui.sh`) must be reflected in `docs/dev/design.md` in the same change. A change that leaves design.md stale is not complete.
 
-**Rule:** any change to user-visible behavior (commands, options, flags, paths, defaults, output layout, window behavior, settings) must update the matching `docs/*.md` in the same commit — user-facing → `docs/user-guide.md`; design/architecture → `docs/design.md`; roadmap items → `docs/roadmap.md`. Docs-only changes don't need a behavior commit. A commit that changes behavior but leaves docs stale is not complete.
+**Rule:** any change to user-visible behavior (commands, options, flags, paths, defaults, output layout, window behavior, settings) must update the matching `docs/*.md` in the same commit — user-facing → `docs/user/user-guide.md`; design/architecture → `docs/dev/design.md`; roadmap items → `docs/roadmap.md`. Docs-only changes don't need a behavior commit. A commit that changes behavior but leaves docs stale is not complete.
 
 **Design decision — cross-PDF parallelism (CLI):** the CLI dispatches PDFs to a
 semaphore-bound thread pool (`--jobs`, default 1, serial); the GUI is serial.
-Full rationale and mechanics: docs/design.md §Overview. Do not change without
+Full rationale and mechanics: docs/dev/design.md §Overview. Do not change without
 updating that section.
 
 ## Project structure
@@ -246,11 +251,11 @@ package; `pdfs_to_epub/` holds the shared pipeline modules.
 | `bash -n pdfs-to-epub.sh` | Syntax check before committing a shell change |
 | `pdfs-to-epub samples/ output/` | Full verification run (needs OCR env) |
 
-Run/usage details live in README.md; GUI details in docs/user-guide.md.
+Run/usage details live in README.md; GUI details in docs/user/user-guide.md.
 
 ## Entry points
 
 - CLI: the console script `pdfs-to-epub` (`pdfs_to_epub/cli.py`) plus the thin Bash shim `pdfs-to-epub.sh` (conda activation + console-script call). The CLI owns only conda activation, window-pausing, and background EPUB jobs; everything else lives in `pdfs_to_epub/pipeline.py` (shared with the GUI). `pdfs-to-epub.sh --gui` is the unified GUI entry point — it delegates to `launch-gui.sh` (dispatch before the env scan; remaining args forwarded verbatim).
 - GUI: the `gui/` [PySide6](https://www.riverbankcomputing.com/software/pyside/) package (entry `pdfs-to-epub-gui.py`; launchers `launch-gui.sh`/`.command`/`.bat`; also reachable via `pdfs-to-epub.sh --gui`).
-- Settings precedence (canonical: `docs/settings.md` + `docs/design.md`): CLI option > env var > `settings.yml` > auto-detection.
+- Settings precedence (canonical: `docs/user/settings.md` + `docs/dev/design.md`): CLI option > env var > `settings.yml` > auto-detection.
 

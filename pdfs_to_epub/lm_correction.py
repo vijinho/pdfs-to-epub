@@ -16,7 +16,7 @@ token-level change rate must stay under the rewrite cap, and the structure
 must not drop (front matter, tag counts, pipe rows — the change ratio
 cannot see a two-tag loss). Books failing verification keep their original
 Markdown untouched and stay flagged for human review (the tiered workflow in
-docs/editor.md §Light-editing; its batching tooling is roadmap 56). The
+docs/agents/editor.md §Light-editing; its batching tooling is roadmap 56). The
 front matter block and every <table> block are additionally protected
 deterministically — corrected around, never inside.
 
@@ -78,7 +78,7 @@ LM_MAX_NEW_TOKENS = 2048
 LM_CHUNK_RETRIES = 1
 LM_CHUNK_RETRY_BACKOFF_SECONDS = 2.0
 
-# Correction policy prompt — the fidelity-restoration voice (docs/editor.md).
+# Correction policy prompt — the fidelity-restoration voice (docs/agents/editor.md).
 # Repair, never rewrite; structure and archaic spelling preserved as printed.
 CORRECTION_SYSTEM_PROMPT = (
     "You repair OCR errors in extracted book text. The text came from "

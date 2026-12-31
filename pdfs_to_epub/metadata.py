@@ -155,7 +155,7 @@ def parse_pdf_date(meta: dict) -> str:
 # Archaic-vocabulary cliff (roadmap 57): books published before this year use
 # forms the modern top-10k reference under-scores, so the era-sensitive quality
 # gates (the dictionary-hit demotion and the book word-form flag) are bypassed
-# for them. 1826 is the measured cliff — docs/editor.md §Archaic English
+# for them. 1826 is the measured cliff — docs/agents/editor.md §Archaic English
 # (pre-1826: 40 books, ~0.7% of dated OPFs; pre-1726 above all).
 ARCHAIC_CUTOFF_YEAR = 1826
 

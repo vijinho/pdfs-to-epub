@@ -1,7 +1,7 @@
 """Surya inference-server health guard (roadmap 98).
 
 Purpose: the surya inference server (user-managed, never blind-killed per the
-fleet rules — docs/large-library-guide.md §7) can hang or die mid-run; the CLI
+fleet rules — docs/user/large-library-guide.md §7) can hang or die mid-run; the CLI
 surfaces per-book failures ("OCR failed") but does not guard the server
 itself. This module probes the server once per OCR attempt that has a
 dispatch — before the chunk dispatch loop, skipped for a fully-checkpointed
@@ -28,7 +28,7 @@ Health signals (stdlib only — no new dependency):
   ``--metrics`` (a server started without it does not — the counter is
   unavailable there and the health probe is the guard). A counter frozen
   across the wedge window is the fleet wedge rule's "zero token progress"
-  (docs/large-library-guide.md §7).
+  (docs/user/large-library-guide.md §7).
 
 Inputs: per-call env reads (SURYA_INFERENCE_BACKEND, SURYA_INFERENCE_URL,
 SURYA_INFERENCE_HOST) + the sentinel file. Outputs: ``(healthy, detail)``

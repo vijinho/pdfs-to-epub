@@ -4,7 +4,7 @@
 Reads the current pins from the two hand-maintained sources — requirements.in
 (pip group) and environment.lock (surya-ocr / pandoc / epubcheck) — queries
 PyPI and the GitHub releases API, and prints a survey table. Read-only: never
-installs or rewrites anything. This is step 0 of docs/maintenance.md §Updating dependencies —
+installs or rewrites anything. This is step 0 of docs/dev/maintenance.md §Updating dependencies —
 run it before bumping so only genuinely outdated groups get touched.
 
 Usage:
@@ -118,7 +118,7 @@ def survey(req_path: Path, lock_path: Path) -> list[dict]:
     status is "current", "newer available", "pinned ahead" (the pin is newer
     than upstream — e.g. after a rollback), or "unknown" (probe failed).
     Ordering uses numeric-prefix comparison; deciding whether to act on a
-    finding is docs/maintenance.md §Updating dependencies.
+    finding is docs/dev/maintenance.md §Updating dependencies.
     """
     rows: list[dict] = []
     for name, current in sorted(current_pins(req_path, lock_path).items()):

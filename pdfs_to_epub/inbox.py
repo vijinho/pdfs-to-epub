@@ -7,7 +7,7 @@ watchdog-based arrival detection without a daemon). Failures are quarantined
 out of the inbox with a fingerprint record; a re-dropped quarantined name
 converts again only when its content changed.
 
-Trust boundary (docs/security.md): the watched folder is untrusted input —
+Trust boundary (docs/dev/security.md): the watched folder is untrusted input —
 filenames never reach a shell (discovery reuses find_pdfs/os.walk),
 quarantine destinations stay contained under the inbox, and the
 partial-file guard is tool-agnostic (size stability across two polls;

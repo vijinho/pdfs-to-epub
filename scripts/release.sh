@@ -88,7 +88,7 @@ echo "  pyproject.toml: version = \"$current\" -> \"$next\""
 echo "  CHANGELOG.md:   '## Unreleased' -> '## $tag — tagged $tag (main) ($(date +%Y-%m-%d))'"
 echo "  gates: ruff + mypy + pytest + integration (pandoc conformance surface)"
 echo "  push: origin main → ci.yml watched green for the release commit → tag $tag (triggers release.yml)"
-echo "  reminder: the release-readiness pass (docs/releases.md §Release-readiness pass) should be complete — docs audit, bug sweep, refactor pass, iterated until clean"
+echo "  reminder: the release-readiness pass (docs/dev/releases.md §Release-readiness pass) should be complete — docs audit, bug sweep, refactor pass, iterated until clean"
 
 if [[ "$DRY_RUN" == 1 ]]; then
     echo "DRY RUN — stopping before any mutation."

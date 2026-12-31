@@ -65,4 +65,4 @@ before the GUI launches. How it behaves:
   `--check`, `--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`,
   `--verify-restore`, `--lock`, `--gui` — plus unknown flags and invalid values.
 
-User-facing walkthrough: docs/user-guide.md §Desktop GUI.
+User-facing walkthrough: docs/user/user-guide.md §Desktop GUI.

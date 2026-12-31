@@ -3,7 +3,7 @@
 [toc]
 
 This is the story of pdfs-to-epub, told informally. It is not the
-authoritative record — that is [CHANGELOG.md](../CHANGELOG.md), with every
+authoritative record — that is [CHANGELOG.md](../../CHANGELOG.md), with every
 release and every fix — this file is the narrated version: the arc, the false
 starts, the one-day sprints, and the OCR backends that were tried, measured,
 and deservedly forgotten. If you want dates and diffs, read the changelog. If
@@ -110,7 +110,7 @@ the original marker pipeline took **796.5 s** where v3.8.0 takes **37.0 s**.
 About **21.5× faster** — one VLM on the GPU instead of a serial multi-model
 pipeline, the difference between a motorway and a queue at the post office.
 The measurement, reproduction recipe, and an honest quality note live in
-docs/benchmarking.md §14. (The quality note matters: on 1920s print, marker's
+docs/user/benchmarking.md §14. (The quality note matters: on 1920s print, marker's
 column flow was slightly cleaner on one page. The project's standing
 principle, recorded later: accuracy outranks speed. The engine changed; the
 standards didn't.)

@@ -214,7 +214,7 @@ Machines need to reach each other without passwords: generate a key pair,
 copy the public key to each machine's `authorized_keys`, and give each
 machine a short alias in `~/.ssh/config` (host name + user). No IP addresses
 in committed files — aliases or mDNS names only (public repository; see
-[security.md](security.md)).
+[../dev/security.md](../dev/security.md)).
 
 **Do it yourself:**
 
@@ -451,7 +451,7 @@ tracebacks, and disk is stable.
 Conversion finishing is not the goal; **books that read like the originals**
 are. The acceptance bar is per-book readability, judged by a human on a
 sample. The project's quality chain, in plain language (internals:
-[design.md](design.md)):
+[../dev/design.md](../dev/design.md)):
 
 1. **Text-layer gate** — a born-digital PDF's embedded text is scored before
    it is trusted: garbled characters and lexical implausibility demote a page
@@ -477,7 +477,7 @@ sample. The project's quality chain, in plain language (internals:
 ~5,795 dated OPFs, 19 of them 300+ years — use forms no longer in use; the
 modern-vocabulary gates under-score them (expected, advisory). Modernising
 them is a distinct editorial mode — a full editor conversion to modern
-English, a per-book human decision — recorded in [editor.md](editor.md).
+English, a per-book human decision — recorded in [../agents/editor.md](../agents/editor.md).
 
 **The hard tail:** old books (100+ years) — dense old-style typography, faded
 ink — stress every layer. The real library held 985 pre-1926 books; they were
@@ -784,7 +784,7 @@ needed):
 
 - [power-cut.md](power-cut.md) — the recovery runbook (this guide's §9 in full).
 - [benchmarking.md](benchmarking.md) — the measured numbers behind §12.
-- [design.md](design.md) — pipeline internals: the fast path, quality chain.
+- [../dev/design.md](../dev/design.md) — pipeline internals: the fast path, quality chain.
 - [user-guide.md](user-guide.md) — day-to-day CLI/GUI usage.
-- [editor.md](editor.md) — the book-editor role: readability QA on output.
-- [security.md](security.md) — secrets, trust boundaries, public-repo hygiene.
+- [../agents/editor.md](../agents/editor.md) — the book-editor role: readability QA on output.
+- [../dev/security.md](../dev/security.md) — secrets, trust boundaries, public-repo hygiene.

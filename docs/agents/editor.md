@@ -7,7 +7,7 @@ reading order, formatting, and the artifacts OCR/extraction leave behind.
 
 The pipeline converts PDFs to [Markdown](https://daringfireball.net/projects/markdown/) then EPUB3: a born-digital fast path
 takes the embedded text layer; scans go through OCR ([surya](https://github.com/datalab-to/surya) backend), optionally
-with layout-aware structure and a consensus gate (docs/design.md §Born-digital
+with layout-aware structure and a consensus gate (docs/dev/design.md §Born-digital
 fast path, §Layout-aware mode for scans). The deliverable is the EPUB; the
 Markdown is the intermediate. Two audits (20 random books + a 101-file artifact
 scan) and the community research behind roadmap items 44–53 established that
@@ -58,7 +58,7 @@ in §Archaic English — the modernisation tier.
 
 ## Editorial principles
 
-1. **Accuracy outranks speed** (docs/design.md §Overview) — it governs every
+1. **Accuracy outranks speed** (docs/dev/design.md §Overview) — it governs every
    trade-off. A slower, faithful book beats a fast, mangled one.
 2. **Preserve the author's voice — restore, don't polish.** Recover what the
    author wrote from OCR damage; never improve the prose. When in doubt between
@@ -194,7 +194,7 @@ and audits the automation** — hundreds, not thousands:
    Markdown and stay flagged for human full review or re-OCR. The CER on
    hand-read readings (`cer()`) is the pre-trust calibration gate, not a
    per-book gate. Only the uncertain tail escalates. The correction backend
-   is optional per host — install recipe: docs/surya.md §7 (MLX text-LM
+   is optional per host — install recipe: docs/user/surya.md §7 (MLX text-LM
    backend); absent `mlx-lm` the pass warns and skips, the queue untouched.
 3. **Review patterns, not instances.** Identical fidelity fixes recur across
    books (*"ca 't" → "can't"*, *"thewayofwar" → "the way of war"*). Group

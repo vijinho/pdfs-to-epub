@@ -40,7 +40,7 @@ whole pass after each fix round until a full cycle finds nothing new:
    v3.8.0 sweep initially leaned on landing-time reviews — the user had to
    prompt a dedicated hunt before the surfaces were re-read).
 3. **Refactor/cohesion pass** — if the release touched many files, run the
-   docs/refactoring-guide.md protocol (behaviour-preserving; findings table
+   docs/agents/refactoring-guide.md protocol (behaviour-preserving; findings table
    first, one refactoring per turn, gate after each).
 4. **Re-run steps 1–3** after each fix round. The pass is complete when a full
    cycle produces no new findings. Only then proceed to the release flow.

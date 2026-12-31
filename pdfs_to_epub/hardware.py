@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 # Cap (seconds) for the smi/sysctl probe subprocesses. A hung probe raises
 # TimeoutExpired, which the surrounding try/except turns into a fall-through
 # to the next probe / CPU-only result — never a stalled pipeline
-# (docs/security.md: every external tool call carries an explicit timeout).
+# (docs/dev/security.md: every external tool call carries an explicit timeout).
 _PROBE_TIMEOUT_S = 15
 
 
@@ -38,7 +38,7 @@ def _probe(argv: list[str]) -> str | None:
     The shared probe primitive (cohesion pass step 21 / A18): every detection
     probe is a bounded subprocess.check_output with DEVNULL stderr and
     _PROBE_TIMEOUT_S, degrading to None rather than stalling detection
-    (docs/security.md: explicit timeouts on every external call; B27).
+    (docs/dev/security.md: explicit timeouts on every external call; B27).
     The result is stripped — an empty successful probe yields "" (callers
     decide whether empty means failure); any exception yields None.
     """
@@ -119,7 +119,7 @@ def detect_vram_mb() -> int:
     # Apple Silicon (roadmap 32): no discrete VRAM — unified memory is the
     # GPU-addressable pool, reported as the VRAM approximation so the
     # auto-detection tiers can size the GPU (documented as an approximation
-    # in docs/surya.md). Same source as detect_ram_mb (sysctl hw.memsize,
+    # in docs/user/surya.md). Same source as detect_ram_mb (sysctl hw.memsize,
     # bytes -> MB); failures degrade to 0 (CPU-only) as before.
     from .platform import detect_platform
     if detect_platform() == "macos":
@@ -462,10 +462,10 @@ def detect_mlx() -> bool:
 
     Probes mlx_vlm — the package surya's experimental MLX backend runs
     through (opt-in via SURYA_INFERENCE_BACKEND=mlx + SURYA_MLX_MODEL;
-    docs/surya.md §7). A plain import check: False wherever the package is
+    docs/user/surya.md §7). A plain import check: False wherever the package is
     absent, True where it is installed and inert until the env vars are set.
     The measured win is machine-class-conditional (1.64x on the 16 GB Mac,
-    parity on 32 GB — docs/surya.md §7), which is why this reports rather
+    parity on 32 GB — docs/user/surya.md §7), which is why this reports rather
     than switches the backend default.
     """
     try:
@@ -508,7 +508,7 @@ def auto_parallel(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
     GPU VRAM is the primary driver; CPU cores cap the result.
     RAM is considered only for CPU-only systems.
 
-    Tiers (docs/surya.md §4, compiled December 2026):
+    Tiers (docs/user/surya.md §4, compiled December 2026):
       - VRAM >= 20 GB: 8 (desktop RX 7900 XTX 24 GB)
       - VRAM 12-20 GB: 6 (mini PC RTX 5060 Ti 16 GB)
       - VRAM 8-12 GB: 4 (smaller NVIDIA/AMD cards)
@@ -565,7 +565,7 @@ def auto_parallel(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
 
 
 def auto_dpi(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
-    """Auto-detect OCR image DPI based on hardware (docs/surya.md §4).
+    """Auto-detect OCR image DPI based on hardware (docs/user/surya.md §4).
 
     192 covers ≥16 GB VRAM desktops/mini PCs and Apple Silicon Macs with
     ≥16 GB unified memory (reported as VRAM, roadmap 32); everything else
@@ -593,7 +593,7 @@ def default_dpi() -> int:
     return auto_dpi(detect_vram_mb(), detect_cpu_cores(), detect_ram_mb())
 
 
-# Roadmap 91: memory-proportional file-size ceiling calibration (docs/design.md).
+# Roadmap 91: memory-proportional file-size ceiling calibration (docs/dev/design.md).
 # K = MB of ceiling per GB of memory basis per tier unit. Derivation (fleet
 # anchors, 2026-12-31): a CUDA laptop (~400 pp/h on dense scans — a 5500 pp
 # reference book in flight ~13.5 h on the pre-cap CLI) completes ~1200 pp

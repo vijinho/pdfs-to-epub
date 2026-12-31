@@ -1,6 +1,6 @@
 """Batched pattern review queue for the light-editing workflow (roadmap 56).
 
-The fidelity-restoration loop (docs/editor.md §Light-editing) spends human
+The fidelity-restoration loop (docs/agents/editor.md §Light-editing) spends human
 attention surgically: the LM (roadmap 48) does the bulk repair and the human
 reviews uncertain decisions and audits the automation — hundreds, not
 thousands. Identical fidelity fixes recur across books ("ca 't" -> "can't",

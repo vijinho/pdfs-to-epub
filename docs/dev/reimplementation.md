@@ -6,7 +6,7 @@ If you are rebuilding this project in another language, this is the contract.
 Split out of [design.md](design.md) on 2026-12-29 (docs refactor): design.md
 keeps the design and the guarded settings key list; this file holds the
 rebuild contract. Design rationale and the full pipeline description live in
-design.md; the settings schema lives in [settings.md](settings.md).
+design.md; the settings schema lives in [../user/settings.md](../user/settings.md).
 
 **Pipeline contract (per PDF):**
 1. Scan source folder recursively for `*.pdf` (case-insensitive, sorted, skip symlinked directories).
@@ -18,7 +18,7 @@ design.md; the settings schema lives in [settings.md](settings.md).
 
 **Facade contract (`run_full_pipeline`):** returns `{success, md_file, epub_file, metadata_error?, epub_error?}`. `success` is False when EPUB generation fails (surfaced as `epub_error`); metadata injection failure is tolerated and surfaces as `metadata_error` only. CLI path unaffected (background jobs tracked separately).
 
-**Settings precedence (highest first):** CLI flag > environment variable > `settings.yml` > hardware auto-detection. Schema: [settings.md](settings.md); the full key list is in [design.md](design.md) §Re-implementation guide.
+**Settings precedence (highest first):** CLI flag > environment variable > `settings.yml` > hardware auto-detection. Schema: [../user/settings.md](../user/settings.md); the full key list is in [design.md](design.md) §Re-implementation guide.
 
 **Files the pipeline owns:**
 - `<output>/.progress.json` — per-PDF status, keyed by absolute PDF path; v2 adds a `timestamps` map (`{key: {created_at, finished_at}}`) beside `pdfs`/`failures`.

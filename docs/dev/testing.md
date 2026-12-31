@@ -91,11 +91,11 @@ Notes:
 - Linux machines run `pdfs_to_epub` via a `pdfs-to-epub` conda env named for the
   project; Macs use the same `pdfs-to-epub` env (see the Env column above).
 - Mac mini's brew-cask conda layout is only reachable via `conda info --base`
-  (see `docs/setup-macos.md`).
+  (see `docs/user/setup-macos.md`).
 - `samples/` is gitignored and local-only — fresh checkouts need the ONKYO
   sample copied in, and the recommended larger archive sample (*Science and
   Invention* 1920-08, the §13 workload — `ia`/`curl` commands) is documented
-  in the same place (see `docs/conda-env-setup.md` troubleshooting).
+  in the same place (see `docs/user/conda-env-setup.md` troubleshooting).
 
 ## Verified test results (2026-12-28, re-verified with all five machines)
 
@@ -108,7 +108,7 @@ dry-run tests — item 42). This table is a dated snapshot anchored to that
 sha — it is refreshed when a re-verification run happens, not continuously
 (do not churn it on unrelated commits). The conversion here is the born-digital
 fast path (no `--force-ocr`), so it is CPU/pandoc-bound and does not contend
-with the GPU parallel sweep measured in `docs/benchmarking.md`.
+with the GPU parallel sweep measured in `docs/user/benchmarking.md`.
 
 | Machine | pytest | Tests | Conversion | Conversion time |
 |---------|--------|-------|------------|-----------------|
@@ -131,7 +131,7 @@ embedded text layer serves both pages, so no OCR runs) — it is backend-indepen
 and the [MLX](https://github.com/ml-explore/mlx) backend does not affect it. For OCR throughput, the Mac mini's M6 with the
 MLX backend measured ~2.4× faster than [llama.cpp](https://github.com/ggml-org/llama.cpp) (17.5 vs 41.5 s/file on the A-9050
 pages 1-8 `--force-ocr` workload); the M1 Pro machine is at parity with MLX. See
-docs/benchmarking.md §12 and docs/surya.md §7.
+docs/user/benchmarking.md §12 and docs/user/surya.md §7.
 
 ## Remote machine verification
 
@@ -154,7 +154,7 @@ the script runs, in order:
 
 1. **Pull** `--ff-only`, with machine-record conflict handling — stash/restore
    `environment.lock` / `benchmarks/history.jsonl` (the committed lock is the
-   canonical snapshot; docs/maintenance.md §Machine records).
+   canonical snapshot; docs/dev/maintenance.md §Machine records).
 2. **Gates** — pytest offscreen; ruff/mypy where `.venv` has them; `--verify`
    informational (machine-record drift is expected on non-snapshot machines).
 3. **CLI smoke** — `--version`, `--check`, `--list-backends`.
@@ -169,7 +169,7 @@ remain the fallback for a machine the script cannot reach:
 1. `git pull --ff-only` — if `environment.lock` shows locally modified, the
    committed file is the canonical snapshot: `git checkout -- environment.lock`
    before pulling, then re-record on the machine if its own facts matter
-   (docs/maintenance.md §Machine records).
+   (docs/dev/maintenance.md §Machine records).
 2. Gates: `pytest tests/ -q` (plus `ruff`/`[mypy](https://mypy-lang.org/)` where `.venv` has them).
 3. CLI smoke: `./pdfs-to-epub.sh --version`, `--check`, `--list-backends`.
 4. GUI smoke: `./launch-gui.sh --check`; start the GUI, confirm it stays alive,
@@ -333,7 +333,7 @@ outside the repo in `~/fleet/tests/` (roadmap 99).
 | `test_refactor_helpers.py` | refactor-helper public surface |
 | `test_repo_hygiene.py` | repo-hygiene pin (AGENTS.md §Repo hygiene) — tracked files carry no personal-setup tokens outside the sanctioned files |
 | `test_release.py` | `scripts/release.sh` — release automation (roadmap 83): preflight checks (on main, clean tracked tree — untracked pass, non-empty Unreleased, tag absent), semver bump arithmetic, dry-run no-mutation, full-run version bump + Unreleased rename + commit + tag push; stubbed gh/curl + fixture git repo with a bare origin; the 6582418 SIGPIPE regression pin on a >64 KB section |
-| `test_security.py` | docs/security.md mechanical rules |
+| `test_security.py` | docs/dev/security.md mechanical rules |
 | `test_settings_warning.py` | stale `parallel` pin nudge — settings.yml vs hardware |
 | `test_skills.py` | Agent Skills frontmatter pin (roadmap 101) — every `skills/<name>/SKILL.md` matches the spec (agentskills.io/specification): the name grammar + directory-name match, description length, body under 500 lines |
 | `test_static_assets.py` | GUI/docker static assets exist |

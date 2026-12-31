@@ -14,7 +14,7 @@ Purpose:
       bounds — grouped into spans, lines, and blocks; headings by size tier
       and bold, lists by line-start markers, best-effort column-aligned
       tables, and boilerplate (page numbers, repeated headers/footers) as a
-      first-class strip target. Accuracy outranks speed (docs/design.md
+      first-class strip target. Accuracy outranks speed (docs/dev/design.md
       §Overview): boilerplate stripping is not optional.
     - Optional enhancement: pymupdf4llm (AGPL — optional ``structure``
       extra, never required), behind try/except; when importable it produces

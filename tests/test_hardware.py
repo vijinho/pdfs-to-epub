@@ -14,7 +14,7 @@ from pdfs_to_epub.hardware import auto_dpi, auto_max_size_mb, auto_parallel
 
 
 def test_auto_parallel_gpu_thresholds():
-    """Tests auto parallel gpu thresholds (docs/surya.md §4 tiers)."""
+    """Tests auto parallel gpu thresholds (docs/user/surya.md §4 tiers)."""
     assert auto_parallel(24576, 16) == 8   # RX 7900 XTX 24 GB
     assert auto_parallel(20480, 16) == 8
     assert auto_parallel(16384, 16) == 6   # RTX 5060 Ti 16 GB
@@ -32,7 +32,7 @@ def test_auto_parallel_no_gpu_macos_tiers(monkeypatch):
 
 
 def test_auto_dpi_thresholds(monkeypatch):
-    """Tests auto dpi thresholds (docs/surya.md §5 quick reference)."""
+    """Tests auto dpi thresholds (docs/user/surya.md §5 quick reference)."""
     monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")
     assert auto_dpi(24576, 16) == 192   # RX 7900 XTX 24 GB
     assert auto_dpi(16384, 16) == 192   # RTX 5060 Ti 16 GB
@@ -45,7 +45,7 @@ def test_auto_dpi_thresholds(monkeypatch):
 
 def test_auto_max_size_mb_memory_proportional(monkeypatch):
     """Roadmap 91: memory-proportional ceiling — K × (basis GB) × tier.
-    Fleet anchors pinned (docs/design.md): the 16 GB / tier-6 machines land
+    Fleet anchors pinned (docs/dev/design.md): the 16 GB / tier-6 machines land
     at ~960 MB, the 24 GB / tier-8 desktop at ~1.9 GB; the basis is VRAM when
     detected, else RAM."""
     monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")

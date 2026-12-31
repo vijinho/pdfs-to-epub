@@ -6,7 +6,7 @@ Scope: the surfaces touched after the completed cohesion pass (`4badb55`,
 2026-12-29) — the repair wave (items 71–80), roadmap items 63–70, and the
 B48–B85 fix waves (post-cohesion diff: 75 files, +7680). Read-only scan of
 that diff across `pdfs_to_epub/`, `gui/`, and scripts. Protocol:
-[refactoring-guide.md](refactoring-guide.md) — behaviour-preserving, one
+[../agents/refactoring-guide.md](../agents/refactoring-guide.md) — behaviour-preserving, one
 refactoring per step on `refactor/release-pass`, gates between each
 (`.venv/bin/python -m pytest tests/` + `ruff check .` + `mypy .`),
 squash-merge into `main` when done. Tests are never edited for the refactor;
@@ -56,7 +56,7 @@ extractions, then the CLI set (the completed pass's ordering rule):
 3. ~~**A20** — `read_zip_entries` owner + 3 sites.~~ done (step 3). Next: **A21** — `write_zip_entries` owner + 2 sites.
 4. ~~**A21** — `write_zip_entries` owner + 2 sites.~~ done (step 4). Next: **A26** — `_triage_counts` owner + 2 runners.
 5. ~~**A26** — `_triage_counts` owner + 2 runners.~~ done (step 5). Next: **A25** — CLI repair-block adapter.
-6. ~~**A25** — CLI repair-block adapter.~~ done (step 6). **All steps complete** — the pass awaits the release-readiness re-audit cycle (docs/releases.md step 4).
+6. ~~**A25** — CLI repair-block adapter.~~ done (step 6). **All steps complete** — the pass awaits the release-readiness re-audit cycle (docs/dev/releases.md step 4).
 
 ### Re-audit cycle 3 refactor scan (2026-12-31)
 
@@ -92,7 +92,7 @@ action bump, and `scripts/release.sh`. Protocol unchanged.
 Status: **complete** (24 steps). One refactoring per step on
 `refactor/cohesion-pass`, gates between each (`.venv/bin/python -m pytest tests/`
 + `ruff check .` + `mypy .`), squash-merge into `main` when done (protocol:
-[refactoring-guide.md](refactoring-guide.md)). No behavior change; tests are
+[../agents/refactoring-guide.md](../agents/refactoring-guide.md)). No behavior change; tests are
 never edited for the refactor; confirmed defects go to `BUGS.md`.
 
 Sources: three read-only scans — (1) repeated-blocks/dead-code scan across
@@ -136,7 +136,7 @@ its own branch — its findings live in `BUGS.md`, not here.
 
 ## C. Dead-code candidates
 
-- **`ProgressStore` (`progress.py:224-283`)** — no production constructor; only `tests/test_progress.py:132/152`. Its own docstring calls the free functions "backwards-compatible wrappers". Removed (step 23): the class and its two tests are gone; keep-rules verified first — all four fail (no production path reaches the class, so no credible regression; the free-function tests retain the real contracts); docs/testing.md inventory updated.
+- **`ProgressStore` (`progress.py:224-283`)** — no production constructor; only `tests/test_progress.py:132/152`. Its own docstring calls the free functions "backwards-compatible wrappers". Removed (step 23): the class and its two tests are gone; keep-rules verified first — all four fail (no production path reaches the class, so no credible regression; the free-function tests retain the real contracts); docs/dev/testing.md inventory updated.
 - **`pipeline.main()` (`pipeline.py:452`, 73 lines)** — earlier scan confirmed no callers/tests/docs (`cli_main` at L733 is the real `__main__` entry). Removed (step 24) after re-verification: no production/test/doc callers, `__main__` calls `cli_main`, every helper `main` used is shared (add_ocr_args/check_*/default_dpi/resolve_output_dir/run_pipeline), and OCR_ONLY_CHAIN survives via run_pipeline + its tests. The module docstring now documents `cli_main`'s surface; full conversion runs through the `pdfs-to-epub` console script.
 - **`extract_pdf_meta.main()`** — never imported; documented standalone entry (README/CONTRIBUTING). Keep, but fold its preamble into A9.
 - **`viewer.main()`** — documented entry, reachable via `-m`. Keep (noted only).
@@ -337,7 +337,7 @@ its own branch — its findings live in `BUGS.md`, not here.
   all four fail — no production constructor exists (`set_status` is an independent
   one-shot implementation), so no credible regression reaches the class; the
   retained free-function tests cover the real status/failures contracts. The
-  docs/testing.md inventory line loses its `ProgressStore` mention. Suite 914 →
+  docs/dev/testing.md inventory line loses its `ProgressStore` mention. Suite 914 →
   912. Gates green: 912 tests, ruff, mypy.
 - **Step 24 — pipeline.main removal (2026-12-30):** the dead full-conversion
   `main` entry (pipeline.py) is removed after re-verification: no production,

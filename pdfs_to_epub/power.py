@@ -3,12 +3,12 @@
 Purpose: measure CPU+GPU package power over a run so benchmark rows carry an
 energy view (Wh, pages/kWh) — the cost dimension electricity pricing makes
 relevant (UK Economy 7 overnight tariffs run at ~1/3 of the day rate; the
-window option schedules conversion into them — docs/user-guide.md).
+window option schedules conversion into them — docs/user/user-guide.md).
 
 Inputs: nothing from the caller beyond start()/stop() around the measured
 window; platform probes read /sys/class/powercap (Linux RAPL), the DRM hwmon
 power rails + nvidia-smi (Linux GPU), and powermetrics under `sudo -n`
-(macOS — needs the scoped sudoers entry in docs/setup-macos.md; without it
+(macOS — needs the scoped sudoers entry in docs/user/setup-macos.md; without it
 the sampler degrades to "unavailable" and never prompts, so cron/inbox runs
 cannot hang on a password).
 
@@ -260,7 +260,7 @@ class PowerSampler:
         used: powermetrics block-buffers when piped and loses the buffer on
         SIGTERM (verified on an M1 machine 2026-12-28 — a killed `-n 0` run yielded zero
         samples, `-n 1` invocations always flush). `sudo -n` never prompts:
-        without the scoped sudoers entry (docs/setup-macos.md) every call
+        without the scoped sudoers entry (docs/user/setup-macos.md) every call
         fails fast and the run degrades to "unavailable" — unattended runs
         (cron/inbox) can never hang on a password.
         """

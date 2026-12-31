@@ -38,7 +38,7 @@ the conversion session (relaunch + confirm if dead). Worker boxes get a
 reachability + checkout/process report.
 
 Configuration is env-overridable (defaults are this project's fleet — no
-secrets, no IPs baked in; see [security.md](security.md)):
+secrets, no IPs baked in; see [../dev/security.md](../dev/security.md)):
 
 | Env var | Meaning |
 |---------|---------|
@@ -120,5 +120,5 @@ processes, drift, and missing mounts in one pass.
 This repository is public. Fleet topology, hardware, measured rates, book
 titles, and output statistics are fine to publish; keep IP addresses,
 credentials, tokens, and personally-named paths out of commits (rules:
-[security.md](security.md)). The guide and its examples use role names
+[../dev/security.md](../dev/security.md)). The guide and its examples use role names
 (production box, GPU box, QA box) and placeholders for exactly this reason.

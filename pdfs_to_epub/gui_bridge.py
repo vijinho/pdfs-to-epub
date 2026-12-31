@@ -10,7 +10,7 @@ the GUI launches. Unmappable CLI-only flags (--pages, --force-ocr,
 --benchmark, --json, --watch, --cleanup, …) warn once and are ignored.
 
 The write is persistent — values also apply to later plain GUI launches
-(user-facing: docs/user-guide.md §Desktop GUI; schema: docs/settings.md).
+(user-facing: docs/user/user-guide.md §Desktop GUI; schema: docs/user/settings.md).
 Only the passed keys are written; fonts/theme and every other existing key
 survive (merge-write via settings.py's raw helpers, same pattern as
 persist_backend).

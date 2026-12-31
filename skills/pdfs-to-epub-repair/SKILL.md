@@ -51,6 +51,6 @@ pdfs-to-epub --fix-epub --rebuild    # rebuild EPUBs from the source
 
 ## Canonical detail
 
-- Repair engines + structural passes: docs/design.md (the repair entries).
-- User-facing repair workflow: docs/user-guide.md.
+- Repair engines + structural passes: docs/dev/design.md (the repair entries).
+- User-facing repair workflow: docs/user/user-guide.md.
 - Re-converting flagged books: the pdfs-to-epub-convert skill.

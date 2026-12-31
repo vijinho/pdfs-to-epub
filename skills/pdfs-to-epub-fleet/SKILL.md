@@ -7,8 +7,8 @@ license: MIT
 # Operate a conversion fleet
 
 Generic fleet operation for pdfs-to-epub runs. The full operational guide
-is docs/fleet-management.md; the real-world case study is
-docs/large-library-guide.md. This skill is the operating summary an agent
+is docs/user/fleet-management.md; the real-world case study is
+docs/user/large-library-guide.md. This skill is the operating summary an agent
 needs to act.
 
 ## Roles and access
@@ -16,7 +16,7 @@ needs to act.
 - Name machines by class, never hostname, in committed content ("AMD
   desktop", "CUDA laptop", "Mac mini", "M1 laptop").
 - Every machine is reachable over SSH by alias (keys, not passwords; no IP
-  addresses in committed files — docs/security.md).
+  addresses in committed files — docs/dev/security.md).
 - Fleet state lives outside the repo: `$HOME/fleet/` (handoff log + scripts
   + their tests). Append to the handoff log on every material change —
   sessions hand off through it, never through chat history.
@@ -50,7 +50,7 @@ needs to act.
 - Resume is automatic (done marks skip finished books; a killed book
   continues from its furthest completed page). Before relaunching: check
   the mount, compare resume counts (post ≥ pre), and spot-check one book.
-  Full runbook: docs/power-cut.md.
+  Full runbook: docs/user/power-cut.md.
 
 ## Scaling
 
@@ -61,8 +61,8 @@ needs to act.
 
 ## Canonical detail
 
-- docs/fleet-management.md — the operational guide (roles, access,
+- docs/user/fleet-management.md — the operational guide (roles, access,
   assignment, monitoring, recovery, scaling, delegation, troubleshooting).
-- docs/large-library-guide.md — the conversion case study (§4 SSH access,
+- docs/user/large-library-guide.md — the conversion case study (§4 SSH access,
   §6 splitting, §7 monitoring, §9 recovery).
-- docs/power-cut.md — the recovery runbook.
+- docs/user/power-cut.md — the recovery runbook.

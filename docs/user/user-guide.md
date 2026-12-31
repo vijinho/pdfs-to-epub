@@ -10,7 +10,7 @@ Convert a folder of PDFs into metadata-carrying [EPUB3](https://www.w3.org/publi
 pdfs-to-epub /path/to/pdfs
 ```
 
-This converts every PDF (sorted, recursive): pages with a usable embedded text layer take the text layer instead of OCR, the rest go through OCR ([docs/design.md](design.md) §Born-digital fast path); metadata is injected as YAML front matter and an EPUB is built. In a [Calibre](https://calibre-ebook.com) library the curated `metadata.opf` beside the PDF supplies the title, author, and publication date (it outranks the PDF's embedded dict; [docs/design.md](design.md) §Metadata injection). [Markdown](https://daringfireball.net/projects/markdown/) is the intermediate; the EPUB is the deliverable.
+This converts every PDF (sorted, recursive): pages with a usable embedded text layer take the text layer instead of OCR, the rest go through OCR ([docs/dev/design.md](../dev/design.md) §Born-digital fast path); metadata is injected as YAML front matter and an EPUB is built. In a [Calibre](https://calibre-ebook.com) library the curated `metadata.opf` beside the PDF supplies the title, author, and publication date (it outranks the PDF's embedded dict; [docs/dev/design.md](../dev/design.md) §Metadata injection). [Markdown](https://daringfireball.net/projects/markdown/) is the intermediate; the EPUB is the deliverable.
 
 - With an explicit output folder: `pdfs-to-epub /path/to/pdfs ./output`
 - A single PDF: `pdfs-to-epub book.pdf`
@@ -77,13 +77,13 @@ Environment and maintenance options (`--setup`, `--check`, `--info`, `--snapshot
 `--verify`, `--verify-restore`, `--lock`, `--cleanup`, `--cleanup-dry-run`,
 `--list-backends`, `--ocr-backend`, `--lang`, `--calibre`, `--settings`,
 `--verbose`, `--version`): README.md §Usage. Environment drift workflow:
-[maintenance.md](maintenance.md) §Environment locking.
+[../dev/maintenance.md](../dev/maintenance.md) §Environment locking.
 
 Named windows always start at midnight. A settings-based window (`--window off` + `running_hours_enabled` in settings.yml, or the GUI toggle) can start/stop mid-day and wraps midnight (e.g. 22–06); the CLI sleeps until the window next opens.
 
 **The window is time-based, not quota-based.** `--window` / the running-hours setting caps *runtime hours* (the CLI only runs inside the window), not *files per window* — nothing limits how many files are processed per window. If you need a per-window file cap that does not exist today; use the `--jobs`/concurrency settings instead.
 
-**Scheduling for cheap tariffs (Economy 7).** UK Economy 7 (and similar overnight tariffs) run at roughly 1/3 of the day rate — set the window to the cheap hours (e.g. running hours 0–6) and unattended conversions land on the cheap tariff. `--benchmark` runs measure CPU+GPU package power (docs/benchmarking.md §13), and the energy figure excludes the window pause — the Wh number is the conversion cost regardless of the pause length; cost = Wh / 1000 × tariff.
+**Scheduling for cheap tariffs (Economy 7).** UK Economy 7 (and similar overnight tariffs) run at roughly 1/3 of the day rate — set the window to the cheap hours (e.g. running hours 0–6) and unattended conversions land on the cheap tariff. `--benchmark` runs measure CPU+GPU package power (docs/user/benchmarking.md §13), and the energy figure excludes the window pause — the Wh number is the conversion cost regardless of the pause length; cost = Wh / 1000 × tariff.
 
 ## CLI examples — learn by running
 
@@ -178,7 +178,7 @@ pages OCR'd` line at each OCR chunk boundary, so in-book progress is
 visible in the log. Through the OCR phase of a long run, `converted` and
 `EPUBs built` sit at 0 by design — the CLI defers every EPUB build to the
 end of the run (the drain), where the counters advance; that is not a
-stall ([docs/design.md](design.md) §CLI-specific design — "Two-phase
+stall ([docs/dev/design.md](../dev/design.md) §CLI-specific design — "Two-phase
 execution").
 
 ### Machine-readable output — `--json`
@@ -562,7 +562,7 @@ is the only channel that reaches it):
   `--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`,
   `--verify-restore`, `--lock`, `--gui`.
 
-Schema detail: [docs/settings.md](settings.md) §CLI-args → GUI bridge.
+Schema detail: [docs/user/settings.md](settings.md) §CLI-args → GUI bridge.
 
 1. Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…).
 2. Press **Convert** — toggles ▶ Convert / Processing… / ▶ Resume / Cancel. Pause is between files only; Cancel stops immediately.
@@ -630,7 +630,7 @@ language tag only — the **surya** backend does not use it for OCR (no language
 flag; OCR language is auto-detected by the backend, 90+ languages). For books
 in a Calibre library the curated `metadata.opf` `dc:language` outranks the
 default ("en"); an explicitly set `lang` still wins. Detail:
-[docs/design.md](design.md) §Metadata injection.
+[docs/dev/design.md](../dev/design.md) §Metadata injection.
 
 ## Help & troubleshooting
 

@@ -1,4 +1,4 @@
-"""Security guards: mechanical rules from docs/security.md that must never drift.
+"""Security guards: mechanical rules from docs/dev/security.md that must never drift.
 
 Hermetic — inspects production sources and the CI workflow only. Complements
 tests/test_docs_sync.py (docs drift) with the security invariants.

@@ -38,7 +38,7 @@ only the deltas and traps that are macOS-specific.
   `echo "$(id -un) ALL=(ALL) NOPASSWD: /usr/bin/powermetrics" | sudo tee /etc/sudoers.d/powermetrics >/dev/null && sudo chmod 440 /etc/sudoers.d/powermetrics && sudo chown root:wheel /etc/sudoers.d/powermetrics`
   — the sampler then uses `sudo -n` (never prompts, so cron/inbox runs cannot
   hang on a password). Without it, benchmark rows record `source:
-  "unavailable"` and the run proceeds normally (docs/benchmarking.md §13).
+  "unavailable"` and the run proceeds normally (docs/user/benchmarking.md §13).
   The entry is scoped to the single binary — no blanket NOPASSWD.
 - **CLI output argument is an output directory, not a file path.** `cli <pdf> <out>`
   organizes into `<out>/<doc-name>/<doc-name>.epub` + `.md`. Passing a `.epub` file

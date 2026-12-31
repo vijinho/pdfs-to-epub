@@ -29,7 +29,7 @@ Integration:
     testable without the harness or a PDF.
 
 Thresholds (calibrated 2026-12-29 by a dense-scan layer-vs-OCR pilot,
-docs/benchmarking.md §17): a *good* invisible layer measured 95.9%
+docs/user/benchmarking.md §17): a *good* invisible layer measured 95.9%
 distinct-word-set Jaccard against fresh surya OCR with comparable artifact
 rates, so the trust bar sits at 0.95 and the re-OCR bar at 0.90 (0.90–0.95
 flags for review). K=8 pages spread across the book keep the cost bounded

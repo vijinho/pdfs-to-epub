@@ -5,7 +5,7 @@ Purpose:
     roadmap-55 harness) and strict-epub validates at build time — but neither
     audits the finished deliverable after the fact. This module re-audits
     every EPUB in a directory, automating the magazine-refresh verify pattern
-    (docs/history.md Ch 8): the old magazine EPUBs carried the Calibre add
+    (docs/records/history.md Ch 8): the old magazine EPUBs carried the Calibre add
     date on the title page instead of the issue's own date, and the refresh
     only became honest once every deliverable was checked against the truth.
 

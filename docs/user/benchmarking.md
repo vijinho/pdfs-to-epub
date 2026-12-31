@@ -12,7 +12,7 @@ What the comparison is for: which settings/workloads are worth using for a given
 ./pdfs-to-epub.sh --list-backends
 ```
 
-`surya` should report `available`. If not, fix the env first — a benchmark of an unavailable backend measures the availability check, not OCR. The launcher prefers the `pdfs-to-epub` [conda](https://docs.conda.io) env (`docs/conda-env-setup.md`) over the `.venv` — always invoke the launcher, not the console script directly.
+`surya` should report `available`. If not, fix the env first — a benchmark of an unavailable backend measures the availability check, not OCR. The launcher prefers the `pdfs-to-epub` [conda](https://docs.conda.io) env (`docs/user/conda-env-setup.md`) over the `.venv` — always invoke the launcher, not the console script directly.
 
 ## 2. Pick a bound workload
 
@@ -72,7 +72,7 @@ Pure formatting over the JSONL (no re-running, no file writes): per machine — 
 | `wall_seconds` | whole-run wall time |
 | `total`/`converted`/`skipped`/`failed` | run counts |
 | `failures` | `[{pdf, error}]` from the run |
-| `hw` | hardware fingerprint via `hardware.py` (os, cores, cpu, ram_mb, vram_mb, gpu, gpu_vendor, npu, [mlx](https://github.com/ml-explore/mlx) — the last two report-only accelerator state; docs/design.md §Hardware auto-detection) |
+| `hw` | hardware fingerprint via `hardware.py` (os, cores, cpu, ram_mb, vram_mb, gpu, gpu_vendor, npu, [mlx](https://github.com/ml-explore/mlx) — the last two report-only accelerator state; docs/dev/design.md §Hardware auto-detection) |
 | `iteration` | 1-based iteration number — `bench.py` only; None for single CLI runs |
 | `power` | item 43 — CPU+GPU package-power measurements and derived energy: `{cpu_w, gpu_w, total_w, seconds, source, energy_wh, pages_per_kwh}`; None when the run measured no power (unmeasured or no readable probe). `seconds` is the net measurement window (window sleeps subtracted); `pages_per_kwh` only when `page_count` is known. §13 covers the methodology. |
 | `scope` | roadmap 63 — `"run"` (one row per run — the run-end row and every `bench.py` iteration) or `"file"` (one incremental row per completed file: `pdfs`/`total` = 1, the file's duration, no power). Rows predating the key read as `"run"`. |
@@ -113,7 +113,7 @@ Rows land in the repo-root `benchmarks/history.jsonl` (same file `--benchmark` a
 - EPUB construction time is included in every run — it is constant per file type, but absolute numbers are not comparable across different sample PDFs.
 - The GUI benchmarks via the `benchmark` settings key (checkbox in the Settings dialog, default off): a completed GUI run appends one history row to the same `benchmarks/history.jsonl` the CLI writes — trend reports (`--bench-report`) cover both front ends. Cancelled GUI runs append no row (mirroring the CLI's interrupt behaviour); a benchmark failure never breaks the run.
 - `--benchmark` timing covers the whole per-PDF orchestration (OCR + metadata); EPUB jobs run in the background and are only reflected in wall time and `epub_failures`.
-- **The AMD host's GPU is shared with an always-on local LLM.** A preloaded Qwen4-35B server (`systemd-inhibit`) plus a surya keep-alive `llama-server` occupy the RX 7900 XTX; VRAM sits ~99% allocated and the GPU ~93% busy in normal operation. Numbers recorded on the AMD host are therefore **under contention** — representative of its real shared-GPU usage, not free-GPU throughput. For a free-GPU reference use the CUDA laptop / M1 Pro machine / Mac mini (clean). Shared-GPU concurrency guidance: docs/surya.md §4.1.
+- **The AMD host's GPU is shared with an always-on local LLM.** A preloaded Qwen4-35B server (`systemd-inhibit`) plus a surya keep-alive `llama-server` occupy the RX 7900 XTX; VRAM sits ~99% allocated and the GPU ~93% busy in normal operation. Numbers recorded on the AMD host are therefore **under contention** — representative of its real shared-GPU usage, not free-GPU throughput. For a free-GPU reference use the CUDA laptop / M1 Pro machine / Mac mini (clean). Shared-GPU concurrency guidance: docs/user/surya.md §4.1.
 
 ## 9. Example full run
 
@@ -146,7 +146,7 @@ time ./pdfs-to-epub.sh "samples/SN10HR1B Datasheet_EN.pdf" /tmp/bench-sn10 --pag
 Notes:
 - Linux machines are faster than the Macs on this run;
 - These runs are steady-state-adjacent: fresh output folders but models already warm on every machine; `settings.yml` was deleted and hardware auto-detection (GPU tiers) applied on every machine.
-- Hardware details (GPU/backend/env) are the same as the [testing.md](testing.md) table.
+- Hardware details (GPU/backend/env) are the same as the [../dev/testing.md](../dev/testing.md) table.
 
 ## 11. All-machine timing — ONKYO pages 1-2, default vs forced OCR (2026-12-28)
 
@@ -200,7 +200,7 @@ Notes:
 Workload: one `Manual_A-9050_30_En.pdf` (pages 1-8, `--force-ocr`, `--window off`,
 fresh output folder, no `settings.yml`), warm (inference servers stay alive between
 runs), per-file seconds. Validates the auto-detection parallel tiers
-(docs/surya.md §5.1) and the MLX backend axis (docs/surya.md §7).
+(docs/user/surya.md §5.1) and the MLX backend axis (docs/user/surya.md §7).
 
 **Default backend ([llama.cpp](https://github.com/ggml-org/llama.cpp)) — throughput vs parallel (per-file seconds):**
 
@@ -224,7 +224,7 @@ activity, not a hardware limit. The Apple Silicon tiers are a rough approximatio
 | M1 Pro laptop — M1 Pro 32 GB, MLX | 76.8 | 54.6 | 50.2 | 49.4 |
 
 MLX is ~2.4–3× faster than llama.cpp on the M6 16 GB Mac and at parity/slower on
-the M1 Pro 32 GB (docs/surya.md §7). **The M6 + MLX combination (17.5 s/file) lands
+the M1 Pro 32 GB (docs/user/surya.md §7). **The M6 + MLX combination (17.5 s/file) lands
 in the dedicated-GPU-PC league** — within ~25% of the clean CUDA laptop's RTX 5060 Ti (14.0),
 and faster than the contended AMD desktop's RX 7900 XTX (41.0), on half the memory (the
 workload peaks at 4.3–4.8 GB).
@@ -245,13 +245,13 @@ energy line; `--bench-report` averages it (§4).
 | Platform | CPU power | GPU power | sudo needed |
 |---|---|---|---|
 | Linux | RAPL energy counter (`/sys/class/powercap`) | `nvidia-smi power.draw` / AMD hwmon `power1_average` (µW/mW unit rule) | no |
-| macOS | `powermetrics --samplers cpu_power,gpu_power` | same | yes — scoped sudoers entry, docs/setup-macos.md; without it rows record `source: "unavailable"` |
+| macOS | `powermetrics --samplers cpu_power,gpu_power` | same | yes — scoped sudoers entry, docs/user/setup-macos.md; without it rows record `source: "unavailable"` |
 
 **Realistic archive workload.** The comparison set (§10–12) uses 2–8-page
 datasheets/manuals; the energy figures below use a genuine archive item —
 *Science and Invention*, August 1920 (archive.org, `science-and-invention-1920-08`,
 116 pages, 300-dpi colour scan, public domain; obtain per
-docs/conda-env-setup.md §Troubleshooting — `ia`/`curl` commands there) — the
+docs/user/conda-env-setup.md §Troubleshooting — `ia`/`curl` commands there) — the
 kind of old magazine scan that fills a real archive. 25 pages evenly spread
 across the issue
 (`--pages 3,7,12,16,21,25,30,34,39,43,48,52,57,61,66,70,75,79,84,88,93,97,102,106,111`),
@@ -272,7 +272,7 @@ default fast path would skip OCR), `--window off`, fresh output folder,
 **Cost and the window option (Economy 7).** Energy cost = `energy_wh / 1000 ×
 tariff`. UK Economy 7 (and similar overnight tariffs) run at roughly 1/3 of
 the day rate — the window option (`--window` / running hours) schedules
-conversion into exactly those hours (docs/user-guide.md §Control the conversion), so an
+conversion into exactly those hours (docs/user/user-guide.md §Control the conversion), so an
 unattended overnight run converts at the cheap tariff. The sampler excludes
 the window pause from the energy figure, so the Wh number stays the
 conversion cost regardless of how long the pause was.
@@ -453,9 +453,9 @@ fleet for this job. Maintainer decisions recorded 2026-12-29:
   a symlink to the **live** library volume on the external SSD — no staging copy.
   Verified against the live source (same folders/counts).
 - **Repo:** `git pull --ff-only` to the released code + `~/fleet/scripts/verify-fleet.sh`
-  sweep (fleet pattern, docs/testing.md §Remote machine verification).
+  sweep (fleet pattern, docs/dev/testing.md §Remote machine verification).
 - **Env:** conda env `pdfs-to-epub` mirroring the Mac mini
-  (docs/conda-env-setup.md) — CUDA inference path; GPU must be free for the
+  (docs/user/conda-env-setup.md) — CUDA inference path; GPU must be free for the
   surya model (§Known limits).
 - **Validation before trust:** 3–5 book bake-off, same books on the CUDA laptop
   (CUDA) and the Mac mini (MLX), incl. at least one worst-case scan — compare word-form ratio,
@@ -551,10 +551,10 @@ Maintainer decision 2026-12-29: the M1 Pro machine is the
 **interactive QA / editor host** —
 
 - **Per-book editorial / readability review** against the readability standard
-  (docs/editor.md) — the human side of the light-editing workflow.
+  (docs/agents/editor.md) — the human side of the light-editing workflow.
 - **Verification cross-checks** — layer-vs-OCR agreement spot-checks, hand-read
   samples for the item-46/48 threshold calibration, and audit of auto-shipped
-  books (the feedback loop in docs/editor.md §Light-editing workflow).
+  books (the feedback loop in docs/agents/editor.md §Light-editing workflow).
 - **Review-queue host** for roadmap 56 (batched pattern review) with the
   side-by-side source view; it auto-mounts the Mac mini library at
   its local mount point (macfuse/rclone), so it can open both the source

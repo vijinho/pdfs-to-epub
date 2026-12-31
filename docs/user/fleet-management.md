@@ -64,7 +64,7 @@ ssh <production-box> 'echo ok'           # must return ok without a password
 
 Give each machine a short alias in `~/.ssh/config` (host name + user).
 Committed files carry **aliases or mDNS names only — no IP addresses**
-(the repository is public; see [security.md](security.md)).
+(the repository is public; see [../dev/security.md](../dev/security.md)).
 
 Then run one verification sweep across every alias — pull, run the test
 suite, smoke-test the CLI, convert one pilot book:
@@ -234,7 +234,7 @@ the next watchdog or human session inherits the state.
 the fleet's repo, isolate: concurrent sessions work in their own git
 worktree, never moving HEAD under a live session; a quiet window precedes
 touching `main`; the base is verified before landing
-(`docs/git-workflow.md` §Concurrent sessions).
+(`docs/dev/git-workflow.md` §Concurrent sessions).
 
 **Checkpoint:** every tick's verdict is backed by the four checks, not by
 the log's mood; every violation has a handoff-log line.
@@ -335,11 +335,11 @@ verified at least once.
 - [large-library-guide.md](large-library-guide.md) — the conversion case
   study this guide generalises: the real fleet, the real decisions.
 - [power-cut.md](power-cut.md) — power-cut recovery runbook.
-- [security.md](security.md) — why committed files carry no IPs, secrets,
+- [../dev/security.md](../dev/security.md) — why committed files carry no IPs, secrets,
   or personal paths.
-- [git-workflow.md](git-workflow.md) — concurrent sessions, sync-before-
+- [../dev/git-workflow.md](../dev/git-workflow.md) — concurrent sessions, sync-before-
   push, landing discipline (§Concurrent sessions is the fleet-relevant part).
-- [session-start.md](session-start.md) — briefing a coding agent for fleet
+- [../agents/session-start.md](../agents/session-start.md) — briefing a coding agent for fleet
   sessions.
 - [benchmarking.md](benchmarking.md) — measuring machines before you assign
   them roles.

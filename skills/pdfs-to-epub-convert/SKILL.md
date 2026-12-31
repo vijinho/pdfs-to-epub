@@ -10,7 +10,7 @@ pdfs-to-epub turns a folder of PDFs into EPUB3 books plus metadata-carrying
 Markdown: scanned pages are OCR'd by the surya 2.5 vision model, born-digital
 text layers are verified and reused, quality gates score every book, and
 finished EPUBs are built in the background. Accuracy outranks speed — the
-standing design principle (docs/design.md §Overview).
+standing design principle (docs/dev/design.md §Overview).
 
 ## When to use this skill
 
@@ -39,7 +39,7 @@ pdfs-to-epub <source_dir>                # default: deliverables beside the sour
 - Band and order: `--pages`, `--min-pages`/`--max-pages`, `--order
   {alpha,size,pages}`, and `--files-from` select which books run.
 - Settings precedence: CLI option > env var > settings.yml >
-  auto-detection (docs/settings.md is the canonical schema).
+  auto-detection (docs/user/settings.md is the canonical schema).
 
 ## Resume and progress
 
@@ -64,7 +64,7 @@ pdfs-to-epub <source_dir>                # default: deliverables beside the sour
 
 - CLI flags, defaults, usage examples: README.md §Usage.
 - Pipeline internals (stages, thresholds, timeouts, retries, failure
-  modes, output layout): docs/design.md.
-- Settings schema: docs/settings.md. End-user guidance: docs/user-guide.md.
-- Multi-machine runs: docs/fleet-management.md and the
+  modes, output layout): docs/dev/design.md.
+- Settings schema: docs/user/settings.md. End-user guidance: docs/user/user-guide.md.
+- Multi-machine runs: docs/user/fleet-management.md and the
   pdfs-to-epub-fleet skill.

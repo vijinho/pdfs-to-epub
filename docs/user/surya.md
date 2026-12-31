@@ -4,7 +4,7 @@
 
 This paper covers practical guidance for running [Surya](https://github.com/datalab-to/surya) OCR 2.5 on shared-GPU desktop workstations and Apple Silicon machines, with a focus on VRAM budgeting, concurrency tuning, and coexistence with other AI/LLM services.
 
-**Server resilience (roadmap 98).** The CLI guards the inference server: it probes `/health` once per OCR attempt that has a dispatch (a fully-checkpointed book needing zero OCR is never probed) and periodically during a book (`pdfs_to_epub/server_health.py` — stdlib only). mlx servers expose a token counter (`/metrics` JSON, `summary.generated_tokens_total`) whose freeze across the wedge window is detected as zero token progress; llama.cpp/vllm servers expose `tokens_predicted_total` only when started with `--metrics` (absent → the health probe alone is the guard). A dead/hung/wedged server defers the affected book with a clear report instead of failing it — the guard never kills the server; restart it per the fleet rules (the huge-book rule — docs/large-library-guide.md §7).
+**Server resilience (roadmap 98).** The CLI guards the inference server: it probes `/health` once per OCR attempt that has a dispatch (a fully-checkpointed book needing zero OCR is never probed) and periodically during a book (`pdfs_to_epub/server_health.py` — stdlib only). mlx servers expose a token counter (`/metrics` JSON, `summary.generated_tokens_total`) whose freeze across the wedge window is detected as zero token progress; llama.cpp/vllm servers expose `tokens_predicted_total` only when started with `--metrics` (absent → the health probe alone is the guard). A dead/hung/wedged server defers the affected book with a clear report instead of failing it — the guard never kills the server; restart it per the fleet rules (the huge-book rule — docs/user/large-library-guide.md §7).
 
 ---
 
@@ -91,7 +91,7 @@ with surya for the same VRAM, and OCR slows down. Budget rule for a 24 GB card:
 Worked example (the AMD host): a 35B MoE at IQ3_XXS with `--ctx 262144 --kv q8`
 plus `--prefix-cache-mb 6144`, `--vision-reserve 2560` and `--preload` fills ~99%
 of the 24 GB card (< 1 GB free), so OCR runs under contention
-(docs/benchmarking.md §8). Dropping the context to 128k and the prefix cache to
+(docs/user/benchmarking.md §8). Dropping the context to 128k and the prefix cache to
 ~2 GB frees several GB and restores surya headroom. The same budget logic applies
 to any shared-GPU desktop; the numbers scale with the card's total VRAM.
 
@@ -222,7 +222,7 @@ Findings:
 - **The CUDA laptop validates the VRAM-tier model** — the 16 GB tier (6) is the measured
   optimum, with an overshoot at 8. Clean, uncontended run; this is the reference.
 - **The AMD host is contention-noisy** — the card is shared with an always-on local LLM
-  (§4.1 resident-LLM budget; docs/benchmarking.md §8), so the parallel=6 spike
+  (§4.1 resident-LLM budget; docs/user/benchmarking.md §8), so the parallel=6 spike
   (93.1 s) is LLM activity, not a hardware limit. The tier (8, VRAM-based) stands
   and the best point is p8; under contention ~6 is the more robust operating
   point. Do not read these as free-GPU numbers.
@@ -303,7 +303,7 @@ machine's optimum parallel):**
 - **M6 + MLX lands in the dedicated-GPU-PC league:** ~2.4× faster than either
   Mac on llama.cpp, and within ~25% of the clean CUDA laptop's RTX 5060 Ti (17.5 vs 14.0).
   The AMD desktop's RX 7900 XTX at 41.0 is under contention (§4.1 resident-LLM budget;
-  docs/benchmarking.md §8) — uncontended it is comparable to the CUDA laptop's, so M6 +
+  docs/user/benchmarking.md §8) — uncontended it is comparable to the CUDA laptop's, so M6 +
   MLX is comparable to both GPU PCs, on half the memory (16 GB; the workload
   peaks at 4.3–4.8 GB, so the M1 Pro's extra 32 GB buys no OCR speed here).
 - **On the same backend the chips are close:** M6 vs M1 Pro on llama.cpp are tied

@@ -13,12 +13,19 @@ It is built for real libraries — hundreds of books, where OCR quality matters 
 **Why you will enjoy using it:**
 
 - **AMD GPUs are first-class** — native [ROCm](https://rocm.docs.amd.com) support for the RX 7000/7900 series; no CUDA required. NVIDIA works too; Apple Silicon is verified (experimental path).
-- **Quiet, low-power Mac conversion** — with the opt-in [MLX](https://github.com/ml-explore/mlx) backend, a Mac mini M6 ran a live 5,465-book library (~660k pages) at a measured 0.87 s/page on real books: about a week at ~2–3 kWh — wall time comparable to the NVIDIA/AMD boxes at ~3% of the energy ([docs/benchmarking.md](docs/benchmarking.md) §15; full case study: [docs/large-library-guide.md](docs/large-library-guide.md)).
+- **Quiet, low-power Mac conversion** — with the opt-in [MLX](https://github.com/ml-explore/mlx) backend, a Mac mini M6 ran a live 5,465-book library (~660k pages) at a measured 0.87 s/page on real books: about a week at ~2–3 kWh — wall time comparable to the NVIDIA/AMD boxes at ~3% of the energy ([docs/user/benchmarking.md](docs/user/benchmarking.md) §15; full case study: [docs/user/large-library-guide.md](docs/user/large-library-guide.md)).
 - **State-of-the-art OCR** — the Surya 2.5 VLM produces 62% fewer output tokens than its predecessor, with native table recognition (HTML with colspan/rowspan), inline LaTeX math, and a 0.1% failure rate in our runs.
 - **Batch-first by design** — crash-resume, parallel processing, and overnight processing windows: queue a library in the evening and let the GPU work while you sleep.
 - **Two deliverables, one pass** — every conversion yields both an EPUB3 and Markdown, so a single run serves your reading and your models alike.
 
 Under the hood, the Bash launcher (`pdfs-to-epub.sh`) and the [PySide6](https://www.riverbankcomputing.com/software/pyside/) GUI share one pipeline: Surya 2.5 OCR → metadata injection ([PyPDFium2](https://pypdfium2.readthedocs.io), plus [Calibre](https://calibre-ebook.com) `metadata.opf` where present) → EPUB3 via [Pandoc](https://pandoc.org).
+
+## Documentation
+
+- **Start here: the [documentation index](docs/index.md)** — every guide, grouped by audience (users, maintainers, agents, records), each with a one-line summary.
+- **Users** — [user guide](docs/user/user-guide.md) · [troubleshooting](docs/user/troubleshooting.md) · [environment setup](docs/user/conda-env-setup.md).
+- **Maintainers** — [design](docs/dev/design.md) · [testing](docs/dev/testing.md) · [git workflow](docs/dev/git-workflow.md) · [releases](docs/dev/releases.md).
+- **Agents** — [AGENTS.md](AGENTS.md) is the standing entry point; [docs/agents/](docs/agents/) carries the session briefings and role prompts; [skills/](skills/) packages them as Agent Skills.
 
 ## Comparison with similar tools
 
@@ -70,7 +77,7 @@ finished EPUB/Markdown (e.g. pdf-craft). The ❌ is intentional.
   backend (`surya_worker.py`, served via llama-server on the GPU).
 - **Measured** on the same machine and input — a 4-page archive-scan slice,
   both sides forced re-OCR — the original took 796.5 s against 37.0 s today:
-  **~21.5× faster** ([docs/benchmarking.md](docs/benchmarking.md) §14:
+  **~21.5× faster** ([docs/user/benchmarking.md](docs/user/benchmarking.md) §14:
   measurement, reproduction procedure, quality note).
 - **Why the gap:** engine + acceleration — a single VLM on the GPU instead of
   a serial multi-model pipeline — compounded by the born-digital fast path and
@@ -85,7 +92,7 @@ finished EPUB/Markdown (e.g. pdf-craft). The ❌ is intentional.
 - **Hardware auto-detection** — CPU cores, RAM, GPU VRAM (NVIDIA/AMD) determine parallel workers and thread counts automatically.
 - **Processing windows** — run only during chosen hours (e.g. 00:00–07:00): the CLI sleeps outside the window; the GUI warns.
 - **Quality report** — per-block confidence scores flag poor scans, so you know exactly what deserves a re-scan.
-- **Accuracy-first quality gates** — "converted" never quietly means "good". Weak text layers are scored and re-OCR'd before being trusted, existing OCR overlays are verified rather than assumed good, and a book-level score flags anything weak into a reprocessing queue — the bar is output that *reads like the original*. How it works: [docs/large-library-guide.md](docs/large-library-guide.md) §8.
+- **Accuracy-first quality gates** — "converted" never quietly means "good". Weak text layers are scored and re-OCR'd before being trusted, existing OCR overlays are verified rather than assumed good, and a book-level score flags anything weak into a reprocessing queue — the bar is output that *reads like the original*. How it works: [docs/user/large-library-guide.md](docs/user/large-library-guide.md) §8.
 - **Covers, metadata, Calibre** — a rendered cover per book, PDF metadata (plus a Calibre library's curated `metadata.opf` when present) injected as front matter, and finished EPUBs optionally pushed into a Calibre library.
 
 ## Requirements
@@ -106,7 +113,7 @@ Tool availability: `pdfs-to-epub --check` / `--setup`; hardware detection: `--in
 
 ### OCR backend
 
-The default engine is **surya** (Surya 2.5 VLM). The backend seam is designed for further engines: a new backend is one `SuryaBackend`-style class plus one `register_backend` call in `pdfs_to_epub/ocr.py` — settings validation is automatic (`_parse_backend` checks `available_backends()`). Details: [docs/design.md](docs/design.md) §OCR backend abstraction.
+The default engine is **surya** (Surya 2.5 VLM). The backend seam is designed for further engines: a new backend is one `SuryaBackend`-style class plus one `register_backend` call in `pdfs_to_epub/ocr.py` — settings validation is automatic (`_parse_backend` checks `available_backends()`). Details: [docs/dev/design.md](docs/dev/design.md) §OCR backend abstraction.
 
 - List registered backends: `pdfs-to-epub --list-backends` (`--json` for machine-readable).
 - Override the backend for a run: `pdfs-to-epub --ocr-backend surya <source_dir>` (or `ocr_backend: surya` in settings.yml — the GUI dropdown writes the same key; alias `--backend`).
@@ -116,7 +123,7 @@ The default engine is **surya** (Surya 2.5 VLM). The backend seam is designed fo
 | Component | Min (works) | Recommended | Notes |
 |-----------|-------------|--------------|-------|
 | GPU | none (CPU fallback) | AMD RX 7000/7900-series (ROCm) or NVIDIA | Surya 2.5 runs via llama.cpp; AMD ROCm is the reference path; Apple Silicon (Metal) experimental |
-| VRAM | 4 GB | 8–16 GB+ | Workers auto-detect from VRAM: 4–8 GB → 2, 8–12 GB → 4, 12–20 GB → 6, ≥ 20 GB → 8 (`auto_parallel()`; full threshold table: [docs/design.md](docs/design.md) §Hardware auto-detection) |
+| VRAM | 4 GB | 8–16 GB+ | Workers auto-detect from VRAM: 4–8 GB → 2, 8–12 GB → 4, 12–20 GB → 6, ≥ 20 GB → 8 (`auto_parallel()`; full threshold table: [docs/dev/design.md](docs/dev/design.md) §Hardware auto-detection) |
 | RAM | 4 GB | 16 GB+ | CPU-only: min(cores, 4), reduced to 1 below 2 GB and 2 below 8 GB |
 | CPU cores | 2 | 8+ | Caps parallel workers |
 | Disk | several GB | — | [miniconda](https://docs.conda.io/en/latest/miniconda.html) env + Surya 2.5 model weights + llama.cpp ROCm build + pandoc + output space |
@@ -132,7 +139,7 @@ The default engine is **surya** (Surya 2.5 VLM). The backend seam is designed fo
 ## Platform support
 
 - **Linux** — fully tested; `pdfs_to_epub/platform.py` delegates to Linux probes (`/proc`, `nvidia-smi`/`rocm-smi`/`amdsmi`, conda). This is the reference platform.
-- **macOS** — verified working (2026-12-27, M1 Pro and a fresh arm64 Mac mini): `sysctl`/`system_profiler`/`nvidia-smi` probes, `launch-gui.command` launcher, `pdfs-to-epub` conda env (python 3.12), PySide6 GUI. See [docs/setup-macos.md](docs/setup-macos.md).
+- **macOS** — verified working (2026-12-27, M1 Pro and a fresh arm64 Mac mini): `sysctl`/`system_profiler`/`nvidia-smi` probes, `launch-gui.command` launcher, `pdfs-to-epub` conda env (python 3.12), PySide6 GUI. See [docs/user/setup-macos.md](docs/user/setup-macos.md).
 - **Windows** — not supported. The pipeline is POSIX-only; platform shims raise `UnsupportedPlatformError` by design (see `docs/roadmap.md` § A). The GUI launcher (`launch-gui.bat`) prints an experimental banner.
 - **FreeBSD** — experimental, stubbed (detected via `os.uname()`).
 - Dispatch lives in `pdfs_to_epub/platform.py`; call sites never touch `sys.platform` directly.
@@ -159,7 +166,7 @@ pip install surya-ocr pypdfium2
 #    The CLI checks for it at startup and prints a build hint if it is missing.
 ```
 
-The launchers (`launch-gui.sh`, `pdfs-to-epub.sh`, `setup.sh`) create and populate the `pdfs-to-epub` conda env automatically when it is missing, so the steps above are the manual path; `./setup.sh` walks through the same checks with plain-English explanations. Full environment guide: [docs/conda-env-setup.md](docs/conda-env-setup.md).
+The launchers (`launch-gui.sh`, `pdfs-to-epub.sh`, `setup.sh`) create and populate the `pdfs-to-epub` conda env automatically when it is missing, so the steps above are the manual path; `./setup.sh` walks through the same checks with plain-English explanations. Full environment guide: [docs/user/conda-env-setup.md](docs/user/conda-env-setup.md).
 
 > **Python packaging notes**
 > - `requirements.in` (and its lockfile `requirements-lock.txt`) pins the
@@ -170,12 +177,12 @@ The launchers (`launch-gui.sh`, `pdfs-to-epub.sh`, `setup.sh`) create and popula
 >   needs those runtime deps too: `pip install -e '.[dev,gui,metadata]'`.
 > - The optional `structure` extra (`pip install -e '.[structure]'`) adds
 >   pymupdf4llm (AGPL) — the optional structure-aware enhancement of the
->   born-digital text-layer extraction (docs/design.md §Born-digital fast
+>   born-digital text-layer extraction (docs/dev/design.md §Born-digital fast
 >   path). The license-clean baseline (pypdfium2 spans) needs no extra.
 > - The optional `layout` extra (`pip install -e '.[layout]'`) adds Docling
 >   (MIT, ~6.5 GB with its default CUDA torch; ~2 GB with CPU-only torch) —
 >   the optional refinement layer of the `--layout` structure pass over
->   OCR'd pages (docs/design.md §Layout-aware mode for scans). The
+>   OCR'd pages (docs/dev/design.md §Layout-aware mode for scans). The
 >   surya-structure core of `--layout` needs no extra.
 > - `surya-ocr` is intentionally not in `requirements.in`: it is installed by
 >   `./setup.sh` into the `pdfs-to-epub` conda env (see above), which also brings
@@ -194,7 +201,7 @@ The launchers (`launch-gui.sh`, `pdfs-to-epub.sh`, `setup.sh`) create and popula
   On Linux, brew works on x86_64 (`https://brew.sh`). Distro package managers
   (apt/dnf/pacman) remain supported where brew is impractical.
   Machine-by-machine install commands for this project's own fleet:
-  [docs/conda-env-setup.md](docs/conda-env-setup.md) §Fleet install matrix.
+  [docs/user/conda-env-setup.md](docs/user/conda-env-setup.md) §Fleet install matrix.
 
 ### Apple Silicon (macOS, `darwin-arm64`)
 
@@ -202,7 +209,7 @@ Same steps as Linux, except:
 - Install miniconda via `brew install --cask miniconda`.
 - `surya_ocr` runs via llama.cpp with the Metal backend (not ROCm) — the conda env ships the `llama-server` metal build. No ROCm wheels, no `rocminfo`.
 - `pandoc`/`epubcheck` via `brew install pandoc` / `brew install epubcheck`.
-- Linux-specific probes (`rocm-smi`/`amdsmi`, ROCm-specific docs) do not apply; `pdfs_to_epub/platform.py` dispatches `darwin` → `macos`, and the GUI/CLI fall back to plain llama.cpp. Apple Silicon is verified (2026-12-27); full macOS layout, traps and checklist: [docs/setup-macos.md](docs/setup-macos.md). There is no `--platform darwin-arm64` flag yet (docs-only first).
+- Linux-specific probes (`rocm-smi`/`amdsmi`, ROCm-specific docs) do not apply; `pdfs_to_epub/platform.py` dispatches `darwin` → `macos`, and the GUI/CLI fall back to plain llama.cpp. Apple Silicon is verified (2026-12-27); full macOS layout, traps and checklist: [docs/user/setup-macos.md](docs/user/setup-macos.md). There is no `--platform darwin-arm64` flag yet (docs-only first).
 
 ## Docker (optional)
 
@@ -273,13 +280,13 @@ alongside it are handled like this:
   settings.yml is the only channel.
 - **CLI-only flags warn once and are ignored.**
 
-Full detail: [docs/user-guide.md](docs/user-guide.md) §Desktop GUI.
+Full detail: [docs/user/user-guide.md](docs/user/user-guide.md) §Desktop GUI.
 
 Drag & drop PDFs/folders onto the drop zone (or Add PDFs… / Add Folder…), press Convert, and watch progress bars and a log console (hidden by default — click "Show Log"). The **Dry run** checkbox next to Convert previews a run without converting anything (plan-only pass). EPUBs are saved next to the source PDFs (explicit output folder: inside it).
 
 Settings (persisted to `settings.yml`): run-during-hours toggle + Start/Stop hours (unchecked by default), parallel workers, DPI, OCR backend, output folder, save logs (+Log file row), keep intermediary markdown (default on), on-complete script (item 41 hook), sans/mono font with preview, dark/light theme toggle.
 
-Full GUI walkthrough, including pause/resume, the Failed listing, crash-resume, and the inbox watcher pane: [docs/user-guide.md](docs/user-guide.md).
+Full GUI walkthrough, including pause/resume, the Failed listing, crash-resume, and the inbox watcher pane: [docs/user/user-guide.md](docs/user/user-guide.md).
 
 ### CLI
 
@@ -315,7 +322,7 @@ Or from a repo checkout (no install required):
 Defaults come from `settings.yml` (the same file the GUI uses).
 Precedence: CLI option > env var > `settings.yml` > auto-detection. Default file:
 `~/.config/pdfs-to-epub/settings.yml` (repo `settings.yml` as dev fallback).
-Schema: [docs/settings.md](docs/settings.md).
+Schema: [docs/user/settings.md](docs/user/settings.md).
 
 | Argument | Description | Default |
 |----------|-------------|---------|
@@ -336,7 +343,7 @@ Schema: [docs/settings.md](docs/settings.md).
 | `--version` | Print the version and exit | — |
 | `--json` | Emit a machine-readable JSON summary (`total`/`converted`/`skipped`/`failed`/`window_count`/`quarantined` + per-PDF status + per-file `seconds` for converted/failed + failures) to stdout; human output suppressed, warnings to stderr | — |
 | `--pages 1-50,83` | 1-indexed inclusive range to OCR (default: all pages) | — |
-| `--force-ocr` | OCR every page — skip the born-digital text-layer fast path (pages with a good embedded text layer skip OCR; see [docs/design.md](docs/design.md) §Born-digital fast path) | off |
+| `--force-ocr` | OCR every page — skip the born-digital text-layer fast path (pages with a good embedded text layer skip OCR; see [docs/dev/design.md](docs/dev/design.md) §Born-digital fast path) | off |
 | `--files-from PATH` | Convert only the PDFs listed in a newline-separated file (absolute paths, or relative to the working directory) — fleet splits and page-count-balanced subsets; resume state (`.progress.json`) unchanged; an unreadable list warns and converts everything discovered | — |
 | `--reconvert` | Re-run conversion for the sources named in the reprocessing queue (`.reprocess.jsonl` beside the output root — items 46/47 quality flags and item-80 repair-triage records): done marks and existing Markdown are bypassed, deliverables overwrite in place; every queue reason triggers, repair-triage records resolve through the source layout (undecidable records skipped), an unreadable queue warns and converts everything discovered; applies after the `--files-from` subset; resume state unchanged | — |
 | `--reconvert-reason REASON` | Repeatable — reconvert only the books whose recorded evidence matches REASON (roadmap 95): `ocr-failed`, `epub-failed`, `retries-exhausted`, `abandoned` (the `.progress.json` statuses the failure stages record — an EPUB-build failure records an `epub failed` reason through the same retry-cap owner, separating it from an OCR failure) or `quality-flagged` (the items 46/47 queue flags). Replaces the `--reconvert` queue restriction when given (the reason is the selector; `--files-from` still intersects); requires `--reconvert`; resume state unchanged (a deferred book — roadmap 98, server health — records no reason: it resumes for free) | — |
@@ -400,7 +407,7 @@ Schema: [docs/settings.md](docs/settings.md).
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--benchmark [PATH]` | Append benchmark history rows — one per completed file during the run (`scope: "file"`) and one for the whole run at the end — per-file durations, wall time, hardware fingerprint, backend, page counts, failures. Optional explicit JSONL path; auto-resolves to the repo-root `benchmarks/history.jsonl` (in a checkout) or `<output_dir>/history.jsonl`, and logs the chosen location. Skipped on `--dry-run`. See [docs/benchmarking.md](docs/benchmarking.md) | off |
+| `--benchmark [PATH]` | Append benchmark history rows — one per completed file during the run (`scope: "file"`) and one for the whole run at the end — per-file durations, wall time, hardware fingerprint, backend, page counts, failures. Optional explicit JSONL path; auto-resolves to the repo-root `benchmarks/history.jsonl` (in a checkout) or `<output_dir>/history.jsonl`, and logs the chosen location. Skipped on `--dry-run`. See [docs/user/benchmarking.md](docs/user/benchmarking.md) | off |
 | `--bench-report [PATH]` | Print a trend report over the benchmark history (per-machine latest run + per-file aggregates, wall-time mean/min/max, s/page throughput) and exit; optional explicit JSONL path, same auto-resolution | — |
 
 ```bash
@@ -419,7 +426,7 @@ pdfs-to-epub --parallel 4 --dpi 120 /path/to/pdfs
 - Already-converted PDFs (matching `.md`) are skipped; the CLI still rebuilds the EPUB on skip, the GUI skips entirely.
 - Intermediary Markdown created this run is deleted when `keep_markdown` is false.
 
-Full examples (explicit vs default output, covers, subfolder preservation): [docs/design.md](docs/design.md) §Output layout.
+Full examples (explicit vs default output, covers, subfolder preservation): [docs/dev/design.md](docs/dev/design.md) §Output layout.
 
 ## Testing
 
@@ -428,13 +435,13 @@ Full examples (explicit vs default output, covers, subfolder preservation): [doc
 .venv/bin/python -m pytest -m gui    # pytest-qt widget tests (marker gui)
 ```
 
-Full guide — what the suite covers, the layers (pure-logic real tests / end-to-end with OCR monkeypatched / pytest-qt GUI widget tests / integration-gated golden), the coverage gate, and the rules: [docs/testing.md](docs/testing.md).
+Full guide — what the suite covers, the layers (pure-logic real tests / end-to-end with OCR monkeypatched / pytest-qt GUI widget tests / integration-gated golden), the coverage gate, and the rules: [docs/dev/testing.md](docs/dev/testing.md).
 
 ## Running multiple instances
 
-Per output folder, not per machine — one active run per `<output_dir>` (second instance fails fast, dry-run unaffected); different folders may run concurrently. Not guarded: cross-folder resource contention (each instance loads the OCR models). Full details: [docs/design.md](docs/design.md) §Running multiple instances.
+Per output folder, not per machine — one active run per `<output_dir>` (second instance fails fast, dry-run unaffected); different folders may run concurrently. Not guarded: cross-folder resource contention (each instance loads the OCR models). Full details: [docs/dev/design.md](docs/dev/design.md) §Running multiple instances.
 
-Splitting one large library across *several* machines instead? See [docs/large-library-guide.md](docs/large-library-guide.md) §6 — disjoint author-folder subsets, so no book is converted twice.
+Splitting one large library across *several* machines instead? See [docs/user/large-library-guide.md](docs/user/large-library-guide.md) §6 — disjoint author-folder subsets, so no book is converted twice.
 
 ## Limitations
 
@@ -448,30 +455,6 @@ Patches welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 ## Versioning
 
 Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between releases are tracked in [CHANGELOG.md](CHANGELOG.md).
-
-## Guides
-
-- [docs/user-guide.md](docs/user-guide.md) — batch conversion, CLI usage, GUI walkthrough.
-- [docs/troubleshooting.md](docs/troubleshooting.md) — symptom-driven troubleshooting and FAQ.
-- [docs/design.md](docs/design.md) — pipeline internals, CLI/GUI layout.
-- [docs/reimplementation.md](docs/reimplementation.md) — the rebuild contract for porting the project to another language.
-- [docs/testing.md](docs/testing.md) — test suite layout, coverage gate.
-- [docs/benchmarking.md](docs/benchmarking.md) — benchmarking on the CLI: per-file timing, `--benchmark` history, `--bench-report` trends, `bench.py` harness.
-- [docs/maintenance.md](docs/maintenance.md) — environment snapshot/verify/restore + dependency-bump workflow.
-- [docs/roadmap.md](docs/roadmap.md) — planned improvements + out-of-scope decisions.
-- [docs/git-workflow.md](docs/git-workflow.md) — branch strategy, naming, commit discipline, CI verification.
-- [docs/releases.md](docs/releases.md) — release process: version choice, readiness pass, one-command flow.
-- [docs/surya.md](docs/surya.md) — Surya OCR 2.5 VRAM/GPU guidance + backend tuning (incl. the MLX opt-in).
-- [docs/refactoring-guide.md](docs/refactoring-guide.md) — a guide/prompt that can be used for refactoring the project.
-- [docs/editor.md](docs/editor.md) — a guide/prompt for the book-editor role: layout/structure/artifact QA on converted output (not the author's prose).
-- [docs/session-start.md](docs/session-start.md) — briefing a coding agent: prompt template, machine notes, session hygiene.
-- [docs/security.md](docs/security.md) — security rules: trust boundaries, validation, subprocesses, secrets, file-system, deps, logging.
-- [docs/history.md](docs/history.md) — the project's story, told informally: an era-by-era narrative from the first commit to the present.
-- [docs/power-cut.md](docs/power-cut.md) — power-cut recovery: what survives a cut, the automated recovery sweep, manual runbook.
-- [docs/large-library-guide.md](docs/large-library-guide.md) — converting a large library across a home fleet: a real-world case study with the decisions and why.
-- [docs/fleet-management.md](docs/fleet-management.md) — managing a fleet of machines: roles, access, work assignment, monitoring, recovery, scaling — a generic operational guide.
-- [skills/](skills/) — Agent Skills for agent clients (convert / repair / fleet): the Agent Skills format packaging the project's agent-facing guidance; skills link to the canonical docs, never restate them.
-- [BUGS.md](BUGS.md) — confirmed defects.
 
 ## Project structure
 
@@ -496,8 +479,8 @@ scripts/             ensure-env.sh (env checks), release.sh,
                      status aggregation) are setup-specific and live outside
                      the repo in this project
 assets/fonts/        Bundled OFL 1.1 fonts (Sora + Intel One Mono, Reg+Bold) + OFL.txt
-docs/                user-guide.md, design.md, reimplementation.md, testing.md,
-                     roadmap.md, maintenance.md, GUI images
+docs/                index.md — the documentation index; audience folders:
+                     user/ dev/ agents/ records/ (see docs/index.md)
 samples/             Sample PDFs (gitignored)
 output/              Default output folder (gitignored)
 README.md / AGENTS.md / CONTRIBUTING.md / CHANGELOG.md / BUGS.md / docs/

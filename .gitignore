@@ -2,7 +2,7 @@ output/
 samples/*.pdf
 settings.yml
 
-# Secrets — never commit (docs/security.md)
+# Secrets — never commit (docs/dev/security.md)
 .env*
 
 __pycache__/

@@ -219,7 +219,7 @@ env_check_gpu() {
     llama_bin="$(command -v llama-server 2>/dev/null || true)"
 
     if [[ -z "$llama_bin" ]]; then
-        echo "WARN: llama-server not found on PATH — surya will fail. Install llama.cpp (see docs/conda-env-setup.md)." >&2
+        echo "WARN: llama-server not found on PATH — surya will fail. Install llama.cpp (see docs/user/conda-env-setup.md)." >&2
         return 2
     fi
 

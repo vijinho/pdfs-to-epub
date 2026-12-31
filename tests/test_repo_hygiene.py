@@ -44,12 +44,12 @@ _LITERAL_TOKENS: tuple[str, ...] = (
 _SKIP_FILES: frozenset[str] = frozenset({
     "environment.lock",
     "benchmarks/history.jsonl",
-    "docs/large-library-guide.md",
+    "docs/user/large-library-guide.md",
 })
 
 #: Per-token file exceptions.
 _TOKEN_EXCEPTIONS: dict[str, frozenset[str]] = {
-    "8dcf020e": frozenset({"docs/testing.md"}),  # machine-id evidence line
+    "8dcf020e": frozenset({"docs/dev/testing.md"}),  # machine-id evidence line
 }
 
 

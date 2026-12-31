@@ -50,7 +50,7 @@ def fingerprint() -> dict:
         mlx — the machine identity a trend report groups on (best-effort
         probes; any failed probe falls back to the hardware.py defaults,
         never raises). npu/mlx are report-only accelerator state (the
-        machine class the MLX win is conditional on — docs/surya.md §7).
+        machine class the MLX win is conditional on — docs/user/surya.md §7).
     """
     from .hardware import detect_hardware
     from .platform import detect_platform

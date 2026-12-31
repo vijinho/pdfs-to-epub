@@ -21,7 +21,7 @@ Run the hermetic test suite (no GPU, no [conda](https://docs.conda.io) env neede
 .venv/bin/python -m pytest tests/
 ```
 
-Full test layout: [docs/testing.md](docs/testing.md).
+Full test layout: [docs/dev/testing.md](docs/dev/testing.md).
 
 ## Reporting issues
 
@@ -29,10 +29,10 @@ Open an issue before starting large changes so the approach can be agreed. Inclu
 
 ## Workflow
 
-1. Fork and branch from `main` (branch strategy + naming: [docs/git-workflow.md](docs/git-workflow.md)).
+1. Fork and branch from `main` (branch strategy + naming: [docs/dev/git-workflow.md](docs/dev/git-workflow.md)).
 2. New/modified code blocks are fully commented and tested before commit: every new/modified function, class, and module-level block carries a docstring or comment (why, not what), and a real test pins its behavior (or a named `pytest.skip` stub). A commit adding or changing logic without test/comment/stub is not complete.
 3. Make small, atomic commits (one logical step each). Never `git add -A` — stage only the files you changed, including any new files created by the change; a new file is never left untracked for the next commit.
-4. Use the commit prefixes in `AGENTS.md` (`checkpoint:`, `fix:`, `feat:`, `docs:`, `chore:`): `checkpoint:` marks a safe point before a change; everything else is conventional (`fix:`/`feat:`/`docs:`/`chore:`); releases use `chore: release prep for vX.Y.Z` (docs/releases.md).
+4. Use the commit prefixes in `AGENTS.md` (`checkpoint:`, `fix:`, `feat:`, `docs:`, `chore:`): `checkpoint:` marks a safe point before a change; everything else is conventional (`fix:`/`feat:`/`docs:`/`chore:`); releases use `chore: release prep for vX.Y.Z` (docs/dev/releases.md).
 5. Verify before submitting:
 
    ```bash
@@ -48,7 +48,7 @@ Open an issue before starting large changes so the approach can be agreed. Inclu
 
    plus a successful conversion run (`[EPUB ✓]`).
 
-   Then a deliberate self-review of the staged diff before committing — code (edge/error paths, concurrency, caller side effects) and tests (assertions pin the intended behaviour; no wrong-reason passes) — per the full rule in [docs/git-workflow.md](docs/git-workflow.md) §Reminder of the hard gates.
+   Then a deliberate self-review of the staged diff before committing — code (edge/error paths, concurrency, caller side effects) and tests (assertions pin the intended behaviour; no wrong-reason passes) — per the full rule in [docs/dev/git-workflow.md](docs/dev/git-workflow.md) §Reminder of the hard gates.
 6. Open a PR against `main` via `gh pr create` — `gh` is the supported path for anything GitHub-side: read-only inspection via `gh pr view` / `gh issue view` / `gh run list` / `gh release list`, PR creation as the one write. Agents do **not** open PRs — they leave the tree committed and the human owner opens the PR. Keep generated files (`output/`, `samples/*.pdf`) out of commits.
 
 ## Review expectation
@@ -59,7 +59,7 @@ A maintainer will respond within a few working days. If a PR sits silent for lon
 
 - Keep changes minimal and focused; don't reformat unrelated code.
 - No secrets, tokens, or personal paths in commits.
-- Update `README.md`, `CHANGELOG.md`, `docs/design.md` when behavior changes.
+- Update `README.md`, `CHANGELOG.md`, `docs/dev/design.md` when behavior changes.
 
 ## Code of conduct
 
@@ -67,4 +67,4 @@ See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## Releases
 
-Maintainer-facing release process (versioning strategy, pre-release checklist, tagging) lives in [docs/releases.md](docs/releases.md).
+Maintainer-facing release process (versioning strategy, pre-release checklist, tagging) lives in [docs/dev/releases.md](docs/dev/releases.md).

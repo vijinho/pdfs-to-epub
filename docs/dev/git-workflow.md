@@ -1,7 +1,7 @@
 # Git Workflow
 
 Single source of truth for how changes land in this repo. Detailed conventions
-live in `AGENTS.md`; release/versioning rules live in `docs/releases.md`.
+live in `AGENTS.md`; release/versioning rules live in `docs/dev/releases.md`.
 
 ## Branch strategy
 
@@ -136,7 +136,7 @@ only place that drift surfaces.
 
 ## Code agent sessions
 
-When using a code agent (see `docs/refactoring-guide.md`):
+When using a code agent (see `docs/agents/refactoring-guide.md`):
 
 1. Create the checkpoint commit (and an isolated branch if the work warrants it) **before** starting the session.
 2. The agent works on that branch only.

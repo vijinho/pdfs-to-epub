@@ -45,7 +45,7 @@ def test_warning_mentions_npu_when_detected(monkeypatch):
 
 def test_warning_mentions_mlx_when_installed(monkeypatch):
     """Accelerator context: an installed MLX stack is the opt-in GPU path
-    (docs/surya.md §7) — the warning must not claim CPU-only while it exists."""
+    (docs/user/surya.md §7) — the warning must not claim CPU-only while it exists."""
     _patch(monkeypatch, enabled=False, mlx=True)
     warn = _gpu_not_enabled_warning()
     assert warn is not None
@@ -115,7 +115,7 @@ def test_mlx_warns_when_opted_in_without_model(monkeypatch):
 
     The MLX backend refuses to start without the model variable (surya raises
     SpawnError per file); the warning must name the missing half and point at
-    the docs/surya.md §7 recipe instead of silent per-file failures.
+    the docs/user/surya.md §7 recipe instead of silent per-file failures.
     """
     _patch_mlx(monkeypatch)
     monkeypatch.setenv("SURYA_INFERENCE_BACKEND", "mlx")
@@ -123,7 +123,7 @@ def test_mlx_warns_when_opted_in_without_model(monkeypatch):
     warn = _mlx_not_active_warning()
     assert warn is not None
     assert "SURYA_MLX_MODEL" in warn
-    assert "docs/surya.md" in warn
+    assert "docs/user/surya.md" in warn
 
 
 def test_mlx_silent_when_not_installed(monkeypatch):

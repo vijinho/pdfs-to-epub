@@ -129,7 +129,7 @@ Set `keep_markdown: true` to keep them.
 
 **GUI output vs CLI subfolders** — identical: both namespace output by
 source-relative subfolders, and the EPUB policy matches. Details:
-[design.md](design.md) §Output layout.
+[../dev/design.md](../dev/design.md) §Output layout.
 
 ## Performance
 
@@ -167,15 +167,15 @@ auto-detection ([settings.md](settings.md)).
 
 **Where do my EPUBs go?** By default next to the source PDF; with an explicit
 output folder, inside it (subfolders preserved). Details:
-[design.md](design.md) §Output layout.
+[../dev/design.md](../dev/design.md) §Output layout.
 
 **Can I run the GUI and CLI at once?** One active run per output folder (a
 second instance fails fast; dry-run unaffected); different folders may run
-concurrently. Details: [design.md](design.md) §Running multiple instances.
+concurrently. Details: [../dev/design.md](../dev/design.md) §Running multiple instances.
 
 **Which pages get OCR'd?** Pages with a good embedded text layer skip OCR
 (born-digital fast path); `--force-ocr` OCRs every page. Details:
-[design.md](design.md) §Born-digital fast path.
+[../dev/design.md](../dev/design.md) §Born-digital fast path.
 
 **How do I watch a run?** `pdfs-to-epub --watch <output_dir>` (live TUI) or the
 GUI progress pane + log file. Details: [user-guide.md](user-guide.md).
@@ -184,5 +184,5 @@ GUI progress pane + log file. Details: [user-guide.md](user-guide.md).
 stdout (stdout stays clean for `[jq](https://jqlang.org)`). Details: [benchmarking.md](benchmarking.md).
 
 **Is Windows supported?** Not yet — the pipeline is POSIX-only; the GUI
-launcher prints an experimental banner ([README.md](../README.md) §Platform
+launcher prints an experimental banner ([README.md](../../README.md) §Platform
 support).

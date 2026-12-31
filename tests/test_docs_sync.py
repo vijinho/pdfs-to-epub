@@ -64,10 +64,10 @@ def test_settings_keys_documented_in_design():
     """
     from pdfs_to_epub.settings import DEFAULTS
 
-    text = _read("docs/design.md")
+    text = _read("docs/dev/design.md")
     m = re.search(r"\*\*Full key list for `settings\.yml`:\*\*(.*?)(?:\n\s*\n)",
                   text, re.DOTALL)
-    assert m, "docs/design.md: no 'Full key list' paragraph found"
+    assert m, "docs/dev/design.md: no 'Full key list' paragraph found"
     missing = sorted(k for k in DEFAULTS if not _has_whole_token(m.group(1), k))
     assert not missing, f"design.md key list is missing: {missing}"
 
@@ -138,17 +138,17 @@ def test_install_command_documents_suite_extras():
 
 
 def test_layout_table_lists_every_test_file():
-    """Every tests/test_*.py is named in docs/testing.md; nothing stale is named.
+    """Every tests/test_*.py is named in docs/dev/testing.md; nothing stale is named.
 
     The 2026-12-28 audit found 14 test files the layout tables never mentioned.
     """
-    text = _read("docs/testing.md")
+    text = _read("docs/dev/testing.md")
     on_disk = {p.name for p in (REPO / "tests").glob("test_*.py")}
     mentioned = set(re.findall(r"test_\w+\.py", text))
     missing = sorted(on_disk - mentioned)
-    assert not missing, f"docs/testing.md does not mention: {missing}"
+    assert not missing, f"docs/dev/testing.md does not mention: {missing}"
     stale = sorted(mentioned - on_disk)
-    assert not stale, f"docs/testing.md names files that do not exist: {stale}"
+    assert not stale, f"docs/dev/testing.md names files that do not exist: {stale}"
 
 def test_cli_only_flags_lists_match_bridge():
     """The settings.md + user-guide.md CLI-only flag lists equal
@@ -163,7 +163,7 @@ def test_cli_only_flags_lists_match_bridge():
     from pdfs_to_epub import gui_bridge
 
     expected = {f"--{name.replace('_', '-')}" for name in gui_bridge.CLI_ONLY_FLAGS}
-    for doc in ("docs/settings.md", "docs/user-guide.md"):
+    for doc in ("docs/user/settings.md", "docs/user/user-guide.md"):
         text = _read(doc)
         runs = re.findall(r"CLI-only flags[^`\n]*((?:`--[\w-]+`,?\s*)+)", text)
         assert runs, f"{doc}: no CLI-only flag list found"

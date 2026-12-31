@@ -196,17 +196,17 @@ def _print_info(report: dict) -> None:
     print(f"GPU:         {report['gpu']} ({report['gpu_vendor']})")
     # Apple Silicon (roadmap 32): the VRAM probe reports unified memory as
     # the GPU-addressable pool — label the approximation where it is shown
-    # (docs/surya.md §5 documents the same).
+    # (docs/user/surya.md §5 documents the same).
     vram_note = " (unified memory — approximation)" if vram and report["os"] == "macos" else ""
     print(f"VRAM:        {vram} MB{vram_note}" if vram else "VRAM:        (not probeable)")
     print(f"GPU enabled: {'yes' if report['gpu_enabled'] else 'no'}")
     print(f"Backend lib: {report['backend_lib'] or '(none found)'}")
     # Accelerator state (NPU/MLX) — report-only; the MLX opt-in and the
-    # machine-class-conditional win are documented in docs/surya.md §7.
+    # machine-class-conditional win are documented in docs/user/surya.md §7.
     npu = report.get("npu")
     print(f"NPU:         {npu}" if npu else "NPU:         (none detected)")
     if report.get("mlx"):
-        print("MLX:         installed (opt-in via SURYA_INFERENCE_BACKEND=mlx — docs/surya.md §7)")
+        print("MLX:         installed (opt-in via SURYA_INFERENCE_BACKEND=mlx — docs/user/surya.md §7)")
     else:
         print("MLX:         not installed")
 
@@ -219,7 +219,7 @@ def _gpu_not_enabled_warning(report: dict | None = None) -> str | None:
     single-line, printed to stderr. Accelerator context (NPU/MLX) is appended
     so the "CPU will be used for inference" claim covers every accelerator
     path — an installed MLX stack is a real GPU path on Apple Silicon even
-    when the ggml backend lib is missing (docs/surya.md §7).
+    when the ggml backend lib is missing (docs/user/surya.md §7).
     """
     report = report if report is not None else _info_report()
     name = (report.get("gpu") or "").strip()
@@ -239,7 +239,7 @@ def _gpu_not_enabled_warning(report: dict | None = None) -> str | None:
                  "(no NPU inference path yet).")
     if report.get("mlx"):
         warn += (" MLX is installed — opt-in GPU path on Apple Silicon "
-                 "(SURYA_INFERENCE_BACKEND=mlx, docs/surya.md §7).")
+                 "(SURYA_INFERENCE_BACKEND=mlx, docs/user/surya.md §7).")
     return warn
 
 
@@ -248,7 +248,7 @@ def _mlx_not_active_warning(report: dict | None = None) -> str | None:
 
     MLX is surya's experimental Apple Silicon backend; on the fleet M6 16 GB Mac
     it measured ~2.4x faster than the default llama.cpp stack (parity on the
-    M1 Pro 32 GB) — docs/surya.md §7. Fires only when the GPU is enabled (the
+    M1 Pro 32 GB) — docs/user/surya.md §7. Fires only when the GPU is enabled (the
     disabled case is already covered by _gpu_not_enabled_warning's MLX note).
     Two shapes: not opted in at all (nudge toward the opt-in), or opted in
     (`SURYA_INFERENCE_BACKEND=mlx`) but missing `SURYA_MLX_MODEL` — surya's MLX
@@ -271,11 +271,11 @@ def _mlx_not_active_warning(report: dict | None = None) -> str | None:
             return ("WARNING: SURYA_INFERENCE_BACKEND=mlx is set but SURYA_MLX_MODEL "
                     "is not — the MLX backend will fail on every file. Complete the "
                     "opt-in: export SURYA_MLX_MODEL (e.g. kltng/surya-ocr-2.5-mlx-8bit) "
-                    "and HF_HUB_CACHE=\"$HOME/.cache/hf-mlx\" (docs/surya.md §7).")
+                    "and HF_HUB_CACHE=\"$HOME/.cache/hf-mlx\" (docs/user/surya.md §7).")
         return None  # opted in and complete.
     return ("NOTE: MLX is installed but not active — it measured ~2.4x faster on "
             "the M6 16 GB Mac (parity on the M1 Pro 32 GB). Opt in via "
-            "SURYA_INFERENCE_BACKEND=mlx + SURYA_MLX_MODEL (docs/surya.md §7).")
+            "SURYA_INFERENCE_BACKEND=mlx + SURYA_MLX_MODEL (docs/user/surya.md §7).")
 
 
 def _stale_parallel_warning(settings_file=None) -> str | None:
@@ -300,7 +300,7 @@ def _stale_parallel_warning(settings_file=None) -> str | None:
         return None
     return (f"NOTE: settings.yml pins parallel={pinned} but the detected hardware "
             f"suggests {suggested} — remove the 'parallel' key to track hardware "
-            "automatically (docs/settings.md).")
+            "automatically (docs/user/settings.md).")
 
 
 def _run_summary(source: Path, single_pdf: Path | None, pages_raw: str | None,
@@ -342,7 +342,7 @@ def _run_summary(source: Path, single_pdf: Path | None, pages_raw: str | None,
 
 
 def _markdown_summary(s: dict) -> str:
-    """Render a copy/paste-ready markdown results table for docs/benchmarking.md.
+    """Render a copy/paste-ready markdown results table for docs/user/benchmarking.md.
 
     Appends an energy line (item 43) when the summary carries power
     measurements (--benchmark runs with a sampled source); the Wh figure is
@@ -921,7 +921,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="Append benchmark history rows — one per completed file during the "
                              "run and one for the run at the end (per-file durations, wall time, "
                              "hardware fingerprint, failures); optional explicit JSONL path — see "
-                             "docs/benchmarking.md")
+                             "docs/user/benchmarking.md")
     parser.add_argument("--bench-report", nargs="?", const="", default=None, metavar="PATH",
                         help="Print a trend report over the benchmark history (JSONL) and exit")
     parser.add_argument("--strict-epub", action="store_true", help="Fail the EPUB job if epubcheck reports ERROR/FATAL")
@@ -1821,7 +1821,7 @@ def main(argv: list[str] | None = None) -> int:
     # benchmark row below both carry the measurements (None when not sampled).
     power_measurements = _power_sampler.stop() if _power_sampler is not None else None
 
-    # Markdown results table (copy/paste-ready for docs/benchmarking.md),
+    # Markdown results table (copy/paste-ready for docs/user/benchmarking.md),
     # or the same fields as JSON inside the --json payload.
     from .hardware import gpu_backend_lib, gpu_enabled
     summary = _run_summary(

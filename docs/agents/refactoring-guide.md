@@ -59,7 +59,7 @@ modules, and improve module cohesion. Do NOT change observable behavior.
 1. First, produce a **findings table**: for each duplication or cohesion issue,
    list the files involved, what is duplicated, and where the shared helper
    should live.
-2. Work on a `refactor/` branch off `main` (docs/git-workflow.md); squash-merge
+2. Work on a `refactor/` branch off `main` (docs/dev/git-workflow.md); squash-merge
    into `main` when done, then delete the branch.
 3. Then apply **one refactoring per turn**. After each:
    - Run `.venv/bin/python -m [pytest](https://docs.pytest.org/) tests/` (hermetic, no GPU)

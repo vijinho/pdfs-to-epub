@@ -728,7 +728,7 @@ class MainWindow(QMainWindow):
         <inbox>/quarantine via the shared item-38 machinery (fingerprint
         record + containment guard), then prunes it from the queue and the
         Failed listing. GUI-side quarantine is a user action (the CLI --inbox
-        mode quarantines automatically after the run — docs/design.md).
+        mode quarantines automatically after the run — docs/dev/design.md).
         """
         if self.inbox_folder is None:
             return
