@@ -19,7 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
-## Unreleased
+## v3.13.0 — tagged v3.13.0 (main) (2026-12-31)
 
 - docs: reorganised the documentation into audience folders — `docs/user/`
   (converting books, running the tool), `docs/dev/` (changing the project),
