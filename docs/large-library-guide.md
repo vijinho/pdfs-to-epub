@@ -372,6 +372,16 @@ reports. It also reports any running pdfs-to-epub CLI (pid + start time) and
 recommends a restart when a running CLI on a drifted box faces a code gap —
 report-only; it never restarts anything.
 
+**Aggregated fleet status.** `scripts/fleet-status.sh` runs the overnight
+monitor's per-host re-probe as one script: CLI liveness (+ lifetime CPU),
+checkout head vs origin/main, the latest [HEARTBEAT] progress line and the
+newest per-book activity, progress/failure counts, and the EPUB count ready
+for copy-back — read-only, never pulls or restarts (fleet-sync.sh owns
+updates, verify-fleet.sh owns verification). The output is machine-parseable
+(KEY=VALUE blocks + a summary line per host) so a watchdog can consume it
+directly; a sleeping spare reports UNREACHABLE and is not an alarm by
+itself — the watchdog (roadmap 94) decides escalation.
+
 **Delegate (launch):**
 
 > "Convert the library at `<library>` to `<output>` with accuracy-first

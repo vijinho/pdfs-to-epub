@@ -22,6 +22,21 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat(fleet): aggregated fleet status script (roadmap 93) —
+  `scripts/fleet-status.sh`: read-only per-host status over ssh — CLI
+  liveness + lifetime-average CPU, checkout head vs origin/main with
+  code/docs drift classification, the newest [HEARTBEAT] line + the newest
+  per-book activity line (bounded 2000-line log tail), .progress.json
+  status counts, and the EPUB count under the output dir (symlinked dirs
+  followed — the k12 shape) as copy-back readiness. KEY=VALUE blocks per
+  host + a SUMMARY line each for the item-94 watchdog; per-host log/output
+  defaults mirror fleet-handoff §2 roles with FLEET_STATUS_LOG_/OUT_ env
+  overrides; never pulls or restarts (fleet-sync.sh owns updates). The
+  /fleet-status slash command now runs it; large-library-guide §7, README
+  scripts list, testing.md suite table, fleet-handoff §5 pointers synced;
+  tests/test_fleet_status.py pins the report contract hermetically (stub
+  ssh — incl. an unreach host — stub pgrep/ps, fixture repo + symlinked
+  output dir).
 - feat(retry): in-run EPUB retry cooldown (roadmap 92) —
   `EPUB_RETRY_ATTEMPTS` 3 → 1: a persistently failing EPUB build is deferred
   after 2 consecutive in-run failures (the initial build failure + the retry

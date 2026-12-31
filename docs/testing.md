@@ -320,6 +320,7 @@ installs). The isolated file also drives `env_nvidia_backend_fallback` and
 | `test_cli_list_backends.py` | `--list-backends` inventory |
 | `test_epub_retry.py` | `retry_failed_epubs` bounded retry + backoff + cancel |
 | `test_fleet_sync.py` | `scripts/fleet-sync.sh` — fleet checkout sync + running-CLI awareness (roadmap 66): stub ssh runs the remote body locally; stub pgrep/ps; fixture git repo with a bare origin; up-to-date/drift/pull regression + RUN/RESTART lines |
+| `test_fleet_status.py` | `scripts/fleet-status.sh` — aggregated fleet status (roadmap 93): stub ssh runs the remote body locally (plus an unreach host); stub pgrep/ps; fixture repo with a bare origin; symlinked output dir (pins `find -H`); pins the KEY=VALUE report contract + summary + exit semantics |
 | `test_gpu_warning.py` | GPU-detected-but-disabled warning |
 | `test_gui_bridge.py` | CLI-args → settings.yml bridge |
 | `test_imports.py` | CLI imports on a bare install — no optional extras |

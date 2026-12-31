@@ -493,6 +493,8 @@ scripts/             ensure-env.sh (env checks), verify-fleet.sh (remote
                      resume-fleet.sh (post-outage recovery sweep —
                      docs/power-cut.md), fleet-sync.sh (fleet checkout sync
                      check — keeps each host up to date with main),
+                     fleet-status.sh (aggregated read-only fleet status —
+                     docs/large-library-guide.md §7),
                      release.sh, check-latest-deps.py, lib/env.sh
 assets/fonts/        Bundled OFL 1.1 fonts (Sora + Intel One Mono, Reg+Bold) + OFL.txt
 docs/                user-guide.md, design.md, reimplementation.md, testing.md,

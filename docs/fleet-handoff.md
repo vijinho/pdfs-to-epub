@@ -587,4 +587,4 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
 - docs/large-library-guide.md — fleet operations canonical (split §6, monitoring, copy-back).
 - docs/git-workflow.md — commit rules incl. the pre-commit self-review rule.
 - AGENTS.md — project conventions; BUGS.md / docs/roadmap.md / CHANGELOG.md — open work.
-- scripts/fleet-sync.sh, scripts/resume-fleet.sh, scripts/verify-fleet.sh — fleet tooling.
+- scripts/fleet-sync.sh, scripts/fleet-status.sh, scripts/resume-fleet.sh, scripts/verify-fleet.sh — fleet tooling.
