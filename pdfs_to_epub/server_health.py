@@ -3,9 +3,11 @@
 Purpose: the surya inference server (user-managed, never blind-killed per the
 fleet rules — docs/large-library-guide.md §7) can hang or die mid-run; the CLI
 surfaces per-book failures ("OCR failed") but does not guard the server
-itself. This module probes the server before each OCR dispatch and
-periodically during a book, so a dead/hung server defers the book with a
-clear report instead of burning wall time or spamming opaque failures. The
+itself. This module probes the server once per OCR attempt that has a
+dispatch — before the chunk dispatch loop, skipped for a fully-checkpointed
+book that needs zero OCR (B100) — and periodically during a book, so a
+dead/hung server defers the book with a clear report instead of burning
+wall time or spamming opaque failures. The
 guard never kills the server — the restart follows the huge-book rule (the
 fleet watch decides, roadmap 94), not automation (the recorded decision (a):
 probe + defer, not auto-restart).

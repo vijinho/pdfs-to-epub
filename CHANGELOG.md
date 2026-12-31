@@ -519,6 +519,12 @@ and repo hygiene.
   and pin the observed slow-MLX plans.
 
 ### Docs
+- docs: release-readiness re-audit after B100–B104 — two stale "before
+  each OCR dispatch" wordings corrected against the B100 gate shape
+  (server_health.py module docstring, docs/surya.md §Server resilience);
+  no other findings (design.md checkpointing entry already B101-accurate,
+  its health-guard summary carries the gate detail). No findings block
+  the release.
 - docs: v3.12.0 release-readiness pass — docs audit found one trivial
   drift (design.md mid-book-checkpointing entry: the single-dispatch
   enumeration missed the fully-checkpointed case — fixed in the same
