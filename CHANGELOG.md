@@ -22,6 +22,17 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat(cli): page-count band for a run (roadmap 90) — `--min-pages N` /
+  `--max-pages N` (CLI-only) convert only PDFs within the inclusive
+  page-count band, AND-combined; counts resolve through the item-70
+  page-count cache (`progress.page_counts_for` — probe-and-persist, so a
+  resume never re-probes), undecidable counts ride through with a warning
+  (never a hard gate), applied after the `--files-from`/`--reconvert`
+  restrictions; resume state unchanged; new `paths.filter_pdfs_by_page_count`
+  pure filter; gui_bridge CLI_ONLY_FLAGS += min_pages/max_pages; README +
+  design.md + settings.md/user-guide.md CLI-only lists synced; tests added
+  in tests/test_pipeline_paths.py + tests/test_cli_integration.py +
+  tests/test_gui_bridge.py.
 - feat(retry): size-tiered cross-resume retry cap (roadmap 88) —
   `--retries {auto,N}` (CLI-only): `auto` (default) caps a failed book by
   size tier — <250 pp: 3 retries · 251–500: 2 · 501–1000: 1 · 1001+: 0 —

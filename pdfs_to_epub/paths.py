@@ -204,6 +204,42 @@ def filter_pdfs_by_queue(pdfs: list[Path], queue_file: Path, output_dir: Path,
     return _filter_resolved(pdfs, wanted)
 
 
+def filter_pdfs_by_page_count(pdfs: list[Path], counts: dict,
+                              min_pages: int | None = None,
+                              max_pages: int | None = None) -> list[Path]:
+    """Keep only the PDFs whose page count falls within the band (roadmap 90).
+
+    ``counts`` maps each PDF to its page count (``None`` or a missing entry =
+    undecidable — resolved cache-first by ``progress.page_counts_for``).
+    Inclusive bounds, AND-combined: ``min_pages`` keeps count >= N,
+    ``max_pages`` keeps count <= N; a ``None`` bound disables that side.
+    Undecidable counts ride through with one warning — the never-a-hard-gate
+    convention (item 54 precedent; a failed probe may be transient). Discovery
+    order preserved; a pure function of the inputs (no probing, no writes).
+
+    >>> from pathlib import Path
+    >>> filter_pdfs_by_page_count([Path("/src/a.pdf")], {Path("/src/a.pdf"): 10}, 5, 20)
+    [PosixPath('/src/a.pdf')]
+    """
+    kept: list[Path] = []
+    undecidable = 0
+    for p in pdfs:
+        n = counts.get(p)
+        if n is None:
+            kept.append(p)              # undecidable — rides through
+            undecidable += 1
+            continue
+        if min_pages is not None and n < min_pages:
+            continue
+        if max_pages is not None and n > max_pages:
+            continue
+        kept.append(p)
+    if undecidable:
+        logger.warning("page-count band: %d PDF(s) undecidable — riding "
+                       "through (a failed probe may be transient)", undecidable)
+    return kept
+
+
 def common_ancestor(paths: list) -> Path:
     """Common ancestor directory of `paths` — the source root for the preserved layout."""
     dirs = [Path(p).resolve().parent for p in paths]

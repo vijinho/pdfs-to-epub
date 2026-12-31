@@ -815,6 +815,23 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
     return None
 
 
+def _non_negative_int(value: str) -> int:
+    """Parse a non-negative integer (page-count band bounds, roadmap 90).
+
+    argparse type function — a non-numeric or negative value is a usage
+    error (exit 2), matching the ``--retries`` precedent.
+    """
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"expected a non-negative integer, got '{value}'") from None
+    if n < 0:
+        raise argparse.ArgumentTypeError(
+            f"expected a non-negative integer, got {n}")
+    return n
+
+
 def _retries_setting(value: str) -> str | int:
     """Parse --retries (roadmap 88): 'auto' or a fixed cap N >= 0.
 
@@ -904,6 +921,18 @@ def main(argv: list[str] | None = None) -> int:
                              "Markdown are bypassed; deliverables overwrite in place. Every "
                              "queue reason triggers; an unreadable queue warns and converts "
                              "everything discovered.")
+    parser.add_argument("--min-pages", type=_non_negative_int, default=None, metavar="N",
+                        help="Convert only PDFs with at least N pages (inclusive; roadmap 90) — "
+                             "a discovery-stage page-count band; combines with --max-pages (AND). "
+                             "Counts resolve through the .progress.json page-count cache "
+                             "(probe-and-persist, item 70); undecidable counts ride through with "
+                             "a warning. Applied after the --files-from/--reconvert restrictions; "
+                             "resume state unchanged.")
+    parser.add_argument("--max-pages", type=_non_negative_int, default=None, metavar="N",
+                        help="Convert only PDFs with at most N pages (inclusive; roadmap 90) — "
+                             "the upper side of the page-count band; combines with --min-pages "
+                             "(AND). Same count resolution and undecidable-rides-through "
+                             "convention; resume state unchanged.")
     parser.add_argument("--retries", type=_retries_setting, default="auto", metavar="{auto,N}",
                         help="Cross-resume retry cap (roadmap 88): 'auto' (default) caps a failed book by "
                              "size tier — <250 pp: 3 retries, 251-500: 2, 501-1000: 1, 1001+: 0 — across both "
@@ -1325,6 +1354,26 @@ def main(argv: list[str] | None = None) -> int:
         else:
             _emit("WARNING: reprocessing queue matched no discovered PDFs — "
                   "nothing to reconvert.")
+    if args.min_pages is not None or args.max_pages is not None:
+        # Roadmap 90: page-count band — restrict the run to PDFs within the
+        # inclusive band, AND-combined. Counts resolve through the item-70
+        # owner (cache-first, probe-and-persist — a resume never re-probes);
+        # undecidable counts ride through with a warning (never a hard gate).
+        # Applied after the subset restrictions so the band intersects them;
+        # resume state is unchanged — the band steers discovery only.
+        from .paths import filter_pdfs_by_page_count
+        from .progress import page_counts_for
+        before = len(pdfs)
+        counts = page_counts_for(output, source, pdfs)
+        pdfs = filter_pdfs_by_page_count(pdfs, counts,
+                                         args.min_pages, args.max_pages)
+        bounds = []
+        if args.min_pages is not None:
+            bounds.append(f">= {args.min_pages}")
+        if args.max_pages is not None:
+            bounds.append(f"<= {args.max_pages}")
+        _emit(f"Page-count band ({' and '.join(bounds)} pages): "
+              f"{len(pdfs)}/{before} PDF(s) selected.")
     # Roadmap 68: processing order — applied after the subset restrictions so
     # the requested order steers dispatch of the final list. Resume state is
     # keyed by source path, so ordering never affects resume.

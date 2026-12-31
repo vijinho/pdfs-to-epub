@@ -152,6 +152,18 @@ def test_max_hours_cli_only_ignored(tmp_path, capsys):
     assert "--max-hours" in capsys.readouterr().err
 
 
+def test_page_band_cli_only_ignored(tmp_path, capsys):
+    """Roadmap 90: --min-pages/--max-pages are CLI-only — the GUI bridge
+    reports them ignored and writes nothing (the GUI surface comes later)."""
+    cfg = tmp_path / "settings.yml"
+    cfg.write_text(_BASE)
+    bridge(["--min-pages", "100", "--max-pages", "500"], settings_file=str(cfg))
+    assert _load(cfg) == yaml.safe_load(_BASE)      # settings untouched
+    err = capsys.readouterr().err
+    assert "--min-pages" in err
+    assert "--max-pages" in err
+
+
 def test_source_positional_ignored_output_mapped(tmp_path, capsys):
     """First positional (source) has no settings key; second maps to output_dir."""
     cfg = tmp_path / "settings.yml"

@@ -4,6 +4,7 @@ OCR/subprocess-bound functions are stubbed in test_pipeline_stub.py.
 """
 
 import json
+import logging
 from pathlib import Path
 
 from helpers import touch_pdf as _touch
@@ -11,6 +12,7 @@ from helpers import touch_pdf as _touch
 from pdfs_to_epub import pipeline
 from pdfs_to_epub.paths import (
     filter_pdfs_by_file_list,
+    filter_pdfs_by_page_count,
     filter_pdfs_by_queue,
     order_pdfs,
     queue_source_pdf,
@@ -325,3 +327,29 @@ def test_order_pdfs_pages_no_counts_falls_back_to_path(tmp_path):
     a, b = tmp_path / "a.pdf", tmp_path / "b.pdf"
     assert order_pdfs([b, a], "pages") == [a, b]
     assert order_pdfs([b, a], "pages", {}) == [a, b]
+
+
+def test_filter_pdfs_by_page_count_band():
+    """Roadmap 90: inclusive band, AND-combined; undecidable and missing
+    counts ride through (never a hard gate)."""
+    from pdfs_to_epub.paths import filter_pdfs_by_page_count
+    a, b, c = Path("/s/a.pdf"), Path("/s/b.pdf"), Path("/s/c.pdf")
+    pdfs = [a, b, c]
+    counts = {a: 100, b: 400, c: 900}
+    assert filter_pdfs_by_page_count(pdfs, counts, 200, 500) == [b]        # AND band
+    assert filter_pdfs_by_page_count(pdfs, counts, None, 400) == [a, b]    # max inclusive
+    assert filter_pdfs_by_page_count(pdfs, counts, 400, None) == [b, c]    # min inclusive
+    assert filter_pdfs_by_page_count(pdfs, counts, 500, 200) == []         # inverted band
+    assert filter_pdfs_by_page_count(pdfs, counts, None, None) == pdfs     # no bounds
+    # Undecidable (None) and a missing entry both ride through.
+    counts2 = {a: None, b: 400}          # c missing entirely
+    assert filter_pdfs_by_page_count(pdfs, counts2, 200, 500) == [a, b, c]
+
+
+def test_filter_pdfs_by_page_count_undecidable_warns(caplog):
+    """Roadmap 90: undecidable counts ride through with one warning line."""
+    a = Path("/s/a.pdf")
+    with caplog.at_level(logging.WARNING, logger="pdfs_to_epub.pipeline"):
+        kept = filter_pdfs_by_page_count([a], {a: None}, 100)
+    assert kept == [a]
+    assert "undecidable" in caplog.text
