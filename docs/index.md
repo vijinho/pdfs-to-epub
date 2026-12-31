@@ -40,8 +40,8 @@ rather than restating it.
 ## For agents — coding agents and automation
 
 - [AGENTS.md](../AGENTS.md) — *reference*. The standing rules every coding agent follows (repo root — the agent entry point).
-- [Session start](agents/session-start.md) — *how-to*. Briefing a coding agent: prompt template, machine notes, session hygiene.
-- [Session start — roadmap items](agents/session-start-roadmap.md) — *how-to*. The roadmap-item specialisation: fill-in template.
+- [Session start](agents/session-start.md) — *how-to*. The orientation pass every agent session runs first: git sync, test suite, backlog verification, readiness report.
+- [Session start — roadmap items](agents/session-start-roadmap.md) — *how-to*. The roadmap-item session procedure: working on docs/roadmap.md.
 - [Refactoring guide](agents/refactoring-guide.md) — *how-to*. The behaviour-preserving refactoring protocol (prompt).
 - [Editor](agents/editor.md) — *how-to*. The book-editor role prompt: layout/structure/artifact QA on converted output (not the author's prose).
 - [skills/](../skills/) — *reference*. Agent Skills (convert / repair / fleet) — the project's agent-facing guidance packaged in the Agent Skills format; skills link to the canonical docs, never restate them.

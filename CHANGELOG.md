@@ -32,6 +32,17 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   cross-links, root-relative doc-path mentions in code comments, and the
   doc-path strings printed by the CLI were rewritten to the new paths;
   CHANGELOG history entries deliberately keep their original paths.
+- docs: rewrote the session-start guides into generic procedures —
+  `docs/agents/session-start.md` now carries the orientation pass every agent
+  session runs (git sync, suite, backlog verification against the repo,
+  readiness report), replacing the fill-in prompt template; the machine notes
+  move out in favour of pointers to the canonical setup docs.
+  `docs/agents/session-start-roadmap.md` now describes the roadmap-item
+  session procedure (working on `docs/roadmap.md`: verify the item against
+  the file, branch, gates, docs-sync, land immediately) instead of the
+  fill-in template, and is self-contained (no dangling §What not to put in
+  the prompt cross-reference). AGENTS.md §Session start, `docs/index.md`,
+  and `docs/user/fleet-management.md` updated to the new descriptions.
 
 ## v3.12.0 — tagged v3.12.0 (main) (2026-12-31)
 

@@ -339,7 +339,7 @@ verified at least once.
   or personal paths.
 - [../dev/git-workflow.md](../dev/git-workflow.md) — concurrent sessions, sync-before-
   push, landing discipline (§Concurrent sessions is the fleet-relevant part).
-- [../agents/session-start.md](../agents/session-start.md) — briefing a coding agent for fleet
-  sessions.
+- [../agents/session-start.md](../agents/session-start.md) — the orientation pass every agent
+  session runs first (fleet state lives outside the repo).
 - [benchmarking.md](benchmarking.md) — measuring machines before you assign
   them roles.

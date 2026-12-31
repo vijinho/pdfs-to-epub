@@ -5,10 +5,12 @@
 Guidance for coding agents working on this project. Read this before making
 changes.
 
-**Session start:** the human-facing prompt template for starting a new task
-lives in [docs/agents/session-start.md](docs/agents/session-start.md) — expect a prompt to
-name the machine, the task scope, and to verify the user's claims against the
-code before acting.
+**Session start:** every agent session opens with an orientation pass — the
+procedure lives in [docs/agents/session-start.md](docs/agents/session-start.md);
+roadmap-item sessions follow
+[docs/agents/session-start-roadmap.md](docs/agents/session-start-roadmap.md).
+Expect a prompt to name the machine and the task scope, with its claims
+verified against the code before acting.
 
 **Fleet watch + model handoff:** the current fleet state, the fleet
 architecture, and the model-switch procedures live outside the repo in
