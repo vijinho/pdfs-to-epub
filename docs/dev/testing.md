@@ -278,12 +278,14 @@ filesystem, real progress file. `tmp_path` everywhere.
 | `test_text_quality.py` | Text-layer quality gate (roadmap 45) — page metrics (U+FFFD ratio, dictionary hit rate decidable/undecidable/no-vocab, short/long token shares, alphabetic ratio), verdict gates (garbled + lexical implausibility demote; suspect U+FFFD + artifacts flag; clean passes), TextLayerRule protocol conformance + per-page score recording + book-level Finding + empty pages, bundled vocabulary load + missing-file fallback, run_surya_single integration (damaged layer demoted to OCR + quality.json rules/text_scores; clean layer passes and skips OCR); hermetic via make_pdf + injected vocabulary |
 | `test_walltime_policy.py` | Per-book wall-time cap (roadmap 89 — `--max-hours`) — walltime_policy units (DEFAULT_MAX_HOURS 3, make_deadline 0 disables, abandon_retry_due truth table, WallTimeAbandoned type), progress abandon storage (record_abandonment round-trip, abandon_caps section survives other writers + numeric-only validation, legacy-key normalization, no retry event — manager-kill semantics), surya enforcement (effective timeout = min(per-call, remaining wall time); wall-bound timeout raises WallTimeAbandoned, per-call timeout stays a normal failure, spent cap raises before the call), pipeline abandonment (process_pdf status "abandoned", run_single_pdf re-raise, run_full_pipeline abandoned flag); hermetic via fake_backend run_error + fake OCR subprocess |
 
-**3. GUI widget tests (pytest-qt, the `gui` marker)** — `test_gui_widgets.py` (24
+**3. GUI widget tests (pytest-qt, the `gui` marker)** — `test_gui_widgets.py` (26
 tests). Drives the real `MainWindow`/`SettingsDialog` offscreen via the
 `qtbot` fixture and `QTest` clicks; widgets are located by `objectName`.
 Covers:
 
-- construction and objectName findability;
+- construction and objectName findability; the Help button's far-right header
+  placement and the Help dialog's rich-text About panel (project link, MIT
+  license, author, usage summary);
 - empty-list Convert disabled; add/clear list state; dry-run checkbox defaults unchecked (roadmap 42); theme toggle; log toggle;
 - settings dialog running-hours/save-logs toggles; on-complete field round-trip (roadmap 41); cap controls round-trip (roadmap 96 — wall-time spinbox, min/max-pages spinboxes, Off/Auto/Fixed size combo + MB spinbox, 0/Off → the disabled settings values); out-of-range cap values preserved on dialog open (B104); values round-trip;
 - repopulate-failed honours `preserve_folders` (B30); empty-list warning;
@@ -639,9 +641,10 @@ any step causes a traceback or a silent freeze, that is a bug.
 
 - [ ] **Help.**
 **Steps to take:**
-- [ ] click "?".
-**Expected Result:** "Help" dialog appears with the quick-start (add → Convert →
-  output), requirements line, and no unexpected missing-app error.
+- [ ] click "?" (the far-right header button).
+**Expected Result:** "Help" dialog appears — app name + version, a clickable
+  project page link, MIT license, author line, and the short usage summary —
+  and no unexpected missing-app error.
 
 - [ ] **Resume across restart.**
 **Steps to take:**

@@ -663,7 +663,12 @@ The full option reference (every flag, default, and example) is README.md §Usag
 
 ```
 App starts → MainWindow (gui/app.py):
-  header (title, theme toggle, Settings, Help)
+  header (title, theme toggle, Settings, YAML, Inbox, Help — Help sits at the far
+    right and opens a compact About panel: name + version, project page link,
+    MIT license, author, short usage summary; the feature/settings detail lives
+    in the user guide, not the dialog)
+  settings.yml editor pane (hidden by default; ✎ YAML header toggle — edit the
+    file, Save validates the YAML and reloads it into the running settings)
   hardware info bar (QApplication.setFont; explicit-font widgets swap family only — title 20pt bold, drop label 13pt bold, Convert 12pt bold)
   drop zone (drag & drop, folders scanned recursively)
   file list (extended selection; color-coded: muted=queued, amber=active, green=done, red=failed)

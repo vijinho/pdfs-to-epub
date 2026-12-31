@@ -114,6 +114,17 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   cross-ref — the behaviour notes stay: "Per-call budgets stay"), and
   tests/test_cli_help.py gains the ordering + no-internal-reference pins
   (testing.md row updated).
+- feat: GUI Help button moved to the far right of the header and the Help
+  dialog slimmed from the feature wall to a compact About panel — app name +
+  version (canonical `version()` derivation), a clickable link to the project
+  page, the MIT license, and the author line, plus four usage bullets; the
+  feature/settings detail stays in docs/user/user-guide.md (one canonical home
+  per fact). Rich-text dialog (QMessageBox opens the external link); the
+  docs-sync pin retargeted: the GUI help must point at the user guide and the
+  guide must enumerate the settings surface (the B22 class moved with the
+  text); two widget tests pin the far-right placement + the dialog content;
+  design.md and the user guide document the Help dialog and (drift fixed in
+  the same commit) the previously undocumented ✎ YAML settings.yml editor pane.
 
 ## v3.12.0 — tagged v3.12.0 (main) (2026-12-31)
 

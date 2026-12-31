@@ -48,6 +48,44 @@ def test_object_names_findable(gui):
         assert win.findChild(QWidget, name) is not None, name
 
 
+def test_help_button_far_right(gui):
+    """The Help button is the last (far-right) widget of the header row, labelled "?"."""
+    module, win = gui
+    assert win.btn_help.text() == "?"
+    root = win.centralWidget().layout()
+    header = root.itemAt(0).layout()  # the header row is the root layout's first item
+    assert header is not None, "root layout's first item is not a layout"
+    assert header.itemAt(header.count() - 1).widget() is win.btn_help
+
+
+def test_help_dialog_about_panel(gui, monkeypatch):
+    """The Help dialog is rich text: identity block (version, project link, MIT,
+    author) plus a short usage summary — the feature wall moved to the user guide.
+    """
+    module, win = gui
+    captured: dict = {}
+
+    def fake_exec(self):
+        """Capture the dialog's properties instead of running the event loop."""
+        captured["title"] = self.windowTitle()
+        captured["text"] = self.text()
+        captured["format"] = self.textFormat()
+        return module.QMessageBox.Accepted
+
+    # B51 pattern: monkeypatch, not a bare assignment — a plain assignment
+    # mutates the shared PySide6 class and leaks across the session.
+    monkeypatch.setattr(module.QMessageBox, "exec", fake_exec)
+    win._show_help()
+    assert captured["title"] == "Help"
+    assert captured["format"] == Qt.RichText
+    text = captured["text"]
+    for token in ("PDFs → EPUB Converter",
+                  "https://github.com/vijinho/pdfs-to-epub/tree/main",
+                  "MIT", "Vijay Mahrra", "vijay@yoyo.org",
+                  "user-guide.md", "Dry run", "Inbox"):
+        assert token in text, f"help dialog is missing {token!r}"
+
+
 def test_convert_disabled_with_empty_list(gui):
     module, win = gui
     assert win.btn_convert.isEnabled() is False

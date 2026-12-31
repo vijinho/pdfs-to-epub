@@ -38,6 +38,7 @@ from pdfs_to_epub.eta import (
     tier_seconds_per_file,
 )
 from pdfs_to_epub.settings import SETTINGS_FILE, load_settings, save_settings
+from pdfs_to_epub.version import version
 from pdfs_to_epub.window_hours import in_window, settings_bounds
 
 from .fonts import default_mono, default_sans, resolve_font
@@ -85,7 +86,8 @@ class MainWindow(QMainWindow):
 
         # Header
         header = QHBoxLayout()
-        # Title + settings/help buttons (theme toggle, settings, help, YAML pane)
+        # Title + header buttons (theme toggle, settings, YAML pane, inbox, help —
+        # help sits at the far right, conventional placement)
         self.title_label = QLabel("PDF → EPUB Converter")
         self.title_label.setObjectName("titleLabel")
         title = self.title_label
@@ -104,12 +106,6 @@ class MainWindow(QMainWindow):
         self.btn_settings.clicked.connect(self._open_settings)
         header.addWidget(self.btn_settings)
 
-        self.btn_help = QPushButton("?")
-        self.btn_help.setObjectName("helpButton")
-        self.btn_help.setFixedWidth(32)
-        self.btn_help.clicked.connect(self._show_help)
-        header.addWidget(self.btn_help)
-
         self.btn_yaml = QPushButton("✎ YAML")
         self.btn_yaml.setObjectName("yamlButton")
         self.btn_yaml.setFixedWidth(88)
@@ -122,6 +118,14 @@ class MainWindow(QMainWindow):
         self.btn_inbox.setFixedWidth(88)
         self.btn_inbox.clicked.connect(self._toggle_inbox)
         header.addWidget(self.btn_inbox)
+
+        # Help button last (far right) — conventional placement; opens the
+        # compact About panel (_show_help).
+        self.btn_help = QPushButton("?")
+        self.btn_help.setObjectName("helpButton")
+        self.btn_help.setFixedWidth(32)
+        self.btn_help.clicked.connect(self._show_help)
+        header.addWidget(self.btn_help)
         root.addLayout(header)
 
         # settings.yml editor pane (compact, collapsible)
@@ -557,30 +561,35 @@ class MainWindow(QMainWindow):
             self._log(f"Settings updated: running_hours={self.settings['running_hours_enabled']} ({self.settings['start_hour']:02d}–{self.settings['stop_hour']:02d}), dpi={self.settings['dpi']}, parallel={self.settings['parallel']}")
 
     def _show_help(self) -> None:
-        """Show the help dialog."""
-        QMessageBox.information(
-            self, "Help",
-            "PDFs → EPUB Converter\n\n"
-            "• Add PDFs or folders (drag & drop, or buttons)\n"
-            "• Press Convert to OCR each PDF and build an EPUB\n"
-            "• Dry run checkbox: plan-only pass — the log shows what would happen\n"
-            "  per file without converting anything (nothing is written)\n"
-            "• LM post-correction checkbox: after conversion, flagged books are\n"
-            "  repaired by a small local LM (optional mlx-lm backend — absent\n"
-            "  backend warns and skips, the queue stays untouched)\n"
-            "• The ETA label shows a pre-run estimate while idle (this machine's benchmark\n"
-            "  history, or hardware defaults) and the rolling average during a run\n"
-            "• EPUBs are saved next to the source PDF (or into an explicit output folder)\n"
-            "• Inbox watcher: 📥 Inbox opens the watched-folder pane — choose an inbox folder,\n"
-            "  Refresh re-checks arrivals, Convert drains it in one shot; failed files can be\n"
-            "  quarantined out of the inbox or retried\n"
-            "• Markdown files are intermediate and hidden from the user\n"
-            "• Settings: running hours, parallel workers, DPI, output folder, language,\n"
-            "  OCR backend, keep-markdown, preserve-folders, benchmark-history, calibre push,\n"
-            "  on-complete script, strict-epub, wall-time cap, page band, file-size cap,\n"
-            "  fonts, theme, logs\n\n"
-            "Requires: the selected OCR backend (surya conda env for the surya backend), pandoc, python3.\n"
-            "Optional: epubcheck, pypdfium2.")
+        """Show the help dialog — a compact About panel plus a short usage summary.
+
+        Slimmed from the old feature wall (2026-12-31): the full feature and
+        settings detail lives in docs/user/user-guide.md (one canonical home
+        per fact), so the dialog carries the identity block (name + version via
+        the canonical version() derivation, project page link, MIT license,
+        author) and four usage bullets. Rich text so the project link is
+        clickable — QMessageBox opens external links on click.
+        """
+        dlg = QMessageBox(self)
+        dlg.setWindowTitle("Help")
+        dlg.setIcon(QMessageBox.Icon.Information)
+        dlg.setTextFormat(Qt.RichText)
+        dlg.setText(
+            f"<b>PDFs → EPUB Converter {version()}</b><br>"
+            "Converts scanned PDFs into reflowable EPUBs (OCR + pandoc).<br><br>"
+            '<a href="https://github.com/vijinho/pdfs-to-epub/tree/main">Project page</a><br>'
+            "License: MIT<br>"
+            "Author: Vijay Mahrra — https://github.com/vijinho — vijay@yoyo.org"
+            "<br><br>"
+            "<b>Quick help</b><br>"
+            "• Add PDFs or folders (drag &amp; drop, or the buttons), then press Convert<br>"
+            "• Dry run: plan-only pass — nothing is written; LM post-correction repairs "
+            "flagged books after conversion<br>"
+            "• EPUBs are saved next to the source PDF (or into an output folder)<br>"
+            "• 📥 Inbox: choose a folder, Refresh checks arrivals, Convert drains it<br><br>"
+            "Full guide: docs/user/user-guide.md"
+        )
+        dlg.exec()
 
     # ── settings.yml editor pane ──
 

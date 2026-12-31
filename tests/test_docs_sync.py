@@ -91,16 +91,26 @@ def test_launcher_env_names_match_constants():
         f"env.sh CONDA_ENV default != constants.CONDA_ENV ({CONDA_ENV})"
 
 
-def test_gui_help_lists_settings_surface():
-    """The GUI help text names the full settings surface (B22 class)."""
+def test_gui_help_points_at_guide_settings_surface():
+    """The GUI help points at the user guide; the guide names the settings surface (B22 class).
+
+    B22 pinned the settings surface inside the GUI help text; the help dialog
+    was slimmed to an About panel + short usage summary (2026-12-31), so the
+    surface lives in docs/user/user-guide.md instead. The drift class moved
+    with the text, not away: the GUI help must still point at the guide, and
+    the guide must still enumerate the settings surface.
+    """
     src = _read("gui/app.py")
     seg = src[src.index("def _show_help"):src.index("def _yaml_path")]
-    terms = ("running hours", "parallel workers", "DPI", "output folder",
-             "language", "OCR backend", "keep-markdown", "preserve-folders",
-             "benchmark-history", "calibre", "on-complete", "strict-epub",
-             "Dry run", "fonts", "theme", "logs")
-    missing = [t for t in terms if t not in seg]
-    assert not missing, f"GUI help is missing settings terms: {missing}"
+    assert "user-guide.md" in seg, \
+        "GUI help no longer points at docs/user/user-guide.md"
+    guide = _read("docs/user/user-guide.md")
+    terms = ("run-during-hours", "parallel workers", "DPI", "output folder",
+             "language", "OCR backend", "intermediary Markdown",
+             "preserve folder structure", "benchmark history", "calibre",
+             "on-complete", "strict-epub", "Dry run", "fonts", "theme", "logs")
+    missing = [t for t in terms if t not in guide]
+    assert not missing, f"user guide is missing settings terms: {missing}"
 
 
 def test_ci_toolchain_matches_environment_lock():

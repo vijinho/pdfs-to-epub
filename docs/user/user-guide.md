@@ -576,6 +576,10 @@ Schema detail: [docs/user/settings.md](settings.md) §CLI-args → GUI bridge.
    Failed listing shows each failure with its reason;
    **Re-queue Failed** returns the selected (or all) failed files to the queue.
 
+**Help.** The **?** button at the far right of the header opens the Help
+dialog — app name + version, a link to the project page, the MIT license, the
+author, and a short usage summary.
+
 **Dry run checkbox** (next to Convert) — tick it before pressing Convert to
 run a plan-only pass: the log shows what would happen per file (`[DRY-RUN]
 would run … OCR` / `would inject PDF metadata` / `would generate EPUB`, or
@@ -613,6 +617,12 @@ no resident process):
    the drain immediately. Selection semantics match Re-queue Failed: selected
    files, or all when nothing is selected. In the GUI quarantine is your
    decision; the CLI `--inbox` mode quarantines automatically after the run.
+
+**settings.yml editor** — press the **✎ YAML** header button to open the
+`settings.yml` editor pane (hidden by default): edit the file directly,
+**Save** validates the YAML and reloads it into the running settings (the next
+conversion uses the new values), **Reload** discards unsaved edits and re-reads
+the file.
 
 Settings dialog — each row and its default:
 
