@@ -509,6 +509,20 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - feat: scripts/fleet-sync.sh — keeps every fleet host up to date with main while code is being updated. Per ssh alias: fetch origin, compare HEAD against `origin/main`, report drift (commits behind/ahead, and whether the gap touches runtime code — `pdfs_to_epub/` or `environment.lock` — or is docs-only); `--pull` applies `git pull --ff-only` per host. Production-box pull safety is reported (the running CLI keeps its loaded modules; EPUB builds pick up new code at spawn; OCR-path changes need a restart). Motivated by the 2026-12-29 observation that the production box sat 14 commits behind main, missing the B46 strict-epub fix — its EPUB builds would have failed on dense scans. Check-before-act and idempotent like the other fleet scripts; env-overridable config, no secrets/IPs. README §Project structure + large-library-guide §7 synced. bash -n clean; dry-run tested against the live fleet.
 
 ### Changed
+- test: hermetic suite for scripts/release.sh (roadmap 83) — new
+  tests/test_release.py (9 tests): the script runs via subprocess against a
+  fixture git repo (bare origin, the test_fleet_sync.py precedent) with
+  stubbed gh/curl on PATH and stubbed gate binaries under the fixture's
+  .venv. Pins the preflight checks (on main, clean tracked tree — untracked
+  files pass, non-empty Unreleased, tag absent), the semver bump arithmetic
+  for all three bump kinds, the dry-run no-mutation contract, and the full
+  run's version bump + Unreleased rename + release-prep commit + tag push.
+  The 6582418 SIGPIPE regression (pipefail + `grep -q` reading a large
+  section returned a false "empty" verdict) gets a pin on a >64 KB
+  Unreleased section; the suite lands before the v3.11.0 cut runs the
+  script. The script is copied into the fixture because it resolves every
+  path from its own location (SCRIPT_DIR/..). docs/testing.md layout table
+  synced.
 - docs: CHANGELOG B82/B83 number-reuse disambiguation (roadmap 82) — the
   older entry of each reused pair carries a one-line note: the heading-math
   mathml entry (B82, first holder `f9fc65b` — the later consensus-gate fix
