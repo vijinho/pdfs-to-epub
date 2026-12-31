@@ -360,6 +360,23 @@ docs/roadmap.md §B with Decision PENDING, per the standing grant.
   in-flight book since 01:27 — engine 47% R / GPU 67%, worker +1:19 CPU);
   m1pro queued 58 flat (book in flight since 01:44 — Judicial-cases
   timeout watch item: next 5300 s boundary ~03:12); copy-back 0/0.
+- 2026-12-31 ~02:55 UTC — watch tick: macmini done 40→39 — dedup noise is
+  now reaching done-marked duplicate families: Gulag Archipelago ×2,
+  Western Technology ×2, Secret Relationship ×2, Why Johnny Can't Think
+  demoted to pending (done-mark + artifact/md-path mismatch after dedup
+  folder changes → full reprocess, bounded loss; net −1 — churn expected
+  as the CLI works through the dedup tail; future ticks: read the done
+  count as churn-prone, judge health by server CPU + queued trend only).
+  k12: Ten Thousand Miles on a Bicycle (35,289 word forms — giant)
+  completed ~02:47, new worker dispatched 02:47; GPU 76% / engine 47.4%.
+  m1pro: in-flight book since 01:44 — 5300 s timeout boundary ~03:12; a
+  second timeout triggers the recorded rule (BUGS.md entry for the
+  timeout-vs-book-size interaction). Post-release wave: roadmap 86
+  (cd50dff era-aware triage guard) + 85 (82f9a61 --reconvert force bypass
+  in cli/run_state) landed on main — repair/queue path + force flag;
+  running CLIs unaffected (no restarts); fleet-sync deferred until the
+  wave completes (item 87 pending). Fleet healthy: macmini queued
+  3525→3497 ↓ (server 44.8% R, fresh worker 02:52); copy-back 0/0.
 
 ## 5. Pointers
 
