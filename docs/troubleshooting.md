@@ -107,8 +107,9 @@ counters across consecutive beats are the stall signal. Details:
 ## EPUB & output
 
 **No EPUB produced / `[EPUB ✗]`** — check pandoc (`pandoc --version`). The
-build is tolerated: the pipeline continues and reports the failure; retries up
-to 3 times with backoff (`[EPUB-RETRY]`, 10s/20s/40s). With `--strict-epub`
+build is tolerated: the pipeline continues and reports the failure; retries once
+with backoff (`[EPUB-RETRY]`, 10s — roadmap 92; a persistently failing build
+defers to the next resume). With `--strict-epub`
 the job fails loudly when [epubcheck](https://github.com/w3c/epubcheck) reports ERROR/FATAL.
 
 **epubcheck warnings** — optional and non-fatal: findings are logged as

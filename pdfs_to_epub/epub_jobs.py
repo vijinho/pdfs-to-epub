@@ -185,9 +185,14 @@ def wait_with_progress(tracker: EpubJobTracker, on_done=None, kill_on_cancel: bo
     return outcomes
 
 
-# Bounded retry policy for failed EPUB builds (B7 behaviour, item 25):
-# 3 attempts with exponential backoff 10s/20s/40s. Shared by CLI and GUI.
-EPUB_RETRY_ATTEMPTS = 3
+# Bounded retry policy for failed EPUB builds (B7 behaviour, item 25;
+# roadmap 92 cooldown): 1 retry with a 10s backoff — a persistently failing
+# build is deferred after 2 consecutive in-run failures (the initial build
+# failure + the retry failure) and re-attempted at the next resume, composing
+# with item 88's cross-resume cap via the existing failure counter (untouched
+# — one terminal failure event either way). Shared by CLI and GUI (both call
+# sites use the default).
+EPUB_RETRY_ATTEMPTS = 1
 EPUB_RETRY_BACKOFF_BASE = 10
 
 
@@ -237,10 +242,15 @@ def retry_failed_epubs(failed: list[tuple[str, Path, Path]], relaunch,
 
     One owner for the retry semantics both front ends share (previously the
     CLI's B7 loop inlined in cli.main): for each failed build, back off
-    (10s, 20s, 40s — EPUB_RETRY_BACKOFF_BASE * 2**(attempt-1)), relaunch the
-    build, and stop as soon as one attempt succeeds. Bounded by `attempts`.
-    When cancel_event is set, remaining attempts are abandoned and the item
-    reports failure (the GUI's Cancel must never hang on retries — B7).
+    (EPUB_RETRY_BACKOFF_BASE * 2**(attempt-1) — 10s for the default single
+    attempt), relaunch the build, and stop as soon as one attempt succeeds.
+    Bounded by `attempts` (roadmap 92: the default is 1 — a persistently
+    failing build is deferred after 2 consecutive in-run failures, the
+    initial build failure + the retry failure, and re-attempted at the next
+    resume; item 88's cross-resume cap is unaffected — one terminal failure
+    event either way). When cancel_event is set, remaining attempts are
+    abandoned and the item reports failure (the GUI's Cancel must never
+    hang on retries — B7).
 
     Args:
         failed: [(label, md_file, epub_file)] — items whose build failed.

@@ -326,15 +326,19 @@ def test_worker_retries_failed_epub(monkeypatch, tmp_path):
 
 
 def test_worker_epub_retry_exhausted_marks_failed(monkeypatch, tmp_path):
-    """Item 25: retries exhausted → the file ends failed (epub_done False)."""
-    worker, logs, out_dir, pdf = _retry_setup(monkeypatch, tmp_path, iter([1, 1, 1, 1]))
+    """Item 25 + roadmap 92: retries exhausted → the file ends failed
+    (epub_done False). The in-run cooldown defers after 2 consecutive
+    in-run failures — the initial build failure + the single retry failure
+    (the default bound is 1 retry) — the book re-attempts at the next
+    resume."""
+    worker, logs, out_dir, pdf = _retry_setup(monkeypatch, tmp_path, iter([1, 1]))
     finished = []
     worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
 
     worker.run()
 
     assert finished == [(0, 0, 1)]  # EPUB failed after retries — not converted
-    assert any("still failing after 3 attempts" in m for m in logs)
+    assert any("still failing after 1 attempt" in m for m in logs)
     from pdfs_to_epub.progress import load_epub_done, load_progress
     key = "book.pdf"  # portable rel key (roadmap 64)
     assert load_progress(out_dir)[key] == "failed"

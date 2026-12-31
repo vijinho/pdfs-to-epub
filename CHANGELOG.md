@@ -22,6 +22,16 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- feat(retry): in-run EPUB retry cooldown (roadmap 92) —
+  `EPUB_RETRY_ATTEMPTS` 3 → 1: a persistently failing EPUB build is deferred
+  after 2 consecutive in-run failures (the initial build failure + the retry
+  failure) instead of consuming all three in-run retries; the deferred book
+  re-attempts at the next resume, composing with item 88's cross-resume cap
+  via the existing failure counter (untouched — one terminal failure event
+  either way). The OCR stage dispatches once per run (no in-run retry), so a
+  failed book already defers to the next resume. Both front ends share the
+  owner; design.md (cooldown entry + EPUB-job paragraphs) + troubleshooting.md
+  synced; tests updated + the default pinned in tests/test_epub_retry.py.
 - feat(cli): reconvert by recorded failure reason (roadmap 95) —
   `--reconvert-reason REASON` (repeatable, CLI-only) on `--reconvert`
   (usage error without it) replaces the queue restriction with an

@@ -37,19 +37,22 @@ def test_retry_succeeds_first_attempt(monkeypatch):
     assert outcomes == [("a.pdf", True)]
     assert calls == ["a.pdf"]
     assert [m for _, m in logs] == [
-        "[EPUB-RETRY] a.pdf (attempt 1/3) — backing off 10s",
+        "[EPUB-RETRY] a.pdf (attempt 1/1) — backing off 10s",
         "[EPUB-RETRY ✓] a.pdf",
     ]
 
 
 def test_retry_succeeds_on_later_attempt(monkeypatch):
-    """Failing builds keep retrying until one exits 0."""
+    """The mechanism honours an explicit `attempts` bound — a failing build
+    keeps retrying until one exits 0 (roadmap 92 changed the DEFAULT to 1;
+    the loop itself still supports more)."""
     _no_sleep(monkeypatch)
     seq = iter([FakeProc(1), FakeProc(0)])
 
     outcomes = epub_jobs.retry_failed_epubs(
         [("a.pdf", Path("/m.md"), Path("/e.epub"))],
         relaunch=lambda label, md, ef: next(seq),
+        attempts=2,
     )
     assert outcomes == [("a.pdf", True)]
 
@@ -65,8 +68,29 @@ def test_retry_exhausts_attempts(monkeypatch):
         on_log=lambda label, msg: logs.append(msg),
     )
     assert outcomes == [("a.pdf", False)]
-    assert len(logs) == 4  # three attempt messages + the final ✗
-    assert "still failing after 3 attempts" in logs[-1]
+    assert len(logs) == 2  # the single attempt message + the final ✗
+    assert "still failing after 1 attempt" in logs[-1]
+
+
+def test_default_attempts_defer_after_two_failures(monkeypatch):
+    """Roadmap 92: the in-run cooldown — the default bound is 1 retry, so a
+    persistently failing build is deferred after 2 consecutive in-run
+    failures (the initial build failure + the retry failure) instead of
+    consuming item 25's three in-run retries."""
+    assert epub_jobs.EPUB_RETRY_ATTEMPTS == 1
+    _no_sleep(monkeypatch)
+    calls = []
+    logs = []
+
+    outcomes = epub_jobs.retry_failed_epubs(
+        [("a.pdf", Path("/m.md"), Path("/e.epub"))],
+        relaunch=lambda label, md, ef: calls.append(label) or FakeProc(1),
+        on_log=lambda label, msg: logs.append(msg),
+    )
+    assert outcomes == [("a.pdf", False)]
+    assert calls == ["a.pdf"]            # exactly one in-run retry, then defer
+    assert "attempt 1/1" in logs[0]
+    assert "still failing after 1 attempt" in logs[-1]
 
 
 def test_retry_none_relaunch_is_success_without_log(monkeypatch):
@@ -81,7 +105,7 @@ def test_retry_none_relaunch_is_success_without_log(monkeypatch):
     )
     assert outcomes == [("a.pdf", True)]
     assert len(logs) == 1  # the attempt message only; no ✓
-    assert "attempt 1/3" in logs[0]
+    assert "attempt 1/1" in logs[0]
 
 
 def test_retry_cancelled_before_attempts(monkeypatch):
@@ -114,7 +138,7 @@ def test_retry_cancelled_during_backoff(monkeypatch):
     )
     assert outcomes == [("a.pdf", False)]
     assert "backing off 10s" in logs[0]  # first attempt announced, then cancelled
-    assert "still failing after 3 attempts" in logs[-1]
+    assert "still failing after 1 attempt" in logs[-1]
 
 
 def test_retry_multiple_items_report_in_order(monkeypatch):
