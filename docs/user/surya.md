@@ -360,6 +360,16 @@ python -m pip install mlx-lm
 export PDFS_EPUB_LM_MODEL="mlx-community/Qwen3-4B-Instruct-2507-8bit"
 ```
 
+**Remote correction backend (roadmap 67):** the correction pass needs no
+local MLX model — set `PDFS_EPUB_LM_BASE_URL` to an OpenAI-compatible
+endpoint (llama.cpp, vLLM, an Ollama OpenAI shim) and correction runs against
+that host instead, so any compute machine can use any LLM host
+(`PDFS_EPUB_LM_MODEL` selects the remote model name, `PDFS_EPUB_LM_API_KEY`
+adds the Bearer auth header). The remote backend takes precedence when the
+env is set; otherwise the MLX adapter above is used, and with neither the
+pass warns and skips. The retry budget and the fidelity gates are unchanged
+across both backends.
+
 **Memory coexistence (16 GB machines, measured on the Mac mini 2026-12-29):** the
 surya MLX OCR server and ONE Qwen3 4B 8-bit LM coexist without trouble (the
 correction pass ran concurrently with the live OCR run); a second 4B copy

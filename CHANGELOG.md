@@ -21,6 +21,30 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- feat: remote LM backend for lm_correction (roadmap 67) — the correction
+  pass gains a second backend behind the same `generate` seam: setting
+  `PDFS_EPUB_LM_BASE_URL` to an OpenAI-compatible endpoint (llama.cpp, vLLM,
+  an Ollama OpenAI shim) runs correction against that host, so any compute
+  host can use any LLM host. `remote_generate` posts one chat-completion
+  request per chunk (the prompt as a system message, the model name from
+  `PDFS_EPUB_LM_MODEL`, bounded by `LM_MAX_NEW_TOKENS`, a per-request
+  `LM_REMOTE_TIMEOUT_SECONDS` cap; `PDFS_EPUB_LM_API_KEY` adds the Bearer
+  auth header when set) and returns the content; a raising backend integrates
+  with the unchanged per-chunk retry budget (roadmap 60) and the fidelity
+  gates. `make_lm_generate` is the new dispatcher both the CLI and the GUI
+  worker call — remote when `PDFS_EPUB_LM_BASE_URL` is set, else the local
+  MLX adapter when `mlx_lm` is installed, else None (warn and skip). Decision
+  re-recorded (b) skip → (a) implement now (user, interactive prompt — the
+  fleet is becoming permanently multi-machine and the backend is a small
+  self-contained feature; the recorded revisit trigger was not clearly met,
+  the user chose to proceed). Stdlib HTTP only (`urllib.request`, matching
+  `server_health.py` — no new dependency). README, docs/dev/design.md,
+  docs/user/surya.md, docs/dev/testing.md, and docs/roadmap.md (item removed;
+  implementation-order note and item-84's superseded sequencing constraint
+  recorded) updated in the same commit; pinned by `tests/test_lm_correction.py`
+  (fake `urlopen` — backend selection, payload shape, auth header, the
+  empty-base-URL guard, and the failure-keeps-original retry integration) and
+  `tests/test_gui_worker.py` (the worker's backend-absent warning).
 - feat: corpus-scale repair performance (roadmap 77) — the EPUB repair
   path gains two mechanisms against the per-file epubcheck cost: `--jobs N`
   runs the per-file work of `--fix-epub` on a thread pool (default 1 —

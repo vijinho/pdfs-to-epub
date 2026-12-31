@@ -468,12 +468,12 @@ def test_worker_dry_run_plans_without_converting(monkeypatch, tmp_path):
 
 
 def test_worker_lm_correction_backend_absent_warns(monkeypatch, tmp_path):
-    """Roadmap 62: with the checkbox on and no mlx-lm backend, the worker
-    warns in the log exactly as the CLI does and the queue stays untouched —
-    never a failure."""
+    """Roadmap 62/67: with the checkbox on and no backend (neither a remote
+    endpoint nor mlx-lm), the worker warns in the log exactly as the CLI does
+    and the queue stays untouched — never a failure."""
     import pdfs_to_epub.lm_correction as lm_mod
 
-    monkeypatch.setattr(lm_mod, "make_mlx_generate", lambda: None)
+    monkeypatch.setattr(lm_mod, "make_lm_generate", lambda: None)
     ran = []
     monkeypatch.setattr(lm_mod, "run_lm_correction",
                         lambda *a, **k: ran.append((a, k)))
@@ -481,7 +481,7 @@ def test_worker_lm_correction_backend_absent_warns(monkeypatch, tmp_path):
                                                   lm_correct=True)
     worker.run()
     joined = "\n".join(logs)
-    assert "mlx-lm backend not installed" in joined
+    assert "no LM backend" in joined
     assert ran == []                                  # the stage was skipped
 
 
@@ -492,7 +492,7 @@ def test_worker_lm_correction_runs_stage_with_calibre_gating(monkeypatch, tmp_pa
     the stage entirely."""
     import pdfs_to_epub.lm_correction as lm_mod
 
-    monkeypatch.setattr(lm_mod, "make_mlx_generate", lambda: (lambda p: p))
+    monkeypatch.setattr(lm_mod, "make_lm_generate", lambda: (lambda p: p))
     calls: list[tuple] = []
 
     def fake_run(output_dir, generate, **kwargs):

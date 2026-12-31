@@ -588,21 +588,24 @@ class ConversionWorker(QThread):
     def _run_lm_correction(self) -> None:
         """Run the opt-in LM post-correction stage (roadmap 62).
 
-        Mirrors the CLI's --lm-correct wiring: the MLX backend is optional —
-        ``make_mlx_generate`` returns None without mlx-lm, the warning
-        surfaces in the log exactly as it does on the CLI, and the queue stays
-        untouched (never a failure). Otherwise the reprocessing queue is
-        consumed by the item-48 pass (the emit seam feeds the GUI log), with
-        the Calibre push gated on the settings' ``calibre`` flag (roadmap 61 —
-        same convention as the CLI's C3 stage).
+        Mirrors the CLI's --lm-correct wiring: the backend is optional —
+        ``make_lm_generate`` (roadmap 67: a remote OpenAI-compatible endpoint
+        via ``PDFS_EPUB_LM_BASE_URL`` or the local mlx-lm adapter) returns
+        None when neither is available, the warning surfaces in the log
+        exactly as it does on the CLI, and the queue stays untouched (never a
+        failure). Otherwise the reprocessing queue is consumed by the item-48
+        pass (the emit seam feeds the GUI log), with the Calibre push gated on
+        the settings' ``calibre`` flag (roadmap 61 — same convention as the
+        CLI's C3 stage).
         """
         from pdfs_to_epub import lm_correction
 
         self.log.emit("  LM post-correction pass (roadmap 48)")
-        generate = lm_correction.make_mlx_generate()
+        generate = lm_correction.make_lm_generate()
         if generate is None:
-            self.log.emit("  [WARN] LM post-correction: mlx-lm backend not "
-                          "installed — skipping (pip install mlx-lm in the env)")
+            self.log.emit("  [WARN] LM post-correction: no LM backend — "
+                          "skipping (install mlx-lm in the env, or set "
+                          "PDFS_EPUB_LM_BASE_URL for a remote endpoint)")
             return
         from pdfs_to_epub.calibre import push_to_library
         lm_correction.run_lm_correction(

@@ -20,12 +20,15 @@ docs/agents/editor.md §Light-editing; its batching tooling is roadmap 56). The
 front matter block and every <table> block are additionally protected
 deterministically — corrected around, never inside.
 
-The LM backend is optional and machine-conditional: the MLX adapter
-(``mlx_lm`` on Apple Silicon, opt-in like the surya MLX backend) loads a
-small 8-bit instruct model once per process; no backend means the pass
-skips with a warning and the queue stays untouched. Nothing here ever
-raises into the caller — a correction failure is a recorded verdict, not a
-conversion failure.
+The LM backend is optional and machine-conditional, with two interchangeable
+implementations behind the same ``generate`` seam (roadmap 67): the local MLX
+adapter (``mlx_lm`` on Apple Silicon, opt-in like the surya MLX backend — a
+small 8-bit instruct model loaded once per process) and a remote
+OpenAI-compatible backend selected by ``PDFS_EPUB_LM_BASE_URL`` (any compute
+host can use any LLM host — llama.cpp, vLLM, an Ollama OpenAI shim). With no
+backend configured the pass skips with a warning and the queue stays
+untouched. Nothing here ever raises into the caller — a correction failure is
+a recorded verdict, not a conversion failure.
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.request import Request, urlopen  # stdlib HTTP — no new dependency
 
 from .json_utils import append_jsonl
 from .text_utils import FRONT_MATTER_RE
@@ -68,6 +72,12 @@ LM_CHUNK_MAX_CHARS = 4000
 # 2048 leaves ~2x headroom over the chunk's token count and bounds a runaway
 # generation. A truncated chunk is detected and the original text kept.
 LM_MAX_NEW_TOKENS = 2048
+
+# Per-request timeout (seconds) for the remote backend (roadmap 67). A chunk
+# is ~1000–1300 input tokens; the cap is generous for a slow remote host and
+# bounds a hung server — a timeout raises, and the per-chunk retry (roadmap 60)
+# turns it into a recorded fallback, never a lost book.
+LM_REMOTE_TIMEOUT_SECONDS = 300
 
 # Retry budget for a failed chunk (roadmap 60). Transient backend failures
 # are a real failure mode on the 16 GB production machine (Metal OOM under
@@ -816,6 +826,44 @@ def mlx_generate(prompt: str) -> str:
                            max_tokens=LM_MAX_NEW_TOKENS)
 
 
+def remote_generate(prompt: str) -> str:
+    """Generate a correction through an OpenAI-compatible remote endpoint.
+
+    Roadmap 67 — the remote backend: when ``PDFS_EPUB_LM_BASE_URL`` points at
+    an OpenAI-compatible server (llama.cpp, vLLM, an Ollama OpenAI shim), the
+    correction runs there instead of the local MLX model, so any compute host
+    can use any LLM host. Posts one chat-completion request per chunk — the
+    prompt as a system message (mirroring the local adapter's chat template),
+    the model name from ``PDFS_EPUB_LM_MODEL``, bounded by
+    ``LM_MAX_NEW_TOKENS``, under a per-request ``LM_REMOTE_TIMEOUT_SECONDS``
+    cap; ``PDFS_EPUB_LM_API_KEY`` adds the Bearer auth header when set.
+    Raises on backend failure — ``correct_markdown`` catches per chunk and
+    keeps the original text; the retry budget and the fidelity gates are
+    unchanged, the backends are interchangeable behind the same callable.
+
+    >>> remote_generate("fix this text")   # needs PDFS_EPUB_LM_BASE_URL set
+    '...'
+    """
+    base_url = os.environ.get("PDFS_EPUB_LM_BASE_URL", "").strip().rstrip("/")
+    if not base_url:
+        raise ValueError("PDFS_EPUB_LM_BASE_URL is not set — no remote backend")
+    payload = {
+        "model": os.environ.get("PDFS_EPUB_LM_MODEL", LM_MODEL_DEFAULT),
+        "messages": [{"role": "system", "content": prompt}],
+        "max_tokens": LM_MAX_NEW_TOKENS,
+    }
+    headers = {"Content-Type": "application/json"}
+    api_key = os.environ.get("PDFS_EPUB_LM_API_KEY")
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    request = Request(f"{base_url}/chat/completions",
+                      data=json.dumps(payload).encode("utf-8"),
+                      headers=headers)
+    with urlopen(request, timeout=LM_REMOTE_TIMEOUT_SECONDS) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    return data["choices"][0]["message"]["content"]
+
+
 def make_mlx_generate() -> Callable[[str], str] | None:
     """Return the MLX generation callable for run_lm_correction (or None).
 
@@ -825,3 +873,22 @@ def make_mlx_generate() -> Callable[[str], str] | None:
     if not mlx_backend_available():
         return None
     return mlx_generate
+
+
+def make_lm_generate() -> Callable[[str], str] | None:
+    """Return the correction backend callable for run_lm_correction (or None).
+
+    Roadmap 67 — selects the backend: the remote OpenAI-compatible backend
+    (``remote_generate``) when ``PDFS_EPUB_LM_BASE_URL`` is set — any compute
+    host can use any LLM host; otherwise the local MLX adapter
+    (``make_mlx_generate``) when ``mlx_lm`` is installed; otherwise None. The
+    caller warns and skips the pass on None (the queue stays untouched — the
+    backend is opt-in, machine-conditional). The generate seam, the per-chunk
+    retry budget, and the fidelity gates are unchanged: the backends are
+    interchangeable behind the same ``Callable[[str], str]``.
+
+    >>> make_lm_generate()   # remote or MLX callable, or None
+    """
+    if os.environ.get("PDFS_EPUB_LM_BASE_URL", "").strip():
+        return remote_generate
+    return make_mlx_generate()

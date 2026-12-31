@@ -1758,16 +1758,21 @@ def main(argv: list[str] | None = None) -> int:
     # reprocessing queue (.reprocess.jsonl — items 46/47 flags) is consumed
     # by a small local LM pass: flagged books' Markdown is repaired (never
     # polished), self-verified, and rebuilt to EPUB when verification passes;
-    # rejected books stay flagged for human review. Opt-in, needs the optional
-    # mlx-lm backend (machine-conditional — absent means a warning and an
-    # untouched queue, never a failure). The pass runs before the Markdown
-    # cleanup so the queue's books still have their Markdown.
+    # rejected books stay flagged for human review. Opt-in, backend
+    # machine-conditional (roadmap 67 — a remote OpenAI-compatible endpoint
+    # via PDFS_EPUB_LM_BASE_URL or the local mlx-lm adapter; absent means a
+    # warning and an untouched queue, never a failure). The pass runs before
+    # the Markdown cleanup so the queue's books still have their Markdown.
     if args.lm_correct and not args.dry_run:
         from . import lm_correction
-        generate = lm_correction.make_mlx_generate()
+        # Roadmap 67: the backend is selected by env — a remote
+        # OpenAI-compatible endpoint when PDFS_EPUB_LM_BASE_URL is set,
+        # else the local MLX adapter; None means neither is available.
+        generate = lm_correction.make_lm_generate()
         if generate is None:
-            _emit("  [WARN] --lm-correct: mlx-lm backend not installed — "
-                  "skipping (pip install mlx-lm in the env)")
+            _emit("  [WARN] --lm-correct: no LM backend — skipping "
+                  "(install mlx-lm in the env, or set PDFS_EPUB_LM_BASE_URL "
+                  "for a remote endpoint)")
         else:
             from .calibre import push_to_library
             lm_correction.run_lm_correction(
