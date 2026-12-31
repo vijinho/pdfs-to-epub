@@ -452,13 +452,15 @@ def _interruptible_sleep(wait_secs: int) -> None:
 
 
 def _make_epub_bg(md_file: Path, epub_file: Path, strict_epub: bool = False,
-                  cover: Path | None = None):
+                  cover: Path | None = None, force: bool = False):
     """Launch a background EPUB job (non-blocking) — shared epub_jobs (D3).
 
     Returns the Popen, or None when the EPUB already exists (skipped) — callers
-    must tolerate a None handle and not tracker.add() it.
+    must tolerate a None handle and not tracker.add() it. ``force`` bypasses
+    the exists-skip (roadmap 85 --reconvert: deliverables overwrite in place).
     """
-    proc, _status = launch_epub_job(md_file, epub_file, strict_epub, cover=cover)
+    proc, _status = launch_epub_job(md_file, epub_file, strict_epub, cover=cover,
+                                    force=force)
     return proc
 
 
@@ -857,6 +859,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="Newline-separated list of source PDF paths (absolute, or relative "
                              "to the working directory); convert only those — fleet splits. "
                              "Resume state (.progress.json) unchanged.")
+    parser.add_argument("--reconvert", action="store_true",
+                        help="Re-run conversion for the sources named in the reprocessing queue "
+                             "(.reprocess.jsonl beside the output root — items 46/47 quality "
+                             "flags and item-80 repair-triage records). Done marks and existing "
+                             "Markdown are bypassed; deliverables overwrite in place. Every "
+                             "queue reason triggers; an unreadable queue warns and converts "
+                             "everything discovered.")
     parser.add_argument("--order", choices=["alpha", "size", "pages"], default="alpha",
                         help="Processing order: alpha (default, by path), size (smallest first — "
                              "large books last, restart-friendly; ties by path, unreadable last), "
@@ -1252,6 +1261,19 @@ def main(argv: list[str] | None = None) -> int:
         # listed paths (fleet splits, page-count-balanced partitions). Resume
         # state is keyed by source + relative path, so it is unaffected.
         pdfs = filter_pdfs_by_file_list(pdfs, args.files_from)
+    if args.reconvert:
+        # Roadmap 85: bridge the reprocessing queue to the convert list — only
+        # the queued sources re-run; done marks and existing Markdown are
+        # bypassed (RunConfig.force below), deliverables overwrite in place.
+        # Applied after --files-from so the two discovery refiners intersect.
+        from .paths import filter_pdfs_by_queue
+        pdfs = filter_pdfs_by_queue(pdfs, output / ".reprocess.jsonl", output, source)
+        if pdfs:
+            _emit(f"Reconvert queue: {len(pdfs)} source(s) matched — done marks "
+                  "bypassed, deliverables overwrite in place.")
+        else:
+            _emit("WARNING: reprocessing queue matched no discovered PDFs — "
+                  "nothing to reconvert.")
     # Roadmap 68: processing order — applied after the subset restrictions so
     # the requested order steers dispatch of the final list. Resume state is
     # keyed by source path, so ordering never affects resume.
@@ -1345,9 +1367,10 @@ def main(argv: list[str] | None = None) -> int:
         explicit_output=explicit_output, backend=backend, backend_name=backend_name,
         lang=lang, preserve_folders=preserve_folders, strict_epub=strict_epub,
         dry_run=args.dry_run, verbose=args.verbose, page_range=args.pages,
-        force_ocr=args.force_ocr, jobs=args.jobs, window_end_hour=window_end_hour,
-        settings_start=settings_start, emit=_emit, consensus=args.consensus,
-        layout=args.layout, bench_file=bench_file))
+        force_ocr=args.force_ocr, force=args.reconvert, jobs=args.jobs,
+        window_end_hour=window_end_hour, settings_start=settings_start,
+        emit=_emit, consensus=args.consensus, layout=args.layout,
+        bench_file=bench_file))
     # Window-sleep tracking for the energy figure (item 43): when the
     # sampler is active, record how long each window pause slept so the
     # row's energy excludes idle pause time (the sampler's add_inactive).

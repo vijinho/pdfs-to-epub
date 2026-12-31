@@ -300,6 +300,7 @@ Tool            Status    Hint
 | `--dpi N` | OCR raster DPI (50–1200) | the banner's `DPI:` value |
 | `--pages 1-50,83` | 1-indexed inclusive page range (default: all pages) | the run summary shows `Pages: 1-50,83` |
 | `--force-ocr` | OCR every page — skip the born-digital text-layer fast path | the per-file duration rises to the full OCR cost |
+| `--reconvert` | Re-run conversion for the sources named in the reprocessing queue (`.reprocess.jsonl` beside the output root); done marks and existing Markdown are bypassed, deliverables overwrite in place | a `Reconvert queue: N source(s) matched` line, then the queued books re-convert like any other run |
 | `--verbose` / `-v` | extra debug output | plumbed through the pipeline; today's visible effect is minimal (reserved) |
 
 ### OCR quality
@@ -480,12 +481,12 @@ epubcheck ERROR/FATAL lines after the repair) / 2 error.
 
 Both repair modes also feed the reprocessing queue: every
 needs-reconversion verdict appends one record (reason `repair-triage`) to
-`.reprocess.jsonl` beside the repair root — the queue `--lm-correct`
-consumes, so the quality-flag workflow acts on the verdict automatically
-instead of a script reading the JSON. A dry run reports the verdicts but
-never queues. Repair-triage records are keyed by the repaired file (the
-Markdown or EPUB path the mode saw); the correction pass resolves the
-book's Markdown and its rebuild target by the layout convention,
+`.reprocess.jsonl` beside the repair root — the queue `--lm-correct` and
+`--reconvert` consume, so the quality-flag workflow acts on the verdict
+automatically instead of a script reading the JSON. A dry run reports the
+verdicts but never queues. Repair-triage records are keyed by the repaired
+file (the Markdown or EPUB path the mode saw); the correction pass resolves
+the book's Markdown and its rebuild target by the layout convention,
 best-effort — an undecidable target is recorded, never fatal.
 
 `--rebuild` (with `--fix-epub`) changes the per-file path: instead of
@@ -537,7 +538,7 @@ is the only channel that reaches it):
 - **The write is persistent:** the values also apply to later plain GUI
   launches.
 - **CLI-only flags warn once and are ignored:** `--jobs`, `--pages`,
-  `--force-ocr`, `--files-from`, `--consensus`, `--layout`, `--lm-correct`,
+  `--force-ocr`, `--files-from`, `--reconvert`, `--consensus`, `--layout`, `--lm-correct`,
   `--benchmark`,
   `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--backup`, `--no-backup`, `--json`, `--verbose`, `--version`,
   `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,

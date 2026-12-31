@@ -3,11 +3,18 @@
 OCR/subprocess-bound functions are stubbed in test_pipeline_stub.py.
 """
 
+import json
 from pathlib import Path
 
 from helpers import touch_pdf as _touch
 
-from pdfs_to_epub.paths import filter_pdfs_by_file_list, order_pdfs
+from pdfs_to_epub import pipeline
+from pdfs_to_epub.paths import (
+    filter_pdfs_by_file_list,
+    filter_pdfs_by_queue,
+    order_pdfs,
+    queue_source_pdf,
+)
 from pdfs_to_epub.pipeline import cli_main, epub_path_for, find_pdfs, md_path_for, process_pdf
 
 
@@ -62,6 +69,75 @@ def test_filter_by_file_list_duplicate_entries_dedup(tmp_path):
     lst = tmp_path / "list.txt"
     lst.write_text(f"{a}\n{a}\n{a}\n")
     assert filter_pdfs_by_file_list([a], lst) == [a]
+
+
+def test_filter_by_queue_matches_and_order(tmp_path):
+    """Roadmap 85: the queue bridge restricts discovery to the queued sources —
+    every reason triggers, discovery order preserved."""
+    src = tmp_path / "src"
+    src.mkdir()
+    a, b, c = _touch(src / "a.pdf"), _touch(src / "b.pdf"), _touch(src / "c.pdf")
+    out = tmp_path / "out"
+    out.mkdir()
+    queue = out / ".reprocess.jsonl"
+    queue.write_text(json.dumps({"source": str(b), "stem": "b",
+                                 "reason": "book-quality"}) + "\n"
+                     + json.dumps({"source": str(a), "stem": "a",
+                                   "reason": "agreement-fail"}) + "\n")
+    assert filter_pdfs_by_queue([a, b, c], queue, out, src) == [a, b]
+
+
+def test_filter_by_queue_repair_triage_key_resolves(tmp_path):
+    """Roadmap 80 keying: a repair-triage record keyed by its Markdown resolves
+    through the layout inversion; an undecidable record is skipped."""
+    src = tmp_path / "src"
+    src.mkdir()
+    a = _touch(src / "a.pdf")
+    out = tmp_path / "out"
+    md = out / "book" / "a.md"
+    md.parent.mkdir(parents=True)
+    queue = out / ".reprocess.jsonl"
+    queue.write_text(json.dumps({"source": str(md), "stem": "a",
+                                 "reason": "repair-triage"}) + "\n"
+                     + json.dumps({"source": str(tmp_path / "loose.md"),
+                                   "reason": "repair-triage"}) + "\n")
+    assert filter_pdfs_by_queue([a], queue, out, src) == [a]
+
+
+def test_filter_by_queue_missing_returns_all(tmp_path):
+    """A missing/unreadable queue warns and returns the list unchanged — the
+    never-a-hard-gate convention (the roadmap 54 precedent)."""
+    src = tmp_path / "src"
+    src.mkdir()
+    a = _touch(src / "a.pdf")
+    assert filter_pdfs_by_queue([a], tmp_path / "no.jsonl", tmp_path / "out", src) == [a]
+
+
+def test_queue_source_pdf_standard_and_sibling(tmp_path):
+    """Standard records are keyed by the source PDF (returned as-is); an
+    .epub/.md key resolves through the same-stem sibling (the default layout)."""
+    pdf = _touch(tmp_path / "book.pdf")
+    assert queue_source_pdf(pdf, tmp_path / "out", tmp_path / "src") == pdf
+    epub = tmp_path / "book.epub"
+    epub.write_bytes(b"x")
+    assert queue_source_pdf(epub, tmp_path / "out", tmp_path / "src") == pdf
+    md = tmp_path / "book.md"
+    md.write_text("# t\n")
+    # A same-stem .pdf sibling wins over the layout inversion.
+    assert queue_source_pdf(md, tmp_path / "out", tmp_path / "src") == pdf
+
+
+def test_queue_source_pdf_layout_inversion(tmp_path):
+    """A repair-triage key outside the sibling case resolves through the layout
+    inversion (roadmap 80): <output>/<rel>/<stem>/<stem>.md →
+    <source>/<rel>/<stem>.pdf. An undecidable key returns None."""
+    out = tmp_path / "out"
+    src = tmp_path / "src"
+    pdf = _touch(src / "book.pdf")
+    md = out / "book" / "book.md"
+    md.parent.mkdir(parents=True)
+    assert queue_source_pdf(md, out, src) == pdf
+    assert queue_source_pdf(tmp_path / "loose.md", out, src) is None
 
 
 def test_find_pdfs_recursive_sorted(tmp_path):
@@ -136,6 +212,29 @@ def test_process_pdf_already_converted_skips(tmp_path):
     result = process_pdf(pdf, tmp_path, out, 1, 96, 4, False)
     assert result["status"] == "skipped"
     assert result["already_converted"] is True
+
+
+def test_process_pdf_force_reruns_over_existing_markdown(tmp_path, monkeypatch):
+    """Roadmap 85 (--reconvert): force=True bypasses the already-converted
+    skip — the stage chain runs over the existing Markdown (overwrite in
+    place); the default path still skips."""
+    pdf = tmp_path / "book.pdf"
+    _touch(pdf)
+    out = tmp_path / "out"
+    md = out / "book" / "book.md"
+    md.parent.mkdir(parents=True)
+    md.write_text("existing")
+
+    def fake_stages(ctx, chain):
+        """Test helper: fake_stages — record the chain and rewrite the Markdown."""
+        ctx.md_file.write_text("# reconverted\n")
+        return ctx
+
+    monkeypatch.setattr(pipeline, "_run_stages", fake_stages)
+    result = process_pdf(pdf, tmp_path, out, 1, 96, 4, False, force=True)
+    assert result["status"] == "converted"
+    assert result["already_converted"] is True
+    assert md.read_text() == "# reconverted\n"  # overwritten in place
 
 
 def test_cli_main_list_counts_nonempty_md_only(tmp_path, capsys):

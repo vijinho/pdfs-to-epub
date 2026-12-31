@@ -416,7 +416,9 @@ def no_epubs(monkeypatch, rc=0):
 
     # Replace the CLI's EPUB spawner: every caller gets a terminated fake job,
     # so the CLI's completion/wait path is exercised without launching pandoc.
-    monkeypatch.setattr(cli, "_make_epub_bg", lambda md, epub, strict_epub=False, cover=None: fake_job())
+    # ``force`` accepted — the roadmap 85 converted branch passes it.
+    monkeypatch.setattr(cli, "_make_epub_bg",
+                        lambda md, epub, strict_epub=False, cover=None, force=False: fake_job())
 
 
 def no_gui_epubs(gui, monkeypatch, rc=0):

@@ -564,8 +564,12 @@ def process_pdf(
     force_ocr: bool = False,
     consensus: bool = False,
     layout: bool = False,
+    force: bool = False,
 ) -> dict:
     """Run the per-PDF orchestration: skip check, OCR, metadata injection.
+
+    ``force`` (roadmap 85 --reconvert) re-runs over an existing Markdown —
+    the skip check is bypassed and the deliverables overwrite in place.
 
     Composes the shared stage chain (OcrStage + MetadataStage) instead of
     re-implementing the OCR/metadata sequence inline — the same stages the
@@ -609,7 +613,9 @@ def process_pdf(
         result["status"] = "dry-run"
         return result
 
-    if already_converted:
+    # force (roadmap 85 --reconvert): the skip is bypassed — queued sources
+    # re-run from scratch and overwrite their deliverables in place.
+    if already_converted and not force:
         result["status"] = "skipped"
         return result
 

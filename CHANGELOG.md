@@ -38,6 +38,26 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   design.md synced; 6 new tests in tests/test_repair.py (hermetic cover
   fixtures — EPUB3/EPUB2 extraction, magic-byte sniffing, dangling href,
   dry-run no-write, cached-wins).
+- feat(cli): `--reconvert` reconverts the reprocessing-queue books (roadmap
+  85) — the queue (`.reprocess.jsonl` beside the output root — items 46/47
+  quality flags and item-80 repair-triage records) gets its designed
+  full-OCR consumer: `paths.filter_pdfs_by_queue` bridges the queue to the
+  convert list (every record's source resolved via the new
+  `paths.queue_source_pdf` — standard PDF keys as-is, repair-triage md/epub
+  keys through the same-stem sibling then the layout inversion; malformed
+  lines and undecidable records skipped; a missing/unreadable queue warns
+  and converts everything discovered — the `--files-from` convention). The
+  run bypasses the done mark for queued sources (`RunConfig.force` — the
+  done-skip and EPUB-only-rebuild branches bypassed in `run_conversion`)
+  and re-OCRs over the existing Markdown (`process_pdf(force=True)` —
+  overwrite in place, the item-47 design); the EPUB jobs relaunch with
+  force (overwrite in place — `launch_epub_job`/`_make_epub_bg` gain the
+  `force` bypass; the build's mtime freshness check still guards). CLI-only
+  — `gui_bridge` CLI_ONLY_FLAGS += reconvert. README flag table + design.md
+  (queue paragraph + CLI-specific entry) + settings.md/user-guide.md
+  CLI-only lists + user-guide queue paragraph + flag table synced; 10 new
+  tests — 6 in tests/test_pipeline_paths.py, 2 in tests/test_run_state.py,
+  1 in tests/test_epub_retry.py, 1 in tests/test_cli_integration.py.
 
 ### Changed
 - feat(lm-correction): era-aware triage guard extended to repair-triage

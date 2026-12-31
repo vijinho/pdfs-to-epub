@@ -5,6 +5,7 @@ pipeline stage chain: finding PDFs, locating the Markdown/EPUB output for a
 PDF, and the containment guard applied to both.
 """
 
+import json
 import logging
 import os
 from pathlib import Path
@@ -79,6 +80,17 @@ def order_pdfs(pdfs: list[Path], mode: str = "alpha",
     return sorted(pdfs)
 
 
+def _filter_resolved(pdfs: list[Path], wanted: set[Path]) -> list[Path]:
+    """Keep only the PDFs whose resolved path is in ``wanted`` — discovery order preserved.
+
+    Shared matching core of the discovery refiners (roadmap 54 --files-from
+    and roadmap 85 --reconvert): resolved-path comparison so symlinks and
+    ``..`` segments compare consistently; one owner so the two bridges can
+    never drift apart.
+    """
+    return [p for p in pdfs if p.resolve() in wanted]
+
+
 def filter_pdfs_by_file_list(pdfs: list[Path], files_from: Path) -> list[Path]:
     """Restrict discovered PDFs to those listed in a file (roadmap 54).
 
@@ -110,7 +122,86 @@ def filter_pdfs_by_file_list(pdfs: list[Path], files_from: Path) -> list[Path]:
         if not p.is_absolute():
             p = Path.cwd() / p  # relative paths resolve against the working dir
         wanted.add(p.resolve())
-    return [p for p in pdfs if p.resolve() in wanted]
+    return _filter_resolved(pdfs, wanted)
+
+
+def queue_source_pdf(src: Path, output_dir: Path, source_dir: Path) -> Path | None:
+    """Derive the source PDF behind a reprocessing-queue record (roadmap 85).
+
+    Standard records (items 46/47) are keyed by the source PDF — returned
+    as-is. Repair-triage records (roadmap 80) are keyed by the repaired file
+    the repair pass saw: a same-stem ``.pdf`` sibling resolves the default
+    layout (the EPUB/Markdown sits beside the source PDF); otherwise the
+    layout inversion applies — ``<output>/<rel_parent>/<stem>/<stem>.md``
+    (or ``.epub`` in the explicit-output layout) inverts to
+    ``<source>/<rel_parent>/<stem>.pdf`` (the roadmap 80 convention).
+    Undecidable → ``None`` (the caller records it, never raises). Best-effort.
+
+    >>> queue_source_pdf(Path("/src/book.pdf"), Path("/out"), Path("/src"))
+    PosixPath('/src/book.pdf')  # standard record — the key IS the PDF
+    """
+    src = Path(src)
+    if src.suffix == ".pdf":
+        return src
+    sibling = src.parent / f"{src.stem}.pdf"
+    if sibling.is_file():
+        return sibling
+    # Layout inversion (the roadmap 80 convention): the key's parent.parent is
+    # the source-relative directory under the output root; the source PDF is
+    # the same-stem file in the source's own directory.
+    try:
+        rel = src.parent.parent.relative_to(Path(output_dir))
+    except ValueError:
+        return None              # key outside the output layout
+    candidate = Path(source_dir) / rel / f"{src.stem}.pdf"
+    return candidate if candidate.is_file() else None
+
+
+def filter_pdfs_by_queue(pdfs: list[Path], queue_file: Path, output_dir: Path,
+                         source_dir: Path) -> list[Path]:
+    """Restrict discovered PDFs to the sources named in the reprocessing queue (roadmap 85).
+
+    ``queue_file`` is the ``.reprocess.jsonl`` beside the output root — one
+    JSON record per line (``{source, stem, reason}``; items 46/47
+    book-quality/agreement-fail keyed by the source PDF, item-80
+    repair-triage keyed by the repaired file). Every record's ``source`` is
+    resolved to a source PDF via ``queue_source_pdf`` — every reason
+    triggers, there is no ``reason`` filtering. Malformed lines and
+    undecidable records are logged and skipped; a missing/unreadable queue
+    warns and returns ``pdfs`` unchanged — the never-a-hard-gate convention
+    of ``filter_pdfs_by_file_list``. Matched PDFs keep discovery order.
+
+    >>> filter_pdfs_by_queue([], Path("/out/.reprocess.jsonl"), Path("/out"), Path("/src"))
+    []
+    """
+    try:
+        raw = Path(queue_file).read_text(encoding="utf-8")
+    except OSError:
+        # Unreadable/missing queue — warn and convert everything discovered.
+        logger.warning("--reconvert queue unreadable: %s — converting all "
+                       "discovered PDFs", queue_file)
+        return pdfs
+    wanted: set[Path] = set()
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line:
+            continue  # blank lines carry no record
+        try:
+            record = json.loads(line)
+        except ValueError:
+            logger.warning("--reconvert queue: malformed line skipped: %.80s", line)
+            continue
+        if not isinstance(record, dict):
+            continue
+        src = record.get("source")
+        if not src:
+            continue
+        pdf = queue_source_pdf(Path(src), output_dir, source_dir)
+        if pdf is None:
+            logger.warning("--reconvert queue: undecidable source skipped: %s", src)
+            continue
+        wanted.add(pdf.resolve())
+    return _filter_resolved(pdfs, wanted)
 
 
 def common_ancestor(paths: list) -> Path:

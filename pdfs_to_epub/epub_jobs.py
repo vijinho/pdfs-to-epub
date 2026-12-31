@@ -40,13 +40,17 @@ def _kill_proc(proc: subprocess.Popen | None) -> None:
 
 
 def launch_epub_job(md_file: Path, epub_file: Path, strict_epub: bool = False,
-                    cover: Path | None = None):
+                    cover: Path | None = None, force: bool = False):
     """Launch a background EPUB build; skip when the EPUB already exists non-empty.
+
+    ``force`` bypasses the exists-skip (roadmap 85 --reconvert: queued sources
+    overwrite in place — the build's own mtime freshness check still guards
+    against rebuilding a fresh EPUB when the Markdown was not rewritten).
 
     Returns (Popen, "launched") or (None, "skipped"). Callers that need to
     distinguish "already built" from "spawned" use the status directly.
     """
-    if epub_exists_nonempty(epub_file):
+    if not force and epub_exists_nonempty(epub_file):
         return None, "skipped"
     proc = make_epub_job(md_file, epub_file, strict_epub, cover=cover)
     return proc, "launched"

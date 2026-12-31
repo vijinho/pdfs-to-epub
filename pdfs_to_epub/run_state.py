@@ -86,6 +86,7 @@ class RunConfig:
     window_end_hour: int       # processing window end (exclusive)
     settings_start: int | None # settings-defined window start (None = midnight)
     emit: Callable[..., None]  # output sink (cli._emit; tests collect lines)
+    force: bool = False        # roadmap 85 --reconvert: ignore done marks + existing Markdown
     consensus: bool = False    # opt-in cross-engine consensus gate (roadmap 37)
     layout: bool = False       # opt-in layout-aware structure pass (roadmap 35)
     bench_file: Callable[[Path, str, float], None] | None = None
@@ -157,6 +158,7 @@ class RunState:
                     backend=cfg.backend, lang=cfg.lang, page_range=cfg.page_range,
                     preserve_folders=cfg.preserve_folders,
                     force_ocr=cfg.force_ocr, consensus=cfg.consensus, layout=cfg.layout,
+                    force=cfg.force,
                 )
             except Exception as e:
                 self._results[key] = {"status": "failed",
@@ -213,8 +215,9 @@ class RunState:
         cfg.emit("━" * 64)
 
         if status == "dry-run":
-            if result["already_converted"]:
+            if result["already_converted"] and not cfg.force:
                 # Dry run over an already-converted PDF — count as skipped.
+                # force (roadmap 85 --reconvert) turns it into a would-reconvert plan.
                 self.skipped += 1
                 self.per_pdf.append({"pdf": rel_path, "status": "skipped"})
                 cfg.emit(f"  [DRY-RUN] would skip (already converted) and generate EPUB: {Path(epub_file).name}")
@@ -293,7 +296,8 @@ class RunState:
         # owns. Skipped/failed files record nothing — the run-end row carries
         # them (roadmap 63 policy, unchanged).
         _proc = make_epub_bg(Path(md_file), Path(epub_file), cfg.strict_epub,
-                             cover=cover_for(pdf, Path(md_file).parent))
+                             cover=cover_for(pdf, Path(md_file).parent),
+                             force=cfg.force)
         if _proc is not None:
             self.epub_tracker.add(_proc, rel_path)
         self.tracked_epubs[rel_path] = Path(epub_file)
@@ -424,8 +428,10 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict, epub_done:
                                     status, map_get(epub_done, pdf, cfg.source),
                                     cfg.preserve_folders)
             epub_file_early = resume["epub_file"]
-            if resume["done_skip"]:
-                # Fully done already — skip this PDF.
+            if resume["done_skip"] and not cfg.force:
+                # Fully done already — skip this PDF. force (roadmap 85
+                # --reconvert) bypasses the done mark: a queued source re-runs
+                # from scratch and overwrites its deliverables in place.
                 state.skipped += 1
                 state.per_pdf.append({"pdf": str(pdf.relative_to(cfg.source)), "status": "skipped"})
                 cfg.emit()
@@ -435,7 +441,9 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict, epub_done:
             epub_rebuild_needed = resume["rebuild"]
             # Skip the rebuild branch entirely in dry-run mode — process_pdf handles
             # the dry-run accounting itself; counting here would double-count.
-            if epub_rebuild_needed and not cfg.dry_run:
+            # force (roadmap 85 --reconvert) bypasses it too — a queued source
+            # re-OCRs fully instead of taking the EPUB-only shortcut.
+            if epub_rebuild_needed and not cfg.dry_run and not cfg.force:
                 # Markdown exists but the EPUB is missing/stale — keep OCR skipped,
                 # re-run the EPUB stage only.
                 rel_early = str(pdf.relative_to(cfg.source))

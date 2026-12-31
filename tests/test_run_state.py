@@ -54,7 +54,7 @@ def fake_process(result_factory):
     def fake(pdf, source_dir, output_dir, parallel, dpi, cpu_cores,
              explicit_output, dry_run=False, verbose=False, backend=None,
              lang="en", page_range=None, preserve_folders=True, force_ocr=False,
-             consensus=False, layout=False):
+             consensus=False, layout=False, force=False):
         """Test helper: fake — record and return the factory's result."""
         calls.append(Path(pdf))
         return result_factory(Path(pdf))
@@ -63,12 +63,12 @@ def fake_process(result_factory):
 
 
 def fake_make(record):
-    """Build a _make_epub_bg fake that records (md, epub, strict, cover) and
-    returns a sentinel process (the tracker records it; nothing spawns).
+    """Build a _make_epub_bg fake that records (md, epub, strict, cover, force)
+    and returns a sentinel process (the tracker records it; nothing spawns).
     """
-    def fake(md_file, epub_file, strict_epub=False, cover=None):
+    def fake(md_file, epub_file, strict_epub=False, cover=None, force=False):
         """Test helper: fake — record the EPUB launch."""
-        record.append((Path(md_file), Path(epub_file), strict_epub, cover))
+        record.append((Path(md_file), Path(epub_file), strict_epub, cover, force))
         return object()  # sentinel: EpubJobTracker.add accepts any object
 
     return fake
@@ -421,6 +421,68 @@ def test_done_skip_branch(tmp_path):
     assert state.per_pdf == [{"pdf": "book.pdf", "status": "skipped"}]
     assert calls == [] and make_calls == []
     assert any("(already done)" in line for line in emit_lines)
+
+
+def test_force_bypasses_done_skip(tmp_path):
+    """Roadmap 85 (--reconvert): force=True re-runs a done-marked PDF with
+    both deliverables — the done skip is bypassed, OCR runs, and the EPUB job
+    is relaunched with force (overwrite in place)."""
+    cfg, source, output, emit_lines = make_env(tmp_path, force=True)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    md.parent.mkdir(parents=True, exist_ok=True)
+    md.write_text("# t\n")
+    epub = epub_path_for(pdf, source, output, False, True)
+    epub.parent.mkdir(parents=True, exist_ok=True)
+    epub.write_bytes(b"epub")
+
+    def result_factory(p):
+        """Test helper: result_factory — converted over the existing deliverables."""
+        return {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                "md_file": str(md), "epub_file": str(epub), "already_converted": True}
+
+    fake, calls = fake_process(result_factory)
+    make_calls: list = []
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {str(pdf): "done"}, {str(pdf): True},
+                   is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make(make_calls),
+                   wait_for_window=fake_wait([]))
+    assert state.skipped == 0 and state.count == 1
+    assert calls == [pdf]                               # OCR ran despite the done mark
+    assert state.per_pdf[0]["status"] == "converted"
+    assert len(make_calls) == 1 and make_calls[0][4] is True  # EPUB relaunched with force
+    assert not any("(already done)" in line for line in emit_lines)
+
+
+def test_force_bypasses_rebuild_branch(tmp_path):
+    """force=True with Markdown present + EPUB missing: the early rebuild
+    branch is bypassed — the source re-OCRs fully instead of an EPUB-only
+    rebuild."""
+    cfg, source, output, emit_lines = make_env(tmp_path, force=True)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    md.parent.mkdir(parents=True, exist_ok=True)
+    md.write_text("# t\n")
+
+    def result_factory(p):
+        """Test helper: result_factory — a converted result."""
+        return {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                "md_file": str(md_path_for(output, source, p, True)),
+                "epub_file": str(epub_path_for(p, source, output, False, True)),
+                "already_converted": True}
+
+    fake, calls = fake_process(result_factory)
+    make_calls: list = []
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make(make_calls),
+                   wait_for_window=fake_wait([]))
+    assert calls == [pdf]                               # full re-OCR, not a rebuild
+    entry = state.per_pdf[0]
+    assert entry["pdf"] == "book.pdf" and entry["status"] == "converted"
+    assert isinstance(entry["seconds"], float)          # measured around the worker (item 20)
+    assert len(make_calls) == 1 and make_calls[0][4] is True
 
 
 def test_window_interrupt_breaks_loop_and_drains(tmp_path):

@@ -128,3 +128,18 @@ def test_retry_multiple_items_report_in_order(monkeypatch):
         relaunch=lambda label, md, ef: FakeProc(rc[label]),
     )
     assert outcomes == [("a.pdf", True), ("b.pdf", False)]
+
+def test_launch_epub_job_force_bypasses_exists_skip(tmp_path, monkeypatch):
+    """Roadmap 85: force=True launches even when the EPUB already exists
+    (overwrite in place); without force the exists-skip returns (None, "skipped")."""
+    md = tmp_path / "book.md"
+    md.write_text("# t\n")
+    epub = tmp_path / "book.epub"
+    epub.write_bytes(b"epub")
+    launched: list = []
+    monkeypatch.setattr(epub_jobs, "make_epub_job",
+                        lambda *a, **k: launched.append((a, k)) or object())
+    assert epub_jobs.launch_epub_job(md, epub) == (None, "skipped")
+    proc, status = epub_jobs.launch_epub_job(md, epub, force=True)
+    assert status == "launched" and proc is not None
+    assert len(launched) == 1

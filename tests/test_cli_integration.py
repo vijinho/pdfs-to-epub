@@ -122,6 +122,66 @@ def test_files_from_restricts_conversion(monkeypatch, fake_pdf, settings_file, t
     assert not (out_dir / "c" / "c.md").exists()    # unlisted PDF untouched
 
 
+def test_reconvert_reruns_queued_sources(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
+    """Roadmap 85: --reconvert re-runs only the queued sources — a done-marked
+    book with both deliverables re-OCRs (the done skip is bypassed), a
+    repair-triage record keyed by its Markdown resolves through the layout
+    inversion, and an unqueued PDF is left untouched."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
+    fake_pdf("a.pdf")   # done-marked, both deliverables present
+    fake_pdf("b.pdf")   # queued via a repair-triage md-keyed record
+    fake_pdf("c.pdf")   # not queued — untouched
+    out_dir = tmp_path / "out"
+    out_dir.mkdir(parents=True)
+    src_dir = tmp_path / "src"
+
+    # a.pdf: done mark + Markdown + EPUB (the default layout keeps the EPUB
+    # beside the source PDF) — the done-mark bypass case.
+    from pdfs_to_epub.progress import set_status
+    set_status(out_dir, "a.pdf", "done")
+    a_md = out_dir / "a" / "a.md"
+    a_md.parent.mkdir(parents=True)
+    a_md.write_text("# old\n")
+    (src_dir / "a.epub").write_bytes(b"epub")
+
+    # Queue: a standard record for a.pdf, a repair-triage record for b.pdf
+    # keyed by its Markdown (the layout inversion resolves it), and an
+    # undecidable record that is skipped.
+    queue = out_dir / ".reprocess.jsonl"
+    queue.write_text(json.dumps({"source": str(src_dir / "a.pdf"), "stem": "a",
+                                 "reason": "book-quality"}) + "\n"
+                     + json.dumps({"source": str(out_dir / "b" / "b.md"), "stem": "b",
+                                   "reason": "repair-triage"}) + "\n"
+                     + json.dumps({"source": str(tmp_path / "loose.md"),
+                                   "reason": "repair-triage"}) + "\n")
+
+    processed: list = []
+
+    def fake_process(pdf, source, output, *a, **k):
+        """Record the PDF + the force flag; overwrite its Markdown."""
+        processed.append((Path(pdf).name, k.get("force", False)))
+        stem = Path(pdf).stem
+        md = output / stem / f"{stem}.md"
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# reconverted\n")
+        return {"status": "converted", "rel_path": Path(pdf).name, "stem": stem,
+                "md_file": str(md), "epub_file": str(tmp_path / "book.epub"),
+                "already_converted": False}
+
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+    rc = main(["--json", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out_dir), "--reconvert"])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert data["converted"] == 2                    # a.pdf + b.pdf
+    assert sorted(name for name, _ in processed) == ["a.pdf", "b.pdf"]
+    assert all(force for _, force in processed)      # force reached process_pdf
+    assert a_md.read_text() == "# reconverted\n"     # overwritten in place
+    assert not (out_dir / "c" / "c.md").exists()     # unqueued PDF untouched
+
+
 def test_order_size_steers_dispatch(monkeypatch, settings_file, tmp_path, capsys):
     """Roadmap 68: --order size processes the smallest PDF first — huge
     books land last (restart-friendly dispatch); serial default makes the
@@ -494,7 +554,7 @@ def test_epub_failure_retried_by_shared_owner(monkeypatch, fake_pdf, settings_fi
 
     rc_seq = iter([1, 0])  # initial build fails; the retry succeeds
 
-    def fake_make_epub_bg(md_file, epub_file, strict_epub=False, cover=None):
+    def fake_make_epub_bg(md_file, epub_file, strict_epub=False, cover=None, force=False):
         """Launch a fake job with the next scripted exit code."""
         return FakeProc(next(rc_seq))
 
