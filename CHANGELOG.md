@@ -361,6 +361,20 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   and pin the observed slow-MLX plans.
 
 ### Docs
+- post-release bug triage pass (B91/B92/B93/B97/B98) — every open bug
+  re-validated by repro against current main, all confirmed: B92 the
+  repair-mode silent pre-order, B91 the entity-skip of the structural
+  pass (nav + OPF), B93 the pre-resume `--pages` validation over
+  done books, B97 the empty-href nav drop, B98 the quoted-`>` tag
+  misparse. Fix decisions recorded on each entry — B92 conflict error
+  (exit 2, both repair flags), B91 entity-safe parsing (known HTML
+  named entities → numeric character references before `ET.fromstring`,
+  both structural paths), B93 validate processed books only (move below
+  `init_resume`, done-skip via the shared `resolve_resume` owner), B97
+  extend the same-document skip to empty hrefs, B98 quoted-aware
+  `tag_re`; stale line references refreshed against the code
+  (epub.py:295/786–790/859–862/871–876, cli.py:667/679/1141–1157/
+  1504–1512/1518).
 - design.md §CLI-specific design — "Two-phase execution" clarification: the
   CLI's dispatch loop (Phase 1) runs OCR + metadata injection only; every
   EPUB build for a freshly converted book launches at the drain (the
