@@ -103,7 +103,7 @@ Rows land in the repo-root `benchmarks/history.jsonl` (same file `--benchmark` a
 - [ ] Same sample PDF and same `--pages`.
 - [ ] Fresh output folder — no `.progress.json` reuse.
 - [ ] `--window off` (or settings window disabled) so a window pause doesn't inflate the time.
-- [ ] First run (model download / warmup) discarded; steady-state runs averaged. A machine rejoining after a power-cycle or long offline period gets a throwaway warm-up pass first — the cold first run carries the model-load / filesystem-cache penalty (m1 2026-12-28: 145.9 s cold vs 119.4 s warm, ~26 s; the warm figure is the recorded one).
+- [ ] First run (model download / warmup) discarded; steady-state runs averaged. A machine rejoining after a power-cycle or long offline period gets a throwaway warm-up pass first — the cold first run carries the model-load / filesystem-cache penalty (the M1 machine, 2026-12-28: 145.9 s cold vs 119.4 s warm, ~26 s; the warm figure is the recorded one).
 - [ ] GPU free (`/opt/rocm/bin/amd-smi`); in-session GPU contention fails with `HIP out of memory`.
 - [ ] Settings identical — same settings.yml, same `--lang`, same dpi.
 
@@ -113,7 +113,7 @@ Rows land in the repo-root `benchmarks/history.jsonl` (same file `--benchmark` a
 - EPUB construction time is included in every run — it is constant per file type, but absolute numbers are not comparable across different sample PDFs.
 - The GUI benchmarks via the `benchmark` settings key (checkbox in the Settings dialog, default off): a completed GUI run appends one history row to the same `benchmarks/history.jsonl` the CLI writes — trend reports (`--bench-report`) cover both front ends. Cancelled GUI runs append no row (mirroring the CLI's interrupt behaviour); a benchmark failure never breaks the run.
 - `--benchmark` timing covers the whole per-PDF orchestration (OCR + metadata); EPUB jobs run in the background and are only reflected in wall time and `epub_failures`.
-- **ryzen's GPU is shared with an always-on local LLM.** A preloaded Qwen4-35B server (`systemd-inhibit`) plus a surya keep-alive `llama-server` occupy the RX 7900 XTX; VRAM sits ~99% allocated and the GPU ~93% busy in normal operation. Numbers recorded on ryzen are therefore **under contention** — representative of ryzen's real shared-GPU usage, not free-GPU throughput. For a free-GPU reference use k12 / m1pro / macmini (clean). Shared-GPU concurrency guidance: docs/surya.md §4.1.
+- **The AMD host's GPU is shared with an always-on local LLM.** A preloaded Qwen4-35B server (`systemd-inhibit`) plus a surya keep-alive `llama-server` occupy the RX 7900 XTX; VRAM sits ~99% allocated and the GPU ~93% busy in normal operation. Numbers recorded on the AMD host are therefore **under contention** — representative of its real shared-GPU usage, not free-GPU throughput. For a free-GPU reference use the CUDA laptop / M1 Pro machine / Mac mini (clean). Shared-GPU concurrency guidance: docs/surya.md §4.1.
 
 ## 9. Example full run
 
@@ -133,15 +133,15 @@ rm -rf /tmp/bench-sn10
 time ./pdfs-to-epub.sh "samples/SN10HR1B Datasheet_EN.pdf" /tmp/bench-sn10 --pages 1-3 --window off --json
 ```
 
-> The pages 1-3 single-sample figures for this command (ryzen 11.7 s, k12 12.8 s, m1 93.1 s, m1pro 19.7 s, macmini 27.8 s) live in CHANGELOG v3.1.0 §8; the table below is the 4-PDF all-pages run.
+> The pages 1-3 single-sample figures for this command (AMD host 11.7 s, CUDA laptop 12.8 s, M1 machine 93.1 s, M1 Pro machine 19.7 s, Mac mini 27.8 s) live in CHANGELOG v3.1.0 §8; the table below is the 4-PDF all-pages run.
 
 | Machine | Sample | Pages | Converted | Failed | EPUB failures | Wall time | Backend | GPU | Backend lib |
 |---|---|---|---|---|---|---|---|---|---|
-| ryzen | 4 PDF(s) in samples | all | 4 | 0 | 0 | 105.6 s | surya | AMD Radeon RX 7900 XTX | /usr/lib/ggml/libggml-hip.so |
-| k12 | 4 PDF(s) in samples | all | 4 | 0 | 0 | 120.9 s | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
-| m1pro | 4 PDF(s) in samples | all | 4 | 0 | 0 | 256.8 s | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
-| macmini | 4 PDF(s) in samples | all | 4 | 0 | 0 | 412.5 s | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
-(m1 air 16gb was aborted - seemed to have hanged!)
+| AMD desktop | 4 PDF(s) in samples | all | 4 | 0 | 0 | 105.6 s | surya | AMD Radeon RX 7900 XTX | /usr/lib/ggml/libggml-hip.so |
+| CUDA laptop | 4 PDF(s) in samples | all | 4 | 0 | 0 | 120.9 s | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
+| M1 Pro laptop | 4 PDF(s) in samples | all | 4 | 0 | 0 | 256.8 s | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
+| Mac mini | 4 PDF(s) in samples | all | 4 | 0 | 0 | 412.5 s | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
+(the M1 Air 16 GB was aborted - seemed to have hanged!)
 
 Notes:
 - Linux machines are faster than the Macs on this run;
@@ -151,46 +151,46 @@ Notes:
 ## 11. All-machine timing — ONKYO pages 1-2, default vs forced OCR (2026-12-28)
 
 Recorded while verifying the item-20 benchmarking feature and refreshed the same
-day after the test-suite audit (k12 added to the fleet). The runs used
+day after the test-suite audit (the CUDA laptop added to the fleet). The runs used
 `--benchmark`; their rows live in `benchmarks/history.jsonl` (the location
 `--benchmark` auto-resolves to in a checkout) — 14 rows across the four machines
 (the table below is the 2026-12-28 post-audit refresh; the earlier rows stay in
-the history as the original item-20 verification). The two m1 rows were added
+the history as the original item-20 verification). The two M1 rows were added
 2026-12-28 when the machine rejoined the fleet after a power-cycle — its
-`--benchmark` rows live in m1's local history record (the machine-record file,
+`--benchmark` rows live in the machine's local history record (the machine-record file,
 not the committed history).
 
 Sample: `samples/ONKYO_A-9030_datasheet_EN.pdf` (2 pages), `--pages 1-2`, `--window off`, fresh output folder per run, no other load during a run. **Default** is the born-digital fast path (item 18) — the embedded text layer serves both pages, so no OCR runs; **`--force-ocr`** is the run that measures real OCR. Per-file = the measured per-PDF orchestration (item 20); wall includes startup + EPUB construction. Backend lib from the run's `--json` payload (the ggml library path the OCR stack loaded).
 
 | Machine | Run | Per-file | Wall | Converted | Backend | GPU | Backend lib |
 |---|---|---|---|---|---|---|---|
-| ryzen | default (fast path) | 0.02 s | 2.4 s | 1/1 | surya | AMD Radeon RX 7900 XTX | /usr/lib/ggml/libggml-hip.so |
-| ryzen | `--force-ocr` | 17.07 s | 19.4 s | 1/1 | surya | AMD Radeon RX 7900 XTX | /usr/lib/ggml/libggml-hip.so |
-| k12 | default (fast path) | 0.02 s | 2.7 s | 1/1 | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
-| k12 | `--force-ocr` | 15.75 s | 18.4 s | 1/1 | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
-| m1 | default (fast path) | 0.1 s | 3.1 s | 1/1 | surya | Apple M1 | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
-| m1 | `--force-ocr` | 119.4 s | 123.3 s | 1/1 | surya | Apple M1 | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
-| m1pro | default (fast path) | 0.02 s | 2.7 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
-| m1pro | `--force-ocr` | 37.81 s | 40.6 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
-| macmini | default (fast path) | 0.01 s | 2.0 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
-| macmini | `--force-ocr` | 41.52 s | 43.5 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
+| AMD desktop | default (fast path) | 0.02 s | 2.4 s | 1/1 | surya | AMD Radeon RX 7900 XTX | /usr/lib/ggml/libggml-hip.so |
+| AMD desktop | `--force-ocr` | 17.07 s | 19.4 s | 1/1 | surya | AMD Radeon RX 7900 XTX | /usr/lib/ggml/libggml-hip.so |
+| CUDA laptop | default (fast path) | 0.02 s | 2.7 s | 1/1 | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
+| CUDA laptop | `--force-ocr` | 15.75 s | 18.4 s | 1/1 | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
+| M1 laptop | default (fast path) | 0.1 s | 3.1 s | 1/1 | surya | Apple M1 | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
+| M1 laptop | `--force-ocr` | 119.4 s | 123.3 s | 1/1 | surya | Apple M1 | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
+| M1 Pro laptop | default (fast path) | 0.02 s | 2.7 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
+| M1 Pro laptop | `--force-ocr` | 37.81 s | 40.6 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
+| Mac mini | default (fast path) | 0.01 s | 2.0 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
+| Mac mini | `--force-ocr` | 41.52 s | 43.5 s | 1/1 | surya | unknown | /opt/homebrew/Cellar/ggml/1.3.0/libexec/libggml-metal.so |
 
 Notes:
-- The Linux machines OCR a 2-page sample in ~16-17 s per file (ryzen AMD 17.1 s,
-  k12 NVIDIA 15.8 s); the M1 Pro and M6 Macs (Metal) take ~38-42 s — the
-  ordering matches the §10 all-pages table. The fanless M1 air (16 GB, base
+- The Linux machines OCR a 2-page sample in ~16-17 s per file (the AMD host 17.1 s,
+  the CUDA laptop 15.8 s); the M1 Pro and M6 Macs (Metal) take ~38-42 s — the
+  ordering matches the §10 all-pages table. The fanless M1 Air (16 GB, base
   GPU) measures 119.4 s (3.2× the M1 Pro): thermally and memory-bound on
   sustained OCR — its cold first run measured 145.9 s (~26 s model/warmup
   penalty; the warm run is the recorded figure, per §12's warm rule).
   Fast-path runs are ~2-3.1 s wall on every machine (startup + EPUB only, no
   OCR).
-- The m1pro/macmini rows' `hw` fingerprints show `gpu: unknown` / `vram_mb: 0`
+- The M1 Pro / Mac mini rows' `hw` fingerprints show `gpu: unknown` / `vram_mb: 0`
   — the macOS GPU probe gap (B27 fixed the cpu/ram probes via sysctl; GPU
   name/vram remained unknown until item 32's probe landed). Rows recorded
-  before those fixes keep their pre-fix values; the m1 re-verification rows
+  before those fixes keep their pre-fix values; the M1 re-verification rows
   report `Apple M1` + a 16384 MB unified-memory VRAM approximation (item 32).
 - Version stamps: the eight 2026-12-28 rows carry `3.3.1` (installed package
-  metadata); the two m1 re-verification rows carry the checkout's
+  metadata); the two M1 re-verification rows carry the checkout's
   git-describe version (`v3.7.0-2-g690a7c0`). Earlier history rows carry
   `3.0.0` (stale `.venv` dist metadata, refreshed mid-session) or a
   git-describe fallback.
@@ -206,27 +206,27 @@ runs), per-file seconds. Validates the auto-detection parallel tiers
 
 | Machine (auto tier) | p1 | p2 | p4 | p6 | p8 |
 |---|---|---|---|---|---|
-| k12 — RTX 5060 Ti 16 GB (6) | 34.8 | 27.1 | 20.3 | **14.0** | 15.1 |
-| ryzen — RX 7900 XTX 24 GB (8) | 77.0 | 71.4 | 57.8 | 93.1 | **41.0** |
-| m1pro — M1 Pro 32 GB (8) | 109.5 | 79.6 | **41.8** | 43.1 | 44.0 |
-| macmini — M6 16 GB (6) | 93.6 | 83.8 | 65.1 | 54.1 | **41.5** |
+| CUDA laptop — RTX 5060 Ti 16 GB (6) | 34.8 | 27.1 | 20.3 | **14.0** | 15.1 |
+| AMD desktop — RX 7900 XTX 24 GB (8) | 77.0 | 71.4 | 57.8 | 93.1 | **41.0** |
+| M1 Pro laptop — M1 Pro 32 GB (8) | 109.5 | 79.6 | **41.8** | 43.1 | 44.0 |
+| Mac mini — M6 16 GB (6) | 93.6 | 83.8 | 65.1 | 54.1 | **41.5** |
 
-k12 validates the VRAM-tier model (tier 6 = measured optimum, overshoot at 8).
-ryzen is under contention (always-on local LLM, §8) — its parallel=6 spike is LLM
+The CUDA laptop validates the VRAM-tier model (tier 6 = measured optimum, overshoot at 8).
+The AMD desktop is under contention (always-on local LLM, §8) — its parallel=6 spike is LLM
 activity, not a hardware limit. The Apple Silicon tiers are a rough approximation
-(m1pro optimum 4, macmini monotonic to ≥8); deviations are shallow, no tier change.
+(the M1 Pro machine's optimum 4, the Mac mini monotonic to ≥8); deviations are shallow, no tier change.
 
 **MLX backend (Apple Silicon opt-in) — per-file seconds:**
 
 | Machine | p2 | p4 | p6 | p8 |
 |---|---|---|---|---|
-| **macmini — M6 16 GB, MLX** | 36.0 | 22.8 | 18.0 | **17.5** |
-| m1pro — M1 Pro 32 GB, MLX | 76.8 | 54.6 | 50.2 | 49.4 |
+| **Mac mini — M6 16 GB, MLX** | 36.0 | 22.8 | 18.0 | **17.5** |
+| M1 Pro laptop — M1 Pro 32 GB, MLX | 76.8 | 54.6 | 50.2 | 49.4 |
 
 MLX is ~2.4–3× faster than llama.cpp on the M6 16 GB Mac and at parity/slower on
 the M1 Pro 32 GB (docs/surya.md §7). **The M6 + MLX combination (17.5 s/file) lands
-in the dedicated-GPU-PC league** — within ~25% of the clean k12 RTX 5060 Ti (14.0),
-and faster than the contended ryzen RX 7900 XTX (41.0), on half the memory (the
+in the dedicated-GPU-PC league** — within ~25% of the clean CUDA laptop's RTX 5060 Ti (14.0),
+and faster than the contended AMD desktop's RX 7900 XTX (41.0), on half the memory (the
 workload peaks at 4.3–4.8 GB).
 
 ## 13. Energy and cost — pages per kWh (2026-12-28)
@@ -263,11 +263,11 @@ default fast path would skip OCR), `--window off`, fresh output folder,
 
 | Machine | Per-file | Wall | CPU W | GPU W | Total W | Energy Wh | pages/kWh |
 |---|---|---|---|---|---|---|---|
-| ryzen | 219.9 | 222.9 | 75.67 | 244.38 | 320.1 | 19.82 | 1261.6 |
-| k12 | 149.4 | 152.8 | 18.1 | 95.53 | 113.6 | 4.82 | 5183.5 |
-| m1 | 2494.1 | 2500.6 | 0.24 | 5.66 | 5.9 | 4.1 | 6100.7 |
-| m1pro | 269.8 | 275.3 | 1.51 | 10.29 | 11.8 | 0.9 | 27691.4 |
-| macmini | 355.2 | 359.8 | 2.08 | 4.67 | 6.8 | 0.67 | 37067.9 |
+| AMD desktop | 219.9 | 222.9 | 75.67 | 244.38 | 320.1 | 19.82 | 1261.6 |
+| CUDA laptop | 149.4 | 152.8 | 18.1 | 95.53 | 113.6 | 4.82 | 5183.5 |
+| M1 laptop | 2494.1 | 2500.6 | 0.24 | 5.66 | 5.9 | 4.1 | 6100.7 |
+| M1 Pro laptop | 269.8 | 275.3 | 1.51 | 10.29 | 11.8 | 0.9 | 27691.4 |
+| Mac mini | 355.2 | 359.8 | 2.08 | 4.67 | 6.8 | 0.67 | 37067.9 |
 
 **Cost and the window option (Economy 7).** Energy cost = `energy_wh / 1000 ×
 tariff`. UK Economy 7 (and similar overnight tariffs) run at roughly 1/3 of
@@ -285,10 +285,10 @@ conversion cost regardless of how long the pause was.
   ~0 W on the GPU-backed OCR path.
 - Fast-path (born-digital) runs are CPU/pandoc-bound and draw little — the
   energy figures here are the OCR path, where power actually matters.
-- The m1 cold-start rule (§7 checklist) applies: the recorded run is warm
-  (m1 recorded 2026-12-29). Its first attempt on the same subset took
+- The M1 cold-start rule (§7 checklist) applies: the recorded run is warm
+  (the M1 machine, recorded 2026-12-29). Its first attempt on the same subset took
   3237.4 s wall with power unrecorded; the warm run took 2500.6 s —
-  consistent with the §7 cold-start effect on the fanless air.
+  consistent with the §7 cold-start effect on the fanless M1 Air.
 
 
 ## 14. Then vs now — the original marker_single script vs v3.8.0 (2026-12-29)
@@ -296,7 +296,7 @@ conversion cost regardless of how long the pause was.
 The project began (2026-12-22, commit `787c945`) as a monolithic Bash script
 driving `marker_single` ([marker](https://github.com/datalab-to/marker) 1.x + surya-ocr) serially at DPI 96 in the
 `markerpdf` conda env. This section records the measured gap — same machine
-(ryzen), same input, same day. One-off history, not a maintained feature.
+(the AMD host), same input, same day. One-off history, not a maintained feature.
 
 **Workload:** a 4-page slice (pages 3–6) of *Science and Invention* 1920-08
 (the §13 archive item — pure scan carrying the archive.org OCR layer), both
@@ -314,7 +314,7 @@ worktree's `pdfs-to-epub.sh --window off <src-dir> <out-dir>`. Marker runs
 on CPU here (PyPI torch is CUDA-only; no NVIDIA GPU on this machine) — the
 honest "then" state for this box. The recorded run is warm (models cached).
 
-**Results (ryzen, 2026-12-29):**
+**Results (AMD host, 2026-12-29):**
 
 | Side | Engine | 4-page slice wall | per-page |
 |---|---|---|---|
@@ -359,7 +359,7 @@ files carry a text layer, ≈86% of pages.
 **Method (reproducible — reuse it for other libraries).**
 1. *Calibrate on real files, default path.* Run 8 library files through the
    default hybrid path with `--benchmark` (483 pages, 769.3 s, 1.98 Wh on the
-   macmini M6). The run's `quality.json` page-mode histogram shows what the
+   Mac mini's M6). The run's `quality.json` page-mode histogram shows what the
    hybrid path actually does on real books: 395 pages text, 88 OCR-demoted
    (18.2%). One file with a garbage text layer (76 pages, every page demoted)
    consumed 86% of the run's wall time — demotion tails, not the fast path,
@@ -370,11 +370,12 @@ files carry a text layer, ≈86% of pages.
    23% less energy (0.20 vs 0.26 Wh) despite higher average power (13.4 vs
    11.3 W). It finishes sooner, so it costs less.
 3. *Scale, then cross-scale machines.* Library time = pages × measured rate;
-   other machines' OCR time scaled by §13's same-content ratios (ryzen 1.6×
-   faster than the macmini, k12 2.4×, m1pro 1.3×, m1 7.0× slower); energy from
+   other machines' OCR time scaled by §13's same-content ratios (the AMD host 1.6×
+   faster than the Mac mini, the CUDA laptop 2.4×, the M1 Pro machine 1.3×,
+   the M1 machine 7.0× slower); energy from
    §13 pages/kWh applied to the estimated OCR-page count (~119k pages).
 
-**Result — the full library (≈660k pages). The macmini MLX row is the measured
+**Result — the full library (≈660k pages). The Mac mini MLX row is the measured
 anchor from the live job below (0.87 s/page overall, accuracy-first flags);
 the pre-validation content-based estimate (4–9 days / ≈2.7 kWh) brackets it.
 Every other row is an estimate (marked `*`): the measured anchor scaled by
@@ -383,25 +384,25 @@ Every other row is an estimate (marked `*`): the measured anchor scaled by
 
 | Machine (backend) | Time | Energy |
 |---|---|---|
-| macmini M6 + MLX — measured | ≈6.7 days | ≈2.1 kWh |
-| macmini M6, llama.cpp | ≈10 days\* | ≈3.2–3.5 kWh\* |
-| k12 (RTX 5060 Ti, CUDA) | ≈3 days\* | ≈23–24 kWh\* |
-| ryzen (ROCm) | ≈4.2 days\* | ≈94–100 kWh\* |
-| m1pro (Metal) | ≈5.1 days\* | ≈4.3–4.6 kWh\* |
-| m1 (Metal) | ≈47 days (~1.5 months)\* | ≈19.5–21 kWh\* |
+| Mac mini M6 + MLX — measured | ≈6.7 days | ≈2.1 kWh |
+| Mac mini M6, llama.cpp | ≈10 days\* | ≈3.2–3.5 kWh\* |
+| CUDA laptop (RTX 5060 Ti, CUDA) | ≈3 days\* | ≈23–24 kWh\* |
+| AMD desktop (ROCm) | ≈4.2 days\* | ≈94–100 kWh\* |
+| M1 Pro laptop (Metal) | ≈5.1 days\* | ≈4.3–4.6 kWh\* |
+| M1 laptop (Metal) | ≈47 days (~1.5 months)\* | ≈19.5–21 kWh\* |
 
 **The soft spot in the estimated rows.** The §13 ratios come from archive-scan
 OCR; a real library also runs the born-digital fast path (CPU/pandoc-bound,
 roughly 40% of the early live sample's pages), which does not scale with GPU
 speed — so the GPU machines' times may sit toward the upper end of these
-estimates. The measured macmini anchor already includes its own fast-path
+estimates. The measured Mac mini anchor already includes its own fast-path
 share. Order-of-magnitude planning, not promises.
 
-Cost follows §13's formula (`energy_wh / 1000 × tariff`): the macmini MLX run
-is pocket change even at day rates; the ryzen run costs tens of pounds at day
+Cost follows §13's formula (`energy_wh / 1000 × tariff`): the Mac mini MLX run
+is pocket change even at day rates; the AMD host run costs tens of pounds at day
 rates, or roughly a third of that on an Economy 7 overnight window (`--window`).
 
-**Real-world validation (2026-12-29 overnight, live job).** The macmini MLX
+**Real-world validation (2026-12-29 overnight, live job).** The Mac mini MLX
 row was validated against the first 38 files of the live 5,465-file conversion
 (v3.10.1, `--layout --consensus --strict-epub` — the accuracy-first
 combination): 7,244 pages processed at a measured **0.87 s/page** overall rate
@@ -411,17 +412,17 @@ rasterization/warm-up) gives ≈ **2.1 kWh** — consistent with the content-bas
 2.7 kWh and inside the 4–9 day range. The early sample ran scan-heavy (58.7%
 of its pages OCR-demoted vs the 18.2% calibration blend), so the library-wide
 rate may come in faster; the tail was confirmed live (a 2,740-page transcript
-collection; glyph-heavy Egyptian Grammar ≈60 min; 639 pp ≈ 19 min).
+collection; a glyph-heavy dense scan ≈60 min; 639 pp ≈ 19 min).
 
 **Lessons (the part worth keeping).**
-- **Content beats hardware.** The same macmini OCR'd real books at 2.63 s/page
+- **Content beats hardware.** The same Mac mini OCR'd real books at 2.63 s/page
   vs 14.2 s/page on the §13 1920 archive scan — 5.4× faster on cleaner
   content. Estimate a library from the library's own files, never from
   datasheets or archive scans.
 - **The tail dominates.** One file in eight with a garbage text layer took 86%
   of the calibration run's time. A library's OCR share — not its page count —
   sets the wall time.
-- **Energy decides the machine; time rarely should.** The macmini finishes in
+- **Energy decides the machine; time rarely should.** The Mac mini finishes in
   roughly the same wall time as the NVIDIA/AMD boxes for ~3% of the energy
   (≈2.1 kWh vs ≈95–100 kWh). Speed costs power; the Macs don't.
 - **Measure, don't extrapolate.** Every number above came from `--benchmark`
@@ -438,54 +439,55 @@ extrapolates a 50-file sample with a heavy tail (±30% on the mean moves the
 total proportionally); estimates are for the v3.9.0-era stack on the recorded
 hardware. Treat the table as an order-of-magnitude plan, not a promise.
 
-## 16. Fleet split — the k12 farm-out (decisions 2026-12-29)
+## 16. Fleet split — the CUDA-laptop farm-out (decisions 2026-12-29)
 
-The live macmini job (§15) converts 5,465 books on the MLX backend. k12
+The live Mac mini job (§15) converts 5,465 books on the MLX backend. The CUDA laptop
 (CachyOS, RTX 5060 Ti 16 GB CUDA, Ryzen 7 16 threads, 14 GB RAM) joins the
 fleet for this job. Maintainer decisions recorded 2026-12-29:
 
-- **Role:** conversion split **plus** QA — k12 converts a disjoint subset and
+- **Role:** conversion split **plus** QA — the CUDA laptop converts a disjoint subset and
   hosts the quality tasks (roadmap 46/47/48: agreement cross-checks, OCRQA
   scoring, LM post-correction) on its GPU.
-- **Source access — solved:** k12 mounts the macmini's rclone shares;
-  `/mnt/net/Calibre-Library` is a `fuse.rclone` rw mount whose macmini side is
-  a symlink to the **live** `/Volumes/m1ssd/Calibre Library` — no staging copy.
+- **Source access — solved:** the CUDA laptop mounts the Mac mini's rclone shares;
+  `/mnt/net/Calibre-Library` is a `fuse.rclone` rw mount whose Mac mini side is
+  a symlink to the **live** library volume on the external SSD — no staging copy.
   Verified against the live source (same folders/counts).
 - **Repo:** `git pull --ff-only` to the released code + `verify-fleet.sh`
   sweep (fleet pattern, docs/testing.md §Remote machine verification).
-- **Env:** conda env `pdfs-to-epub` mirroring the macmini
+- **Env:** conda env `pdfs-to-epub` mirroring the Mac mini
   (docs/conda-env-setup.md) — CUDA inference path; GPU must be free for the
   surya model (§Known limits).
-- **Validation before trust:** 3–5 book bake-off, same books on k12 (CUDA) and
-  macmini (MLX), incl. at least one worst-case scan — compare word-form ratio,
+- **Validation before trust:** 3–5 book bake-off, same books on the CUDA laptop
+  (CUDA) and the Mac mini (MLX), incl. at least one worst-case scan — compare word-form ratio,
   readability, and timing. Same surya model, different inference backend;
   accuracy is measured, not assumed.
 - **Split mechanics:** disjoint **author-folder** subsets staged as symlink
-  trees under k12's mount — the CLI recurses the staged tree unchanged; each
+  trees under the CUDA laptop's mount — the CLI recurses the staged tree unchanged; each
   machine keeps its own output dir + `.progress.json`; disjoint by construction
   (author folders never split), so the final merge is collision-free. The
   `--files-from` CLI option for arbitrary partitions is roadmap item 54.
-- **Split size:** k12 takes the **OCR-heavy subset** (scans classified from the
-  provenance data — invisible-text/char-count/coverage signals); the macmini
-  keeps born-digital text-layer books on its fast path. k12's CUDA speed class
-  pays off exactly where the macmini's OCR share dominates (§15 tail).
-- **Output:** k12 writes to its **local data disk** (`/mnt/CachyData`, 51 GiB
+- **Split size:** the CUDA laptop takes the **OCR-heavy subset** (scans classified
+  from the provenance data — invisible-text/char-count/coverage signals); the
+  Mac mini keeps born-digital text-layer books on its fast path. The CUDA laptop's
+  CUDA speed class pays off exactly where the Mac mini's OCR share dominates
+  (§15 tail).
+- **Output:** the CUDA laptop writes to its **local data disk** (`/mnt/CachyData`, 51 GiB
   free; its root disk is 91% full — avoid), then periodically copies completed
-  EPUB folders over a new rclone share into a **staging folder** on the macmini
-  (never the live `calibre-epubs` directly — the macmini job writes there);
+  EPUB folders over a new rclone share into a **staging folder** on the Mac mini
+  (never the live output directory directly — the Mac mini job writes there);
   final merge at the end.
-- **Status:** decisions recorded; rates pending measurement — k12's real
+- **Status:** decisions recorded; rates pending measurement — the CUDA laptop's real
   per-book rate and the mount read speed on large books will be measured during
   the bake-off and folded into §15/§13 on completion.
 
-## 17. Item-46 pilot — layer vs full-OCR agreement (Death Object, 2026-12-29)
+## 17. Item-46 pilot — layer vs full-OCR agreement (a dense scan, 2026-12-29)
 
 Side-by-side quality analysis validating the "trust the text layer vs re-OCR"
-decision on a real scan — Death Object (228 pp; an [OCRmyPDF](https://ocrmypdf.readthedocs.io) 17.1 / [Tesseract](https://github.com/tesseract-ocr/tesseract)
+decision on a real scan — a dense-scan pilot (228 pp; an [OCRmyPDF](https://ocrmypdf.readthedocs.io) 17.1 / [Tesseract](https://github.com/tesseract-ocr/tesseract)
 5.5.3 **invisible** overlay). Version A = the existing layer via the structure
 baseline (item-50 gap reconstruction — the "improved EPUB" text, i.e. what the
 fast path *would* emit if it trusted the layer); version B = fresh surya full
-OCR (k12 CUDA, llamacpp backend). This is the quality/trust axis; the §16
+OCR (the CUDA laptop, llamacpp backend). This is the quality/trust axis; the §16
 bake-off is the timing/backend axis.
 
 **Document-level agreement (distinct-word sets):**
@@ -512,7 +514,7 @@ page-paginated):**
 
 **Derived rules — when to switch to full OCR (feed roadmap 45/46):**
 - **Trust the layer** when agreement with a fresh-OCR sample ≥ ~95% Jaccard
-  AND artifact rates comparable AND no U+FFFD damage. Death Object qualifies
+  AND artifact rates comparable AND no U+FFFD damage. The pilot book qualifies
   (95.9%) — an invisible layer is *not* by itself a reason to distrust it.
 - **Switch to full OCR** when agreement < ~90%, or U+FFFD > 2% (encoding
   damage), or artifact rates much worse than the sample, or layer coverage
@@ -532,19 +534,20 @@ books 100+ years old are prime side-by-side candidates — dense old-style
 typography, faded ink, and inconsistent historic print quality stress both the
 existing layer and fresh OCR, so they are where the trust/re-OCR boundary is
 most likely to be crossed. The item-46 calibration set must include old books
-alongside modern scans (and the §17 Death Object case) so the thresholds are
+alongside modern scans (and the §17 pilot case) so the thresholds are
 set on the hard tail, not just the easy middle. Measured on the live library
 (2026-12-29, `dc:date` scan of 5,801 dated OPFs): **985 books pre-1926
 (100+ years), 479 pre-1900** — a substantial stress-test pool; the
 calibration set draws from it.
 
-## 18. m1pro role — QA / editor host, not a converter (decision 2026-12-29)
+## 18. The M1 Pro machine's role — QA / editor host, not a converter (decision 2026-12-29)
 
-m1pro (M1 Pro 32 GB, macOS 27.3.1) is measured as the **slowest converter** in
-the fleet (§12): llama.cpp 41.8 s/file (p4) vs macmini MLX 17.5 s/file (p8) and
-k12 CUDA 14.0 s/file (p6) — and on m1pro the MLX backend (49.4 s/file) is
-*slower* than llama.cpp, the reverse of the macmini's MLX win. So m1pro does
-**not** join the conversion split. Maintainer decision 2026-12-29: m1pro is the
+The M1 Pro machine (M1 Pro 32 GB, macOS 27.3.1) is measured as the **slowest
+converter** in the fleet (§12): llama.cpp 41.8 s/file (p4) vs the Mac mini's MLX
+17.5 s/file (p8) and the CUDA laptop's CUDA 14.0 s/file (p6) — and on the M1 Pro
+machine the MLX backend (49.4 s/file) is *slower* than llama.cpp, the reverse of
+the Mac mini's MLX win. So it does **not** join the conversion split.
+Maintainer decision 2026-12-29: the M1 Pro machine is the
 **interactive QA / editor host** —
 
 - **Per-book editorial / readability review** against the readability standard
@@ -553,27 +556,27 @@ k12 CUDA 14.0 s/file (p6) — and on m1pro the MLX backend (49.4 s/file) is
   samples for the item-46/48 threshold calibration, and audit of auto-shipped
   books (the feedback loop in docs/editor.md §Light-editing workflow).
 - **Review-queue host** for roadmap 56 (batched pattern review) with the
-  side-by-side source view; it auto-mounts the macmini library at
-  `/Users/vijay/mnt/macmini` (macfuse/rclone), so it can open both the source
+  side-by-side source view; it auto-mounts the Mac mini library at
+  its local mount point (macfuse/rclone), so it can open both the source
   PDF and the converted EPUB without staging.
 
-m1pro is pulled to the released code and passes `verify-fleet.sh` (0 failures;
+The M1 Pro machine is pulled to the released code and passes `verify-fleet.sh` (0 failures;
 non-gated drift noted: active conda env `base` though the `pdfs-to-epub` env
 exists). It stays interactive — no long conversion job is scheduled on it.
 
-## 19. Tail-offload bake-off — ryzen HIP (2026-12-30)
+## 19. Tail-offload bake-off — AMD HIP (2026-12-30)
 
 Feasibility bake-off for the tail-offload idea (two-computer migration plan,
 desktop-only): near the production endgame `--order size` (roadmap 68) puts the
-huge books last, so the tail is dominated by a few huge books — can ryzen's RX
+huge books last, so the tail is dominated by a few huge books — can the AMD host's RX
 7900 XTX take them via mechanism (A) (parallel subset: `--files-from`, local
-output, copy-back merge)? §16's open question — whether the k12 llamacpp-CUDA
+output, copy-back merge)? §16's open question — whether the CUDA laptop's llamacpp-CUDA
 result carries over to AMD — is what this answered.
 
-**Setup.** Book: Fomenko, *The Issue With Chronology* (4,591 pp) — a tail-class
+**Setup.** Book: a chronology-critique volume (4,591 pp) — a tail-class
 title; the window was pages 1300–1500 (201 pages) of a real huge book. Backend:
 `SURYA_INFERENCE_BACKEND=llamacpp` + `/usr/lib/ggml/libggml-hip.so` — the HIP
-library is AMD's CUDA-equivalent, so the k12 recipe's *mechanism* (llamacpp +
+library is AMD's CUDA-equivalent, so the CUDA-laptop recipe's *mechanism* (llamacpp +
 vendor ggml shared library) carries over while the vendor library differs. The
 assistant was served by llama-server on CPU/mmap during the window (IQ3_XXS
 36 GB, `-ngl 0`, 64k ctx, port 8081) — the amd-engine Vulkan server stopped for
@@ -582,26 +585,26 @@ the window, restored after it. Power: CPU+GPU package (`rapl+amd`).
 **Result — 201 pages in 57.8 s ≈ 0.29 s/page (per-file duration; 62.0 s wall);
 EPUB clean, 0 failures.** Energy 3.37 Wh (CPU 83.57 W + GPU 112.07 W avg ≈
 195.6 W over 62.0 s) → 59,655 pages/kWh for the window. The row is in
-`benchmarks/history.jsonl` (machine ryzen, pages "1300-1500", version
+`benchmarks/history.jsonl` (an AMD-host machine record, pages "1300-1500", version
 `v3.10.2-90-gae20e62`).
 
 **What it proves.**
 - **Mechanism (A) is feasible today.** The HIP backend runs a tail-class window
-  on the 7900 XTX at ~0.29 s/page — vs the k12 huge-book bake-off's ~2.9 s/page
-  (§16-era, RTX 5060 Ti CUDA) and the macmini live anchor of 0.87 s/page overall
+  on the 7900 XTX at ~0.29 s/page — vs the CUDA-laptop huge-book bake-off's ~2.9 s/page
+  (§16-era, RTX 5060 Ti CUDA) and the Mac mini live anchor of 0.87 s/page overall
   (§15). Different content mixes in all three (this window is pure OCR tail; the
-  macmini anchor includes the born-digital fast path; the k12 bake-off was other
+  Mac mini anchor includes the born-digital fast path; the CUDA-laptop bake-off was other
   huge books) — treat the spread as an order-of-magnitude feasibility signal, not
   a throughput claim. n=1 window, one book class.
-- **The speed/power trade holds (§15).** ~196 W measured against the macmini's
+- **The speed/power trade holds (§15).** ~196 W measured against the Mac mini's
   ~27 W under load — roughly 7× the power for a faster page. Caveat: the CPU
   figure includes the assistant server resident on CPU/mmap during the window;
-  the real offload hosts the assistant on the m1pro (migration plan), so
-  ryzen's OCR-only draw would sit below the measured window.
+  the real offload hosts the assistant on the M1 Pro machine (migration plan), so
+  the AMD host's OCR-only draw would sit below the measured window.
 - **Mechanism (B)** (full tail switchover) stays gated by roadmap 64
   (path-portable resume state) — unchanged by this result.
 
 **Status.** Validated — no action until the tail approaches or the user
 green-lights the offload (the migration plan is plan-only). Remaining
-prerequisites for a real (A) run: disjoint assignment against the macmini's
-queue, `preserve_folders: true` on ryzen, and the copy-back merge pattern.
+prerequisites for a real (A) run: disjoint assignment against the Mac mini's
+queue, `preserve_folders: true` on the AMD host, and the copy-back merge pattern.

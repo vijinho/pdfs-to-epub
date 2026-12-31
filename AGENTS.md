@@ -10,12 +10,14 @@ lives in [docs/session-start.md](docs/session-start.md) — expect a prompt to
 name the machine, the task scope, and to verify the user's claims against the
 code before acting.
 
-**Fleet watch + model handoff:** the current fleet state, the three-way split
-plan (ryzen as the third conversion machine), and the model-switch procedures
-(AMD engine 35B ⇄ Lemonade CPU 4B) live in
-[docs/fleet-handoff.md](docs/fleet-handoff.md) — read it at the start of a
+**Fleet watch + model handoff:** the current fleet state, the fleet
+architecture, and the model-switch procedures live outside the repo in
+`~/fleet/fleet-handoff.md` (personal operational state — hosts, pids, the
+handoff log; the repo stays product-only) — read it at the start of a
 fleet-watch or model-switch session and append to its handoff log on every
-material change.
+material change. The generic fleet-watch rules (watch rules, huge-book rule,
+tick procedure) live in
+[docs/large-library-guide.md](docs/large-library-guide.md) §7.
 
 **Author:** Vijay Mahrra — [https://github.com/vijinho](https://github.com/vijinho) — vijay@yoyo.org
 

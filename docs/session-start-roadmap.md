@@ -50,8 +50,8 @@ in this prompt against the code itself, not against other docs.
   belongs in the same cycle only when the item needs it (the 71/72 pair:
   the findings refactor landed with 71 because 72 consumes it).
 - **Fleet** — name the machines with live work and the access rule (this
-  session: batch conversions on macmini/k12 — no ssh, hermetic-only on
-  ryzen; running CLIs pick up code at their next subprocess spawn).
+  session: batch conversions on the Mac mini / CUDA laptop — no ssh, hermetic-only on
+  the AMD host; running CLIs pick up code at their next subprocess spawn).
 - **Push** — the standing exception covers roadmap/bug-fix work: autonomous
   push when "ready" (tests green + docs + CHANGELOG in the same commit),
   squash-merge into `main`, CI watched green after every push (red → fix

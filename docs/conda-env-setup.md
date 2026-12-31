@@ -16,10 +16,10 @@ This project's own machines, with the exact install command and verified
 version per machine (checked 2026-12-29). The contract is
 `environment.lock` — CI installs from the same lock, and distro packages
 drift (B26 lesson): check versions against the lock before a run. Roles:
-macmini = production box (MLX), m1pro = QA box, k12 = GPU box, dev box =
+Mac mini = production box (MLX), M1 Pro machine = QA box, CUDA laptop = GPU box, dev box =
 repo/CI/monitoring.
 
-| Tool | macmini — production (macOS arm64) | m1pro — QA (macOS) | k12 — GPU (CachyOS) | dev box (CachyOS) |
+| Tool | Mac mini — production (macOS arm64) | M1 Pro machine — QA (macOS) | CUDA laptop — GPU (CachyOS) | dev box (CachyOS) |
 |------|-----------------------------------|--------------------|---------------------|-------------------|
 | pandoc | `brew install pandoc` → 3.15 ✓ lock | `brew install pandoc` → 3.15 ✓ lock | static binary → `~/.local/bin` 3.15 ✓ lock (PATH via `~/.profile`) | static binary → `~/.local/bin` 3.15 ✓ lock |
 | epubcheck | `brew install epubcheck` → 5.4.0 ✓ lock | `brew install epubcheck` → 5.4.0 ✓ lock | `sudo pacman -S epubcheck` → 5.4.0 ✓ lock | `sudo pacman -S epubcheck` → 5.4.0 ✓ lock |
@@ -34,25 +34,25 @@ Notes:
   PATH**: use `/home/linuxbrew/.linuxbrew/bin/brew` or add
   `/home/linuxbrew/.linuxbrew/bin` to PATH. On the Macs brew lives at
   `/opt/homebrew`.
-- **k12 pandoc drift — resolved (2026-12-29):** static 3.15 binary in
+- **CUDA-laptop pandoc drift — resolved (2026-12-29):** static 3.15 binary in
   `~/.local/bin`, and login shells pick it up via a guarded PATH block added
   to `~/.profile` (the `.bashrc` PATH block covers interactive sessions only
   — `.bash_profile` sources `.profile`, not `.bashrc`). The pacman 3.11 at
-  `/usr/bin` stays in place; a bare non-interactive `ssh k12 'cmd'` still
+  `/usr/bin` stays in place; a bare non-interactive `ssh <alias> 'cmd'` still
   resolves it unless the binary is installed system-wide
   (`sudo install -m755 ~/.local/bin/pandoc /usr/local/bin/pandoc` — one
-  command, optional). The k12 checkout is pulled to current main.
+  command, optional). The CUDA laptop's checkout is pulled to current main.
 - **`ia` upload auth — keep the `[s3] secret` in sync across the fleet.**
   IA-S3 authenticates uploads with `Authorization: LOW access:secret`
   (simple mode — the server validates the secret against the current key).
   A stale secret breaks `ia upload` with `SignatureDoesNotMatch`, while
   `ia list` on public items keeps working — reads do not validate the key —
-  so the failure looks credential-independent. On 2026-12-29 the macmini,
-  m1pro, and m1 carried a stale secret; all three were updated and
+  so the failure looks credential-independent. On 2026-12-29 the Mac mini,
+  M1 Pro machine, and M1 machine carried a stale secret; all three were updated and
   verified per host with a test upload + delete. If this recurs,
   regenerate the keys at archive.org/account/s3.php and sync
   `~/.config/ia.ini` on every host.
-  Install methods: pipx where available (macmini, m1pro, m1, dev box); k12 has
+  Install methods: pipx where available (Mac mini, M1 Pro machine, M1 machine, dev box); the CUDA laptop has
   no system pip and an externally-managed python (PEP 668) — use
   `python3 -m venv ~/.venvs/ia` + `~/.venvs/ia/bin/pip install
   internetarchive`, then symlink `ia` into `~/.local/bin`.

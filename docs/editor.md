@@ -215,7 +215,7 @@ and audits the automation** — hundreds, not thousands:
 6. **Feedback loop.** Every human decision feeds back into the LM's prompt and
    the threshold calibration, so the escalated set shrinks over time.
 
-The m1pro box hosts the review queue (side-by-side with the source for
+The M1 Pro machine hosts the review queue (side-by-side with the source for
 escalations). **Guard against rubber-stamping:** batch only the LM's
 uncertain/medium cases; keep batches ~10–15 with hard cases visually distinct;
 always allow escalate-to-full-review; spot-check pattern bulk-applies so a wrong

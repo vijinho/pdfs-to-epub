@@ -4,7 +4,7 @@
 
 This paper covers practical guidance for running [Surya](https://github.com/datalab-to/surya) OCR 2.5 on shared-GPU desktop workstations and Apple Silicon machines, with a focus on VRAM budgeting, concurrency tuning, and coexistence with other AI/LLM services.
 
-**Server resilience (roadmap 98).** The CLI guards the inference server: it probes `/health` before each OCR dispatch and periodically during a book (`pdfs_to_epub/server_health.py` — stdlib only). mlx servers expose a token counter (`/metrics` JSON, `summary.generated_tokens_total`) whose freeze across the wedge window is detected as zero token progress; llama.cpp/vllm servers expose `tokens_predicted_total` only when started with `--metrics` (absent → the health probe alone is the guard). A dead/hung/wedged server defers the affected book with a clear report instead of failing it — the guard never kills the server; restart it per the fleet rules (the huge-book rule — docs/fleet-handoff.md §2).
+**Server resilience (roadmap 98).** The CLI guards the inference server: it probes `/health` before each OCR dispatch and periodically during a book (`pdfs_to_epub/server_health.py` — stdlib only). mlx servers expose a token counter (`/metrics` JSON, `summary.generated_tokens_total`) whose freeze across the wedge window is detected as zero token progress; llama.cpp/vllm servers expose `tokens_predicted_total` only when started with `--metrics` (absent → the health probe alone is the guard). A dead/hung/wedged server defers the affected book with a clear report instead of failing it — the guard never kills the server; restart it per the fleet rules (the huge-book rule — docs/large-library-guide.md §7).
 
 ---
 
@@ -88,7 +88,7 @@ with surya for the same VRAM, and OCR slows down. Budget rule for a 24 GB card:
   free**; otherwise reduce ctx/reserves or the model, or accept slower contended
   OCR.
 
-Worked example (the ryzen host): a 35B MoE at IQ3_XXS with `--ctx 262144 --kv q8`
+Worked example (the AMD host): a 35B MoE at IQ3_XXS with `--ctx 262144 --kv q8`
 plus `--prefix-cache-mb 6144`, `--vision-reserve 2560` and `--preload` fills ~99%
 of the 24 GB card (< 1 GB free), so OCR runs under contention
 (docs/benchmarking.md §8). Dropping the context to 128k and the prefix cache to
@@ -212,16 +212,16 @@ better); default backend (llama.cpp) unless noted:
 
 | Machine (auto tier) | p1 | p2 | p4 | p6 | p8 | Measured optimum |
 |---|---|---|---|---|---|---|
-| k12 — RTX 5060 Ti 16 GB (6) | 34.8 | 27.1 | 20.3 | **14.0** | 15.1 | **6 — matches tier** |
-| ryzen — RX 7900 XTX 24 GB (8) | 77.0 | 71.4 | 57.8 | 93.1 | **41.0** | 8 (contention-noisy) |
-| m1pro — M1 Pro 32 GB (8) | 109.5 | 79.6 | **41.8** | 43.1 | 44.0 | 4 (tier 8 within ~5%) |
-| macmini — M6 16 GB (6) | 93.6 | 83.8 | 65.1 | 54.1 | **41.5** | ≥ 8 (monotonic) |
+| CUDA laptop — RTX 5060 Ti 16 GB (6) | 34.8 | 27.1 | 20.3 | **14.0** | 15.1 | **6 — matches tier** |
+| AMD desktop — RX 7900 XTX 24 GB (8) | 77.0 | 71.4 | 57.8 | 93.1 | **41.0** | 8 (contention-noisy) |
+| M1 Pro laptop — M1 Pro 32 GB (8) | 109.5 | 79.6 | **41.8** | 43.1 | 44.0 | 4 (tier 8 within ~5%) |
+| Mac mini — M6 16 GB (6) | 93.6 | 83.8 | 65.1 | 54.1 | **41.5** | ≥ 8 (monotonic) |
 
 Findings:
 
-- **k12 validates the VRAM-tier model** — the 16 GB tier (6) is the measured
+- **The CUDA laptop validates the VRAM-tier model** — the 16 GB tier (6) is the measured
   optimum, with an overshoot at 8. Clean, uncontended run; this is the reference.
-- **ryzen is contention-noisy** — the card is shared with an always-on local LLM
+- **The AMD host is contention-noisy** — the card is shared with an always-on local LLM
   (§4.1 resident-LLM budget; docs/benchmarking.md §8), so the parallel=6 spike
   (93.1 s) is LLM activity, not a hardware limit. The tier (8, VRAM-based) stands
   and the best point is p8; under contention ~6 is the more robust operating
@@ -232,12 +232,12 @@ Findings:
   the discrete-VRAM optimum one-to-one, but the deviations are shallow on this
   workload, so **no tier change is warranted** (accuracy outranks speed;
   single-machine, single-workload data).
-- **MLX changes the Mac picture** — on macmini the MLX backend is ~2.4–3× faster
-  than llama.cpp at equal parallel and also monotonic (§7); m1pro is at parity.
+- **MLX changes the Mac picture** — on the Mac mini the MLX backend is ~2.4–3× faster
+  than llama.cpp at equal parallel and also monotonic (§7); the M1 Pro machine is at parity.
   Read the Mac tier guidance together with the MLX option.
 
 Conclusion: the VRAM-tier auto-detection is validated on the clean discrete-GPU
-machine (k12). The Mac tiers are retained as documented; the measured optima
+machine (the CUDA laptop). The Mac tiers are retained as documented; the measured optima
 above are recorded so future tuning has data.
 
 ---
@@ -259,8 +259,8 @@ Roadmap 36 measured surya's experimental MLX backend (opt-in via
 both fleet Macs, same repo version (main @ 4f8cd68), `--force-ocr --pages 1-2
 --benchmark`, warm re-runs (the inference servers stay alive between runs via
 keep-alive, so the reported numbers exclude model-load time). The recorded
-2026-12-28 baselines (v3.3.1, pre-tier-update) were m1pro 37.8 s/file and
-macmini 41.5 s/file; the current-main llama.cpp re-measurements below supersede
+2026-12-28 baselines (v3.3.1, pre-tier-update) were the M1 Pro machine 37.8 s/file and
+the Mac mini 41.5 s/file; the current-main llama.cpp re-measurements below supersede
 them for comparison purposes.
 
 **Setup measured:** surya-ocr 0.24.1 (fleet version), `mlx-vlm==0.7.10`,
@@ -273,17 +273,17 @@ additive on both machines (no surya dependency conflicts).
 
 | Machine | Files | llama.cpp | MLX 8-bit | MLX speedup |
 |---------|-------|-----------|-----------|-------------|
-| MacBook Pro M1 Pro 32 GB (m1pro, 8-parallel / 192 DPI tier) | 1 (ONKYO) | 32.35 | 32.11 | **parity** (1.01×) |
-| Mac Mini M6 16 GB (macmini, 6-parallel / 192 DPI tier) | 4 | 109.6 (wall) | 67.0 (wall) | **1.64×** (1.47–1.85× per file) |
+| MacBook Pro M1 Pro 32 GB (M1 Pro laptop, 8-parallel / 192 DPI tier) | 1 (ONKYO) | 32.35 | 32.11 | **parity** (1.01×) |
+| Mac Mini M6 16 GB (Mac mini, 6-parallel / 192 DPI tier) | 4 | 109.6 (wall) | 67.0 (wall) | **1.64×** (1.47–1.85× per file) |
 
-Cold-start note: the first-ever MLX run on m1pro took 44.34 s (the ~12 s
-one-time model load included); on macmini even the cold MLX run (83.0 wall)
+Cold-start note: the first-ever MLX run on the M1 Pro machine took 44.34 s (the ~12 s
+one-time model load included); on the Mac mini even the cold MLX run (83.0 wall)
 beat the warm llama.cpp run (109.6).
 
 **Fleet-sweep confirmation (2026-12-28, independent workload — A-9050 pages
 1-8 `--force-ocr`, parallel axis; §5.1):** the same machine-class split
-reproduces. **macmini (M6 16 GB): MLX ~2.4–3× faster** than llama.cpp at every
-parallel and monotonic (p8 17.5 vs 41.5 s/file). **m1pro (M1 Pro 32 GB): no
+reproduces. **Mac mini (M6 16 GB): MLX ~2.4–3× faster** than llama.cpp at every
+parallel and monotonic (p8 17.5 vs 41.5 s/file). **M1 Pro laptop (M1 Pro 32 GB): no
 speedup** — parity at p2 (76.8 vs 79.6) and slower at p4–p8 (p4 54.6 vs 41.8),
 so llama.cpp stays the faster default there. The recorded no-action decision
 below stands.
@@ -293,17 +293,17 @@ machine's optimum parallel):**
 
 | Machine + backend | Best s/file |
 |---|---|
-| macmini M6 16 GB + **MLX** | **17.5** (p8) |
-| k12 RTX 5060 Ti 16 GB + llama.cpp (clean) | 14.0 (p6) |
-| ryzen RX 7900 XTX 24 GB + llama.cpp (contended) | 41.0 (p8) |
-| macmini M6 16 GB + llama.cpp | 41.5 (p8) |
-| m1pro M1 Pro 32 GB + llama.cpp | 41.8 (p4) |
-| m1pro M1 Pro 32 GB + MLX | 49.4 (p8) |
+| Mac mini M6 16 GB + **MLX** | **17.5** (p8) |
+| CUDA laptop RTX 5060 Ti 16 GB + llama.cpp (clean) | 14.0 (p6) |
+| AMD desktop RX 7900 XTX 24 GB + llama.cpp (contended) | 41.0 (p8) |
+| Mac mini M6 16 GB + llama.cpp | 41.5 (p8) |
+| M1 Pro laptop M1 Pro 32 GB + llama.cpp | 41.8 (p4) |
+| M1 Pro laptop M1 Pro 32 GB + MLX | 49.4 (p8) |
 
 - **M6 + MLX lands in the dedicated-GPU-PC league:** ~2.4× faster than either
-  Mac on llama.cpp, and within ~25% of the clean k12 RTX 5060 Ti (17.5 vs 14.0).
-  The ryzen RX 7900 XTX's 41.0 is under contention (§4.1 resident-LLM budget;
-  docs/benchmarking.md §8) — uncontended it is comparable to the k12, so M6 +
+  Mac on llama.cpp, and within ~25% of the clean CUDA laptop's RTX 5060 Ti (17.5 vs 14.0).
+  The AMD desktop's RX 7900 XTX at 41.0 is under contention (§4.1 resident-LLM budget;
+  docs/benchmarking.md §8) — uncontended it is comparable to the CUDA laptop's, so M6 +
   MLX is comparable to both GPU PCs, on half the memory (16 GB; the workload
   peaks at 4.3–4.8 GB, so the M1 Pro's extra 32 GB buys no OCR speed here).
 - **On the same backend the chips are close:** M6 vs M1 Pro on llama.cpp are tied
@@ -311,7 +311,7 @@ machine's optimum parallel):**
   on the M6, parity/slower on the M1 Pro).
 
 **Quality:** MLX output tracks llama.cpp closely — sequence similarity 0.976
-(ONKYO, m1pro, reproducible across runs), 0.974 (ONKYO, macmini), 0.996
+(ONKYO, M1 Pro machine, reproducible across runs), 0.974 (ONKYO, Mac mini), 0.996
 (EcoFlow manual), with two harder files diverging in phrasing (0.64–0.67)
 while still extracting every key identifier checked (model numbers A-9050,
 SN10HR1B/HR1B present in both backends' output; similar output lengths).
@@ -350,7 +350,7 @@ needed); `env_nvidia_backend_fallback` respects an explicit
 `--lm-correct`):** a sibling MLX stack on the same machines — the optional
 correction backend (`lm_correction.py`; the mechanism is canonical in
 design.md §LM post-correction, the flag in README). Install is additive in
-the pdfs-to-epub env (measured on macmini 2026-12-29 — `mlx-lm 0.32.2`,
+the pdfs-to-epub env (measured on the Mac mini 2026-12-29 — `mlx-lm 0.32.2`,
 pulls `protobuf`):
 
 ```bash
@@ -360,7 +360,7 @@ python -m pip install mlx-lm
 export PDFS_EPUB_LM_MODEL="mlx-community/Qwen3-4B-Instruct-2507-8bit"
 ```
 
-**Memory coexistence (16 GB machines, measured on macmini 2026-12-29):** the
+**Memory coexistence (16 GB machines, measured on the Mac mini 2026-12-29):** the
 surya MLX OCR server and ONE Qwen3 4B 8-bit LM coexist without trouble (the
 correction pass ran concurrently with the live OCR run); a second 4B copy
 OOMs (Metal command-buffer out-of-memory) — never load two correction models
@@ -370,7 +370,7 @@ the surya server keeps serving its explicit `--model`, so the extra cache
 entry is inert for it. With no `mlx-lm` installed the pass warns and skips —
 the queue stays untouched, never a failure.
 
-**Measured pass timing (macmini, 2026-12-29 validation):** a 189 KB book
+**Measured pass timing (Mac mini, 2026-12-29 validation):** a 189 KB book
 (~47 chunks) took ~28 min under GPU contention with the live OCR run —
 ~36 s/chunk. The production queue (~13 flagged books, ~20 MB of Markdown ≈
 ~5,000 chunks) projects to roughly two days at the same contended pace

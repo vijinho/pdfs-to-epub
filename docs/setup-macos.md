@@ -1,6 +1,6 @@
 # macOS Setup Guide
 
-macOS-specific notes for pdfs-to-epub, verified on the M1 Pro MacBook Pro and a fresh arm64 macmini (2026-12-27).
+macOS-specific notes for pdfs-to-epub, verified on the M1 Pro MacBook Pro and a fresh arm64 Mac mini (2026-12-27).
 
 **[Homebrew](https://brew.sh) is the preferred package manager on every Mac** — `brew install` for `[pandoc](https://pandoc.org)`,
 `[llama.cpp](https://github.com/ggml-org/llama.cpp)` (Metal build), `[epubcheck](https://github.com/w3c/epubcheck)`, and `brew install --cask [miniconda](https://docs.conda.io/en/latest/miniconda.html)` for [conda](https://docs.conda.io). Recommended
@@ -51,7 +51,7 @@ only the deltas and traps that are macOS-specific.
 - **First-run OCR can fail cold.** The very first GUI conversion failed with
   `OCR failed (surya returned no result)`; the retry (warm) succeeded in 41s. If a
   first launch fails, just retry once — surya is cold-loading.
-- **macmini (second Mac, fresh arm64) verified 2026-12-27:** Miniconda via
+- **Mac mini (second Mac, fresh arm64) verified 2026-12-27:** Miniconda via
   `brew install --cask miniconda` → env at
   `/opt/homebrew/Caskroom/miniconda/base/envs/pdfs-to-epub` (NOT `~/miniconda3`). Accepting
   the two channel Terms of Service in `~/.condarc` (`channels: conda-forge, defaults`)
@@ -65,8 +65,8 @@ only the deltas and traps that are macOS-specific.
   `_home_bases()` now only returns dirs containing `etc/profile.d/conda.sh` or `envs/`.
 - **GPU:** OCR runs on the Apple GPU via Metal. surya_ocr (llamacpp backend) spawns
   llama-server with -ngl 99; the Homebrew llama.cpp/ggml builds are Metal-enabled.
-  Observed ~30 tok/s (m1) and ~71-77 tok/s (m1pro, 4 slots). Verified 2026-12-27 on the
-  M1 Pro, macmini, and the fresh m1 MacBook Air. There is no Neural Engine path in this
+  Observed ~30 tok/s (M1 machine) and ~71-77 tok/s (M1 Pro machine, 4 slots). Verified 2026-12-27 on the
+  M1 Pro, Mac mini, and the fresh M1 MacBook Air. There is no Neural Engine path in this
   stack (llama.cpp/Metal and [MLX](https://github.com/ml-explore/mlx) both target the GPU, not the ANE).
 - **`requirements-minimal.txt` (untracked, Mac-local):** the minimal pin set used to
   seed the pdfs-to-epub env (PySide6, [pypdfium2](https://pypdfium2.readthedocs.io), [opencv](https://opencv.org), etc.). Needed for fresh installs.

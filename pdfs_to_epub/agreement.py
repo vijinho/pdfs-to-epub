@@ -28,7 +28,7 @@ Integration:
     ``word_jaccard``/``sample_pages`` are the pure computation halves,
     testable without the harness or a PDF.
 
-Thresholds (calibrated 2026-12-29 by the Death Object layer-vs-OCR pilot,
+Thresholds (calibrated 2026-12-29 by a dense-scan layer-vs-OCR pilot,
 docs/benchmarking.md §17): a *good* invisible layer measured 95.9%
 distinct-word-set Jaccard against fresh surya OCR with comparable artifact
 rates, so the trust bar sits at 0.95 and the re-OCR bar at 0.90 (0.90–0.95
@@ -57,7 +57,7 @@ logger = logging.getLogger(__name__)
 # Per-page agreement (distinct-word-set Jaccard) at/above which the existing
 # layer is trusted. An invisible layer that reaches this bar is rescued to text
 # mode (item-44 refinement — provenance is not destiny). Calibrated 2026-12-29:
-# the Death Object good invisible layer measured 95.9% against fresh OCR.
+# the pilot's good invisible layer measured 95.9% against fresh OCR.
 AGREEMENT_TRUST_MIN = 0.95
 
 # Agreement below which the layer is re-OCR'd: a demoted page drops to OCR, and

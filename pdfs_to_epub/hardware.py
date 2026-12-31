@@ -595,11 +595,12 @@ def default_dpi() -> int:
 
 # Roadmap 91: memory-proportional file-size ceiling calibration (docs/design.md).
 # K = MB of ceiling per GB of memory basis per tier unit. Derivation (fleet
-# anchors, 2026-12-31): k12 (~400 pp/h on dense scans — Principles of
-# Psychology, 5500 pp, in flight ~13.5 h on the pre-cap CLI) completes ~1200 pp
+# anchors, 2026-12-31): a CUDA laptop (~400 pp/h on dense scans — a 5500 pp
+# reference book in flight ~13.5 h on the pre-cap CLI) completes ~1200 pp
 # under the 3 h wall-time cap (item 89 default) ≈ 0.6–1.2 GB of dense scan;
-# K = 10 lands the 16 GB / tier-6 fleet machines (macmini M6, k12 RTX 5060 Ti)
-# at ~960 MB and the 24 GB / tier-8 desktop (RX 7900 XTX) at ~1.9 GB. The
+# K = 10 lands the 16 GB / tier-6 fleet machines (an Apple M6 box, an RTX
+# 5060 Ti laptop) at ~960 MB and the 24 GB / tier-8 desktop (RX 7900 XTX)
+# at ~1.9 GB. The
 # refinement path records measured fleet anchors (largest book completing
 # within the cap) as they accumulate and re-calibrates K if they drift.
 MAX_SIZE_MB_PER_GB_TIER = 10.0
@@ -694,7 +695,7 @@ def _backend_lib_priority() -> tuple[str, ...]:
     """Return the ggml backend lib names to try, in priority order.
 
     Matches the detected GPU vendor so a stray CUDA lib in PATH does not
-    shadow the real backend (e.g. ryzen ROCm + ollama CUDA lib).
+    shadow the real backend (e.g. a ROCm box whose PATH carries a CUDA lib).
     """
     from .platform import detect_platform
 

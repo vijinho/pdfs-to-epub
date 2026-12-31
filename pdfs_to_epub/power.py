@@ -50,9 +50,9 @@ SAMPLE_INTERVAL = 1.0
 _MACOS_SAMPLE_MS = 1000
 
 # A GPU power rail value above this is physically impossible as milliwatts
-# (> 1000 W), so the file reports micro-watts. Verified on ryzen 2026-12-28:
-# power1_cap_default reads 315000000 for the RX 7900 XTX = 315 W in µW.
-# The rule converges for both unit conventions: mW-scale values (< 1e6) are
+# (> 1000 W), so the file reports micro-watts. Verified on the AMD host
+# 2026-12-28: power1_cap_default reads 315000000 for the RX 7900 XTX = 315 W
+# in µW. The rule converges for both unit conventions: mW-scale values (< 1e6) are
 # divided by 1e3, µW-scale values by 1e6.
 _HWMON_MW_THRESHOLD = 1_000_000
 
@@ -69,8 +69,8 @@ def _rapl_zone(base: Path = Path("/sys/class/powercap")) -> Path | None:
 
     Matches `intel-rapl:N` zones (the package level; the `:N:M` children are
     per-domain splits). AMD exposes the same sysfs layout under an
-    intel-rapl-style name (verified on ryzen 2026-12-28), so the probe is
-    layout-based, not name-trusted.
+    intel-rapl-style name (verified on the AMD host 2026-12-28), so the probe
+    is layout-based, not name-trusted.
     """
     if not base.is_dir():
         return None
@@ -258,7 +258,7 @@ class PowerSampler:
         -i 1000 -n 1` — a finite invocation that samples for 1 s and exits,
         flushing its output naturally. A long-lived `-n 0` process cannot be
         used: powermetrics block-buffers when piped and loses the buffer on
-        SIGTERM (verified on m1 2026-12-28 — a killed `-n 0` run yielded zero
+        SIGTERM (verified on an M1 machine 2026-12-28 — a killed `-n 0` run yielded zero
         samples, `-n 1` invocations always flush). `sudo -n` never prompts:
         without the scoped sudoers entry (docs/setup-macos.md) every call
         fails fast and the run degrades to "unavailable" — unattended runs

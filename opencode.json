@@ -14,7 +14,7 @@
     },
     "fleet-status": {
       "description": "Fleet status pass (no restarts)",
-      "template": "Run scripts/fleet-status.sh (the read-only aggregated fleet status — roadmap 93) from the repo root and report per host from its KEY=VALUE output: CLI liveness, checkout head vs origin/main, in-flight book (LAST_ACTIVITY + HEARTBEAT), queue and failure counts (PROGRESS), copy-back state (EPUBS). Report drift and restart recommendations; do not restart unless asked. If the script cannot run, fall back to docs/fleet-handoff.md §2's re-probe rule."
+      "template": "Run ~/fleet/scripts/fleet-status.sh (the read-only aggregated fleet status — roadmap 93; lives outside the repo, roadmap 99) and report per host from its KEY=VALUE output: CLI liveness, checkout head vs origin/main, in-flight book (LAST_ACTIVITY + HEARTBEAT), queue and failure counts (PROGRESS), copy-back state (EPUBS). Report drift and restart recommendations; do not restart unless asked. If the script cannot run, fall back to ~/fleet/fleet-handoff.md §2's re-probe rule."
     }
   }
 }

@@ -30,7 +30,7 @@ auto-reprocessed).
 
 Threshold (calibrated 2026-12-29, not from the recorded decision): healthy
 text-layer books measure 0.67–0.68 distinct-form ratio against the 10k list
-(Death Object, New Germany); a 40%-corrupted variant drops to 0.245. The
+(two healthy books measured); a 40%-corrupted variant drops to 0.245. The
 flag threshold sits at 0.5 — safely between. Books with fewer than
 MIN_BOOK_FORMS distinct forms are undecidable (no finding): a short text's
 form set is too small to judge.

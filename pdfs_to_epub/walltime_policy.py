@@ -2,8 +2,9 @@
 
 A single book's extraction can block the serial queue for hours: the B99
 budget caps one ``surya_ocr`` call, not the whole book, and the frozen-worker
-rule is monitoring judgment, not an automatic ceiling (observed: k12 giants
-~1.5 h, macmini giants longer; a genuinely stuck book blocks indefinitely).
+rule is monitoring judgment, not an automatic ceiling (observed: giant books
+~1.5 h on the CUDA laptop, longer on the MLX laptop; a genuinely stuck book
+blocks indefinitely).
 This module owns the whole-book ceiling — the per-book wall-time cap
 (``--max-hours``).
 

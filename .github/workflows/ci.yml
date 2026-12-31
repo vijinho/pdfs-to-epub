@@ -114,7 +114,7 @@ jobs:
     # README/CONTRIBUTING; this job pins that a fresh venv built with the
     # documented command can actually run the suite (2026-12-28 lesson:
     # `.[dev]` alone failed collection — pytest-qt binding + bare pypdfium2
-    # import; k12 had no venv and surfaced it). The install extras are READ
+    # import; the CUDA laptop had no venv and surfaced it). The install extras are READ
     # from CONTRIBUTING.md at runtime — never hardcoded — so docs drift fails
     # this job instead of a later audit.
     runs-on: ubuntu-latest

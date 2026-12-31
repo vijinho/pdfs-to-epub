@@ -33,7 +33,7 @@ from pdfs_to_epub.cli import main
 from pdfs_to_epub.gui_bridge import bridge
 
 # A dirty markdown fixture: one heading page-anchor span (RSC-005) and one
-# bare <br> (JHR fix 5) — two distinct repair categories.
+# bare <br> (the magazine fix 5) — two distinct repair categories.
 DIRTY = "# T\n\n## <span id=\"page-1-0\"></span>H\n\nx<br>y\n"
 # A clean fixture: no tags, no emphasis chars, no front matter.
 CLEAN = "# T\n\nClean body text.\n"
@@ -399,7 +399,7 @@ def test_gui_bridge_fix_markdown_ignored(tmp_path, capsys):
 
 # ── item 72: --fix-epub fixtures and helpers ───────────────────────────────
 
-# A dirty XHTML chapter: bare <br> (JHR fix 5), crossed em/strong (JHR fix
+# A dirty XHTML chapter: bare <br> (the magazine fix 5), crossed em/strong (the magazine fix
 # 6), and an unclosed <p> (B46) — four findings across three categories.
 DIRTY_CHAPTER = (
     "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head>"

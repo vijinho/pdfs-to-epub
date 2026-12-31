@@ -49,11 +49,11 @@ def test_auto_max_size_mb_memory_proportional(monkeypatch):
     at ~960 MB, the 24 GB / tier-8 desktop at ~1.9 GB; the basis is VRAM when
     detected, else RAM."""
     monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")
-    # k12 (RTX 5060 Ti 16 GB, tier 6, basis = VRAM): 10 × 15.93 × 6 ≈ 956
+    # a CUDA laptop (RTX 5060 Ti 16 GB, tier 6, basis = VRAM): 10 × 15.93 × 6 ≈ 956
     assert auto_max_size_mb(16311, 16, 15231) == 956
-    # macmini (M6 16 GB unified reported as VRAM, tier 6): 10 × 16 × 6 = 960
+    # an Apple M6 laptop (16 GB unified reported as VRAM, tier 6): 10 × 16 × 6 = 960
     assert auto_max_size_mb(16384, 12, 16384) == 960
-    # ryzen (RX 7900 XTX 24 GB, tier 8): 10 × 23.98 × 8 ≈ 1919
+    # an AMD desktop (RX 7900 XTX 24 GB, tier 8): 10 × 23.98 × 8 ≈ 1919
     assert auto_max_size_mb(24560, 24, 63893) == 1919
     # CPU-only box (4 cores, 8 GB RAM → tier 4, RAM basis): 10 × 8 × 4 = 320
     assert auto_max_size_mb(0, 4, 8192) == 320

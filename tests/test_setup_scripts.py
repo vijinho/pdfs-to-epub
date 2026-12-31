@@ -1,6 +1,8 @@
 """Tests for the environment setup scripts (setup.sh / launch-gui.sh /
-scripts/ensure-env.sh / scripts/lib/env.sh) and the fleet verification
-script (scripts/verify-fleet.sh).
+scripts/ensure-env.sh / scripts/lib/env.sh).
+
+The fleet verification script (verify-fleet.sh) lives outside the repo
+(~/fleet/scripts/ — roadmap 99); its suite runs from ~/fleet/tests/.
 
 Scripts are bash — these tests exercise them via subprocess and never run
 the GUI, never create envs, and never install anything.
@@ -20,7 +22,6 @@ SCRIPTS = [
     "pdfs-to-epub.sh",
     "scripts/ensure-env.sh",
     "scripts/lib/env.sh",
-    "scripts/verify-fleet.sh",
 ]
 
 

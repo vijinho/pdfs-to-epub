@@ -1,7 +1,7 @@
 """Surya inference-server health guard (roadmap 98).
 
 Purpose: the surya inference server (user-managed, never blind-killed per the
-fleet rules — docs/fleet-handoff.md §2) can hang or die mid-run; the CLI
+fleet rules — docs/large-library-guide.md §7) can hang or die mid-run; the CLI
 surfaces per-book failures ("OCR failed") but does not guard the server
 itself. This module probes the server before each OCR dispatch and
 periodically during a book, so a dead/hung server defers the book with a
@@ -23,10 +23,10 @@ Health signals (stdlib only — no new dependency):
 - token progress — mlx_vlm.server serves ``/metrics`` as JSON with
   ``summary.generated_tokens_total`` (a monotonic counter); llama.cpp/vllm
   servers expose Prometheus ``tokens_predicted_total`` when started with
-  ``--metrics`` (k12's server does not — the counter is unavailable there
-  and the health probe is the guard). A counter frozen across the wedge
-  window is the fleet wedge rule's "zero token progress" (docs/
-  fleet-handoff.md §1).
+  ``--metrics`` (a server started without it does not — the counter is
+  unavailable there and the health probe is the guard). A counter frozen
+  across the wedge window is the fleet wedge rule's "zero token progress"
+  (docs/large-library-guide.md §7).
 
 Inputs: per-call env reads (SURYA_INFERENCE_BACKEND, SURYA_INFERENCE_URL,
 SURYA_INFERENCE_HOST) + the sentinel file. Outputs: ``(healthy, detail)``

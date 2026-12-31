@@ -57,12 +57,12 @@ _MATHML_TAGS = frozenset({
 
 _MATHML_NS = 'xmlns="http://www.w3.org/1998/Math/MathML"'
 
-# Legacy markdown emphasis detection (JHR lesson, 2026-12-29). B46 escapes
+# Legacy markdown emphasis detection (the magazine lesson, 2026-12-29). B46 escapes
 # every asterisk/underscore run because surya OCR output carries literal
 # asterisks (stray footnote markers, index `**` inside <b>, `___` fill-ins)
 # and no surya emphasis exists — but calibre- and marker-era markdown
 # carries REAL emphasis (**FREDERIC J. HASKIN**, *Illustrated from
-# photographs taken by*) that escaping destroys: the JHR refresh lost the
+# photographs taken by*) that escaping destroys: the magazine refresh lost the
 # emphasis its old EPUBs carried, and the 1913 Panama Canal calibre output
 # carries 23 emphasis + 81 bold pairs. Detection: a body holding
 # >= LEGACY_EMPHASIS_MIN_PAIRS balanced `*word ... word*` / `**word ...
@@ -71,7 +71,7 @@ _MATHML_NS = 'xmlns="http://www.w3.org/1998/Math/MathML"'
 # there parses as <strong> and still crosses) keeps its asterisks/
 # underscores raw, so pandoc's gfm reader parses emphasis natively
 # (CommonMark flanking rules resolve the footnote/emphasis collisions a
-# regex pre-pass mispairs — validated 96/96 on the JHR corpus). Anything
+# regex pre-pass mispairs — validated 96/96 on the magazine corpus). Anything
 # else keeps the B46 escape-everything behaviour unchanged.
 LEGACY_EMPHASIS_MIN_PAIRS = 3
 
@@ -88,7 +88,7 @@ _BOLD_PAIR_RE = re.compile(
 _BOLD_IN_B_RE = re.compile(r"<(b|i)>([^<]*)\*\*[^<]*</\1>")
 
 # Bare <br> (no slash): XHTML void elements require the slash (epubcheck
-# RSC-005/016). 973 occurrences corpus-wide in the JHR refresh, mostly
+# RSC-005/016). 973 occurrences corpus-wide in the magazine refresh, mostly
 # inside table cells; pandoc passes raw <br> through unchanged, so
 # normalise before the build. Matches <br>/<br\s*> only — <br/> and
 # <br /> already carry the slash and are left untouched.
@@ -104,12 +104,12 @@ REPAIR_CATEGORIES = (
     "front_matter",      # front-matter blocks cleaned (RSC-005)
     "math",              # raw <math> tags repaired (B46)
     "emphasis_escapes",  # lone */underscore runs escaped (B46)
-    "br_void",           # bare <br> normalised to <br /> (JHR fix 5)
+    "br_void",           # bare <br> normalised to <br /> (the magazine fix 5)
     "empty_images",      # ![alt]() collapsed into alt italics (RSC-007)
     "img_tags",          # raw <img> tags normalised (B46)
     "page_spans",        # heading page-anchor spans moved out (RSC-005)
     "block_balance",     # unclosed block tags balanced (B46/ch078)
-    "crossed_tags",      # crossed/unclosed inline tags repaired (JHR fix 6)
+    "crossed_tags",      # crossed/unclosed inline tags repaired (the magazine fix 6)
 )
 
 
@@ -151,7 +151,7 @@ def _strip_fffe_ffff(text: str) -> tuple[str, int]:
 def _is_legacy_emphasis(body: str) -> bool:
     """True when the body carries real markdown emphasis worth preserving.
 
-    JHR lesson (2026-12-29): see LEGACY_EMPHASIS_MIN_PAIRS above. The ch213
+    Magazine lesson (2026-12-29): see LEGACY_EMPHASIS_MIN_PAIRS above. The ch213
     guard wins over the pair count — a single `<b>**...**</b>` index entry
     keeps the whole file on the B46 escape path (conservative: losing
     emphasis beats crossing tags).
@@ -190,7 +190,7 @@ def _fence_spans(text: str) -> list[tuple[int, int]]:
 
 
 def _repair_crossed_inline_tags(text: str) -> tuple[str, int]:
-    """Repair crossed/unclosed <em>/<strong>/<b>/<i> tags (JHR fix 6).
+    """Repair crossed/unclosed <em>/<strong>/<b>/<i> tags (the magazine fix 6).
 
     The per-line balancer in sanitize_markdown tolerates a crossing by
     popping the buried opener, which leaves the inner tag unclosed
@@ -425,7 +425,7 @@ def compute_markdown_repairs(original: str) -> tuple[str, dict[str, int]]:
         runs escape (words kept); no generator emits markdown emphasis, so
         there is nothing to protect. Front matter is excluded — YAML
         values are taken raw, so escapes would show literally.
-        Gated by legacy-emphasis detection (JHR lesson, 2026-12-29):
+        Gated by legacy-emphasis detection (the magazine lesson, 2026-12-29):
         calibre/marker-era markdown carries REAL emphasis, so a body with
         >= LEGACY_EMPHASIS_MIN_PAIRS balanced emphasis pairs and no
         <b|i>**…** index entries (ch213 guard) keeps its asterisks raw —
@@ -434,12 +434,12 @@ def compute_markdown_repairs(original: str) -> tuple[str, dict[str, int]]:
         stays `\\*`), so repeated repairs are idempotent — the pipeline
         sanitises a fresh scratch copy per build and never sees the guard
         fire; it keeps --fix-markdown re-runs stable.
-      - Bare `<br>` normalised to `<br />` (JHR lesson, fix 5): XHTML void
+      - Bare `<br>` normalised to `<br />` (the magazine lesson, fix 5): XHTML void
         elements require the slash (epubcheck RSC-005/016); 973 occurrences
-        corpus-wide in the JHR refresh, mostly table cells. Pandoc passes
+        corpus-wide in the magazine refresh, mostly table cells. Pandoc passes
         raw `<br>` through unchanged, so normalise before the build.
       - Crossed/unclosed `<em>`/`<strong>`/`<b>`/`<i>` repaired by a
-        whole-text stack walk (JHR lesson, fix 6): the per-line balancer
+        whole-text stack walk (the magazine lesson, fix 6): the per-line balancer
         leaves a crossing's inner tag unclosed; this reorders the closings,
         drops orphan closers, closes unclosed openers in reverse order.
         Content and code fences untouched (_repair_crossed_inline_tags).
@@ -494,7 +494,7 @@ def compute_markdown_repairs(original: str) -> tuple[str, dict[str, int]]:
     # excluded — YAML values are taken raw, so escapes would show
     # literally. The alt-italic the image transforms below generate lands
     # after this pass, so it survives.
-    # Legacy markdown emphasis detection (JHR lesson, 2026-12-29): the
+    # Legacy markdown emphasis detection (the magazine lesson, 2026-12-29): the
     # escapes below are the B46 fix for surya-era literal asterisks, but
     # calibre/marker-era markdown carries real emphasis that escaping
     # destroys. A body with >= LEGACY_EMPHASIS_MIN_PAIRS balanced emphasis
@@ -511,7 +511,7 @@ def compute_markdown_repairs(original: str) -> tuple[str, dict[str, int]]:
                                  lambda m: "\\_" * len(m.group(0)), body)
         findings["emphasis_escapes"] = n_stars + n_unders
 
-    # Bare <br> (no slash) -> <br /> (JHR lesson, fix 5): XHTML void
+    # Bare <br> (no slash) -> <br /> (the magazine lesson, fix 5): XHTML void
     # elements require the slash (epubcheck RSC-005/016); pandoc passes
     # raw <br> through unchanged. <br/>/<br /> already carry the slash.
     body, findings["br_void"] = VOID_BR_RE.subn("<br />", body)
@@ -565,7 +565,7 @@ def compute_markdown_repairs(original: str) -> tuple[str, dict[str, int]]:
     # and do not touch the stack; code fences pass through untouched.
     text, findings["block_balance"] = _balance_block_tags(text)
 
-    # Crossed/unclosed <em>/<strong>/<b>/<i> repair (JHR lesson, fix 6):
+    # Crossed/unclosed <em>/<strong>/<b>/<i> repair (the magazine lesson, fix 6):
     # the per-line pass above leaves a crossing's inner tag unclosed; the
     # whole-text balancer reorders the closings. Content untouched, code
     # fences passed through.
@@ -620,10 +620,10 @@ def sanitize_markdown(md_file: Path) -> dict[str, int]:
 # of REPAIR_CATEGORIES.
 XHTML_REPAIR_CATEGORIES = (
     "fffe_ffff",         # U+FFFE/U+FFFF characters stripped (B32)
-    "br_void",           # bare <br> normalised to <br /> (JHR fix 5)
+    "br_void",           # bare <br> normalised to <br /> (the magazine fix 5)
     "img_tags",          # raw <img> tags normalised (B46)
     "block_balance",     # unclosed block tags balanced (B46/ch078)
-    "crossed_tags",      # crossed/unclosed inline tags repaired (JHR fix 6)
+    "crossed_tags",      # crossed/unclosed inline tags repaired (the magazine fix 6)
 )
 
 
@@ -644,7 +644,7 @@ def compute_xhtml_repairs(original: str) -> tuple[str, dict[str, int]]:
     # carry them and epubcheck fatals the build (RSC-016).
     text, findings["fffe_ffff"] = _strip_fffe_ffff(text)
 
-    # Bare <br> (no slash) -> <br /> (JHR lesson, fix 5): XHTML void
+    # Bare <br> (no slash) -> <br /> (the magazine lesson, fix 5): XHTML void
     # elements require the slash (epubcheck RSC-005/016). <br/>/<br />
     # already carry the slash and are left untouched.
     text, findings["br_void"] = VOID_BR_RE.subn("<br />", text)
@@ -658,7 +658,7 @@ def compute_xhtml_repairs(original: str) -> tuple[str, dict[str, int]]:
     text, findings["block_balance"] = _balance_block_tags(text)
 
     # Crossed/unclosed <em>/<strong>/<b>/<i> repaired by the whole-text
-    # stack walk (JHR lesson, fix 6) — content untouched.
+    # stack walk (the magazine lesson, fix 6) — content untouched.
     text, findings["crossed_tags"] = _repair_crossed_inline_tags(text)
 
     return text, findings
@@ -1102,8 +1102,8 @@ def _ensure_mathml_props(epub_file: Path) -> int:
     contains ``<math`` (B82).
 
     EPUB 3.0 requires it (epubcheck OPF-014); pandoc marks the chapter items
-    but misses nav.xhtml when a heading contains math — the same gap the 2022
-    calibre export left on the samisdat archive (measured). The zip rewrite is
+    but misses nav.xhtml when a heading contains math — the same gap a calibre
+    export left on an archived EPUB collection (measured). The zip rewrite is
     skipped entirely when no document carries math (the common case), so the
     batch path pays nothing. Tag-only surgery; author text untouched.
     Best-effort on both phases — a bad zip or an IO failure (read or write

@@ -165,7 +165,7 @@ def test_token_progress_prometheus(monkeypatch):
 
 
 def test_token_progress_absent(monkeypatch):
-    """No endpoint (k12's llama-server without --metrics → 501) → None —
+    """No endpoint (a llama-server started without --metrics → 501) → None —
     the health probe alone is the guard for that server."""
     monkeypatch.setattr(server_health, "urlopen",
                         lambda url, timeout=None: (_ for _ in ()).throw(ConnectionRefusedError()))
@@ -313,7 +313,7 @@ def test_monitor_no_token_counter_is_probe_only(monkeypatch):
     monkeypatch.setenv("SURYA_INFERENCE_URL", "http://fake:1")
 
     def fake(url, timeout=None):
-        """Healthy /health; /metrics without a counter (501, as on k12)."""
+        """Healthy /health; /metrics without a counter (501, as on a llama-server started without --metrics)."""
         if url.endswith("/health"):
             return _FakeResponse(200)
         return _FakeResponse(501, b'{"error": {"code": 501}}')

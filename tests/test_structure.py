@@ -404,7 +404,7 @@ def test_line_space_threshold_finds_cluster_split():
 
 
 def test_line_space_threshold_rejects_outlier_seed():
-    """One huge column-boundary gap cannot seed the split (Death Object's 85 em)."""
+    """One huge column-boundary gap cannot seed the split (the calibration page's 85 em)."""
     gaps = [0.10, 0.12, 0.15, 0.80, 0.90, 85.0]
     thr = structure._line_space_threshold(gaps)
     assert thr is not None
@@ -420,7 +420,7 @@ def test_line_space_threshold_unimodal_is_none():
 
 def test_join_spans_glyph_word_end_gap_inserts_space():
     """Glyph level: a wide gap at a word end inserts exactly one space;
-    tight within-word gaps concatenate. Measured pattern (Death Object):
+    tight within-word gaps concatenate. Measured pattern (the calibration scan):
     word-end gaps ~0.42+ em, within-word ~0-0.22 em."""
     # 12pt em. Gaps: A->t 5pt=0.42em (wide), t->i 0, i->n 2.7pt=0.225em (tight),
     # n->y 0, y->f 5pt=0.42em (wide). Below 4 positive gaps -> clustering
@@ -467,19 +467,19 @@ def test_join_spans_word_level_boundaries_and_tight_splits():
 
 def test_join_spans_stacked_duplicates_get_spaces():
     """Stacked duplicate copies overlap deeply -> space them (the pre-item-50
-    behaviour), never merge. Measured on "Untitled - A Fleming" (2026-12-29):
+    behaviour), never merge. Measured on a triple-strike layer (2026-12-29):
     the same word drawn three times at -2.5 to -10.4 em overlap while
     distinct words sit at +0.4 to +0.74 em. Shallow overlap (tight kerning)
     stays a join."""
-    # 12pt em; three "Fleming" copies at -31/0/31 offsets (gaps -2.42 em,
-    # -2.42 em — both deeper than STACKED_OVERLAP_EM), then a real word at
-    # +0.75 em.
-    stacked = [span("Fleming", -31, 29), span("Fleming", 0, 60),
-               span("Fleming", 31, 91), span("next", 100, 130)]
+    # 12pt em; three copies of the same word at -31/0/31 offsets (gaps
+    # -2.42 em, -2.42 em — both deeper than STACKED_OVERLAP_EM), then a real
+    # word at +0.75 em.
+    stacked = [span("abc", -31, 29), span("abc", 0, 60),
+               span("abc", 31, 91), span("next", 100, 130)]
     assert structure._join_spans(stacked, glyph_level=False) == \
-        "Fleming Fleming Fleming next"
+        "abc abc abc next"
     assert structure._join_spans(stacked, glyph_level=True) == \
-        "Fleming Fleming Fleming next"
+        "abc abc abc next"
     shallow = [span("f", 0, 4), span("aced", -2, 19)]  # overlap -0.5 em
     assert structure._join_spans(shallow, glyph_level=False) == "faced"
 
@@ -487,7 +487,7 @@ def test_join_spans_stacked_duplicates_get_spaces():
 def test_glyph_level_layer_reconstructs_words(tmp_path, pypdfium2_available):
     """End-to-end: a glyph-level OCR-style layer (one object per glyph, tight
     typesetting, wide word-end gaps) reconstructs readable words, not
-    letter-spacing. Measured on Death Object page 81 (2026-12-29): 1,365
+    letter-spacing. Measured on a dense-scan page (2026-12-29): 1,365
     glyph objects for 1,688 chars; word-end gap median 0.81 em vs 0.11 em
     within-word."""
     pdf = tmp_path / "glyph.pdf"

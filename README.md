@@ -467,7 +467,7 @@ Semantic Versioning (`vMAJOR.MINOR.PATCH`). Changes between releases are tracked
 - [docs/session-start.md](docs/session-start.md) — briefing a coding agent: prompt template, machine notes, session hygiene.
 - [docs/security.md](docs/security.md) — security rules: trust boundaries, validation, subprocesses, secrets, file-system, deps, logging.
 - [docs/history.md](docs/history.md) — the project's story, told informally: an era-by-era narrative from the first commit to the present.
-- [docs/power-cut.md](docs/power-cut.md) — power-cut recovery: what survives a cut, `scripts/resume-fleet.sh`, manual runbook.
+- [docs/power-cut.md](docs/power-cut.md) — power-cut recovery: what survives a cut, the automated recovery sweep, manual runbook.
 - [docs/large-library-guide.md](docs/large-library-guide.md) — converting a large library across a home fleet: a real-world case study with the decisions and why.
 - [BUGS.md](BUGS.md) — confirmed defects.
 
@@ -488,14 +488,11 @@ pdfs_to_epub/        Installable package — pipeline (orchestration) + cli (mai
                      eta + json_utils + cleanup + extract_pdf_meta (standalone helper)
                      + inbox (watcher mode: drain, quarantine, re-drop policy)
 pyproject.toml       Package metadata + console script (`pdfs-to-epub`)
-scripts/             ensure-env.sh (env checks), verify-fleet.sh (remote
-                     machine verification sweep — docs/testing.md),
-                     resume-fleet.sh (post-outage recovery sweep —
-                     docs/power-cut.md), fleet-sync.sh (fleet checkout sync
-                     check — keeps each host up to date with main),
-                     fleet-status.sh (aggregated read-only fleet status —
-                     docs/large-library-guide.md §7),
-                     release.sh, check-latest-deps.py, lib/env.sh
+scripts/             ensure-env.sh (env checks), release.sh,
+                     check-latest-deps.py, lib/env.sh — the fleet ops scripts
+                     (verification sweep, recovery sweep, checkout sync,
+                     status aggregation) are setup-specific and live outside
+                     the repo in this project
 assets/fonts/        Bundled OFL 1.1 fonts (Sora + Intel One Mono, Reg+Bold) + OFL.txt
 docs/                user-guide.md, design.md, reimplementation.md, testing.md,
                      roadmap.md, maintenance.md, GUI images

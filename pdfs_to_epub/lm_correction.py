@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 # ── Model + prompt constants (single-sourced into quality_rules.THRESHOLDS) ──
 
 # Default correction model: a small 8-bit instruct LM sized for the 16 GB
-# production macmini sharing memory with the surya OCR server. Apache-2.0;
+# production machine sharing memory with the surya OCR server. Apache-2.0;
 # overridable per host via PDFS_EPUB_LM_MODEL.
 LM_MODEL_DEFAULT = "mlx-community/Qwen3-4B-Instruct-2507-8bit"
 
@@ -70,7 +70,7 @@ LM_CHUNK_MAX_CHARS = 4000
 LM_MAX_NEW_TOKENS = 2048
 
 # Retry budget for a failed chunk (roadmap 60). Transient backend failures
-# are a real failure mode on the 16 GB production macmini (Metal OOM under
+# are a real failure mode on the 16 GB production machine (Metal OOM under
 # OCR contention), and a transient blip silently leaves one chunk uncorrected
 # while the book still verifies whole. One retry after a short backoff turns
 # blips into repairs; persistent failure still falls back to the original
@@ -108,7 +108,7 @@ CORRECTION_SYSTEM_PROMPT = (
 _PARA_SPLIT_RE = re.compile(r"\n\s*\n")
 
 # Front matter block: the YAML header at the top of the file (the metadata
-# pandoc reads for dc:title/author/date). The 2026-12-29 macmini validation
+# pandoc reads for dc:title/author/date). The 2026-12-29 production validation
 # found the LM dropping it under the repair prompt — the EPUB build then lost
 # dc:title. Protected deterministically: split off before chunking, reattach.
 # The block shape is the shared FRONT_MATTER_RE (text_utils, cohesion pass
@@ -257,7 +257,7 @@ def correct_markdown(text: str, generate: Callable[[str], str],
     carry no chunks, so ``total`` counts the prose chunks only.
 
     Two structural regions are protected deterministically — the 2026-12-29
-    macmini validation found the LM dropping the YAML front matter and
+    production validation found the LM dropping the YAML front matter and
     reflowing HTML tables (both lost at EPUB build time, neither visible to
     the change ratio): the leading front matter block and every ``<table>``
     block are split off before chunking and reattached byte-identical; only
@@ -577,7 +577,7 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
     report_path = Path(output_dir) / ".lm-correction.jsonl"
 
     # Roadmap 59: progress observability — the production pass runs for days
-    # (~20 MB of flagged Markdown on the 16 GB macmini), so the log must carry
+    # (~20 MB of flagged Markdown on the 16 GB production machine), so the log must carry
     # chunk n/m, elapsed time, a rolling rate, and an ETA. Pure observability:
     # verification, writes, and the summary lines are unchanged.
     t0 = time.monotonic()

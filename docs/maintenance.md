@@ -50,7 +50,7 @@ blocks `git pull --ff-only` whenever upstream also changed it. On a
 non-snapshot machine: restore the committed snapshot before pulling
 (`git checkout -- environment.lock`), pull, then re-record locally if the
 machine's own facts matter — and keep that re-record uncommitted (the
-2026-12-28 k12/macmini pattern).
+2026-12-28 CUDA-laptop/Mac mini pattern).
 
 #### `--verify`
 

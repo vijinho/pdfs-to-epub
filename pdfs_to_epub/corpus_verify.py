@@ -4,7 +4,7 @@ Purpose:
     The quality chain scores the conversion as it runs (items 45/46/47 on the
     roadmap-55 harness) and strict-epub validates at build time — but neither
     audits the finished deliverable after the fact. This module re-audits
-    every EPUB in a directory, automating the JHR refresh verify pattern
+    every EPUB in a directory, automating the magazine-refresh verify pattern
     (docs/history.md Ch 8): the old magazine EPUBs carried the Calibre add
     date on the title page instead of the issue's own date, and the refresh
     only became honest once every deliverable was checked against the truth.
@@ -144,10 +144,10 @@ def _first_spine_href(opf_root: ET.Element) -> str | None:
 
 def _check_date_match(opf_name: str, opf_root: ET.Element | None,
                       zf: zipfile.ZipFile, findings: list[dict]) -> None:
-    """Title-page date vs the curated date (the JHR refresh audit, automated).
+    """Title-page date vs the curated date (the magazine refresh audit, automated).
 
     Compares full ISO dates on the first spine document against the OPF's
-    ``dc:date``: the JHR failure mode was a title page carrying the add date
+    ``dc:date``: the magazine's failure mode was a title page carrying the add date
     instead of the issue's own. Undecidable — no OPF, no curated date, no
     spine, no readable title document, or no date on the title page — yields
     no finding (best-effort, never a hard gate).

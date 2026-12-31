@@ -190,7 +190,8 @@ Tiered rule (2026-12-31, user — isolation beats waiting):
     or environment-dependent red — the failing test passes locally — does
     not block ops work on that code (fleet pull/restart may proceed on the
     commit); a code red does. Record the judgment and who owns the fix
-    cycle (fleet-handoff log) so the next session doesn't re-litigate it.
+    cycle (fleet handoff log — `~/fleet/fleet-handoff.md` §4) so the next
+    session doesn't re-litigate it.
     (2026-12-31 lesson: item 89's CI red was a missing test stub that
     passed locally; the fleet restart proceeded on the code while the fix
     cycle owned the CI.)

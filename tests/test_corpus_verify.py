@@ -209,7 +209,7 @@ def test_directory_named_epub_finding(tmp_path, monkeypatch):
     assert any(f["check"] == "zip" for f in record["findings"])
 
 
-# ── verify_epub: date match (the JHR pattern) ─────────────────────────────
+# ── verify_epub: date match (the magazine pattern) ────────────────────────
 
 def test_date_match_finding(tmp_path, monkeypatch):
     """A title-page date that differs from the curated date is flagged."""

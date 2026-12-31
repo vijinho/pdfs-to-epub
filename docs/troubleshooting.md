@@ -143,7 +143,7 @@ converting. Per-machine budget: [surya.md](surya.md) §4.1.
 keep the big LLM on the CPU (llama-server, CPU/mmap) and run the OCR through
 the vendor ggml backend — `SURYA_INFERENCE_BACKEND=llamacpp` with
 `libggml-cuda.so` (NVIDIA) or `libggml-hip.so` (AMD). The split is validated on
-an RX 7900 XTX: ~0.29 s/page on tail-class titles, EPUB clean — the k12 CUDA
+an RX 7900 XTX: ~0.29 s/page on tail-class titles, EPUB clean — the CUDA laptop's CUDA
 recipe's mechanism carries over to AMD. Measured numbers:
 [benchmarking.md](benchmarking.md) §19. On Apple Silicon the MLX backend is the
 per-machine choice instead — opt-in via `SURYA_INFERENCE_BACKEND=mlx` +

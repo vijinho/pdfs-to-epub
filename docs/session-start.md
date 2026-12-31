@@ -45,7 +45,7 @@ Roadmap-item sessions have a dedicated fill-in template:
 
 **A real-conversion verification (machine-specific):**
 
-> Task: verify a real conversion end-to-end on ryzen (RX 7900 XTX) — fresh
+> Task: verify a real conversion end-to-end on the AMD host (RX 7900 XTX) — fresh
 > output folder, one `samples/` PDF, `--pages 1-2`, confirm `[EPUB ✓]` and
 > [epubcheck](https://github.com/w3c/epubcheck) clean. Note: `samples/` is gitignored — copy a PDF in first if
 > empty; the `.venv` is test-only, use the `pdfs-to-epub` [conda](https://docs.conda.io) env.
@@ -66,16 +66,16 @@ Session-relevant gotchas only:
   real conversion ([conda-env-setup.md](conda-env-setup.md) troubleshooting).
 - **`.venv` is the test-only venv** (hermetic suite); real conversions use the
   `pdfs-to-epub` conda env ([conda-env-setup.md](conda-env-setup.md)).
-- **macmini:** conda lives at `/opt/homebrew/Caskroom/miniconda/base` — only
+- **Mac mini:** conda lives at `/opt/homebrew/Caskroom/miniconda/base` — only
   reachable via `conda info --base` ([setup-macos.md](setup-macos.md)).
-- **m1pro:** no [ruff](https://docs.astral.sh/ruff/) installed — its gate is [pytest](https://docs.pytest.org/) only.
-- **k12:** [surya](https://github.com/datalab-to/surya)'s docker-vllm backend fails GPU discovery (`failed to
+- **M1 Pro machine:** no [ruff](https://docs.astral.sh/ruff/) installed — its gate is [pytest](https://docs.pytest.org/) only.
+- **CUDA laptop:** [surya](https://github.com/datalab-to/surya)'s docker-vllm backend fails GPU discovery (`failed to
   discover GPU vendor from CDI`) — run real OCR with
   `SURYA_INFERENCE_BACKEND=llamacpp` (measured working on CUDA;
   [surya.md](surya.md) §4.2).
 - **First GUI conversion can fail cold** (surya warm-up) — retry once
   ([setup-macos.md](setup-macos.md)).
-- **SSH aliases** (`ssh m1pro` etc.) live in your local shell config — name the
+- **SSH aliases** (`ssh <alias>` etc.) live in your local shell config — name the
   host you mean in the prompt.
 
 ## What not to put in the prompt

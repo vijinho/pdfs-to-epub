@@ -248,25 +248,25 @@ def test_record_file_row(tmp_path):
 def test_format_report_groups_and_stats():
     """Per-machine latest + wall mean/min/max + s/page throughput."""
     rows = [
-        _sample_row(wall_seconds=10.0, page_count=5, machine="m1"),    # older
-        _sample_row(wall_seconds=20.0, page_count=5, machine="m1"),    # latest
-        _sample_row(wall_seconds=30.0, page_count=15, machine="ryzen"),
-        _sample_row(wall_seconds=40.0, page_count=None, machine="ryzen"),  # no throughput
+        _sample_row(wall_seconds=10.0, page_count=5, machine="host-a"),    # older
+        _sample_row(wall_seconds=20.0, page_count=5, machine="host-a"),    # latest
+        _sample_row(wall_seconds=30.0, page_count=15, machine="host-b"),
+        _sample_row(wall_seconds=40.0, page_count=None, machine="host-b"),  # no throughput
     ]
     report = format_report(rows)
     # Machine grouping, latest-run identity (same ts within one second → the
     # later-inserted row is latest; stable sort makes this deterministic).
-    assert "m1: 2 run(s)" in report
-    assert "ryzen: 2 run(s)" in report
-    m1_seg = report.split("m1:")[1].split("ryzen:")[0]
-    ryzen_seg = report.split("ryzen:")[1]
-    assert "wall 20.0 s" in m1_seg
-    # mean/min/max over m1's walls: mean 15.0, min 10.0, max 20.0.
-    assert "mean 15.0 s | min 10.0 s | max 20.0 s" in m1_seg
-    # Throughput: m1 (10/5 + 20/5)/2 = 3.0 s/page; ryzen 30/15 = 2.0 s/page
+    assert "host-a: 2 run(s)" in report
+    assert "host-b: 2 run(s)" in report
+    host_a_seg = report.split("host-a:")[1].split("host-b:")[0]
+    host_b_seg = report.split("host-b:")[1]
+    assert "wall 20.0 s" in host_a_seg
+    # mean/min/max over host-a's walls: mean 15.0, min 10.0, max 20.0.
+    assert "mean 15.0 s | min 10.0 s | max 20.0 s" in host_a_seg
+    # Throughput: host-a (10/5 + 20/5)/2 = 3.0 s/page; host-b 30/15 = 2.0 s/page
     # (the 40 s row has no page count and is excluded).
-    assert "mean 3.0 s/page" in m1_seg
-    assert "mean 2.0 s/page" in ryzen_seg
+    assert "mean 3.0 s/page" in host_a_seg
+    assert "mean 2.0 s/page" in host_b_seg
 
 
 def test_format_report_energy_line():

@@ -18,16 +18,18 @@ library across a home fleet, see [large-library-guide.md](large-library-guide.md
 | Benchmark history | Yes | Append-per-run files (`.jsonl`) — finished rows survive |
 | Screen sessions, CLI, in-flight OCR | **No** | Processes die; the one in-flight book redoes from scratch on resume |
 
-## Automated recovery: `scripts/resume-fleet.sh`
+## Automated recovery: `resume-fleet.sh`
 
 The runbook as a script — check-before-act and idempotent: a healthy machine
 is reported and left alone; only a dead conversion session is relaunched.
+It lives outside the repo (`~/fleet/scripts/` — ssh aliases and per-host
+paths are setup-specific, roadmap 99):
 
 ```bash
-scripts/resume-fleet.sh               # every fleet alias
-scripts/resume-fleet.sh <alias> ...   # a subset
-scripts/resume-fleet.sh --dry-run     # report only; relaunch nothing
-scripts/resume-fleet.sh --verify      # also run the full verify-fleet sweep
+~/fleet/scripts/resume-fleet.sh       # every fleet alias
+~/fleet/scripts/resume-fleet.sh <alias> ...   # a subset
+~/fleet/scripts/resume-fleet.sh --dry-run     # report only; relaunch nothing
+~/fleet/scripts/resume-fleet.sh --verify      # also run the full verify-fleet sweep
 ```
 
 Per machine it checks: ssh reachability, then — on the **production box** —
@@ -91,7 +93,7 @@ so pulling mid-run is safe.
 
 ### 4. Everything
 
-Run `scripts/verify-fleet.sh` — the codified sweep that catches dead
+Run `~/fleet/scripts/verify-fleet.sh` — the codified sweep that catches dead
 processes, drift, and missing mounts in one pass.
 
 ## Cautions

@@ -411,15 +411,15 @@ def _remap_page_numbers(results: dict, stem: str, page_range: list[int]) -> None
 
 
 # OCR subprocess timeout (B45): the fixed 1-hour cap killed large dense
-# scans — Egyptian Grammar (682 pages) exceeded it on the macmini MLX
-# backend (>3600 s; the same book completes in 2003 s on k12 CUDA). The cap
+# scans — a 682-page dense scan exceeded it on the MLX laptop backend
+# (>3600 s; the same book completes in 2003 s on a CUDA laptop). The cap
 # scales with the OCR page count: a floor for ordinary books plus a per-page
 # budget that covers dense scans on the slowest fleet backend with margin,
 # bounded by book size (the library's largest book is 1088 pages -> 3 h).
-# B99: the 10 s/page calibration was set against the macmini MLX rate, but
-# m1pro's M1 Pro is slower — three dense scans there exceeded it (Mr Jacobs
-# 314pp > 3600 s floor, Catterall Judicial-cases Vol 1 530pp plan > 5300 s,
-# Vol 2 679pp plan > 6790 s); the per-page budget is now 15 s (30–50% margin
+# B99: the 10 s/page calibration was set against the MLX laptop rate, but
+# a slower M1 Pro machine exceeded it — three dense scans there exceeded it
+# (a 314 pp book > 3600 s floor, a 530 pp plan > 5300 s, a 679 pp plan >
+# 6790 s); the per-page budget is now 15 s (30–50% margin
 # on the observed lower bound). Escalation path: a per-hardware budget if
 # retries still time out.
 OCR_TIMEOUT_BASE_S = 3600
@@ -433,7 +433,7 @@ def ocr_timeout_seconds(n_pages: int) -> float:
     mid-sized books keep the 1-hour floor; large dense scans get a budget
     that scales with their page count (682 pages -> 10230 s; 1088 -> 16320 s;
     the floor binds up to 240 pages). B99: the per-page rate is 15 s, not the
-    original 10 s — m1pro's slower MLX backend exceeded the 10 s calibration.
+    original 10 s — the slower MLX laptop backend exceeded the 10 s calibration.
     """
     return max(OCR_TIMEOUT_BASE_S, n_pages * OCR_TIMEOUT_PER_PAGE_S)
 

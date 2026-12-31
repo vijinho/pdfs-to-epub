@@ -541,7 +541,7 @@ def test_balance_gate_excludes_code_fences():
 
 
 def test_sanitize_legacy_emphasis_kept_raw(tmp_path):
-    """JHR lesson: calibre/marker-era markdown emphasis survives — a body
+    """Magazine lesson: calibre/marker-era markdown emphasis survives — a body
     with >= LEGACY_EMPHASIS_MIN_PAIRS balanced pairs and no <b>** index
     entries keeps its asterisks raw so pandoc parses emphasis natively."""
     md = tmp_path / "a.md"
@@ -558,7 +558,7 @@ def test_sanitize_legacy_emphasis_kept_raw(tmp_path):
 
 
 def test_sanitize_emphasis_below_threshold_escaped(tmp_path):
-    """JHR lesson: two balanced pairs are not enough — the B46 escape path
+    """Magazine lesson: two balanced pairs are not enough — the B46 escape path
     stays (stray-asterisk OCR text can pair by accident; three is the bar)."""
     md = tmp_path / "a.md"
     md.write_text("**Bold one**\n*Italic one*\n")
@@ -570,7 +570,7 @@ def test_sanitize_emphasis_below_threshold_escaped(tmp_path):
 
 
 def test_sanitize_bold_in_b_guard_wins_over_pairs(tmp_path):
-    """JHR lesson (ch213 guard): one `<b>**...**</b>` index entry keeps the
+    """Magazine lesson (ch213 guard): one `<b>**...**</b>` index entry keeps the
     whole file on the escape path — losing emphasis beats crossing tags."""
     md = tmp_path / "a.md"
     md.write_text(
@@ -587,7 +587,7 @@ def test_sanitize_bold_in_b_guard_wins_over_pairs(tmp_path):
 
 
 def test_sanitize_br_normalised(tmp_path):
-    """JHR lesson (fix 5): bare <br> becomes <br /> (XHTML void element,
+    """Magazine lesson (fix 5): bare <br> becomes <br /> (XHTML void element,
     epubcheck RSC-005/016); already-slashed forms are untouched."""
     md = tmp_path / "a.md"
     md.write_text("one<br>two<br >three<BR>four<br/>five<br />six\n")
@@ -601,7 +601,7 @@ def test_sanitize_br_normalised(tmp_path):
 
 
 def test_repair_crossed_inline_tags_reorders():
-    """JHR lesson (fix 6): a crossing's closings are reordered — the buried
+    """Magazine lesson (fix 6): a crossing's closings are reordered — the buried
     opener's inner tag closes first; content is never touched. Each reorder
     and each dropped orphan counts as an adjustment (roadmap 71 findings)."""
     out, n = _repair_crossed_inline_tags("<strong>a<em>b</strong></em>")
@@ -613,7 +613,7 @@ def test_repair_crossed_inline_tags_reorders():
 
 
 def test_repair_crossed_inline_tags_orphan_and_unclosed():
-    """JHR lesson (fix 6): an orphan closer is dropped; unclosed openers
+    """Magazine lesson (fix 6): an orphan closer is dropped; unclosed openers
     close in reverse order at the end — each counts as an adjustment."""
     out, n = _repair_crossed_inline_tags("a</em>b")
     assert out == "ab"
@@ -624,7 +624,7 @@ def test_repair_crossed_inline_tags_orphan_and_unclosed():
 
 
 def test_repair_crossed_inline_tags_skips_fences():
-    """JHR lesson (fix 6): fenced code content passes through untouched —
+    """Magazine lesson (fix 6): fenced code content passes through untouched —
     its tags are literal content, not markup to repair."""
     text = "```\n<em>x\n```\n<p>y</em>"
     out, n = _repair_crossed_inline_tags(text)
@@ -635,7 +635,7 @@ def test_repair_crossed_inline_tags_skips_fences():
 
 
 def test_is_legacy_emphasis_shapes():
-    """JHR lesson: detection fires only on genuine multi-pair emphasis and
+    """Magazine lesson: detection fires only on genuine multi-pair emphasis and
     is vetoed by the ch213 in-<b> guard."""
     assert _is_legacy_emphasis("**Alpha**\n*Beta*\n**Gamma**") is True      # 3 pairs
     assert _is_legacy_emphasis("**Alpha**\n*Beta*") is False                # 2 pairs

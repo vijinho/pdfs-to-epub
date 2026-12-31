@@ -88,7 +88,7 @@ Named windows always start at midnight. A settings-based window (`--window off` 
 ## CLI examples — learn by running
 
 Every option group below shows a real command and its **real captured output**
-(fleet k12 mini-PC — RTX 5060 Ti 16 GB, Linux, [surya](https://github.com/datalab-to/surya) backend; captures used
+(a fleet CUDA laptop — RTX 5060 Ti 16 GB, Linux, [surya](https://github.com/datalab-to/surya) backend; captures used
 `samples/ONKYO_A-9030_datasheet_EN.pdf`). The canonical flag/default table is
 README.md §Usage — this section is the worked-example walkthrough.
 
@@ -167,7 +167,7 @@ Waiting for EPUB generation (up to 3 hours)…
 
 | Machine | Sample | Pages | Converted | Failed | EPUB failures | Wall time | Backend | GPU | Backend lib |
 |---|---|---|---|---|---|---|---|---|---|
-| k12 | ONKYO_A-9030_datasheet_EN.pdf | 1-2 | 1 | 0 | 0 | 2.6 s | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
+| CUDA laptop | ONKYO_A-9030_datasheet_EN.pdf | 1-2 | 1 | 0 | 0 | 2.6 s | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
 ```
 
 Long runs emit a `[HEARTBEAT]` progress line every 10 minutes (`converted
@@ -189,7 +189,7 @@ pdfs-to-epub --json --pages 1-2 --window off samples/Manual.pdf out/ | jq .summa
 
 ```json
 {
-  "machine": "k12",
+  "machine": "cuda-laptop",
   "date": "2026-12-28 22:42:01",
   "sample": "ONKYO_A-9030_datasheet_EN.pdf",
   "pages": "1-2",
@@ -361,7 +361,7 @@ Drains everything present in one shot (cron-friendly) and exits:
 
 | Machine | Sample | Pages | Converted | Failed | EPUB failures | Wall time | Backend | GPU | Backend lib |
 |---|---|---|---|---|---|---|---|---|---|
-| k12 | 1 PDF(s) in cap-in | all | 1 | 0 | 0 | 3.1 s | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
+| CUDA laptop | 1 PDF(s) in cap-in | all | 1 | 0 | 0 | 3.1 s | surya | NVIDIA GeForce RTX 5060 Ti | /usr/lib/ggml/libggml-cuda.so |
 ```
 
 `--inbox-wait 30` observes arrivals for 30 s before draining. Failures are
@@ -378,7 +378,7 @@ pdfs-to-epub --bench-report                # trend report over history.jsonl
 ```
 Benchmark report — 14 row(s) across 4 machine(s)
 
-k12: 2 run(s)
+cuda-laptop: 2 run(s)
   latest: 2026-12-28T18:52:00+00:00 | backend surya | source /usr/local/src/pdfs-to-epub/samples | pages 1-2 (2) | wall 18.4 s | converted 1/1 failed 0
   wall: mean 10.5 s | min 2.7 s | max 18.4 s
   throughput: mean 5.3 s/page

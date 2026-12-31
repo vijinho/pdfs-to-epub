@@ -149,8 +149,8 @@ compressed into one release, and somehow it came out the other side fit.
 ## Chapter 5 — The fleet era (v3.1.0 – v3.8.0, 12-27 → 12-28)
 
 One day, five machines. The project grew a fleet: the Ryzen box with the RX
-7900 XTX (24 GB), an RTX 5060 Ti box (k12), and three Macs — an M1 Pro
-(32 GB), a fanless M1 air (16 GB), and an M6 mini (16 GB). Everything that
+7900 XTX (24 GB), an RTX 5060 Ti box (the CUDA laptop), and three Macs — an M1 Pro
+(32 GB), a fanless M1 Air (16 GB), and an M6 mini (16 GB). Everything that
 follows was learned by running the same conversion on all five and letting
 them argue — a five-voice choir where each machine sings its own doubts, and
 the truth is whatever all five agree on:
@@ -244,7 +244,7 @@ next book is queued. That is the state of the union, and it is a good one.
 The project's first real library arrived all at once: 5,465 Calibre books,
 roughly 660,000 pages, and one standard — *excellent accuracy: output that
 reads like the original*. Not "mostly fine." Reads like the original. The
-first job was to price the job (benchmarking §15): on the macmini's MLX
+first job was to price the job (benchmarking §15): on the Mac mini's MLX
 backend, four to nine days and ~2.7 kWh — the electricity meter from Chapter
 7 got its first real workload, and the Economy 7 window became a plan instead
 of a gimmick. v3.9.1 shipped alongside it the MLX opt-in warning (B41: a
@@ -282,11 +282,11 @@ it. The book-level gate (item 47) imported the British Library study's lesson
 — character accuracy misleads; word accuracy matters — and gave every book a
 report card. And the text path itself got sharper: boilerplate stripping
 hardened (49), gap-based word reconstruction measured the space between
-letters and trusted it (50 — Death Object calibration: 0.81 em word-end gaps
+letters and trusted it (50 — calibration scan: 0.81 em word-end gaps
 against 0.11 em within words), paragraphs rejoined at build time (52), and
 the OCR preprocessing learned adaptive binarisation and noise-line drops (53).
 
-Then came the pilot that changed the philosophy. The Death Object — a 228-page
+Then came the pilot that changed the philosophy. The pilot book — a 228-page
 scan with an *invisible* overlay — was measured against fresh full OCR: 95.9%
 word agreement, comparable artifact rates. An invisible layer that turned out
 to be *good*. Provenance is not destiny: the blanket demotion became a default
@@ -307,22 +307,22 @@ the batched pattern review: the human reviews hundreds of decisions, not
 thousands, and every answer feeds back into the automation — the tool learns
 from its editor the way an apprentice learns from a master.
 
-The fleet split the workload (benchmarking §16): k12 took the GPU-heavy
-subset — a Freemasonry bake-off measured 2.86 s/page on CUDA, because trust
-is earned by measurement, never assumed — m1pro became the QA and editor host
+The fleet split the workload (benchmarking §16): the CUDA laptop took the GPU-heavy
+subset — a book bake-off measured 2.86 s/page on CUDA, because trust
+is earned by measurement, never assumed — the M1 Pro machine became the QA and editor host
 (§18: a conductor, not a second orchestra), and the dev box kept coordination.
 The power-cut runbook, `resume-fleet.sh`, and the large-library guide landed
 together: the project wrote the manual for its own expedition before setting
 out, and the guide's troubleshooting section is short, honest, and written by
 someone who has already been lost.
 
-The run began: the macmini grinding through the library serially on MLX,
+The run began: the Mac mini grinding through the library serially on MLX,
 watched every thirty minutes, resume state in `.progress.json`. Two bugs
 surfaced, both about density. B45: the OCR timeout was a flat hour, and
-Egyptian Grammar — 682 pages, the library's densest — died on it on MLX (the
-same book completes in 2003 s on k12 CUDA); the timeout learned to scale with
+the library's densest book — 682 pages — died on it on MLX (the
+same book completes in 2003 s on the CUDA laptop); the timeout learned to scale with
 the page count, because a big book needs a big budget. B46: dense-scan EPUBs
-failed strict epubcheck with 258 findings on Egyptian Grammar — emphasis
+failed strict epubcheck with 258 findings on the same book — emphasis
 crossing raw tags, unnamed math elements, OCR `<img>` tags with attribute
 names made of garbage (`195=""`, `,=""`). The golden-EPUB rule from Chapter 2
 came home to roost, and the project did not blink: the fix took the findings
@@ -330,7 +330,7 @@ from 258 to zero — no errors, no warnings — and the author's words never
 changed once. Fidelity is not negotiable; the markup around it is.
 
 Then the project turned its standards backward, onto its own older work. The
-marker-era JHR magazine set — 97 issues converted in December — was audited
+marker-era magazine set — 97 issues converted in December — was audited
 against the new book-level gate: 96 scored, two borderline (0.491, 0.499), no
 weak tail. The old text was good; the refresh needed no re-OCR. What it needed
 was honesty about dates: every old EPUB's title page carried the Calibre add
@@ -351,7 +351,7 @@ ratios below the bar. The answer was not to re-OCR them but to send them
 through a small local LM: roadmap 48's post-correction stage — quality-gated,
 fidelity-restoration only (the author's words sacred, never polish),
 self-verified against the existing gates, rejected books left flagged for the
-human. The macmini validation pass earned its keep immediately: the first
+human. The Mac mini validation pass earned its keep immediately: the first
 live correction repaired the fused words and spacing correctly — change
 ratio 0.142, word-form ratio up 0.3774 → 0.4031, character error rate against
 hand-read ground truth improved — but the EPUB rebuild failed. The LM had
@@ -384,7 +384,7 @@ still eating its own tail, except now the tail is converting books. Along the
 way the project corrected its own map: the docs said Ubuntu, the town was
 CachyOS — Chapter 5's trap, inverted, the map wrong this time — and every
 machine got its column in the fleet install matrix, verified machine by
-machine, drift and all (k12's pandoc drift was resolved the same week — the
+machine, drift and all (the CUDA laptop's pandoc drift was resolved the same week — the
 lock-pinned static binary in every login shell; the fleet matrix says so).
 The README learned to say thank you: no transactional framing, just grace —
 PayPal, gift vouchers, a spare machine by post. Five thousand books is a lot

@@ -123,7 +123,7 @@ def test_epub33_accessibility_metadata(tmp_path):
 
 
 def test_make_epub_legacy_emphasis_renders(tmp_path):
-    """JHR lesson: real markdown emphasis in calibre/marker-era input
+    """Magazine lesson: real markdown emphasis in calibre/marker-era input
     renders as <strong>/<em> — the B46 escape no longer destroys it."""
     import zipfile
 
@@ -147,7 +147,7 @@ def test_make_epub_legacy_emphasis_renders(tmp_path):
 
 
 def test_make_epub_bold_in_b_stays_literal(tmp_path):
-    """JHR lesson (ch213 guard): `<b>**...**</b>` index entries stay
+    """Magazine lesson (ch213 guard): `<b>**...**</b>` index entries stay
     literal — the escape path is unchanged for that shape."""
     import zipfile
 
@@ -169,7 +169,7 @@ def test_make_epub_bold_in_b_stays_literal(tmp_path):
 
 def test_heading_math_strict_build(tmp_path):
     """Heading math lands <math> in nav.xhtml; the mathml pass declares the
-    property so the strict gate passes (B82 — the samisdat OPF-014 gap)."""
+    property so the strict gate passes (B82 — the archived-EPUB OPF-014 gap)."""
     import re
     import zipfile
 

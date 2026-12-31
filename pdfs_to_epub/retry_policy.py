@@ -3,7 +3,7 @@
 A book that fails terminally — an OCR timeout/failure at the extraction stage,
 or an EPUB-build failure that survives the in-run bounded retry — is retried
 on every resume with the identical budget, unbounded: B99's deterministic
-timeouts wasted ~10 h across six m1pro books (Mr Jacobs + Catterall Vols 1–5)
+timeouts wasted ~10 h across six dense-scan books on the slower MLX laptop
 before the fix landed. This module owns the cap that bounds it: a per-book
 attempt counter tiered by page count, persisted per key in `.progress.json`.
 

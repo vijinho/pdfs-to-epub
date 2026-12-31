@@ -76,18 +76,18 @@ machine-local wall time for the full `pytest -q` run (GUI tests included,
 
 | Machine | OS | CPU | RAM | GPU | OCR backend | Env |
 |---------|----|-----|------|-----|-------------|------|
-| ryzen | CachyOS Linux 7.4.0 | Ryzen 9 7900X (12C) | 62 GiB | Radeon RX 7900 XTX (24 GB) | llamacpp / [ROCm](https://rocm.docs.amd.com) 10.2 (libggml-hip) | `~/miniconda3/envs/pdfs-to-epub` (py 3.12) |
-| k12 | CachyOS Linux 7.4.0 | Ryzen 7 H 255 (8C) | 14 GiB | GeForce RTX 5060 Ti (16 GB) | llamacpp / CUDA (libggml-cuda) | `~/miniconda3/envs/pdfs-to-epub` (py 3.14) |
-| m1 | macOS 27.3.1 (MacBook Air 10,1) | Apple M1 (8C) | 16 GiB | Apple M1 (7-core GPU) | llamacpp / Metal | `~/miniconda3/envs/pdfs-to-epub` (py 3.12) |
-| m1pro | macOS 27.3.0 (MacBook Pro 18,1) | Apple M1 Pro (10C) | 32 GiB | Apple M1 Pro (16-core GPU) | llamacpp / Metal | `~/miniconda3/envs/pdfs-to-epub` (py 3.12) |
-| macmini | macOS 27.3.0 (Mac mini 18,5) | Apple M6 (12C) | 16 GiB | Apple M6 (12-core GPU) | llamacpp / Metal | `/opt/homebrew/Caskroom/miniconda/base/envs/pdfs-to-epub` (py 3.12) |
+| AMD desktop | CachyOS Linux 7.4.0 | Ryzen 9 7900X (12C) | 62 GiB | Radeon RX 7900 XTX (24 GB) | llamacpp / [ROCm](https://rocm.docs.amd.com) 10.2 (libggml-hip) | `~/miniconda3/envs/pdfs-to-epub` (py 3.12) |
+| CUDA laptop | CachyOS Linux 7.4.0 | Ryzen 7 H 255 (8C) | 14 GiB | GeForce RTX 5060 Ti (16 GB) | llamacpp / CUDA (libggml-cuda) | `~/miniconda3/envs/pdfs-to-epub` (py 3.14) |
+| M1 laptop | macOS 27.3.1 (MacBook Air 10,1) | Apple M1 (8C) | 16 GiB | Apple M1 (7-core GPU) | llamacpp / Metal | `~/miniconda3/envs/pdfs-to-epub` (py 3.12) |
+| M1 Pro laptop | macOS 27.3.0 (MacBook Pro 18,1) | Apple M1 Pro (10C) | 32 GiB | Apple M1 Pro (16-core GPU) | llamacpp / Metal | `~/miniconda3/envs/pdfs-to-epub` (py 3.12) |
+| Mac mini | macOS 27.3.0 (Mac mini 18,5) | Apple M6 (12C) | 16 GiB | Apple M6 (12-core GPU) | llamacpp / Metal | `/opt/homebrew/Caskroom/miniconda/base/envs/pdfs-to-epub` (py 3.12) |
 
 Notes:
-- **k12 and ryzen share one `/etc/machine-id`** — k12's install was cloned
-  from the ryzen box, so the machine-id does NOT distinguish the two Linux
+- **The CUDA laptop and the AMD host share one `/etc/machine-id`** — the CUDA laptop's install was cloned
+  from the AMD host, so the machine-id does NOT distinguish the two Linux
   hosts (verified 2026-12-30: identical `8dcf020e…` on both, hardware per the
   table above). Identify fleet machines by hostname/hardware, never by
-  machine-id — an identity check keyed on machine-id conflates k12 and ryzen.
+  machine-id — an identity check keyed on machine-id conflates the two.
 - Linux machines run `pdfs_to_epub` via a `pdfs-to-epub` conda env named for the
   project; Macs use the same `pdfs-to-epub` env (see the Env column above).
 - Mac mini's brew-cask conda layout is only reachable via `conda info --base`
@@ -112,13 +112,13 @@ with the GPU parallel sweep measured in `docs/benchmarking.md`.
 
 | Machine | pytest | Tests | Conversion | Conversion time |
 |---------|--------|-------|------------|-----------------|
-| ryzen | 20.8 s | 630 passed | ✅ 1 EPUB | 2.4 s |
-| k12 | 22.2 s | 630 passed | ✅ 1 EPUB | 2.6 s |
-| m1 | 28.6 s | 630 passed | ✅ 1 EPUB | 3.5 s |
-| m1pro | 25.8 s | 630 passed | ✅ 1 EPUB | 3.1 s |
-| macmini | 20.7 s | 630 passed | ✅ 1 EPUB | 2.2 s |
+| AMD desktop | 20.8 s | 630 passed | ✅ 1 EPUB | 2.4 s |
+| CUDA laptop | 22.2 s | 630 passed | ✅ 1 EPUB | 2.6 s |
+| M1 laptop | 28.6 s | 630 passed | ✅ 1 EPUB | 3.5 s |
+| M1 Pro laptop | 25.8 s | 630 passed | ✅ 1 EPUB | 3.1 s |
+| Mac mini | 20.7 s | 630 passed | ✅ 1 EPUB | 2.2 s |
 
-(all five machines verified — the m1 air rejoined the fleet on 2026-12-28
+(all five machines verified — the M1 Air rejoined the fleet on 2026-12-28
 after a power-cycle.) The suite skips
 nothing on any of these machines: the samples-dependent skips (cover,
 surya-parsing) were promoted to generated-PDF tests (`helpers.make_pdf`), and
@@ -128,27 +128,28 @@ fixed in `096e9b7` / `e3f2e26` / `9ac66bd` — see troubleshooting below.
 
 OCR-backend note: the conversion column above is the born-digital fast path (the
 embedded text layer serves both pages, so no OCR runs) — it is backend-independent,
-and the [MLX](https://github.com/ml-explore/mlx) backend does not affect it. For OCR throughput, the macmini M6 with the
+and the [MLX](https://github.com/ml-explore/mlx) backend does not affect it. For OCR throughput, the Mac mini's M6 with the
 MLX backend measured ~2.4× faster than [llama.cpp](https://github.com/ggml-org/llama.cpp) (17.5 vs 41.5 s/file on the A-9050
-pages 1-8 `--force-ocr` workload); the m1pro M1 Pro is at parity with MLX. See
+pages 1-8 `--force-ocr` workload); the M1 Pro machine is at parity with MLX. See
 docs/benchmarking.md §12 and docs/surya.md §7.
 
 ## Remote machine verification
 
-**Codified as `scripts/verify-fleet.sh` (roadmap 30)** — the sweep below as a
-script, run after every release:
+**Codified as `verify-fleet.sh` (roadmap 30)** — the sweep below as a script,
+run after every release. It lives outside the repo (`~/fleet/scripts/` — the
+script bakes in ssh aliases and per-host paths, setup-specific, roadmap 99):
 
 ```bash
-scripts/verify-fleet.sh              # every fleet alias
-scripts/verify-fleet.sh k12 m1pro    # a subset
+~/fleet/scripts/verify-fleet.sh              # every fleet alias
+~/fleet/scripts/verify-fleet.sh <alias> <alias>    # a subset
 ```
 
 The `FLEET` list in the script and the alias list below are the same fact in
 two places — when the fleet changes (a machine joins or leaves), update both
-in the same commit (m1 rejoined 2026-12-28: script + this section updated
+in the same change (the M1 machine rejoined 2026-12-28: script + this section updated
 together).
 
-Per ssh alias (`k12`, `m1`, `m1pro`, `macmini`; checkouts at `~/src/pdfs-to-epub`)
+Per ssh alias (one per fleet host; checkouts at `~/src/pdfs-to-epub`)
 the script runs, in order:
 
 1. **Pull** `--ff-only`, with machine-record conflict handling — stash/restore
@@ -302,16 +303,17 @@ Skips nothing; never starts OCR or pandoc.
 - golden-fixture [epubcheck](https://github.com/w3c/epubcheck);
 - cover embedded in EPUB;
 - EPUB 3.3 accessibility metadata;
-- legacy-emphasis renders as `<strong>`/`<em>` (the B46 escape preserves real emphasis — the JHR lesson);
-- `<b>**…**</b>` index entries stay literal (the JHR ch213 guard);
+- legacy-emphasis renders as `<strong>`/`<em>` (the B46 escape preserves real emphasis — the magazine lesson);
+- `<b>**…**</b>` index entries stay literal (the magazine ch213 guard);
 - heading math passes the strict gate (mathml property declared post-build — B82).
 
-**Script tests** — `test_setup_scripts.py` (12) +
+**Script tests** — `test_setup_scripts.py` (11) +
 `test_setup_scripts_isolated.py` (26) exercise `setup.sh` / `launch-gui.sh` /
-`pdfs-to-epub.sh` / `scripts/ensure-env.sh` / `scripts/lib/env.sh` /
-`scripts/verify-fleet.sh` via subprocess (never creates envs, never
-installs). The isolated file also drives `env_nvidia_backend_fallback` and
-`env_all_env_python` hermetically (device-node check pointed at fake paths).
+`pdfs-to-epub.sh` / `scripts/ensure-env.sh` / `scripts/lib/env.sh` via
+subprocess (never creates envs, never installs). The isolated file also drives
+`env_nvidia_backend_fallback` and `env_all_env_python` hermetically (device-
+node check pointed at fake paths). The fleet scripts' own test suite lives
+outside the repo in `~/fleet/tests/` (roadmap 99).
 
 **Other focused tests:**
 
@@ -321,8 +323,6 @@ installs). The isolated file also drives `env_nvidia_backend_fallback` and
 | `test_born_digital.py` | born-digital text-layer fast path |
 | `test_cli_list_backends.py` | `--list-backends` inventory |
 | `test_epub_retry.py` | `retry_failed_epubs` bounded retry + backoff + cancel |
-| `test_fleet_sync.py` | `scripts/fleet-sync.sh` — fleet checkout sync + running-CLI awareness (roadmap 66): stub ssh runs the remote body locally; stub pgrep/ps; fixture git repo with a bare origin; up-to-date/drift/pull regression + RUN/RESTART lines |
-| `test_fleet_status.py` | `scripts/fleet-status.sh` — aggregated fleet status (roadmap 93): stub ssh runs the remote body locally (plus an unreach host); stub pgrep/ps; fixture repo with a bare origin; symlinked output dir (pins `find -H`); pins the KEY=VALUE report contract + summary + exit semantics; roadmap 98 — `deferred=` count in the PROGRESS line |
 | `test_gpu_warning.py` | GPU-detected-but-disabled warning |
 | `test_gui_bridge.py` | CLI-args → settings.yml bridge; roadmap 96 — the cap flags map onto their settings keys (`--max-hours` → `max_hours`, `--min-pages`/`--max-pages` → `min_pages`/`max_pages`, `--max-size` → `max_size`) with warn-and-skip on invalid values |
 | `test_imports.py` | CLI imports on a bare install — no optional extras |

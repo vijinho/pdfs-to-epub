@@ -1,14 +1,13 @@
 """Hermetic tests for the page-count-scaled OCR timeout (B45/B99).
 
-The fixed 1-hour OCR cap killed large dense scans — Egyptian Grammar
-(682 pages) exceeded it on the macmini MLX backend (>3600 s; the same
-book completes in 2003 s on k12 CUDA). B99 raised the per-page rate
-10 → 15 s after three dense m1pro (M1 Pro MLX) scans exceeded it —
-Mr Jacobs 314pp (3600 s floor), Catterall Vols 1/2 (530/679-page plans,
-5300/6790 s). Pins:
+The fixed 1-hour OCR cap killed large dense scans — a 682-page dense
+scan exceeded it on the MLX laptop backend (>3600 s; the same book
+completes in 2003 s on a CUDA laptop). B99 raised the per-page rate
+10 → 15 s after three dense scans on a slower M1 Pro machine exceeded
+it — a 314 pp book (3600 s floor), 530/679-page plans (5300/6790 s). Pins:
 
 - ``ocr_timeout_seconds`` arithmetic (floor + per-page budget, boundaries,
-  the observed m1pro plans),
+  the observed slow-MLX plans),
 - ``run_surya_single`` passes the scaled timeout to the OCR subprocess,
 - an unprobeable PDF degrades to the floor (the timeout never gates on a
   failed page-count probe).
@@ -35,13 +34,13 @@ def test_ocr_timeout_floor_and_scaling():
     assert ocr_timeout_seconds(120) == 3600      # library mean size
     assert ocr_timeout_seconds(240) == 3600      # boundary: 240 * 15 == floor
     assert ocr_timeout_seconds(241) == 3615
-    assert ocr_timeout_seconds(682) == 10230     # Egyptian Grammar on macmini
+    assert ocr_timeout_seconds(682) == 10230     # the 682-page dense scan
     assert ocr_timeout_seconds(1088) == 16320    # library's largest book
-    # B99 observed plans — the dense m1pro scans that exceeded the old cap
-    assert ocr_timeout_seconds(314) == 4710      # Mr Jacobs (lifted off the floor)
-    assert ocr_timeout_seconds(530) == 7950      # Catterall Vol 1 plan
-    assert ocr_timeout_seconds(679) == 10185     # Catterall Vol 2 plan
-    assert ocr_timeout_seconds(777) == 11655     # Catterall Vol 3 plan
+    # B99 observed plans — the dense slow-MLX scans that exceeded the old cap
+    assert ocr_timeout_seconds(314) == 4710      # a 314 pp scan (lifted off the floor)
+    assert ocr_timeout_seconds(530) == 7950      # a 530-page plan
+    assert ocr_timeout_seconds(679) == 10185     # a 679-page plan
+    assert ocr_timeout_seconds(777) == 11655     # a 777-page plan
 
 
 def test_run_surya_single_passes_scaled_timeout(tmp_path, monkeypatch):

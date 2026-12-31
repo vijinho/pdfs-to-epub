@@ -142,10 +142,10 @@ def _hwmon(root: Path, card: str, average: str, cap: str | None) -> None:
 
 
 def test_amd_gpu_w_unit_rule(tmp_path):
-    """µW-scale rails (> 1e6) divide by 1e6, mW-scale by 1e3 — verified on ryzen."""
+    """µW-scale rails (> 1e6) divide by 1e6, mW-scale by 1e3 — verified on the AMD host."""
     root = tmp_path / "drm"
     root.mkdir()
-    # ryzen reality: cap 315000000 µW = 315 W, average 71000000 µW = 71 W.
+    # the AMD host reality: cap 315000000 µW = 315 W, average 71000000 µW = 71 W.
     _hwmon(root, "1", "71000000", "315000000")
     assert _amd_gpu_w(root) == 71.0
     # B58: the mW card must WIN the selection to exercise the mW branch —
@@ -183,7 +183,7 @@ def test_linux_gpu_w_dispatch(monkeypatch):
 # ── macOS parsing ────────────────────────────────────────────────────────
 
 def test_macos_power_lines_parses_real_format():
-    """Parse the m1-verified powermetrics format (CPU/GPU Power: X mW lines)."""
+    """Parse the M1-verified powermetrics format (CPU/GPU Power: X mW lines)."""
     text = ("CPU Power: 101 mW\n"
             "GPU Power: 577 mW\n"
             "ANE Power: 0 mW\n"

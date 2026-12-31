@@ -97,9 +97,9 @@ FOLIO_DECOR = ("\u2014\u2013\u2012\u2015\u2010\u2011-\u00b7\u2022"
 LETTERSPACED_MIN_SINGLES = 3
 
 # Roadmap 50 — gap-based word reconstruction (glyph-level OCR text layers).
-# Measured calibration 2026-12-29 (Death Object page 81: 1,365 glyph objects
+# Measured calibration 2026-12-29 (a dense scan, page 81: 1,365 glyph objects
 # for 1,688 chars; word-end pairs gap median 0.81 em vs within-word 0.11 em —
-# a 7x separation, so the gap is authoritative; New Germany word-level:
+# a 7x separation, so the gap is authoritative; a word-level layer:
 # ~1.2 em at real boundaries): a space is inserted only when the horizontal
 # gap exceeds the line's adaptive threshold, never a global constant
 # (PyMuPDF's fixed 0.15 em lost TeX tight-space lines at 0.147 em). Glyph
@@ -111,8 +111,8 @@ GLYPH_DEFAULT_SPACE_EM = 0.30  # fallback space threshold when no cluster split
 WORD_SPACE_MIN_EM = 0.08       # word-level: above this, a gap is a word boundary
 # Stacked duplicate copies (triple-strike text layers: the same word drawn
 # several times at offset positions) overlap deeply — measured -2.5 to
-# -10.4 em on "Untitled - A Fleming", vs >= -0.11 em for genuine intra-word
-# kerning (Death Object). Deeper overlap than this is a stacked copy, not
+# -10.4 em on stacked-copy layers, vs >= -0.11 em for genuine intra-word
+# kerning. Deeper overlap than this is a stacked copy, not
 # tight kerning: space it (the pre-item-50 behaviour) instead of merging.
 STACKED_OVERLAP_EM = -0.75
 
@@ -355,7 +355,7 @@ def _is_glyph_level(spans: list[dict]) -> bool:
     """True when a page's text layer is drawn per glyph, not per word.
 
     Glyph-level layers are OCR overlays that emit one text object per glyph
-    (measured: 1,365 objects for 1,688 chars on Death Object page 81) and
+    (measured: 1,365 objects for 1,688 chars on a dense-scan page) and
     carry word ends as trailing space characters; word-level layers (born
     digital and well-behaved OCR) emit one object per word. The median
     stripped span length separates them: <= GLYPH_LEVEL_MAX_TOKEN means
@@ -375,7 +375,7 @@ def _line_space_threshold(gaps: list[float]) -> float | None:
     When both clusters hold at least two members, the threshold is the
     geometric mean of the jump between them. The low side of the split must
     sit inside the tight band, so one outlier (a column boundary at 85 em on
-    Death Object page 81) can never seed the split and swallow the word
+    the calibration page) can never seed the split and swallow the word
     spacing. None when no split is found — the caller falls back to
     GLYPH_DEFAULT_SPACE_EM.
     """
@@ -427,7 +427,7 @@ def _is_spaced_header(spans: list[dict], gaps: list[float],
 def _join_spans(spans: list[dict], glyph_level: bool) -> str:
     """Join one line's x-sorted spans into text, gap-driven (roadmap 50).
 
-    Measured calibration (Death Object page 81, 2026-12-29): word ends carry
+    Measured calibration (a dense-scan page, 2026-12-29): word ends carry
     a wide gap (median 0.81 em) while within-word pairs are tight (median
     0.11 em) — a 7x separation — so the horizontal gap is authoritative and
     embedded trailing whitespace is normalised away (pdfium also attributes
@@ -436,8 +436,8 @@ def _join_spans(spans: list[dict], glyph_level: bool) -> str:
     layer ("A t i n y"); here a space is inserted at a word-boundary gap or
     at a deep overlap, and tight gaps (kerning) concatenate. Stacked
     duplicate copies — the same word drawn several times at offset positions
-    ("Untitled - A Fleming": triple-strike layer, -2.5 to -10.4 em overlap,
-    measured 2026-12-29) — overlap deeper than STACKED_OVERLAP_EM and are
+    (measured on a triple-strike layer: -2.5 to -10.4 em overlap,
+    2026-12-29) — overlap deeper than STACKED_OVERLAP_EM and are
     spaced (the pre-item-50 behaviour), not merged. Glyph level: per-line
     gap clustering (_line_space_threshold) with GLYPH_DEFAULT_SPACE_EM as
     the fallback; word level: WORD_SPACE_MIN_EM (TeX tight justification at

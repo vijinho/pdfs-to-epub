@@ -32,7 +32,7 @@ calibrated against the corpus when item 47 (book-level score) lands.
 
 The vocabulary is the bundled top-10k English frequency list
 (`data/english_10k.txt`, ~70 KB). Measured margin: a good text layer hits
-0.77 (Death Object calibration pages) against 0.6 — damaged layers fall well
+0.77 (calibration pages of a dense scan) against 0.6 — damaged layers fall well
 below. A missing vocabulary file means the dictionary metric is None
 (undecidable) and the rule still scores with the remaining metrics.
 

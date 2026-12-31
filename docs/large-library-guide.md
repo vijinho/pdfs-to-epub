@@ -228,13 +228,13 @@ Then run the codified fleet sweep — it pulls, runs the test suite, smoke-tests
 the CLI/GUI, and converts one sample PDF per machine:
 
 ```bash
-scripts/verify-fleet.sh          # every fleet alias
+~/fleet/scripts/verify-fleet.sh       # every fleet alias
 ```
 
 **Delegate:**
 
 > "Set up passwordless SSH from the dev box to all fleet machines with named
-> aliases, then run scripts/verify-fleet.sh and report any failure."
+> aliases, then run ~/fleet/scripts/verify-fleet.sh and report any failure."
 
 **Checkpoint:** `verify-fleet` reports 0 failures on every machine. This is
 the trust gate — do not proceed on a machine that fails it.
@@ -359,11 +359,53 @@ at the log; it can sit quiet for minutes on a huge book. Check instead:
 An overnight monitor checks these every ~30 minutes and fixes what it finds
 (see §10 for the prompt).
 
+**Watch rules — violations vs noise.** Health is judged from processes + the
+progress file + logs, never from log silence:
+
+- **Huge-book rule:** restart only when the worker is dead or frozen at ~0%
+  CPU **and** the inference server has been idle for more than 45 minutes.
+  Judge by worker/GPU CPU and the queue trend — never by a quiet log (a huge
+  book is legitimately silent mid-book).
+- **No-double-restart:** if the running command line already carries the
+  restart marker (e.g. an `--order` flag added at the last restart), a
+  restart already happened — verify health only.
+- **Server-health deferrals are violations:** `[DEFERRED]` log lines and the
+  `deferred=` progress count mean the inference server was unhealthy at
+  dispatch — restart it per the huge-book rule (the CLI guard probes the
+  server but never kills it).
+- **Expected noise (never a violation):** quality/agreement advisories,
+  occasional `tesseract exit 1 on page N` (sustained 100% is a regression),
+  zero EPUBs mid-run, low done counts mid-run (done marks land at drain),
+  a sleeping spare reporting UNREACHABLE.
+
+**The tick procedure.** Each watch tick (30-minute cycle, no daemon):
+
+1. **Probe** — one aggregated read-only status per host: CLI liveness + CPU,
+   checkout head vs origin/main, the newest heartbeat + last per-book
+   activity, progress counts, EPUB count.
+2. **Evaluate** — every host against the rules above. A violation = the CLI
+   dead, the worker dead or frozen ~0% AND the server idle >45 min, a stuck
+   file >45 min without progress, or a deferral line. Drift findings are the
+   freshness sync's concern, not violations.
+3. **Act — bounded, at most one restart per tick** — `kill -INT` the CLI,
+   wait a bounded drain for the in-flight book (≤12 min; the book's own
+   wall-time cap is the hard bound), `kill -TERM` if still running, relaunch
+   via the host's launcher. A further violation waits for the next tick.
+4. **Record + escalate** — append every violation + action to a durable
+   handoff log. On recurrence of the same host + violation, do NOT restart
+   again — escalate to the user and hold automatic restarts until cleared.
+
+Re-probe before acting: any recorded fleet table is a snapshot, not the
+current state — pids and checkout heads drift between sessions. Re-probe
+each host (process probe + checkout head) before acting on it.
+
 **Code freshness across the fleet.** The production machine runs from a git
 checkout, so while code is being updated the fleet drifts unless you sync it —
 a host on old code can miss the very fix its run depends on (the production box
 once sat 14 commits behind main, missing a strict-epub repair, so its EPUB
-builds would have failed). `scripts/fleet-sync.sh` checks every host against
+builds would have failed). The fleet-sync script (`~/fleet/scripts/fleet-sync.sh`
+— outside the repo; hostnames and per-host paths are setup-specific) checks
+every host against
 `origin/main` and reports drift — commits behind, and whether the gap touches
 code or is docs-only; `--pull` updates each host. Pulling mid-run is safe: the
 running process keeps its loaded code, and EPUB builds pick up new code when
@@ -372,7 +414,8 @@ reports. It also reports any running pdfs-to-epub CLI (pid + start time) and
 recommends a restart when a running CLI on a drifted box faces a code gap —
 report-only; it never restarts anything.
 
-**Aggregated fleet status.** `scripts/fleet-status.sh` runs the overnight
+**Aggregated fleet status.** The fleet-status script
+(`~/fleet/scripts/fleet-status.sh` — the same external tooling) runs the overnight
 monitor's per-host re-probe as one script: CLI liveness (+ lifetime CPU),
 checkout head vs origin/main, the latest [HEARTBEAT] progress line and the
 newest per-book activity, progress/failure counts, and the EPUB count ready
@@ -447,7 +490,7 @@ bar go back through the queue.
 
 Power-cuts, dead machines, stale mounts: the full runbook is
 [power-cut.md](power-cut.md), and the automated sweep is
-`scripts/resume-fleet.sh` (check-before-act: healthy machines are reported,
+`resume-fleet.sh` (`~/fleet/scripts/` — check-before-act: healthy machines are reported,
 dead conversion sessions are relaunched, resume skips finished files).
 
 The three cautions that matter most:
