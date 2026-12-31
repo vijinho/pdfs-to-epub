@@ -22,6 +22,11 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 ## Unreleased
 
 ### Added
+- docs: roadmap 100 — sub-book progress visibility for long books
+  (fleet-watch idle-duty idea, observed 2026-12-31: progress mtime stalls
+  while the OCR server bursts on long in-flight books; chunk-boundary
+  heartbeat lines would let the watchdog judge from the log alone — options
+  recorded, Decision pending)
 - Repo-hygiene rule + mechanical pin (roadmap 99 follow-up) — `AGENTS.md`
   §Repo hygiene (product-only): personal setup state lives outside the repo
   (`~/fleet/`), user-varying parts are arguments/settings/discovery, facts
