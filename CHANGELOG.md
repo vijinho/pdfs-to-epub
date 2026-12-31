@@ -347,6 +347,19 @@ Versioning follows [Semantic Versioning](https://semver.org/):
   at Implement with 87, then 86, then 85.
 
 ### Fixed
+- entity-safe structural repair parsing (B91) — `_reconcile_opf` and
+  `_repair_nav` skipped the whole document when an HTML named entity
+  (`&nbsp;` etc., common in calibre-era EPUBs) made `ET.fromstring`
+  raise, so genuinely dangling OPF/nav entries went unrepaired. A shared
+  helper (`epub._entity_safe_xml`) replaces known HTML5 named entities
+  (stdlib `html.entities.html5`) with numeric character references before
+  the parse; the XML predefined five and unknown names pass through
+  untouched, so the undecidable skip and the churn-free rewrite-only-on-
+  repair guarantee hold. Mechanism note: the recorded triage decision
+  named `html.entities.codepoint` (no such attribute) — the implementation
+  uses `html.entities.html5` (more complete: case variants included).
+  Pinned by five tests in tests/test_repair.py; design.md/user-guide.md
+  synced.
 - `--fix-markdown` + `--fix-epub` conflict error (B92) — the two repair
   modes silently pre-ordered: passing both ran only the markdown table
   and ignored `--fix-epub` (and `--rebuild` passed its validation only

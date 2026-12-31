@@ -482,9 +482,11 @@ path also reconciles the EPUB package structure — container.xml
 (repointed or written from the sole `.opf` entry when it dangles or is
 missing), the OPF manifest↔spine (dangling itemrefs dropped; unreachable
 xhtml manifest items dropped with their itemrefs), and the EPUB3 nav
-(entries whose anchor href does not resolve dropped) — every finding an
-actual repair, a healthy archive comes back byte-identical, and the pass
-is idempotent. The `--rebuild` path skips it — pandoc re-derives the
+(entries whose anchor href does not resolve dropped) — HTML named entities
+(`&nbsp;` and similar, common in calibre-era EPUBs) are converted to
+numeric references before parsing, so those books still reconcile — every
+finding an actual repair, a healthy archive comes back byte-identical, and
+the pass is idempotent. The `--rebuild` path skips it — pandoc re-derives the
 structure from the source Markdown. A per-file failure records `failed`
 and the batch continues — one bad file never kills the run. Backup semantics
 as `--fix-markdown`. Exit 0 clean / 1 findings (including any residual

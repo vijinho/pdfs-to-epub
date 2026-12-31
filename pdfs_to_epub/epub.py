@@ -30,6 +30,7 @@ import urllib.parse  # percent-decoding of hrefs (roadmap 78)
 import xml.etree.ElementTree as ET  # OPF/nav/container surgery (roadmap 78)
 import zipfile  # zip surgery for the mathml property pass (B82)
 from collections.abc import Callable, Iterator  # injectable subprocess seam (run_epubcheck)
+from html.entities import html5  # HTML5 entity table — entity-safe structural parse (B91)
 from pathlib import Path  # path types for inputs/outputs
 from typing import Any  # untyped result type for the injectable seam
 
@@ -712,6 +713,37 @@ def _xml_head(text: str) -> str:
     return text[:m.end()]
 
 
+# B91: ET.fromstring parses XML — an HTML named entity (&nbsp; etc., common
+# in calibre-era EPUBs) raises ParseError and the structural pass skipped
+# the whole document, dropping genuinely dangling entries with it. The
+# HTML5 entity table (stdlib html.entities.html5 — name → character)
+# supplies the numeric replacements; the XML predefined five pass through
+# untouched (ET parses them).
+_XML_PREDEFINED_ENTITIES = frozenset(("amp", "lt", "gt", "quot", "apos"))
+_NAMED_ENTITY_RE = re.compile(r"&([A-Za-z][A-Za-z0-9]*);")
+
+
+def _entity_safe_xml(text: str) -> str:
+    """Replace known HTML named entities with numeric character references.
+
+    Each ``&name;`` whose name is in the HTML5 entity table becomes
+    ``&#<codepoint>;`` so ``ET.fromstring`` can parse a document carrying
+    HTML entities (B91). The XML predefined five (amp/lt/gt/quot/apos)
+    pass through — ET parses them — and an unknown name is left as-is, so
+    the parse still fails and the caller keeps its undecidable path. Pure.
+    """
+    def _numeric(m: re.Match[str]) -> str:
+        """One entity match: the numeric reference, or the match verbatim
+        when the name is XML-predefined or unknown to the HTML5 table."""
+        name = m.group(1)
+        if name in _XML_PREDEFINED_ENTITIES:
+            return m.group(0)
+        ch = html5.get(name + ";")
+        return m.group(0) if ch is None else f"&#{ord(ch)};"
+
+    return _NAMED_ENTITY_RE.sub(_numeric, text)
+
+
 def _locate_opf(out: list[tuple[zipfile.ZipInfo, bytes]],
                 findings: dict[str, int]) -> str | None:
     """Locate the OPF through META-INF/container.xml, repairing the
@@ -784,7 +816,11 @@ def _reconcile_opf(out: list[tuple[zipfile.ZipInfo, bytes]], opf_name: str,
     text = out[idx][1].decode("utf-8", errors="replace")
     head = _xml_head(text)
     try:
-        root = ET.fromstring(text)
+        # B91: entity-safe parse — a known HTML named entity (&nbsp;)
+        # becomes its numeric character reference first, so a calibre-era
+        # OPF still reconciles; an unknown entity or real damage still
+        # raises and takes the undecidable path below.
+        root = ET.fromstring(_entity_safe_xml(text))
     except ET.ParseError:
         logger.warning("structural pass: unparseable OPF %s", opf_name)
         return ""
@@ -846,8 +882,9 @@ def _repair_nav(out: list[tuple[zipfile.ZipInfo, bytes]], nav_name: str,
     directory; a fragment-only href (``#…``) is a same-document reference
     — the nav document itself is the target and exists in the archive —
     so it always resolves (B88; every pandoc ``--toc`` EPUB carries
-    ``#toc`` in its landmarks). The document is rewritten only when
-    something was dropped; the declaration/DOCTYPE prolog is preserved
+    ``#toc`` in its landmarks). HTML named entities are parsed entity-
+    safe (B91 — see ``_entity_safe_xml``). The document is rewritten only
+    when something was dropped; the declaration/DOCTYPE prolog is preserved
     verbatim. Mutates ``out`` in place; pure otherwise.
     """
     idx = next((i for i, (zi, _) in enumerate(out) if zi.filename == nav_name),
@@ -857,7 +894,8 @@ def _repair_nav(out: list[tuple[zipfile.ZipInfo, bytes]], nav_name: str,
     text = out[idx][1].decode("utf-8", errors="replace")
     head = _xml_head(text)
     try:
-        root = ET.fromstring(text)
+        # B91: entity-safe parse — see _reconcile_opf/_entity_safe_xml.
+        root = ET.fromstring(_entity_safe_xml(text))
     except ET.ParseError:
         return
     nav_dir = posixpath.dirname(nav_name)

@@ -22,6 +22,7 @@ queue.
 """
 
 import json
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
@@ -1785,6 +1786,135 @@ def test_structural_engine_idempotent(tmp_path):
     assert any(first.values())
     _again, second = rp.compute_structural_repairs(out)
     assert not any(second.values())
+
+
+# B91: the same structural damage, but the documents carry HTML named
+# entities (&nbsp; — common in calibre-era EPUBs, never in pandoc output).
+# ET.fromstring rejects them, so pre-fix the whole document was skipped and
+# its genuinely dangling entries went unrepaired.
+_STRUCT_OPF_ENTITY = (
+    '<?xml version="1.0"?>\n'
+    '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+    '<manifest>'
+    '<item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"'
+    ' title="Chapter&nbsp;One"/>'
+    '<item id="gone" href="gone.xhtml" media-type="application/xhtml+xml"/>'
+    '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" '
+    'properties="nav"/>'
+    '</manifest>'
+    '<spine><itemref idref="c1"/><itemref idref="gone"/>'
+    '<itemref idref="missing"/></spine></package>')
+# The dirty nav carrying an entity in its text plus the dangling entry.
+_STRUCT_NAV_ENTITY = (
+    '<html xmlns="http://www.w3.org/1999/xhtml" '
+    'xmlns:epub="http://www.idpf.org/2007/ops"><body>'
+    '<nav epub:type="toc"><ol>'
+    '<li><a href="ch1.xhtml">One&nbsp;Two</a></li>'
+    '<li><a href="gone.xhtml">Gone</a></li>'
+    '</ol></nav></body></html>')
+# The clean package carrying an entity but no damage — the churn-free
+# guarantee must hold: entities ride along only on an actual repair.
+_STRUCT_OPF_ENTITY_CLEAN = (
+    '<?xml version="1.0"?>\n'
+    '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+    '<manifest>'
+    '<item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"'
+    ' title="Chapter&nbsp;One"/>'
+    '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" '
+    'properties="nav"/>'
+    '</manifest>'
+    '<spine><itemref idref="c1"/></spine></package>')
+# An unknown entity (&foobar;) is not in the HTML5 table — the OPF stays
+# unparseable and the undecidable path is unchanged.
+_STRUCT_OPF_UNKNOWN_ENTITY = (
+    '<?xml version="1.0"?>\n'
+    '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+    '<manifest>'
+    '<item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"'
+    ' title="Chapter&foobar;One"/>'
+    '<item id="gone" href="gone.xhtml" media-type="application/xhtml+xml"/>'
+    '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" '
+    'properties="nav"/>'
+    '</manifest>'
+    '<spine><itemref idref="c1"/><itemref idref="gone"/></spine></package>')
+
+
+def test_structural_engine_entity_safe(tmp_path):
+    """B91: an OPF and a nav carrying &nbsp; still reconcile — the named
+    entity becomes a numeric character reference before the parse, so the
+    dangling entries are repaired instead of the whole document being
+    skipped."""
+    ep = _build_struct_epub(tmp_path / "entity.epub",
+                            opf=_STRUCT_OPF_ENTITY, nav=_STRUCT_NAV_ENTITY)
+    entries = _struct_entries(ep)
+    out, findings = rp.compute_structural_repairs(entries)
+    assert findings["manifest_dangling"] == 1     # gone.xhtml
+    assert findings["spine_dangling"] == 2        # gone + missing
+    assert findings["nav_dangling"] == 1
+    by_name = {zi.filename: data for zi, data in out}
+    opf = by_name["content.opf"].decode()
+    assert 'idref="gone"' not in opf and 'idref="missing"' not in opf
+    assert "Chapter" in opf                       # the entity survives the repair
+    nav = by_name["nav.xhtml"].decode()
+    assert "gone.xhtml" not in nav and "ch1.xhtml" in nav
+    # the repaired documents parse as XML
+    ET.fromstring(opf)
+    ET.fromstring(nav)
+
+
+def test_structural_engine_entity_safe_nav(tmp_path):
+    """B91: a nav carrying an HTML entity is repaired like any other —
+    the dangling entry is dropped and the resolving entry kept."""
+    ep = _build_struct_epub(tmp_path / "nav-entity.epub",
+                            opf=_STRUCT_OPF_CLEAN, nav=_STRUCT_NAV_ENTITY)
+    entries = _struct_entries(ep)
+    out, findings = rp.compute_structural_repairs(entries)
+    assert findings["nav_dangling"] == 1
+    assert not findings["manifest_dangling"] and not findings["spine_dangling"]
+    nav = next(d for zi, d in out if zi.filename == "nav.xhtml").decode()
+    assert "gone.xhtml" not in nav and "ch1.xhtml" in nav
+
+
+def test_structural_engine_entity_churn_free(tmp_path):
+    """B91: entities alone are not damage — a healthy package carrying
+    &nbsp; comes back byte-identical (the rewrite still happens only on
+    an actual repair; the churn-free guarantee holds)."""
+    ep = _build_struct_epub(tmp_path / "healthy-entity.epub",
+                            opf=_STRUCT_OPF_ENTITY_CLEAN, nav=_STRUCT_NAV_CLEAN)
+    entries = _struct_entries(ep)
+    out, findings = rp.compute_structural_repairs(entries)
+    assert not any(findings.values())
+    assert all(a[1] == b[1] for a, b in zip(entries, out, strict=True))
+
+
+def test_structural_engine_unknown_entity_undecidable(tmp_path):
+    """B91: an unknown entity (&foobar;) is not in the HTML5 table — the
+    OPF stays unparseable and untouched (the undecidable path is
+    unchanged); with no nav href resolved, the nav pass does not run."""
+    ep = _build_struct_epub(tmp_path / "unknown.epub",
+                            opf=_STRUCT_OPF_UNKNOWN_ENTITY,
+                            nav=_STRUCT_NAV_CLEAN)
+    entries = _struct_entries(ep)
+    out, findings = rp.compute_structural_repairs(entries)
+    assert not any(findings.values())
+    by_in = {zi.filename: data for zi, data in entries}
+    by_out = {zi.filename: data for zi, data in out}
+    assert by_out["content.opf"] == by_in["content.opf"]
+    assert by_out["nav.xhtml"] == by_in["nav.xhtml"]
+
+
+def test_entity_safe_xml():
+    """B91 unit: known HTML named entities become numeric character
+    references; the XML predefined five and unknown names pass through
+    untouched; numeric character references and semicolon-less names are
+    left alone."""
+    from pdfs_to_epub.epub import _entity_safe_xml
+    assert _entity_safe_xml("a&nbsp;b") == "a&#160;b"
+    assert _entity_safe_xml('<a title="x&nbsp;y">') == '<a title="x&#160;y">'
+    assert _entity_safe_xml("&COPY;") == "&#169;"     # case variant, HTML5 table
+    assert _entity_safe_xml("&amp;&lt;&gt;&quot;&apos;") == "&amp;&lt;&gt;&quot;&apos;"
+    assert _entity_safe_xml("&foobar;") == "&foobar;"
+    assert _entity_safe_xml("&#160;&#xA0;&nbsp") == "&#160;&#xA0;&nbsp"
 
 
 def test_repair_epub_file_structural_pass(tmp_path, monkeypatch):
