@@ -836,9 +836,12 @@ def _repair_nav(out: list[tuple[zipfile.ZipInfo, bytes]], nav_name: str,
     Every ``<nav>`` element (toc, landmarks, …) is scanned: an anchor
     whose href resolves to no archive entry loses its enclosing ``<li>``
     (``nav_dangling``). hrefs resolve against the nav document's own
-    directory. The document is rewritten only when something was dropped;
-    the declaration/DOCTYPE prolog is preserved verbatim. Mutates ``out``
-    in place; pure otherwise.
+    directory; a fragment-only href (``#…``) is a same-document reference
+    — the nav document itself is the target and exists in the archive —
+    so it always resolves (B88; every pandoc ``--toc`` EPUB carries
+    ``#toc`` in its landmarks). The document is rewritten only when
+    something was dropped; the declaration/DOCTYPE prolog is preserved
+    verbatim. Mutates ``out`` in place; pure otherwise.
     """
     idx = next((i for i, (zi, _) in enumerate(out) if zi.filename == nav_name),
                None)
@@ -859,6 +862,11 @@ def _repair_nav(out: list[tuple[zipfile.ZipInfo, bytes]], nav_name: str,
     for nav in root.iter(_XHTML_TAG + "nav"):
         for anchor in nav.iter(_XHTML_TAG + "a"):
             href = anchor.get("href", "")
+            if href.startswith("#"):
+                # B88: fragment-only href — a same-document reference; the
+                # nav document itself is the target and exists in the
+                # archive, so it is never dangling.
+                continue
             base = posixpath.join(nav_dir, href) if nav_dir else href
             if _resolve_in_archive(base, names) is not None:
                 continue

@@ -610,6 +610,21 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - docs: README gains a "Show your appreciation" section (after Author) — a personal thanks with no transactional framing (nothing to unlock, no payment required): PayPal (vijay@yoyo.org), gift vouchers (UK preferred; international vouchers to the UK or emailed codes), and hardware donations (spare machines/drives, UK preferred, email to arrange collection or postage).
 
 ### Fixed
+- Structural pass keeps fragment-only nav hrefs (B88) — `_repair_nav`
+  treated every `<nav>` anchor href that did not resolve against the
+  archive as dangling, so a fragment-only href (`#toc`) read as dangling
+  (the path resolver strips the fragment and finds an empty path). Every
+  pandoc `--toc` EPUB carries `<a href="#toc" epub:type="toc">` in its
+  landmarks, so the first `--fix-epub` on a healthy book "repaired" it:
+  `nav_dangling: 1`, the landmarks emptied to `<ol />`, a backup written,
+  exit 1 — against the byte-identical guarantee, and the worse-than-before
+  guard could not catch it (the emptied nav is still valid EPUB). A
+  fragment-only href is now a same-document reference — the nav document
+  itself is the target and exists in the archive — and always resolves;
+  `_resolve_in_archive`'s path contract is unchanged. 1 hermetic test in
+  tests/test_repair.py + 1 integration test pinning a pandoc-built EPUB
+  (with a GFM table) coming back byte-identical through `repair_epub_file`
+  — jointly pinning B87 and B88; design.md structural-pass entry synced.
 - Block-tag balancer leaves well-formed markup untouched (B87) —
   `_balance_block_tags` balanced every line independently (per-line stack
   reset), so well-formed multi-line markup churned: a pandoc-built `<table>`

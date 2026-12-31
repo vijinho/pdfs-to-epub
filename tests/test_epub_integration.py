@@ -187,3 +187,33 @@ def test_heading_math_strict_build(tmp_path):
     nav_item = next(m.group(0) for m in re.finditer(r"<item[^>]*>", opf)
                     if "nav.xhtml" in m.group(0))
     assert "mathml" in nav_item  # the nav item carries the property
+
+
+def test_repair_epub_file_pandoc_output_clean(tmp_path):
+    """B87/B88: a pandoc-built EPUB comes back clean through the repair
+    path — the structural pass must not churn a healthy book. The --toc
+    landmarks entry carries a fragment-only href (#toc — B88: a
+    same-document reference, never dangling), and the balancer's
+    document-wide gate leaves the well-formed multi-line table untouched
+    (B87). Before both fixes this reported findings on a healthy book
+    (nav_dangling: 1; block_balance churn on the table)."""
+    from pdfs_to_epub.repair import repair_epub_file
+
+    md = tmp_path / "book.md"
+    # lang pinned like the golden fixture: pandoc derives xml:lang from the
+    # host locale otherwise (the CI runner's locale made the sibling test
+    # flaky).
+    md.write_text("---\ntitle: Repair Book\nlang: en\n---\n\n"
+                  "# Chapter 1\n\n"
+                  "| A | B |\n|---|---|\n| 1 | 2 |\n\n"
+                  "Body text after the table.\n")
+    epub = tmp_path / "book.epub"
+    ok, messages = make_epub(md, epub, use_resource_path=True)
+    assert ok, messages
+    before = epub.read_bytes()
+    record = repair_epub_file(epub, backup_ext=None)
+    assert record["status"] == "clean"
+    assert not any(record["findings"].values())
+    assert record["documents"] > 0
+    assert epub.read_bytes() == before  # byte-identical, no backup written
+    assert record["backup"] == "—"

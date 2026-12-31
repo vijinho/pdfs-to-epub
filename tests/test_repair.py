@@ -1383,6 +1383,18 @@ _STRUCT_NAV_CLEAN = (
     '<nav epub:type="toc"><ol>'
     '<li><a href="ch1.xhtml">One</a></li>'
     '</ol></nav></body></html>')
+# The same clean package with a fragment-only landmark href (B88): every
+# pandoc --toc EPUB carries <a href="#toc"> in its landmarks — a
+# same-document reference, never dangling.
+_STRUCT_NAV_FRAGMENT = (
+    '<html xmlns="http://www.w3.org/1999/xhtml" '
+    'xmlns:epub="http://www.idpf.org/2007/ops"><body>'
+    '<nav epub:type="toc"><ol>'
+    '<li><a href="ch1.xhtml">One</a></li>'
+    '</ol></nav>'
+    '<nav epub:type="landmarks"><ol>'
+    '<li><a href="#toc" epub:type="toc">Table of Contents</a></li>'
+    '</ol></nav></body></html>')
 
 
 def _build_struct_epub(path: Path, *, opf: str = _STRUCT_OPF_DIRTY,
@@ -1411,6 +1423,21 @@ def test_structural_engine_healthy_untouched(tmp_path):
     the churn-free guarantee (roadmap 78)."""
     ep = _build_struct_epub(tmp_path / "healthy.epub",
                             opf=_STRUCT_OPF_CLEAN, nav=_STRUCT_NAV_CLEAN)
+    entries = _struct_entries(ep)
+    out, findings = rp.compute_structural_repairs(entries)
+    assert not any(findings.values())
+    assert len(out) == len(entries)
+    assert all(a[1] == b[1] for a, b in zip(entries, out, strict=True))
+
+
+def test_structural_engine_fragment_href_kept(tmp_path):
+    """B88: a fragment-only href (#toc) is a same-document reference —
+    the nav document itself is the target and exists in the archive, so
+    the entry is not dangling. Every pandoc --toc EPUB carries one in its
+    landmarks; dropping it churned a healthy book (nav_dangling: 1,
+    landmarks emptied, against the byte-identical guarantee)."""
+    ep = _build_struct_epub(tmp_path / "frag.epub",
+                            opf=_STRUCT_OPF_CLEAN, nav=_STRUCT_NAV_FRAGMENT)
     entries = _struct_entries(ep)
     out, findings = rp.compute_structural_repairs(entries)
     assert not any(findings.values())
