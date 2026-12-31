@@ -15,8 +15,8 @@ jobs:
     steps:
       - name: Default git init to sha256 object format
         run: git config --global init.defaultObjectFormat sha256
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install pandoc + epubcheck 5.4.0 + Java
@@ -74,8 +74,8 @@ jobs:
       # fails actions/checkout with "couldn't find remote ref <sha>".
       - name: Default git init to sha256 object format
         run: git config --global init.defaultObjectFormat sha256
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Audit dependencies
@@ -121,8 +121,8 @@ jobs:
     steps:
       - name: Default git init to sha256 object format
         run: git config --global init.defaultObjectFormat sha256
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Fresh venv

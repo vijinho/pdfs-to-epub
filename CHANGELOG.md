@@ -509,6 +509,16 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 - feat: scripts/fleet-sync.sh — keeps every fleet host up to date with main while code is being updated. Per ssh alias: fetch origin, compare HEAD against `origin/main`, report drift (commits behind/ahead, and whether the gap touches runtime code — `pdfs_to_epub/` or `environment.lock` — or is docs-only); `--pull` applies `git pull --ff-only` per host. Production-box pull safety is reported (the running CLI keeps its loaded modules; EPUB builds pick up new code at spawn; OCR-path changes need a restart). Motivated by the 2026-12-29 observation that the production box sat 14 commits behind main, missing the B46 strict-epub fix — its EPUB builds would have failed on dense scans. Check-before-act and idempotent like the other fleet scripts; env-overridable config, no secrets/IPs. README §Project structure + large-library-guide §7 synced. bash -n clean; dry-run tested against the live fleet.
 
 ### Changed
+- ci: GitHub Action versions bumped to the Node-24 generation (roadmap 81) —
+  `actions/checkout@v4`→`v7` + `actions/setup-python@v5`→`v7` across ci.yml
+  (all three matrix legs) + release.yml (both jobs): the Node-20 deprecation
+  annotations GitHub attaches to every run were noise today and become an
+  enforcement failure later. Current majors verified against the GitHub API
+  (checkout v7.0.1, setup-python v7.1.0) — the v7 generation was already
+  proven on this repo by 3033888 ("ci: checkout v7 for SHA256 repo", v2.0.0
+  era) before 6e8f4e8's feature commit silently downgraded it; matrix legs
+  (3.10/3.12/3.15) + the pinned toolchain unchanged; CI green validates the
+  bump before the v3.11.0 cut runs on it.
 - docs: roadmap early triage pass (pre-release, 2026-12-31) — items 81–84
   decided via interactive prompts: 81 (a) bump CI actions now (checkout@v4→v7 +
   setup-python@v5→v7 — current majors verified against the GitHub API:
