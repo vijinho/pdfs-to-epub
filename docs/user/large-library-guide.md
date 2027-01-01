@@ -373,7 +373,13 @@ progress file + logs, never from log silence:
   book is legitimately silent mid-book; CLI runs emit a `[HEARTBEAT] in
   flight: <book> — N/M pages OCR'd` line at each OCR chunk boundary —
   roadmap 100 — so a chunked book shows log progress, but a single-dispatch
-  book or the gap between boundaries is still quiet). The CLI's liveness
+  book or the gap between boundaries is still quiet). On very large books
+  the N/M counter itself can park at the same value across watchdog ticks
+  while the worker is healthy — the counter advances at chunk/results
+  boundaries (observed 2027-01-01: a 954-page book sat at 575/954 across
+  two ticks while the GPU box's inference server ran at 89–108% CPU and
+  the GPU at 100%) — so a parked heartbeat is never by itself a violation;
+  sample the server's CPU before judging. The CLI's liveness
   telemetry (roadmap 132) also records the worker-side signal per run:
   `<output>/.liveness.jsonl` — a `frozen:true` record is this rule's trigger
   (design.md — "Liveness / throughput telemetry"); the server-idle side is
