@@ -188,11 +188,13 @@ for every change:
   runs the pytest-qt widget tests offscreen.
 - **The gate:** before every commit — `ruff check .` + the full suite (a manual
   discipline, not an installed hook); CI adds mypy,
-  pip-audit, and the coverage floor (85%), plus the `epub-conformance` and
-  `setup-contract` jobs. Run `mypy .` (full scope — CI checks the whole tree,
-  tests included) locally before pushing; scoping it to `pdfs_to_epub/` misses
-  test-file errors and left main red for five runs (the unused-ignore lesson).
-  Suite red = never commit.
+  pip-audit, and the coverage floor (85%), plus the `epub-conformance` job;
+  the `setup-contract` job is MANUAL-ONLY (`workflow_dispatch` —
+  `.github/workflows/setup-contract.yml`, decision 2027-01-01 — run it by hand
+  after setup-surface changes). Run `mypy .` (full scope — CI checks the whole
+  tree, tests included) locally before pushing; scoping it to `pdfs_to_epub/`
+  misses test-file errors and left main red for five runs (the unused-ignore
+  lesson). Suite red = never commit.
 - **Helpers:** reuse `tests/helpers.py` (`touch_pdf`, `layout`, `write_md`,
   `settings_file`, `fake_hw`, `fake_backend`, `no_conda`/`no_epubs`/`no_gui_epubs`,
   `load_gui_module()` + `qapp()`) — never re-define inline.
