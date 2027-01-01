@@ -58,6 +58,7 @@ def test_build_row_schema_and_rounding():
         "ts", "machine", "version", "backend", "source", "output", "pages",
         "page_count", "pdfs", "durations", "wall_seconds", "total", "converted",
         "skipped", "failed", "failures", "hw", "iteration", "power", "scope",
+        "run_id",
     }
     assert row["machine"] == socket.gethostname()
     assert row["version"] == "9.9.9"
@@ -65,6 +66,7 @@ def test_build_row_schema_and_rounding():
     assert row["wall_seconds"] == 2.3  # round(2.345, 1)
     assert row["iteration"] is None  # CLI runs carry no iteration
     assert row["power"] is None  # unmeasured — the key stays present (stable schema)
+    assert row["run_id"] is None  # roadmap 126: unstamped callers read as None (no backfill)
 
 
 def test_build_row_power_section():
@@ -223,12 +225,13 @@ def test_record_file_row(tmp_path):
     hw = {"os": "linux", "cores": 8}
     out = record_file_row(version="9.9.9", backend="surya", source="/src",
                           output_dir=tmp_path / "out", pdf=pdf, rel="book.pdf",
-                          seconds=12.5, hw=hw, explicit=hist)
+                          seconds=12.5, hw=hw, explicit=hist, run_id="rid-file")
     assert out == hist
     rows = load_rows(hist)
     assert len(rows) == 1
     row = rows[0]
     assert row["scope"] == "file"
+    assert row["run_id"] == "rid-file"  # roadmap 126: the invocation's id stamps the row
     assert row["pdfs"] == 1 and row["total"] == 1 and row["converted"] == 1
     assert row["durations"] == {"book.pdf": 12.5}
     assert row["wall_seconds"] == 12.5
@@ -358,7 +361,8 @@ def test_cli_benchmark_appends_history_row(monkeypatch, bench_env, tmp_path, cap
                         _slow_convert(tmp_path / "out" / "a" / "a.md", tmp_path))
     rc = main(["--benchmark", str(hist), "--settings", str(sf), str(src), str(tmp_path / "out")])
     assert rc == 0
-    err = capsys.readouterr().err
+    captured = capsys.readouterr()
+    err = captured.err
     assert f"Benchmark: appended history row to {hist}" in err
     rows = load_rows(hist)
     # Roadmap 63: one per-file row (appended as the file completes) plus the
@@ -383,8 +387,35 @@ def test_cli_benchmark_appends_history_row(monkeypatch, bench_env, tmp_path, cap
     assert row["failed"] == 0
     assert row["failures"] == []
     assert row["iteration"] is None
+    # Roadmap 126: both rows carry the invocation's run id, and the
+    # RUN-START/RUN-END log delimiters name the same id — one id scopes
+    # "this run" against the accumulated history ("ever").
+    assert row["run_id"] and file_row["run_id"] == row["run_id"]
+    out = captured.out
+    assert f"[RUN-START] {row['run_id']}" in out
+    assert f"[RUN-END] {row['run_id']}" in out
+    assert f"rows in {hist}" in out  # the delimiter names the written history
     assert set(row["hw"]) == {"os", "cores", "cpu", "ram_mb", "vram_mb", "gpu",
                               "gpu_vendor", "npu", "mlx"}
+
+
+def test_cli_run_delimiters_without_benchmark(monkeypatch, bench_env, tmp_path, capsys):
+    """Roadmap 126: the RUN-START/RUN-END delimiters carry the run id on
+    every normal run — --benchmark off included (the id scopes the run in
+    logs/monitoring even when no history rows are written)."""
+    src, sf = bench_env
+    monkeypatch.setattr(pipeline, "process_pdf",
+                        _slow_convert(tmp_path / "out" / "a" / "a.md", tmp_path))
+    rc = main(["--settings", str(sf), str(src), str(tmp_path / "out")])
+    assert rc == 0
+    out = capsys.readouterr().out
+    start = [line for line in out.splitlines() if line.startswith("[RUN-START]")]
+    end = [line for line in out.splitlines() if line.startswith("[RUN-END]")]
+    assert len(start) == 1 and len(end) == 1
+    rid = start[0].split()[1]
+    assert end[0].startswith(f"[RUN-END] {rid} ")
+    assert "rows in" not in end[0]  # no --benchmark → no history named
+    assert "converted 1/1" in end[0]
 
 
 def test_cli_benchmark_row_carries_power(monkeypatch, bench_env, tmp_path, capsys):

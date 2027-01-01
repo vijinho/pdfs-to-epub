@@ -20,6 +20,7 @@ import argparse
 import shutil
 import sys
 import time
+import uuid
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
@@ -54,6 +55,10 @@ def main() -> int:
     output = args.output or (args.source / "bench-out")
     # One fingerprint per invocation — the hardware does not change mid-run.
     hw = fingerprint()
+    # Roadmap 126: one run id per harness invocation — all N iteration rows
+    # carry it (the `iteration` field still distinguishes them), so the whole
+    # harness pass is scoped as one run against earlier history.
+    run_id = uuid.uuid4().hex
     # Record the backend the pipeline will actually resolve (settings/default).
     backend = resolve_backend_name(load_settings())
     pdfs = find_pdfs(args.source)
@@ -81,7 +86,7 @@ def main() -> int:
             total=result.get("total", 0), converted=result.get("converted", 0),
             skipped=result.get("skipped", 0), failed=result.get("failed", 0),
             failures=result.get("failures", []),
-            hw=hw, iteration=i + 1,
+            hw=hw, iteration=i + 1, run_id=run_id,
         )
         append_row(HISTORY, row)
         print(f"Appended iteration {i + 1}/{args.runs} to {HISTORY}: "

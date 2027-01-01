@@ -75,7 +75,8 @@ def build_row(*, version: str, backend: str, source: str, output: str, pages: st
               wall_seconds: float, total: int, converted: int, skipped: int,
               failed: int, failures: list[dict[str, Any]], hw: dict[str, Any],
               iteration: int | None = None, machine: str | None = None,
-              power: dict[str, Any] | None = None, scope: str = "run") -> dict[str, Any]:
+              power: dict[str, Any] | None = None, scope: str = "run",
+              run_id: str | None = None) -> dict[str, Any]:
     """Assemble one benchmark history row (pure — easy to test).
 
     Args:
@@ -102,6 +103,11 @@ def build_row(*, version: str, backend: str, source: str, output: str, pages: st
         scope: "run" (the default — one row per run) or "file" (roadmap 63 —
             one incremental row per completed file; the run-end row keeps
             "run"). Rows predating the key read as "run" (readers use .get).
+        run_id: roadmap 126 — one id per CLI invocation (uuid hex); every row
+            the invocation writes carries it, so monitoring and post-run
+            reporting can scope to "this run" instead of "ever". None for
+            callers that don't supply one (the key is present either way for
+            a stable schema; rows predating the key read as None).
 
     Returns:
         JSON-serializable dict — one line of the history JSONL.
@@ -127,6 +133,7 @@ def build_row(*, version: str, backend: str, source: str, output: str, pages: st
         "iteration": iteration,
         "power": _power_section(power, page_count),
         "scope": scope,
+        "run_id": run_id,
     }
 
 
@@ -213,7 +220,8 @@ def record_history_row(*, version: str, backend: str, source: str,
                        durations: dict[str, float], wall_seconds: float,
                        total: int, converted: int, skipped: int, failed: int,
                        failures: list[dict[str, Any]], power: dict[str, Any] | None = None,
-                       explicit: str | Path | None = None) -> Path:
+                       explicit: str | Path | None = None,
+                       run_id: str | None = None) -> Path:
     """Resolve the history path, build one row, append it; return the path.
 
     The shared collection flow (cohesion pass step 13): the CLI's
@@ -221,7 +229,8 @@ def record_history_row(*, version: str, backend: str, source: str,
     explicit-path and page-range arguments and in their error policies —
     the path resolution, row build, and append are identical. Callers keep
     their own gate, their page-range semantics, and whether a failure
-    propagates or is logged. Raises whatever the underlying calls raise.
+    propagates or is logged. run_id (roadmap 126) stamps the row with the
+    invocation's id. Raises whatever the underlying calls raise.
     """
     hist = resolve_history_path(explicit=explicit, output_dir=output_dir)
     row = build_row(
@@ -229,7 +238,7 @@ def record_history_row(*, version: str, backend: str, source: str,
         pages=pages, page_count=page_count_for(pdfs, page_range),
         pdfs=len(pdfs), durations=durations, wall_seconds=wall_seconds,
         total=total, converted=converted, skipped=skipped, failed=failed,
-        failures=failures, hw=fingerprint(), power=power,
+        failures=failures, hw=fingerprint(), power=power, run_id=run_id,
     )
     append_row(hist, row)
     return hist
@@ -238,7 +247,8 @@ def record_history_row(*, version: str, backend: str, source: str,
 def record_file_row(*, version: str, backend: str, source: str,
                     output_dir: Path, pdf: Path, rel: str, seconds: float,
                     pages: str = "all", hw: dict[str, Any] | None = None,
-                    explicit: str | Path | None = None) -> Path:
+                    explicit: str | Path | None = None,
+                    run_id: str | None = None) -> Path:
     """Resolve the history path, build one per-file row, append it; return the path.
 
     Roadmap 63: the incremental counterpart of record_history_row — one row
@@ -247,9 +257,10 @@ def record_file_row(*, version: str, backend: str, source: str,
     from the first book onward and a crash loses only the in-flight file.
     page_count probes the single PDF best-effort (pdfinfo.pdf_page_count —
     None when unreadable; the duration still records). No power section: the
-    sampler is run-level (item 43), so per-file rows carry timing only. The
-    caller keeps the error policy — the CLI's per-file seam logs and
-    continues, never failing the run.
+    sampler is run-level (item 43), so per-file rows carry timing only.
+    run_id (roadmap 126) stamps the row with the invocation's id. The caller
+    keeps the error policy — the CLI's per-file seam logs and continues,
+    never failing the run.
     """
     from .pdfinfo import pdf_page_count
 
@@ -260,7 +271,7 @@ def record_file_row(*, version: str, backend: str, source: str,
         pdfs=1, durations={rel: seconds}, wall_seconds=seconds,
         total=1, converted=1, skipped=0, failed=0, failures=[],
         hw=hw if hw is not None else fingerprint(),
-        iteration=None, scope="file",
+        iteration=None, scope="file", run_id=run_id,
     )
     append_row(hist, row)
     return hist
