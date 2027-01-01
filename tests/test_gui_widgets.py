@@ -16,7 +16,7 @@ import threading
 
 import pytest
 from helpers import count_driven_size, load_gui_module, touch_pdf
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QSettings, Qt, Signal
 from PySide6.QtGui import QCloseEvent, QEnterEvent, QKeySequence, QMouseEvent, QShortcut
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox, QStyle, QWidget
@@ -38,6 +38,23 @@ def auto_confirm_dialogs(monkeypatch):
     """
     monkeypatch.setattr(QMessageBox, "question",
                         lambda *a, **k: QMessageBox.StandardButton.Yes)
+
+
+@pytest.fixture(autouse=True)
+def isolate_ui_settings(monkeypatch, tmp_path):
+    """Isolate the persisted GUI state (geometry + queue) between tests.
+
+    QSettings caches per org/app for the process lifetime, and the queue now
+    persists across launches (roadmap 106) — a window constructed in one test
+    would otherwise see the previous test's queue (an "empty list" test would
+    find restored entries). Point XDG_CONFIG_HOME at a per-test tmp dir and
+    reset the queue key so every window starts clean. Tests that set their own
+    XDG_CONFIG_HOME (or stub save_settings) apply theirs later and win.
+    """
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    settings = QSettings("pdfs-to-epub", "gui")
+    settings.setValue("queue", [])
+    settings.sync()
 
 
 @pytest.fixture
@@ -530,6 +547,80 @@ def test_window_geometry_persists(qtbot, monkeypatch, tmp_path):
     assert win2.height() == 600
     assert win2.y() == 45
     assert win2.x() in (123, 0)
+
+
+def test_queue_persists_across_restart(qtbot, monkeypatch, tmp_path):
+    """The queued PDF paths survive restarts via QSettings (roadmap 106) —
+    every mutation persists, closeEvent syncs, and the next launch restores
+    through the existing dedup. Hermetic: XDG_CONFIG_HOME points at a tmp
+    dir and the settings save is stubbed, so nothing real is touched."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    module = load_gui_module()
+    monkeypatch.setattr(sys.modules["gui.app"], "save_settings", lambda s: None)
+
+    src = tmp_path / "src"
+    a = touch_pdf(src / "a.pdf")
+    b = touch_pdf(src / "b.pdf")
+
+    win1 = module.MainWindow()
+    qtbot.addWidget(win1)
+    win1._add_pdf(a)
+    win1._add_pdf(b)
+    win1._add_pdf(a)                      # dedup — still two entries
+    assert len(win1.pdfs) == 2
+    win1.closeEvent(QCloseEvent())        # persists the queue
+
+    win2 = module.MainWindow()
+    qtbot.addWidget(win2)
+    assert sorted(str(p) for p in win2.pdfs) == \
+        sorted([str(a.resolve()), str(b.resolve())])
+    assert win2.file_list.count() == 2
+
+
+def test_queue_restore_drops_missing_files(qtbot, monkeypatch, tmp_path):
+    """Restore drops queued paths that no longer exist on disk (roadmap 106)
+    — a missing file cannot convert, and the drop is logged."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    module = load_gui_module()
+    monkeypatch.setattr(sys.modules["gui.app"], "save_settings", lambda s: None)
+    from PySide6.QtCore import QSettings
+
+    src = tmp_path / "src"
+    a = touch_pdf(src / "a.pdf")
+    gone = src / "gone.pdf"               # never created — dropped at restore
+    settings = QSettings("pdfs-to-epub", "gui")
+    settings.setValue("queue", [str(a), str(gone)])
+    settings.sync()
+
+    win = module.MainWindow()
+    qtbot.addWidget(win)
+    assert [str(p) for p in win.pdfs] == [str(a.resolve())]
+    assert win.file_list.count() == 1
+
+
+def test_queue_removal_persists_across_restart(qtbot, monkeypatch, tmp_path):
+    """A removal persists too — the next launch restores the reduced queue
+    (roadmap 106). The auto-confirm fixture answers the Remove prompt Yes."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    module = load_gui_module()
+    monkeypatch.setattr(sys.modules["gui.app"], "save_settings", lambda s: None)
+
+    src = tmp_path / "src"
+    a = touch_pdf(src / "a.pdf")
+    b = touch_pdf(src / "b.pdf")
+
+    win1 = module.MainWindow()
+    qtbot.addWidget(win1)
+    win1._add_pdf(a)
+    win1._add_pdf(b)
+    win1.file_list.item(0).setSelected(True)
+    win1._remove_selected()               # removes a.pdf (auto-confirm Yes)
+    assert len(win1.pdfs) == 1
+    win1.closeEvent(QCloseEvent())
+
+    win2 = module.MainWindow()
+    qtbot.addWidget(win2)
+    assert [str(p) for p in win2.pdfs] == [str(b.resolve())]
 
 
 def test_empty_run_reason_surfaces_in_status(gui, monkeypatch, tmp_path):

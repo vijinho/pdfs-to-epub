@@ -707,7 +707,8 @@ App starts → MainWindow (gui/app.py):
 
 **Interaction guards, shortcuts, and window state (2026-12-31):** destructive
 actions confirm before acting — Remove and Clear List ask when the list is
-non-empty (the queue is not persisted, so an accidental clear is unrecoverable),
+non-empty (the queue persists across restarts via QSettings — roadmap 106 —
+but an in-session removal/clear is not undoable),
 and closing the window mid-run asks before cancelling the in-flight conversion
 (declining keeps both the window and the run alive). Keyboard shortcuts:
 Ctrl+Return mirrors the Convert button (start/pause/resume); Escape cancels
@@ -716,7 +717,11 @@ Output button opens the run's output folder in the system file manager
 (QDesktopServices), enabled once an output folder exists. The ETA label carries
 a tooltip explaining where its estimate comes from. The window's size and
 position persist across launches via QSettings ("pdfs-to-epub"/"gui") — UI
-state, deliberately not a settings.yml key. Queue entries carry the file name +
+state, deliberately not a settings.yml key. The queued PDF paths persist the
+same way (roadmap 106): every queue mutation re-persists them, closeEvent
+syncs, and the next launch restores through the existing dedup — paths that
+no longer exist on disk are dropped at restore (a missing file cannot
+convert). Queue entries carry the file name +
 human-readable size (the full path travels in the tooltip and item data — the
 display text is never the internal key), with cached page counts appended
 " · N pp" from the item-70 progress cache; the list auto-scrolls to the active
