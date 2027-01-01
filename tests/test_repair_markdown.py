@@ -371,11 +371,11 @@ def test_cli_fix_markdown_bad_path(tmp_path, capsys):
 
 
 def test_cli_backup_flag_validation(tmp_path, capsys):
-    """--backup/--no-backup require a repair mode; the two conflict."""
+    """--backup/--no-backup require a repair/undo mode; the two conflict."""
     assert main(["--backup=orig"]) == 2
-    assert "require --fix-markdown or --fix-epub" in capsys.readouterr().err
+    assert "require --fix-markdown, --fix-epub, or --undo" in capsys.readouterr().err
     assert main(["--no-backup"]) == 2
-    assert "require --fix-markdown or --fix-epub" in capsys.readouterr().err
+    assert "require --fix-markdown, --fix-epub, or --undo" in capsys.readouterr().err
     assert main(["--fix-markdown", str(tmp_path), "--backup=orig",
                  "--no-backup"]) == 2
     assert "conflicts" in capsys.readouterr().err

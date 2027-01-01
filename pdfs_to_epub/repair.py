@@ -1207,6 +1207,85 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
     return summary
 
 
+def _backup_original(backup: Path) -> Path:
+    """The original path a repair backup restores to (roadmap 103).
+
+    Sniffs the backup's first four bytes: the ``PK\\x03\\x04`` zip magic
+    means the backup was written from an ``.epub`` (the repair zip writer
+    stores the mimetype first); anything else means Markdown. The stem is
+    kept, the extension replaced. An unreadable backup raises OSError —
+    the caller records the per-file failure (the B89 batch-continues
+    convention).
+    """
+    with backup.open("rb") as fh:
+        magic = fh.read(4)
+    suffix = ".epub" if magic == b"PK\x03\x04" else ".md"
+    return backup.with_suffix("").with_suffix(suffix)
+
+
+def run_undo(path: Path, *, backup_ext: str | None = None,
+             dry_run: bool = False,
+             emit: Callable[..., None] | None = None) -> dict[str, Any]:
+    """Run the --undo mode over PATH; return the summary (roadmap 103).
+
+    Walk-restore undo (approach (a) — stateless): every ``*.<ext>`` backup
+    under ``path`` (default bak; ``backup_ext`` selects which extension to
+    restore) is copied onto its original — located by sniffing the
+    backup's first bytes (``_backup_original``) — with ``shutil.copy2``
+    (the exact original bytes), then the backup is removed so the tree
+    returns to its pre-pass state. True-original-wins (the backup is never
+    overwritten, and backups exist only for repaired files) makes this an
+    exact undo of every completed pass. Recorded limitation: backups carry
+    no pass identity, so a per-pass partial undo is impossible.
+    ``dry_run`` reports without touching. A ``ValueError`` (missing
+    directory, no backups found) is the CLI's usage error (exit 2);
+    per-file ``OSError`` failures record status "failed" and never stop
+    the batch (B89 convention).
+    """
+    ext = (backup_ext or "").strip().lstrip(".") or BACKUP_EXT_DEFAULT
+    root = Path(path)
+    if not root.is_dir():
+        raise ValueError(f"'{root}' is not a directory")
+    backups = sorted(p for p in root.rglob(f"*.{ext}") if p.is_file())
+    if not backups:
+        raise ValueError(f"no .{ext} backups found under '{root}'")
+
+    say = emit if emit is not None else (lambda *a, **k: None)
+    records: list[dict[str, Any]] = []
+    for backup in backups:
+        record: dict[str, Any] = {"file": "", "backup": str(backup),
+                                  "status": "failed"}
+        try:
+            original = _backup_original(backup)
+            record["file"] = str(original)
+            if dry_run:
+                record["status"] = "would-restore"
+            else:
+                shutil.copy2(backup, original)
+                backup.unlink()   # the pass is undone — the backup is spent
+                record["status"] = "restored"
+        except OSError as e:
+            record["error"] = str(e)
+        records.append(record)
+
+    restored = sum(1 for r in records if r["status"] == "restored")
+    would = sum(1 for r in records if r["status"] == "would-restore")
+    failed = sum(1 for r in records if r["status"] == "failed")
+    say("═" * 64)
+    say(f"  Undo repairs ({'dry run' if dry_run else 'restore'}) — roadmap 103")
+    say(f"  {'BACKUP':<40}  {'RESTORED TO':<40}  STATUS")
+    for r in records:
+        say(f"  {r['backup']:<40}  {r['file']:<40}  {r['status']}")
+    verb = "would-restore" if dry_run else "restored"
+    n = would if dry_run else restored
+    line = f"  Summary: {len(records)} backup(s) — {n} {verb}, {failed} failed"
+    if not dry_run:
+        line += "; backups removed"
+    say(line)
+    return {"dry_run": dry_run, "files": len(records), "restored": restored,
+            "would_restore": would, "failed": failed, "records": records}
+
+
 def _write_repaired_zip(target: Path,
                         entries: list[tuple[zipfile.ZipInfo, bytes]]) -> None:
     """Write the repaired zip to ``target`` atomically, preserving order.

@@ -21,6 +21,21 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- feat: repair undo mode (roadmap 103) — `--undo [PATH]` undoes completed
+  repair passes: a stateless walk-restore (`repair.run_undo`) finds every
+  backup of the chosen extension (`--backup` selects it) under the target,
+  sniffs each backup's first bytes to locate its original (zip magic →
+  `.epub` sibling, anything else → `.md` sibling), copies the exact original
+  bytes back with `shutil.copy2`, then removes the backup — the tree returns
+  to its pre-pass state. True-original-wins makes it an exact undo of every
+  completed pass (recorded limitation: backups carry no pass identity, so a
+  per-pass partial undo is impossible); `--dry-run` reports without
+  touching; per-file failures record and the batch continues (B89); exit 0
+  clean / 1 failed restores / 2 usage error. The B92 mutual-exclusion check
+  now covers all three modes (`--fix-markdown`/`--fix-epub`/`--undo` —
+  passing two exits 2). The GUI repair dialog gains the Undo mode (the
+  RepairWorker runs the same runner); `--undo` is a CLI-only bridge flag.
+  No short alias — the single-character space is exhausted.
 - feat: deliverable integrity check on resume (roadmap 123) — the resume
   skip's existence predicates accepted a non-empty-but-truncated deliverable
   (power loss before fsync), silently treating it as done. New integrity
