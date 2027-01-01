@@ -471,8 +471,18 @@ the quality-flag workflow to re-convert the book, not re-repair it. A
 per-file failure records `failed` and the batch continues — one bad file
 never kills the run. Exit 0
 clean / 1 findings / 2 error. The repairs target OCR output feeding pandoc
-— safe on hand-written Markdown (real emphasis stays raw) but not a
-general-purpose formatter.
+— not a general-purpose formatter. A note on hand-written Markdown: the
+emphasis escape is deliberate — a feature, not a bug at this time. OCR
+markdown carries stray asterisks (footnote markers, index `**` inside
+`<b>` tags) that make pandoc open emphasis spans crossing raw
+`<i>`/`<sup>`/`<b>` tags — crossed tags are a fatal XML error that fails
+every nav fragment into the chapter, so the repair escapes every
+unescaped `*`/`_` run. Real emphasis stays raw only when the
+legacy-emphasis gate fires: a body with at least 3 balanced `*word*` /
+`**word**` pairs and no `<b|i>**…**` index entries keeps its asterisks.
+Hand-written files below that threshold (a CMS page with one or two bold
+pairs, say) get their `**` escaped — restore the original from the
+default `.bak` backup or with `--undo`.
 
 `--fix-epub [PATH]` repairs built EPUBs in place — PATH is a single `.epub`
 file or a folder walked for `*.epub` (default: the working directory). It

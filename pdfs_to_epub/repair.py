@@ -73,8 +73,10 @@ does not run it: pandoc re-derives the whole structure from the source
 Markdown.
 
 Caveat: the Markdown repairs are designed for OCR-derived Markdown
-feeding pandoc — safe on hand-written Markdown (the legacy-emphasis gate
-keeps real emphasis raw) but not a general-purpose formatter.
+feeding pandoc — not a general-purpose formatter. Hand-written Markdown
+below the legacy-emphasis gate gets its asterisks/underscores escaped
+(deliberate — a feature, not a bug at this time; roadmap 135 tracks a
+`--plain-markdown` opt-out).
 
 Corpus-scale performance (roadmap 77): the EPUB repair path is the
 expensive one — epubcheck spawns a JVM per probe (~1–3 s each), and

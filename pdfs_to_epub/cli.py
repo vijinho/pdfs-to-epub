@@ -1090,9 +1090,10 @@ def main(argv: list[str] | None = None) -> int:
                               "undecidable) — needs-reconversion means re-convert, not re-repair. "
                               "--dry-run computes the repairs and prints a "
                               "repairs-by-category table without writing; exit 0 clean / 1 findings / "
-                              "2 error. Designed for OCR-derived markdown feeding pandoc — safe on "
-                              "hand-written markdown (real emphasis stays raw) but not a "
-                              "general-purpose formatter")
+                              "2 error. Designed for OCR-derived markdown feeding pandoc — not a "
+                              "general-purpose formatter: hand-written markdown below the "
+                              "legacy-emphasis gate gets its asterisks/underscores escaped "
+                              "(deliberate; the default .bak backup preserves the original)")
     parser.add_argument("--force-ocr", "-f", action="store_true",
                         help="OCR every page (skip the born-digital text-layer fast path)")
     # No short alias: the single-character space is exhausted (51 flags hold

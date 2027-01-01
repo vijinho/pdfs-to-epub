@@ -21,6 +21,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- docs: `--fix-markdown` hand-written-markdown behaviour documented as deliberate — the README flag table, user-guide, CLI help, design.md (markup-sanitisation + repair-mode entries), and the repair.py docstring claimed "safe on hand-written markdown (real emphasis stays raw)"; verified against the code, the legacy-emphasis gate keeps emphasis raw only when it fires (a body with ≥ 3 balanced `*word*`/`**word**` pairs and no `<b|i>**…**` index entries), so hand-written `**bold**` below the gate escapes — every surface now states the escape is deliberate (a feature, not a bug at this time) and names the `.bak`/`--undo` restore path. Roadmap item 135 added (a `--plain-markdown` opt-out flag for hand-written trees; dev-session item).
 - fix: stale keep-alive sentinel no longer defers every book (B105) — `server_health_check` now treats a dead-pid sentinel as a cold start when no external `SURYA_INFERENCE_URL` is pinned (returns healthy, "stale sentinel ... cold start", so surya spawns a fresh server on demand); a live pid (hung/wedged) or a pinned external URL keeps the defer behaviour. The stale record never self-healed because the spawn that overwrites it only fires on a cold start. Tests: 3 hermetic pins (dead-pid cold start, external-URL defer, live-pid defer).
 - feat: GUI repair per-file progress (roadmap 108) — all three repair
   runners (`run_fix_markdown` / `run_fix_epub` / `run_undo`) gain a
