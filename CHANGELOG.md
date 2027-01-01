@@ -21,6 +21,16 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- feat: `--pattern-apply [DIR]` CLI surface for the pattern-review apply half
+  (roadmap 102) — runs `pattern_review.apply_accepted` under the same root
+  resolution as `--pattern-review` (shared `_early_exit_root` helper:
+  explicit DIR > output > source > cwd), the same exit-code mapping (2 on a
+  non-directory root), and `--json` (emit silenced under --json so stdout
+  stays pure JSON — the pattern-review block gets the same purity fix). No
+  short alias — the single-character space is exhausted (NO_SHORT). CLI-only
+  (bridge ignores with a warning). 4 tests; README/user-guide/settings/
+  design/editor/testing/AGENTS docs updated.
+
 - feat: opt-in `--fresh`/`--no-resume` clean-restart flag (roadmap 122) — a
   whole-run force flag (the same `RunConfig.force` `--reconvert` carries):
   done marks are bypassed, every discovered book reconverts, and deliverables
