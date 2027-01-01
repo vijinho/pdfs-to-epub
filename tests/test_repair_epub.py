@@ -398,6 +398,34 @@ def test_fix_epub_pool_cancel_stops_dispatch(tmp_path):
     assert summary["records"] == []
 
 
+# ── Progress seam (roadmap 108) ────────────────────────────────────────────
+
+def test_fix_epub_progress_fires_at_dispatch(tmp_path):
+    """Roadmap 108: the progress callback fires at each file's dispatch
+    (serial path) with (index, total, path) in target order."""
+    build_epub(tmp_path / "a.epub")
+    build_epub(tmp_path / "b.epub")
+    seen: list[tuple[int, int, str]] = []
+    rp.run_fix_epub(tmp_path, backup_ext=None,
+                    progress=lambda i, t, p: seen.append((i, t, p)))
+    assert [i for i, _, _ in seen] == [1, 2]
+    assert all(t == 2 for _, t, _ in seen)
+    assert [Path(p).name for _, _, p in seen] == ["a.epub", "b.epub"]
+
+
+def test_fix_epub_pool_progress_matches_serial(tmp_path):
+    """Roadmap 108: under jobs > 1 the dispatch-order sequence is the same
+    (the staged submit keeps target order — deterministic regardless of
+    the pool bound)."""
+    build_epub(tmp_path / "a.epub")
+    build_epub(tmp_path / "b.epub")
+    seen: list[tuple[int, int, str]] = []
+    rp.run_fix_epub(tmp_path, backup_ext=None, jobs=2,
+                    progress=lambda i, t, p: seen.append((i, t, p)))
+    assert [i for i, _, _ in seen] == [1, 2]
+    assert all(t == 2 for _, t, _ in seen)
+
+
 # ── CLI wiring: --fix-epub ─────────────────────────────────────────────────
 
 def test_cli_fix_epub_folder(tmp_path, monkeypatch, capsys):

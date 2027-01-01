@@ -298,6 +298,21 @@ def test_fix_markdown_keyboard_interrupt_records_partial(tmp_path, monkeypatch):
     assert summary["files"] == 1          # the interrupted file records nothing
 
 
+# ── Progress seam (roadmap 108) ────────────────────────────────────────────
+
+def test_fix_markdown_progress_fires_per_file_in_order(tmp_path):
+    """Roadmap 108: the progress callback fires at each file's start with
+    (index, total, path) in target order — the GUI's feedback seam."""
+    (tmp_path / "a.md").write_text(DIRTY)
+    (tmp_path / "b.md").write_text(DIRTY)
+    seen: list[tuple[int, int, str]] = []
+    rp.run_fix_markdown(tmp_path, backup_ext=None,
+                        progress=lambda i, t, p: seen.append((i, t, p)))
+    assert [i for i, _, _ in seen] == [1, 2]      # 1-based, in order
+    assert all(t == 2 for _, t, _ in seen)        # the total is the target count
+    assert [Path(p).name for _, _, p in seen] == ["a.md", "b.md"]
+
+
 # ── CLI wiring ────────────────────────────────────────────────────────────
 
 def test_cli_fix_markdown_folder(tmp_path, capsys):

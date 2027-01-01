@@ -787,11 +787,19 @@ class RepairWorker(QThread):
     app.py) enforces the option ranges — jobs within [1, PARALLEL_MAX]
     through the spinbox, as the CLI validates --jobs. Cancel seam (roadmap
     104): cancel() sets the event the runners check between files — the
-    current file finishes first, then the pass stops.
+    current file finishes first, then the pass stops. Progress seam
+    (roadmap 108): the runners' progress callback surfaces as the
+    file_started / overall_progress signals — the app wires them to the
+    bars, mirroring ConversionWorker.
     """
 
     log = Signal(str)
     finished = Signal(dict)  # the runner's summary; {} on a usage error
+    # Progress seam (roadmap 108): the runners' per-file progress callback
+    # surfaced as signals — file_started drives the per-file label/bar,
+    # overall_progress drives the overall bar (mirrors ConversionWorker).
+    file_started = Signal(str, int)      # path, 1-based index
+    overall_progress = Signal(int, int)  # completed, total
 
     def __init__(self, mode: str, path: Path, *, backup_ext: str | None,
                  dry_run: bool = False, rebuild: bool = False,
@@ -819,6 +827,17 @@ class RepairWorker(QThread):
         """
         self._cancel.set()
 
+    def _file_progress(self, index: int, total: int, path: str) -> None:
+        """Surface a runner progress callback as signals (roadmap 108).
+
+        At file index i's start, i - 1 files are complete — file_started
+        drives the per-file label/bar and overall_progress reports the
+        completed count, the same observable sequence ConversionWorker's
+        post-file overall emission produces.
+        """
+        self.file_started.emit(path, index)
+        self.overall_progress.emit(index - 1, total)
+
     def run(self) -> None:
         """Run the selected repair mode; log the table, report the summary."""
         from pdfs_to_epub import repair
@@ -829,7 +848,8 @@ class RepairWorker(QThread):
                     self.path, backup_ext=self.backup_ext,
                     dry_run=self.dry_run, emit=self.log.emit,
                     rebuild=self.rebuild, jobs=self.jobs,
-                    epubcheck=self.epubcheck, cancel=self._cancel)
+                    epubcheck=self.epubcheck, cancel=self._cancel,
+                    progress=self._file_progress)
             elif self.mode == "undo":
                 # Undo a completed repair pass (roadmap 103) — the same
                 # runner the CLI's --undo calls; the backup extension and
@@ -837,12 +857,12 @@ class RepairWorker(QThread):
                 summary = repair.run_undo(
                     self.path, backup_ext=self.backup_ext,
                     dry_run=self.dry_run, emit=self.log.emit,
-                    cancel=self._cancel)
+                    cancel=self._cancel, progress=self._file_progress)
             else:
                 summary = repair.run_fix_markdown(
                     self.path, backup_ext=self.backup_ext,
                     dry_run=self.dry_run, emit=self.log.emit,
-                    cancel=self._cancel)
+                    cancel=self._cancel, progress=self._file_progress)
         except (ValueError, OSError) as e:
             # The CLI's usage-error mapping (exit 2) — the GUI surfaces it in
             # the log; an empty summary tells the app nothing ran.

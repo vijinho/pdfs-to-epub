@@ -1375,6 +1375,13 @@ class MainWindow(QMainWindow):
             jobs=dlg.jobs(), epubcheck=dlg.epubcheck(), parent=self)
         self._repair_worker.log.connect(self._log)
         self._repair_worker.finished.connect(self._on_repair_finished)
+        # Progress seam (roadmap 108): the bars track the pass — the
+        # per-file label/bar reuse the conversion handler (its queue-item
+        # colour/scroll steps no-op for files outside the queue), and the
+        # overall bar's maximum is set on the first callback (the repair
+        # total is unknown at launch).
+        self._repair_worker.file_started.connect(self._on_file_started)
+        self._repair_worker.overall_progress.connect(self._on_repair_progress)
 
         # Button state — the run is in flight (mirrors the conversion launch).
         self.btn_convert.setEnabled(False)
@@ -1390,6 +1397,19 @@ class MainWindow(QMainWindow):
             self._toggle_log()  # the per-file table is the feedback
         self._repair_worker.start()
 
+    def _on_repair_progress(self, done: int, total: int) -> None:
+        """Update the overall bar during a repair pass (roadmap 108).
+
+        The repair total is unknown at launch, so the bar's maximum is set
+        here on the first callback (unlike a conversion run, which sets it
+        upfront at launch); the per-file feedback comes through the shared
+        _on_file_started handler. The bar keeps its final completed count
+        when the pass ends (no reset here — _on_repair_finished resets the
+        per-file bar).
+        """
+        self.overall_bar.setMaximum(total)
+        self.overall_bar.setValue(done)
+
     def _on_repair_finished(self, summary: dict) -> None:
         """Re-enable the run controls and surface the repair verdict (roadmap 84).
 
@@ -1400,7 +1420,8 @@ class MainWindow(QMainWindow):
         bar carries a compact verdict single-sourced through the CLI's triage
         mapping (repair.exit_code_for — findings versus clean), with the
         reprocessing-queue count when needs-reconversion records were
-        queued. The full per-file table is in the log.
+        queued. The full per-file table is in the log. The per-file bar
+        resets (roadmap 108); the overall bar keeps its final count.
         """
         self._repair_worker = None
         self.btn_convert.setEnabled(bool(self.pdfs))
@@ -1409,6 +1430,9 @@ class MainWindow(QMainWindow):
         # the conversion run's _on_finished restoration).
         self.btn_cancel.setEnabled(False)
         self._set_cancel_running(False)
+        # Roadmap 108: reset the per-file bar (the repair pass has no
+        # intra-file fraction — the overall bar keeps its final count).
+        self.current_bar.setValue(0)
         if not summary:
             self.status.showMessage("Repair failed — see the log")
             return
