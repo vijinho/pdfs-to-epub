@@ -281,11 +281,12 @@ filesystem, real progress file. `tmp_path` everywhere.
 **3. GUI widget tests (pytest-qt, the `gui` marker)** — `test_gui_widgets.py` (47
 tests). Drives the real `MainWindow`/`SettingsDialog` offscreen via the
 `qtbot` fixture and `QTest` clicks; widgets are located by `objectName`. The
-module pins `QT_QPA_PLATFORM=offscreen` at import time (before any fixture —
-pytest-qt's session fixture creates the app from the ambient environment, so
-running the file alone without the variable picks wayland/xcb, where
-`QTest.keyClick` is not delivered to window-scoped shortcuts; B81 class —
-found on the roadmap 84 pass). Covers:
+offscreen platform is pinned process-wide at `tests/conftest.py` module
+level (canonical home — roadmap 111; conftest is imported before every test
+module, before any fixture runs, because pytest-qt's session fixture creates
+the app from the ambient environment, which would otherwise pick wayland/xcb
+where `QTest.keyClick` is not delivered to window-scoped shortcuts; B81
+class — found on the roadmap 84 pass). Covers:
 
 - construction and objectName findability; the Help button's far-right header
   placement and the Help dialog's rich-text About panel (project link, MIT

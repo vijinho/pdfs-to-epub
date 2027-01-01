@@ -21,6 +21,16 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- chore: tests — move the offscreen platform pin to conftest.py
+  (roadmap 111) — the B81-class import-time pin (pytest-qt's session
+  fixture creates the QApplication from the ambient environment before
+  function-scoped fixtures run; without it a GUI test file can pick
+  wayland/xcb, where `QTest.keyClick` is not delivered to window-scoped
+  shortcuts) now lives once at `tests/conftest.py` module level — the
+  canonical home every current and future pytest-qt file inherits —
+  instead of per-file in `test_gui_widgets.py`. setdefault semantics and
+  the per-test B81 restore guard are unchanged; testing.md updated.
+
 - feat: GUI repair surface (roadmap 84) — the repair wave gets its GUI
   counterpart: the 🔧 Repair… button opens a RepairDialog
   (gui/repair_dialog.py — path picker prefilled with the resolved output

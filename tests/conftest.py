@@ -8,9 +8,23 @@ now share this one. helpers.py stays function-only (its convention);
 pytest-specific wrappers live here.
 """
 
+import os
+
 import pytest
 from helpers import qt_env_guard
 from helpers import settings_file as mk_settings_file
+
+# Offscreen platform pinned process-wide BEFORE any test module or fixture
+# runs (canonical home — roadmap 111; B81 class, found on the roadmap 84
+# pass): pytest-qt's session fixture creates the QApplication from the
+# ambient environment before function-scoped fixtures run, so without a pin
+# a GUI test file can pick wayland/xcb, where QTest.keyClick is not
+# delivered to window-scoped shortcuts. conftest is imported before every
+# test module, so every current and future pytest-qt file inherits the pin
+# instead of each file having to remember it. setdefault leaves an explicit
+# override intact; the per-test restore guard below (B81) still snapshots
+# and restores the value after every test.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
 @pytest.fixture(autouse=True)
