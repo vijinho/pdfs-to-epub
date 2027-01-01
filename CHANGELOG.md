@@ -21,6 +21,15 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- feat: GUI queue persistence across restarts (roadmap 106) — the queued PDF
+  paths persist via QSettings beside the window geometry (UI state, not a
+  settings.yml key): every mutation (add/remove/clear/re-queue) re-persists,
+  closeEvent syncs, and the next launch restores through the existing dedup —
+  paths that no longer exist on disk are dropped at restore (logged). 3 tests
+  (restart round-trip + dedup, missing-file drop, removal persistence) + an
+  autouse QSettings-isolation fixture for the widget suite; design.md +
+  user-guide.md updated (the "queue is not saved anywhere" claims retired).
+
 - feat: `--pattern-apply [DIR]` CLI surface for the pattern-review apply half
   (roadmap 102) — runs `pattern_review.apply_accepted` under the same root
   resolution as `--pattern-review` (shared `_early_exit_root` helper:

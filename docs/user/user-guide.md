@@ -584,8 +584,8 @@ Schema detail: [docs/user/settings.md](settings.md) §CLI-args → GUI bridge.
    Queue entries show the file name and size — hover an entry for its full path;
    entries whose page count is already known append " · N pp". **Remove** and
    **🗑 Clear List** ask for confirmation before acting when the list is
-   non-empty (the queue is not saved anywhere, so an accidental clear cannot be
-   undone).
+   non-empty (the queue persists across restarts, so a lost window does not
+   lose the working set, but an in-session clear is not undoable).
 2. Press **Convert** — or **Ctrl+Return** — toggles ▶ Convert / Processing… /
    ▶ Resume. While a run is in flight, hovering the **Convert** button reveals
    "Pause" under the pointer; clicking it pauses between files only (the

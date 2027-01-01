@@ -502,10 +502,13 @@ class MainWindow(QMainWindow):
         # position survive restarts via QSettings — UI state, deliberately NOT
         # a settings.yml key (the product config stays untouched). closeEvent
         # saves it; a missing/invalid saved value leaves the default geometry.
+        # The queued PDF paths persist the same way (roadmap 106) — see
+        # _restore_queue/_persist_queue below.
         self._ui_settings = QSettings("pdfs-to-epub", "gui")
         saved_geometry = self._ui_settings.value("geometry")
         if saved_geometry:
             self.restoreGeometry(bytes(saved_geometry))
+        self._restore_queue()
 
         # Open Output button state: enabled when an output folder exists (the
         # settings key pointing at an existing folder, before any run)
@@ -605,6 +608,48 @@ class MainWindow(QMainWindow):
         self.pdfs.append(pdf)
         self.file_list.addItem(self._queue_item(pdf))
         self._refresh_convert_button()
+        self._persist_queue()
+
+    def _persist_queue(self) -> None:
+        """Persist the queued PDF paths to QSettings (roadmap 106).
+
+        Called after every queue mutation (add/remove/clear/re-queue) and
+        from closeEvent, which then syncs. The queue is UI state — it lives
+        beside the window geometry, not in settings.yml. A write failure is
+        non-fatal: the queue simply won't survive the restart.
+        """
+        try:
+            self._ui_settings.setValue("queue", [str(p) for p in self.pdfs])
+        except Exception:
+            pass
+
+    def _restore_queue(self) -> None:
+        """Restore the persisted queue from QSettings (roadmap 106).
+
+        Re-adds the saved paths through _add_pdf (existing dedup + item
+        rendering). Paths that no longer exist on disk are dropped — a
+        missing file cannot convert — and the drop is logged. Restore policy:
+        every launch restores (the queue is the user's working set, not a
+        per-run artifact); clearing is the user's explicit action.
+        """
+        saved = self._ui_settings.value("queue")
+        if not saved:
+            return
+        restored = 0
+        dropped = 0
+        for entry in saved:
+            path = Path(str(entry))
+            if not path.is_file():
+                dropped += 1
+                continue
+            if path in self.pdfs:
+                continue
+            self._add_pdf(path)
+            restored += 1
+        if restored:
+            self._log(f"Restored {restored} queued file(s) from the last session.")
+        if dropped:
+            self._log(f"Dropped {dropped} queued file(s) that no longer exist.")
 
     def _add_files(self) -> None:
         """Pick one or more PDFs via the file dialog and add them."""
@@ -636,8 +681,9 @@ class MainWindow(QMainWindow):
         selected = self.file_list.selectedItems()
         if not selected:
             return
-        # Confirm destructive removal (2026-12-31) — the queue is not
-        # persisted anywhere, so an accidental removal is unrecoverable.
+        # Confirm destructive removal (2026-12-31) — an in-session removal is
+        # not undoable, so it confirms first (the queue persists across
+        # restarts via QSettings, roadmap 106, but not within the session).
         answer = QMessageBox.question(
             self, "Remove files",
             f"Remove {len(selected)} selected file(s) from the list?")
@@ -651,12 +697,14 @@ class MainWindow(QMainWindow):
             self.file_list.takeItem(self.file_list.row(item))
         self.status.showMessage(f"Removed {len(selected_paths)} file(s)")
         self._refresh_convert_button()
+        self._persist_queue()
 
     def _clear_list(self) -> None:
         """Clear the PDF list and reset progress/status."""
-        # Confirm destructive clear (2026-12-31) — the queue is not persisted
-        # anywhere, so an accidental clear is unrecoverable. An empty list
-        # needs no confirmation.
+        # Confirm destructive clear (2026-12-31) — an in-session clear is not
+        # undoable, so it confirms first (the queue persists across restarts
+        # via QSettings, roadmap 106, but the cleared state is what persists).
+        # An empty list needs no confirmation.
         if self.pdfs:
             answer = QMessageBox.question(
                 self, "Clear list",
@@ -677,6 +725,7 @@ class MainWindow(QMainWindow):
         if self.inbox_folder is not None:
             self._update_inbox_status()
         self._refresh_convert_button()
+        self._persist_queue()
 
     def _register_theme_widget(self, widget, style_fn) -> None:
         """Track a widget whose inline stylesheet depends on the theme."""
@@ -991,6 +1040,7 @@ class MainWindow(QMainWindow):
             if Path(self._item_path(item)).resolve() == target:
                 self.file_list.takeItem(i)
                 break
+        self._persist_queue()
 
     def _quarantine_inbox_failures(self) -> None:
         """Quarantine the failed inbox PDFs (selected, or all when none selected).
@@ -1515,6 +1565,7 @@ class MainWindow(QMainWindow):
             self.failed_list.takeItem(self.failed_list.row(item))
         self._refresh_failed_ui()
         self._refresh_convert_button()
+        self._persist_queue()
         self._log(f"Re-queued {len(selected)} failed file(s).")
 
     def _on_markdown_created(self, md_path: str) -> None:
@@ -1641,10 +1692,12 @@ class MainWindow(QMainWindow):
         if rl is not None:
             rl.release()
             self._run_lock = None
-        # Persist the window geometry (2026-12-31) so the next launch restores
-        # the size and position the user left the window at
+        # Persist the window geometry (2026-12-31) and the queued paths
+        # (roadmap 106) so the next launch restores the size, position, and
+        # the working queue the user left behind
         try:
             self._ui_settings.setValue("geometry", self.saveGeometry())
+            self._persist_queue()
             self._ui_settings.sync()
         except Exception:
             pass
