@@ -1004,6 +1004,14 @@ def _max_size_setting(value: str) -> str | int:
 
 def main(argv: list[str] | None = None) -> int:
     """Entry point: parse args, run the pipeline, report results (exit 0/1/2)."""
+    # Roadmap 130: line-buffer stdout so piped logs stream live — Python
+    # block-buffers a pipe (multi-KB chunks), so `pdfs-to-epub … | tee run.log`
+    # left the log empty until chunks accumulated (the fleet launchers exported
+    # PYTHONUNBUFFERED=1 as a workaround). On a terminal stdout is already
+    # line-buffered — identical behaviour. Guarded: a replaced stdout (test
+    # capture, embedded callers) may lack reconfigure.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
     parser = argparse.ArgumentParser(
         description="Convert PDFs to Markdown + EPUB3 books.",
         epilog="Example: pdfs-to-epub --window default /path/to/pdfs ./output",

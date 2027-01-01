@@ -940,6 +940,7 @@ emit finished(converted, skipped, failed)
 **JSON output (`--json`, CLI only):**
 - The CLI's `--json` flag emits a single machine-readable summary to stdout: `{"summary": {machine, date, sample, pages, wall_seconds, backend, gpu, …}, "total", "converted", "skipped", "failed", "epub_failures", "window_count", "per_pdf": [{"pdf", "status", "epub", "code", "seconds" (converted/failed — per-file wall time)}], "failures": [{"pdf", "error", "code"}]}`.
 - Human-readable output is suppressed when `--json` is set; warnings and conda activation messages go to stderr, keeping stdout clean for `[jq](https://jqlang.org)`.
+- **Line-buffered stdout (roadmap 130):** `cli.main()` reconfigures stdout to line-buffered at start-up (guarded — a replaced stdout may lack `reconfigure`). Python block-buffers a pipe, so piping the log (`pdfs-to-epub … | tee run.log`) left it empty until multi-KB chunks accumulated; line buffering makes piped logs stream live. Behaviour on a terminal is identical (stdout is already line-buffered there) — this retires the fleet-launcher `PYTHONUNBUFFERED=1` workaround. Pinned by tests/test_cli_integration.py (the reconfigure call via a recording double).
 - Shared JSON helpers live in `pdfs_to_epub/json_utils.py` (`load_json` / `save_json` / `emit_json`), used by `progress.py`, `pipeline.py`, and the CLI. Benchmark history rows live in `pdfs_to_epub/benchlog.py` (see the Benchmarking entry above).
 
 **Crash-resume (`.progress.json`) — canonical resume logic:**
