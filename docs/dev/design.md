@@ -474,6 +474,8 @@ Cover images: `cover-<stem>.png` next to the Markdown (namespaced per PDF); a st
 
 Reprocessing queue: `<output_dir>/.reprocess.jsonl` — one JSON line per book flagged by the book-level quality gate (roadmap 47): source path, stem, word-form ratio, distinct-form count. The repair-mode triage also appends to it (roadmap 80 — reason `repair-triage`, keyed by the repaired Markdown/EPUB path beside the repair root; `run_lm_correction` accommodates that keying, best-effort). Appended best-effort (a queue failure never fails the run); consumed by item 48 (LM correction — `lm_correction.run_lm_correction`, the `--lm-correct` post-conversion pass) and full-OCR reprocessing (`--reconvert`, roadmap 85 — `paths.filter_pdfs_by_queue` bridges the queue to the convert list, every reason triggers; roadmap 95 — `--reconvert-reason` narrows the pass to a requested evidence class via `paths.filter_pdfs_by_reconvert_reason`, the queue's book-quality/agreement-fail reasons being the quality-flagged class while repair-triage stays on the every-reason consumer).
 
+Clean restart (`--fresh` / `--no-resume`, roadmap 122): a whole-run flag — it sets the run's force flag (the same `RunConfig.force` `--reconvert` carries), so the done-skip and the EPUB-rebuild shortcut are both bypassed: every discovered book full re-runs and its deliverables overwrite in place, and a startup line announces the bypass. Unlike `--reconvert`, no queue restriction applies (every book, not just queued sources); the two flags contradict and exit 2 together. The GUI keeps automatic resume — `--fresh` is CLI-only (the bridge ignores it with a warning).
+
 ### CLI-specific design (`pdfs_to_epub/cli.py`)
 
 The CLI is a Python console script (`pdfs-to-epub`). It owns only:
@@ -544,6 +546,10 @@ for each PDF (sorted, recursive):
   resolve_resume (progress.resolve_resume — the single owner shared by CLI and GUI;
   the epub_done marker (v3) records the EPUB outcome: False = recorded failure,
   never skip; None = pre-v3 writer, fall back to the existence check):
+    # force (--reconvert, or --fresh/--no-resume — the clean restart, roadmap
+    # 122) bypasses both shortcuts below: every book full re-runs and its
+    # deliverables overwrite in place. --fresh takes every discovered book
+    # (no queue restriction); the two contradict and exit 2 together.
     done_skip — status "done" AND Markdown + EPUB both present AND not a recorded
                 EPUB failure -> skipped count += 1; next PDF
     rebuild — Markdown present AND (EPUB missing OR recorded EPUB failure) AND

@@ -21,6 +21,14 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- feat: opt-in `--fresh`/`--no-resume` clean-restart flag (roadmap 122) — a
+  whole-run force flag (the same `RunConfig.force` `--reconvert` carries):
+  done marks are bypassed, every discovered book reconverts, and deliverables
+  overwrite in place; a startup line announces the bypass. No queue restriction
+  (unlike `--reconvert`); the two contradict and exit 2 together. CLI-only —
+  the GUI bridge ignores it with a warning (CLI_ONLY_FLAGS + mirror parser).
+  3 tests; README/user-guide/settings/troubleshooting/design docs updated.
+
 - refactor: split tests/test_repair.py by concern (roadmap 116) — the 2342-line
   file becomes four files that each map to one part of `repair.py`:
   `test_repair_markdown.py` (markdown repair + roadmap-75 atomic writes),

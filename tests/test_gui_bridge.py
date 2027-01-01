@@ -121,6 +121,16 @@ def test_files_from_cli_only_ignored(tmp_path, capsys):
     assert "--files-from" in capsys.readouterr().err
 
 
+def test_fresh_cli_only_ignored(tmp_path, capsys):
+    """Roadmap 122: --fresh is CLI-only — the GUI bridge reports it ignored
+    and writes nothing (the GUI keeps automatic resume)."""
+    cfg = tmp_path / "settings.yml"
+    cfg.write_text(_BASE)
+    bridge(["--fresh"], settings_file=str(cfg))
+    assert _load(cfg) == yaml.safe_load(_BASE)      # settings untouched
+    assert "--fresh" in capsys.readouterr().err
+
+
 def test_order_cli_only_ignored(tmp_path, capsys):
     """Roadmap 68: --order is CLI-only — the GUI bridge reports it ignored
     and writes nothing (the GUI converts in discovery order)."""

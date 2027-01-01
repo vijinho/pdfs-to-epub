@@ -1031,6 +1031,14 @@ def main(argv: list[str] | None = None) -> int:
                               "general-purpose formatter")
     parser.add_argument("--force-ocr", "-f", action="store_true",
                         help="OCR every page (skip the born-digital text-layer fast path)")
+    # No short alias: the single-character space is exhausted (51 flags hold
+    # a-z/A-Z; the built-in -h help surface holds the last free letter) —
+    # evicting -h would regress `pdfs-to-epub -h`, so --fresh rides long-form
+    # with its --no-resume alias (tests/test_cli_help.py pins the exception).
+    parser.add_argument("--fresh", "--no-resume", action="store_true",
+                        help="Clean restart: reconvert every discovered book, ignoring done marks "
+                             "and existing deliverables (they overwrite in place). Cannot be "
+                             "combined with --reconvert.")
     parser.add_argument("--inbox", "-i", type=Path, default=None, metavar="DIR",
                         help="Inbox watcher mode: watch DIR for arriving PDFs and convert everything "
                              "present in one shot (drain-first, cron-friendly); failures are quarantined "
@@ -1230,6 +1238,15 @@ def main(argv: list[str] | None = None) -> int:
     # --reconvert-reason (roadmap 95) is a modifier on --reconvert only.
     if args.reconvert_reason and not args.reconvert:
         print("Error: --reconvert-reason requires --reconvert.", file=sys.stderr)
+        return 2
+
+    # --fresh is a whole-run clean restart; --reconvert restricts to the
+    # reprocessing queue (roadmap 122). The two discovery scopes contradict —
+    # pick one.
+    if args.fresh and args.reconvert:
+        print("Error: --fresh reconverts every discovered book; --reconvert "
+              "restricts to the reprocessing queue — pass one or the other.",
+              file=sys.stderr)
         return 2
 
     # Validate every user-specified option value that reaches the pipeline/subprocess
@@ -1586,8 +1603,8 @@ def main(argv: list[str] | None = None) -> int:
     # process (B93): a resumed run's --pages must not exit 2 over a book the
     # run skips untouched. The done-skip goes through the shared
     # resolve_resume owner (the same check the conversion loop runs,
-    # run_state.py); --reconvert (force) bypasses the done mark, so those
-    # books are validated like any other. Best-effort: skipped silently when
+    # run_state.py); --reconvert/--fresh (force) bypass the done mark, so
+    # those books are validated like any other. Best-effort: skipped silently when
     # pypdfium2 is unavailable — surya_ocr will reject it. Per-document
     # probing is the shared pdfinfo.pdf_page_count owner (cohesion pass step
     # 19 / A11); None (library absent or document unreadable) ends the check,
@@ -1600,7 +1617,7 @@ def main(argv: list[str] | None = None) -> int:
                                map_get(resume["progress"], p, source),
                                map_get(resume["epub_done"], p, source),
                                preserve_folders)
-            if r["done_skip"] and not args.reconvert:
+            if r["done_skip"] and not (args.reconvert or args.fresh):
                 continue        # done-skip — this run leaves the book untouched
             n = pdf_page_count(p)
             if n is None:
@@ -1612,6 +1629,11 @@ def main(argv: list[str] | None = None) -> int:
         _emit("WARNING: .progress.json is corrupt — treating all PDFs as untracked.")
     elif stale:
         _emit(f"WARNING: {len(stale)} done-marked PDF(s) have missing deliverables — treating as untracked.")
+    if args.fresh:
+        # Clean restart (roadmap 122): RunConfig.force bypasses the done marks
+        # below — every book reconverts and its deliverables overwrite in place.
+        _emit("Fresh run (--fresh): done marks bypassed — every book reconverts "
+              "and deliverables overwrite in place.")
     # Count already-converted PDFs (non-empty Markdown file = treated as converted).
     already = sum(1 for p in pdfs if md_exists_nonempty(md_path_for(output, source, p, preserve_folders)))
 
@@ -1661,7 +1683,7 @@ def main(argv: list[str] | None = None) -> int:
         explicit_output=explicit_output, backend=backend, backend_name=backend_name,
         lang=lang, preserve_folders=preserve_folders, strict_epub=strict_epub,
         dry_run=args.dry_run, verbose=args.verbose, page_range=args.pages,
-        force_ocr=args.force_ocr, force=args.reconvert, jobs=args.jobs,
+        force_ocr=args.force_ocr, force=args.reconvert or args.fresh, jobs=args.jobs,
         retries=args.retries, max_hours=max_hours,  # roadmap 96: flag or settings key
         window_end_hour=window_end_hour, settings_start=settings_start,
         emit=_emit, consensus=args.consensus, layout=args.layout,

@@ -182,6 +182,67 @@ def test_reconvert_reruns_queued_sources(monkeypatch, fake_pdf, settings_file, t
     assert not (out_dir / "c" / "c.md").exists()     # unqueued PDF untouched
 
 
+def test_fresh_reconverts_every_book_regardless_of_done_marks(monkeypatch, fake_pdf,
+                                                              settings_file, tmp_path,
+                                                              capsys):
+    """Roadmap 122: --fresh is a clean restart — every discovered book
+    reconverts with force (done marks bypassed, deliverables overwrite in
+    place) and the queue is not consulted (plain --reconvert restricts to
+    queued sources; --fresh takes them all)."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
+    fake_pdf("a.pdf")   # done-marked with both deliverables — still re-runs
+    fake_pdf("b.pdf")   # unmarked — converts as usual
+    out_dir = tmp_path / "out"
+    out_dir.mkdir(parents=True)
+    src_dir = tmp_path / "src"
+
+    # a.pdf: done mark + Markdown + EPUB beside the source (default layout) —
+    # the done-mark bypass case.
+    from pdfs_to_epub.progress import set_status
+    set_status(out_dir, "a.pdf", "done")
+    a_md = out_dir / "a" / "a.md"
+    a_md.parent.mkdir(parents=True)
+    a_md.write_text("# old\n")
+    (src_dir / "a.epub").write_bytes(b"epub")
+
+    processed: list = []
+
+    def fake_process(pdf, source, output, *a, **k):
+        """Record the PDF + the force flag; overwrite its Markdown."""
+        processed.append((Path(pdf).name, k.get("force", False)))
+        stem = Path(pdf).stem
+        md = output / stem / f"{stem}.md"
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# reconverted\n")
+        return {"status": "converted", "rel_path": Path(pdf).name, "stem": stem,
+                "md_file": str(md), "epub_file": str(tmp_path / "book.epub"),
+                "already_converted": False}
+
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+    rc = main(["--json", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out_dir), "--fresh"])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert data["converted"] == 2                    # a.pdf + b.pdf
+    assert sorted(name for name, _ in processed) == ["a.pdf", "b.pdf"]
+    assert all(force for _, force in processed)      # force reached process_pdf
+    assert a_md.read_text() == "# reconverted\n"     # overwritten in place
+
+
+def test_fresh_with_reconvert_exits_2(monkeypatch, fake_pdf, settings_file, tmp_path,
+                                      capsys):
+    """--fresh (every book) and --reconvert (queue only) contradict — exit 2."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    fake_pdf("a.pdf")
+    rc = main(["--fresh", "--reconvert", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(tmp_path / "out")])
+    assert rc == 2
+    assert "--fresh" in capsys.readouterr().err
+
+
 def test_reconvert_reason_selects_recorded_evidence(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
     """Roadmap 95: --reconvert-reason reconverts only the books whose recorded
     evidence matches — an OCR failure and an EPUB failure (both recorded

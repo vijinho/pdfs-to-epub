@@ -53,7 +53,7 @@ WINDOW_SETTINGS: dict[str, dict[str, int | bool]] = {
 # (max-hours, min/max-pages, max-size) left this list in roadmap 96 — they
 # now map onto their settings keys (max_hours, min_pages, max_pages, max_size).
 CLI_ONLY_FLAGS = (
-    "jobs", "pages", "force_ocr", "files_from", "inbox", "inbox_wait",
+    "jobs", "pages", "force_ocr", "fresh", "files_from", "inbox", "inbox_wait",
     "reconvert", "reconvert_reason",
     "retries",
     "consensus", "layout", "lm_correct",
@@ -94,6 +94,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--fix-epub", "-E", nargs="?", const="", default=None)
     parser.add_argument("--fix-markdown", "-a", nargs="?", const="", default=None)
     parser.add_argument("--force-ocr", "-f", action="store_true")
+    # No short alias — mirrors cli.py (the single-character space is
+    # exhausted; see the --fresh comment there).
+    parser.add_argument("--fresh", "--no-resume", action="store_true")
     parser.add_argument("--inbox", "-i", default=None)
     parser.add_argument("--inbox-wait", "-I", default=None)
     parser.add_argument("--info", "-N", action="store_true")
