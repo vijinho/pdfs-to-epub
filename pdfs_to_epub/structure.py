@@ -212,10 +212,14 @@ def _pymupdf4llm_pages(pdf_path: Path, pages: list[int]) -> dict[int, str] | Non
         import pymupdf4llm  # optional AGPL extra — never required
     except ImportError:
         return None
+    # pymupdf ships py.typed, but the Document class is unannotated upstream,
+    # and CI's mypy environment lacks the optional extra entirely (there
+    # `ignore_missing_imports` types the module as Any). A typed Any alias
+    # keeps the calls clean under both environments — no ignores that diverge
+    # between mypy versions (the unused-ignore divergence is the CI lesson).
+    pm: Any = pymupdf
     try:
-        # pymupdf ships py.typed, but the Document class is unannotated
-        # upstream — the constructor call is untypeable from this side.
-        doc = pymupdf.open(str(pdf_path))  # type: ignore[no-untyped-call]
+        doc = pm.open(str(pdf_path))
     except Exception as e:
         logger.warning("pymupdf4llm could not open %s: %s — using baseline", pdf_path.name, e)
         return None
@@ -234,8 +238,8 @@ def _pymupdf4llm_pages(pdf_path: Path, pages: list[int]) -> dict[int, str] | Non
                        pdf_path.name, e)
         return None
     finally:
-        # Document.close is unannotated upstream (same as the constructor).
-        doc.close()  # type: ignore[no-untyped-call]
+        # doc is Any (the pm alias) — close() stays clean in both environments.
+        doc.close()
 
 
 def _baseline_pages(pdf_path: Path, pages: list[int]) -> dict[int, str] | None:
