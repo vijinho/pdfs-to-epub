@@ -1079,7 +1079,7 @@ def test_auto_tier_reads_the_real_page_count(tmp_path):
         run_conversion(state, [pdf], load_progress(output), {}, is_stopped=lambda: False,
                        process_pdf=fake, make_epub_bg=fake_make([]),
                        wait_for_window=fake_wait([]))
-    assert load_page_counts(output)["book.pdf"] == 260  # the real file was probed
+    assert load_page_counts(output)["book.pdf"]["pages"] == 260  # the real file was probed
     assert load_retry_attempts(output)["book.pdf"] == 3
     assert load_progress(output)["book.pdf"] == "retries-exhausted"
 

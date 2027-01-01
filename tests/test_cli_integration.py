@@ -445,8 +445,10 @@ def test_order_pages_steers_dispatch(monkeypatch, settings_file, tmp_path, capsy
     assert data["converted"] == 2
     assert processed == ["small.pdf", "big.pdf"]   # fewest pages dispatched first
     # The measured counts are cached for resume — a rerun never re-probes.
+    # Roadmap 127: entries carry the invalidation metadata ({pages, size, mtime}).
     from pdfs_to_epub.progress import load_page_counts
-    assert load_page_counts(out_dir) == {"big.pdf": 900, "small.pdf": 3}
+    assert {k: v["pages"] for k, v in load_page_counts(out_dir).items()} == {
+        "big.pdf": 900, "small.pdf": 3}
 
 
 def test_page_count_band_filters_conversion(monkeypatch, settings_file, tmp_path, capsys):
@@ -495,8 +497,10 @@ def test_page_count_band_filters_conversion(monkeypatch, settings_file, tmp_path
     assert not (out_dir / "small" / "small.md").exists()   # out-of-band untouched
     assert not (out_dir / "large" / "large.md").exists()
     # The measured counts are cached for resume — the item-70 owner persists them.
+    # Roadmap 127: entries carry the invalidation metadata ({pages, size, mtime}).
     from pdfs_to_epub.progress import load_page_counts
-    assert load_page_counts(out_dir) == {"small.pdf": 100, "mid.pdf": 400, "large.pdf": 900}
+    assert {k: v["pages"] for k, v in load_page_counts(out_dir).items()} == {
+        "small.pdf": 100, "mid.pdf": 400, "large.pdf": 900}
     # Roadmap 129: the deferred-band report lists both out-of-band books with
     # their measured page counts and the cap that skipped them.
     text = (out_dir / "deferred-band.txt").read_text()

@@ -26,7 +26,11 @@ On-disk layout (`<output_dir>/.progress.json`)::
      "failures": {"<key>": "<short reason>", ...},
      "timestamps": {"<key>": {"created_at": "<iso>", "converted_at": "<iso>", "finished_at": "<iso>"}, ...},
      "epub_done": {"<key>": true, ...},   # key present => EPUB build succeeded
-     "page_counts": {"<key>": <int>, ...},  # page-count cache for --order pages
+     "page_counts": {"<key>": {"pages": <int>, "size": <int>, "mtime": <int>} | <int>, ...},
+                                          # page-count cache for --order pages — roadmap 127:
+                                          # entries carry the measured file's size + mtime
+                                          # (st_mtime_ns) for invalidation; legacy int entries
+                                          # (pre-127) read unverified — they re-probe once
      "retry_attempts": {"<key>": <int>, ...},  # terminal-failure counter (roadmap 88)
      "abandon_caps": {"<key>": <float>, ...}}  # wall-time cap that abandoned each
                                            # book (roadmap 89) — measured once, reused
@@ -156,10 +160,13 @@ def _read_all(output_dir: Path) -> dict[str, Any]:
 
     Returns {"pdfs": {...}, "failures": {...}} with entries validated:
     pdfs keep only keys whose value is a valid status; failures keep only
-    string reasons; page_counts and retry_attempts keep only int values
-    (bools dropped — JSON true/false is neither a page count nor an attempt
-    count); abandon_caps keeps only numeric caps (roadmap 89). Tolerates a
-    corrupt/missing file by returning empty dicts. Every writer round-trips
+    string reasons; page_counts keep only a legacy int or a roadmap-127
+    dict ({"pages", "size", "mtime"} ints — a stale entry re-probes once;
+    bools dropped — JSON true/false is neither a count nor a timestamp);
+    retry_attempts keep only int values (bools dropped — JSON true/false is
+    neither an attempt count); abandon_caps keeps only numeric caps
+    (roadmap 89). Tolerates a corrupt/missing file by returning empty
+    dicts. Every writer round-trips
     through this, so a section listed here survives every save (roadmap 70:
     page_counts must not be dropped by the status/epub_done writers; roadmap
     88: retry_attempts likewise; roadmap 89: abandon_caps likewise).
@@ -186,7 +193,7 @@ def _read_all(output_dir: Path) -> dict[str, Any]:
             "timestamps": {k: v for k, v in timestamps.items() if isinstance(v, dict)},
             "epub_done": {k: bool(v) for k, v in epub_done.items() if isinstance(v, bool)},
             "page_counts": {k: v for k, v in page_counts.items()
-                            if isinstance(v, int) and not isinstance(v, bool)},  # drop non-int counts
+                            if _valid_page_count_entry(v)},  # drop malformed entries (roadmap 127)
             "retry_attempts": {k: v for k, v in retry_attempts.items()
                                if isinstance(v, int) and not isinstance(v, bool)},  # drop non-int counts
             "abandon_caps": {k: v for k, v in abandon_caps.items()
@@ -312,28 +319,70 @@ def set_epub_done(output_dir: Path, key: str, ok: bool) -> None:
         _atomic_save(Path(output_dir) / PROGRESS_FILE, data, fsync=True)
 
 
-def load_page_counts(output_dir: Path) -> dict[str, int]:
-    """Load the page-count cache ({key: int}) — the --order pages source (roadmap 70).
+def _valid_page_count_entry(v: Any) -> bool:
+    """True for a valid cached page-count entry (roadmap 127).
+
+    A legacy int (pre-127 — no invalidation metadata; readers treat it as
+    unverified and re-probe once) or a complete dict carrying int
+    pages/size/mtime. Bools are dropped (JSON true/false is neither a count
+    nor a timestamp); incomplete dicts are dropped — an entry without
+    metadata re-probes anyway.
+    """
+    def _is_int(x: Any) -> bool:
+        return isinstance(x, int) and not isinstance(x, bool)
+
+    if isinstance(v, int):
+        return not isinstance(v, bool)
+    if isinstance(v, dict):
+        return all(_is_int(v.get(k)) for k in ("pages", "size", "mtime"))
+    return False
+
+
+def load_page_counts(output_dir: Path) -> dict[str, Any]:
+    """Load the page-count cache ({key: int | {pages, size, mtime}}) — the
+    --order pages source (roadmap 70; roadmap 127 invalidation metadata).
 
     Keys are source-relative (roadmap 64 convention — portable across hosts;
-    legacy absolute keys still read via ``map_get``); values are validated
-    ints by ``_read_all``. A missing/corrupt file yields an empty cache.
+    legacy absolute keys still read via ``map_get``); values are validated by
+    ``_read_all`` (a legacy int reads unverified — ``page_counts_for``
+    re-probes it once and upgrades). A missing/corrupt file yields an empty
+    cache.
     """
     return dict(_read_all(output_dir)["page_counts"])
 
 
-def save_page_counts(output_dir: Path, counts: dict[str, int]) -> None:
+def page_count_value(entry: Any) -> int | None:
+    """The int page count from a cache entry (roadmap 127 shape owner).
+
+    Entries are a legacy int (pre-127) or a dict carrying
+    {"pages", "size", "mtime"} — this extracts the usable count for display
+    consumers (the GUI's " · N pp" annotation). None when the entry carries
+    no usable count (malformed dict, bool, string); readers never crash on
+    an unexpected shape.
+    """
+    if isinstance(entry, dict):
+        v = entry.get("pages")
+        if isinstance(v, int) and not isinstance(v, bool):
+            return v
+        return None
+    if isinstance(entry, int) and not isinstance(entry, bool):
+        return entry
+    return None
+
+
+def save_page_counts(output_dir: Path, counts: dict[str, Any]) -> None:
     """Merge page-count entries into the cache (every other section kept).
 
     Under a lock, reads the current file and updates only the page_counts
     section with the given entries (a later measurement wins); the status,
-    timestamp and epub_done sections survive the rewrite.
+    timestamp and epub_done sections survive the rewrite. Values are legacy
+    ints or roadmap-127 dicts ({"pages", "size", "mtime"}); malformed entries
+    are dropped by the same validation ``_read_all`` applies.
     """
     with _locked_progress(output_dir):
         data = _read_all(output_dir)
         data["page_counts"].update(
-            {str(k): int(v) for k, v in counts.items()
-             if isinstance(v, int) and not isinstance(v, bool)})
+            {str(k): v for k, v in counts.items() if _valid_page_count_entry(v)})
         _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
 
 
@@ -410,31 +459,69 @@ def load_abandon_caps(output_dir: Path) -> dict[str, float]:
     return dict(_read_all(output_dir)["abandon_caps"])
 
 
+def _cached_pages(cache: dict[str, Any], pdf: Path, source: Path) -> int | None:
+    """The cached page count when verifiably current (roadmap 127).
+
+    A hit requires a dict entry whose size + mtime (``st_mtime_ns``) still
+    match the file — over a slow mount (rclone) this stat check replaces the
+    whole-file re-probe that made resume scans take minutes. Legacy int
+    entries (pre-127 — no metadata to verify) and mismatched entries return
+    None (the caller re-probes once and upgrades). A stat that fails trusts
+    the entry — verification is best-effort, so a flaky mount never forces a
+    full re-probe.
+    """
+    entry = map_get(cache, pdf, source)
+    if not isinstance(entry, dict):
+        return None  # legacy int / malformed — unverified
+    pages, size, mtime = entry.get("pages"), entry.get("size"), entry.get("mtime")
+    if not all(isinstance(v, int) and not isinstance(v, bool)
+               for v in (pages, size, mtime)):
+        return None  # incomplete dict — re-probe (belt-and-braces; _read_all drops these)
+    try:
+        st = pdf.stat()
+    except OSError:
+        return pages  # stat failed — trust the measured entry
+    if st.st_size == size and st.st_mtime_ns == mtime:
+        return pages
+    return None  # stale — the file changed since measurement
+
+
 def page_counts_for(output_dir: Path, source: Path, pdfs: list[Path]) -> dict[Path, int | None]:
     """Resolve per-PDF page counts for --order pages (roadmap 70).
 
-    Cache-first: reads the ``page_counts`` cache (rel-keyed — portable across
-    hosts, roadmap 64 convention; ``map_get`` falls back to legacy absolute
-    keys); probes any miss through the shared ``pdfinfo.pdf_page_count``
-    owner (never raises — pypdfium2 is optional) and persists the new counts
-    back to the cache, so a resume never re-probes a file already measured.
-    Returns ``{pdf: count_or_None}`` — ``None`` when the document could not
-    be opened (the ordering sorts those last). A failed probe is NOT cached:
-    the file may become readable later (or pypdfium2 may appear).
+    Cache-first with roadmap-127 invalidation: reads the ``page_counts``
+    cache (rel-keyed — portable across hosts, roadmap 64 convention;
+    ``map_get`` falls back to legacy absolute keys); an entry is a hit only
+    when it carries the measured file's size + mtime (``st_mtime_ns``) and
+    both still match — a changed file or a legacy int entry (no metadata,
+    the pre-127 shape) re-probes once and upgrades (accuracy outranks
+    speed). Probes miss/stale entries through the shared
+    ``pdfinfo.pdf_page_count`` owner (never raises — pypdfium2 is optional)
+    and persists ``{pages, size, mtime}`` back to the cache, so a resume
+    never re-probes an unchanged file already measured. Returns
+    ``{pdf: count_or_None}`` — ``None`` when the document could not be
+    opened (the ordering sorts those last). A failed probe is NOT cached:
+    the file may become readable later (or pypdfium2 may appear). A probe
+    whose stat fails persists no metadata — the entry re-verifies next run.
     """
     from .pdfinfo import pdf_page_count  # lazy: the probe owner stays swappable in tests
     cache = load_page_counts(output_dir)
     counts: dict[Path, int | None] = {}
-    fresh: dict[str, int] = {}
+    fresh: dict[str, dict[str, int]] = {}
     for pdf in pdfs:
-        hit = map_get(cache, pdf, source)
-        if isinstance(hit, int):
-            counts[pdf] = hit  # cached measurement — no probe
+        hit = _cached_pages(cache, pdf, source)
+        if hit is not None:
+            counts[pdf] = hit  # verifiably current — no probe
             continue
         n = pdf_page_count(pdf)
         counts[pdf] = n
         if n is not None:
-            fresh[rel_key(pdf, source)] = n  # measured now — persist for resume
+            try:
+                st = pdf.stat()
+            except OSError:
+                continue  # no metadata to bind — the entry re-verifies next run
+            fresh[rel_key(pdf, source)] = {"pages": n, "size": st.st_size,
+                                           "mtime": st.st_mtime_ns}
     if fresh:
         save_page_counts(output_dir, fresh)
     return counts
