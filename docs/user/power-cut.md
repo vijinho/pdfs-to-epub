@@ -77,7 +77,7 @@ agent authentication (see §Full rebuild below).
    ```bash
    nohup bash -lc "~/run-conversion.sh" </dev/null >/dev/null 2>&1 &
    disown
-   nohup bash -lc "~/watch.sh" </dev/null >/dev/null 2>&1 &   # status loop (optional)
+   # No resident status loop — the watchdog tick probes fleet-status.sh.
    ```
 
    Resume skips finished files; the in-flight book restarts from scratch.

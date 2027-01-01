@@ -95,11 +95,12 @@ $HOME/fleet/
   scripts/
     verify-fleet.sh     # the §2 sweep
     resume-fleet.sh     # the §7 recovery sweep
-    watch.sh            # the §6 status loop
+    fleet-status.sh     # the §6 status view — read-only, KEY=VALUE
+    fleet-sync.sh       # checkout freshness — drift report, ff-only pull
   tests/                # tests for the scripts themselves
 ```
 
-Two disciplines make this work:
+Three disciplines make this work:
 
 - **The handoff log is append-only.** Every material change — a machine
   added, a run launched, a recovery performed — gets a dated line: what
@@ -110,6 +111,10 @@ Two disciplines make this work:
   `$HOME/fleet/` documents operational state. A fact stated in both is a
   fact that will drift — keep the product fact in the repo and the
   operational fact (pids, queues, host state) outside.
+- **Test the scripts hermetically.** They drive the fleet over ssh and read
+  live state — their tests stub ssh/pgrep/ps and drive them against a
+  fixture git repo (cloned from a bare origin), never the real fleet or
+  the network, so the suite runs anywhere.
 
 **Checkpoint:** `git grep` for your hostnames and personal paths in the
 repo returns nothing outside sanctioned exception files
@@ -207,7 +212,9 @@ instead (canonical detail: [large-library-guide.md](large-library-guide.md)
    built / failures / ETA); identical counters across consecutive beats are
    the stall signal — silence on a large unit is not.
 4. **Disk** — free space above your threshold; outputs grow, source is
-   untouched.
+   untouched. Below the floor, stop that host's CLI (kill -INT → bounded
+   drain → kill -TERM if it hangs) and do not relaunch — hold until the
+   user restarts it; a halted host is not a violation on later ticks.
 
 **Watch rules — violations vs noise.** Health is judged from processes +
 the progress file + logs, never from log silence:
@@ -229,6 +236,18 @@ proven interval) with standing authority to fix — relaunch, pull, restart —
 and bounded retry-with-backoff on transient races (10–30 s waits, ≤ ~2 min)
 before surfacing anything. Each tick appends to the handoff log (§3), so
 the next watchdog or human session inherits the state.
+
+**Checkout freshness.** Keep every host's checkout current while code is
+being updated — a host on old code can miss the very fix its run depends
+on. `fleet-sync.sh` (§3) owns this duty: it reports drift and pulls
+ff-only, and never restarts anything. Canonical detail:
+[large-library-guide.md](large-library-guide.md) §7.
+
+**Record per-host quirks in the handoff inventory.** Quirks are expected
+behaviour worth carrying between sessions — a CLI that ignores SIGINT
+needs TERM for restarts; a sleeping spare reporting UNREACHABLE is
+expected noise, not an alarm. Write them to the handoff file (§3) so
+every watchdog session inherits them instead of rediscovering them.
 
 **Concurrent sessions.** If more than one session (human or agent) touches
 the fleet's repo, isolate: concurrent sessions work in their own git
@@ -325,7 +344,7 @@ verified at least once.
 | Relaunch converts a finished unit | Progress file + copy-back state | Resume fallback only covers units whose outputs landed — verify, then `--reconvert` selectively if needed |
 | Two machines produce the same unit | Subset path intersection | Subsets overlap (§4) — re-split disjointly |
 | Red CI on `main` | The failing job's log | Reproduce the failing test locally before blocking on it; fix-forward, never leave `main` red across sessions |
-| Disk fills overnight | Free space + output growth rate | Raise the threshold alert; prune or copy back before the run stalls |
+| Disk fills overnight | Free space + output growth rate | Below the floor: stop the CLI (kill -INT → bounded drain → TERM if it hangs), no relaunch — hold until the user restarts; then prune or copy back |
 | A machine stops answering | SSH from the coordinator; power state | Physical check; on return, recovery sweep + resume-count comparison |
 
 ---
