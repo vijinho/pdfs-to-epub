@@ -45,6 +45,7 @@ rather than restating it.
 - [Session start — roadmap items](agents/session-start-roadmap.md) — *how-to*. The roadmap-item session procedure: working on docs/roadmap.md.
 - [Refactoring guide](agents/refactoring-guide.md) — *how-to*. The behaviour-preserving refactoring protocol (prompt).
 - [Editor](agents/editor.md) — *how-to*. The book-editor role prompt: layout/structure/artifact QA on converted output (not the author's prose).
+- [Long-running commands](agents/long-running-commands.md) — *how-to*. Handling commands that outlive the harness timeout: CI-watch re-establishment, detached release.sh execution with a completion waiter, mid-run recovery checks, gh CLI quirks.
 - [skills/](../skills/) — *reference*. Agent Skills (convert / repair / fleet) — the project's agent-facing guidance packaged in the Agent Skills format; skills link to the canonical docs, never restate them.
 
 ## Records and backlog

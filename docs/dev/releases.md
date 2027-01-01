@@ -48,7 +48,13 @@ whole pass after each fix round until a full cycle finds nothing new:
 The mechanical layer is automatic and does not replace the loop: the release
 gate runs the full suite (including `tests/test_docs_sync.py` and
 `tests/test_security.py`) and watches CI green before tagging. The loop above
-covers the unpinned doc surfaces those guards do not.
+covers the unpinned doc surfaces those guards do not. The setup contract is
+MANUAL-ONLY since 2027-01-01 (decision: `setup-contract` moved to
+`.github/workflows/setup-contract.yml`, `workflow_dispatch`) — the automatic
+gates no longer run it. Trigger it before the release
+(`gh workflow run setup-contract.yml`) and confirm it is green; it pins that a
+fresh venv built with the documented install command can run the suite
+(roadmap 29).
 
 ## Release flow (one command)
 
