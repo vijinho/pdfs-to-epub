@@ -129,6 +129,34 @@ def test_unknown_keys_empty_on_missing_or_non_dict(tmp_path):
     assert unknown_keys(_write(tmp_path, "- a\n- b\n")) == []
 
 
+def test_unknown_keys_recognises_internal_version_key(tmp_path):
+    """Roadmap 134: _version is a stamp-only internal key (INTERNAL_KEYS) —
+    never named by the nudge (every migrated file carries it; the warning was
+    churn on every run), while a genuine typo alongside it is still named."""
+    f = _write(tmp_path, "_version: 1\nparallel: 2\nbogus_key: true\n")
+    assert unknown_keys(f) == ["bogus_key"]
+
+
+def test_main_names_typo_but_not_the_version_stamp(monkeypatch, capsys, tmp_path):
+    """Roadmap 134 end-to-end: main() --dry-run over a settings file carrying
+    the _version stamp + a typo — the nudge names the typo only, never the
+    stamp (previously every saved file warned on every run)."""
+    _patch_main(monkeypatch)
+    from helpers import layout, no_conda, settings_file
+
+    src, out, _pdfs = layout(tmp_path, ["a.pdf"])
+    sfile = settings_file(tmp_path, "_version: 1\nbogus_key: true\n")
+    no_conda(monkeypatch)
+    rc = main(["--dry-run", "--settings", str(sfile), str(src), str(out)])
+    captured = capsys.readouterr()
+    assert rc == 0
+    warn_line = next((ln for ln in captured.err.splitlines()
+                      if "unrecognized key(s)" in ln), None)
+    assert warn_line is not None
+    assert "bogus_key" in warn_line
+    assert "_version" not in warn_line
+
+
 def test_unknown_keys_warning_names_keys_and_fix(tmp_path):
     """The nudge names every unrecognized key and points at the fix."""
     f = _write(tmp_path, "parallelism: 2\nbogus_key: true\n")

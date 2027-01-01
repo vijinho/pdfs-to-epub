@@ -215,6 +215,15 @@ DEFAULTS: dict[str, Any] = {
     "font_mono": "",
 }
 
+# Stamp-only internal keys the tool writes into settings.yml — not part of
+# DEFAULTS (not user-editable) and not the schema view validate_settings
+# returns. unknown_keys recognises them so the report-only nudge stays about
+# genuine typos (roadmap 134): migrate_settings stamps _version on every
+# migration and existing files carry it, so without this every saved file
+# warned on the next run. save_settings carries them over on save (the
+# settings dict it receives is the schema view — it has no internal keys).
+INTERNAL_KEYS: frozenset[str] = frozenset({"_version"})
+
 
 def default_settings() -> dict[str, Any]:
     """Build the default settings dict, auto-detecting hardware-based values."""
@@ -308,6 +317,15 @@ def save_settings(settings: dict[str, Any],
     out = _strip_auto_derived(settings)
     try:
         path = Path(settings_file) if settings_file else SETTINGS_FILE
+        # Roadmap 134: carry stamp-only internal keys (_version) over from
+        # the existing file — the settings dict is the schema view (it has
+        # no internal keys), so without this every save erases the stamp
+        # from files that carry it. Best-effort: a missing/unreadable file
+        # reads as empty and nothing is carried.
+        existing = _read_raw(_resolve_settings_path(settings_file))
+        for key in INTERNAL_KEYS:
+            if key in existing:
+                out[key] = existing[key]
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             yaml.safe_dump(out, f, default_flow_style=False)
@@ -340,16 +358,18 @@ def explicit_parallel(settings_file: str | Path | None = None) -> int | None:
 
 
 def unknown_keys(settings_file: str | Path | None = None) -> list[str]:
-    """Names of settings.yml keys the schema (DEFAULTS) doesn't recognize.
+    """Names of settings.yml keys the schema doesn't recognize.
 
     validate_settings silently drops unknown keys and the next save erases
     them, so a typo'd key (e.g. 'parallelism' for 'parallel') does nothing
     with no feedback. This surfaces them so callers can nudge before the
     erase (cli._unknown_keys_warning — report-only, never blocks; roadmap
-    114). Best-effort: missing/unreadable/corrupt file -> empty list.
+    114). Internal keys (INTERNAL_KEYS — the stamp-only _version) are
+    recognized, never named (roadmap 134). Best-effort: missing/unreadable/
+    corrupt file -> empty list.
     """
     raw = _read_raw(_resolve_settings_path(settings_file))
-    return sorted(k for k in raw if k not in DEFAULTS)
+    return sorted(k for k in raw if k not in DEFAULTS and k not in INTERNAL_KEYS)
 
 
 def parse_settings(settings_file: str | Path | None = None,

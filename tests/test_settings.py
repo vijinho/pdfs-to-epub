@@ -1,5 +1,6 @@
 """Real tests for pdfs_to_epub.settings (validation / load / save / cli json)."""
 
+import yaml
 
 from pdfs_to_epub.settings import (
     DEFAULTS,
@@ -76,6 +77,25 @@ def test_save_and_load_round_trip(tmp_path):
     assert loaded["keep_markdown"] is False
     assert loaded["theme"] == "light"
     assert loaded["font_sans"] == "Sora"
+
+
+def test_save_settings_carries_internal_keys_over(tmp_path):
+    """Roadmap 134: the stamp-only _version key is carried over on save —
+    the settings dict is the schema view (validate_settings returns no
+    internal keys), so without the carry-over every save erases the stamp
+    from files that carry it. Carry-over, not stamping: a file without the
+    stamp gains none (migrate_settings owns stamping)."""
+    f = tmp_path / "settings.yml"
+    f.write_text("_version: 1\nparallel: 2\n", encoding="utf-8")
+    save_settings({"parallel": 2, "dpi": 96}, settings_file=f)
+    raw = yaml.safe_load(f.read_text(encoding="utf-8"))
+    assert raw["_version"] == 1  # the stamp is preserved
+    assert raw["parallel"] == 2  # schema values still save
+    assert load_settings(f)["parallel"] == 2
+    # A file without the stamp gains none — carry-over only.
+    g = tmp_path / "fresh.yml"
+    save_settings({"parallel": 2}, settings_file=g)
+    assert "_version" not in yaml.safe_load(g.read_text(encoding="utf-8"))
 
 
 def test_jobs_key_serial_default_bounds_and_round_trip(tmp_path):

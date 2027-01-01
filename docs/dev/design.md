@@ -127,7 +127,11 @@ documents the warnings. A fourth report-only warning (`cli._unknown_keys_warning
 fed by `settings.unknown_keys()`) names the settings.yml keys the schema doesn't
 recognize — they are dropped on load (`validate_settings`) and erased on the next
 save, so a typo'd key would otherwise do nothing silently (roadmap 114; warn-only,
-never blocks).
+never blocks). Internal keys (`settings.INTERNAL_KEYS` — the stamp-only
+`_version`) are recognized, never named (roadmap 134 — every migrated file
+carries the stamp, so naming it was churn on every run); `save_settings`
+carries internal keys over from the existing file, so the stamp survives the
+GUI's write path (`migrate_settings` owns stamping).
 
 **Auto-detected defaults** (only when not set by the CLI/env var):
 
