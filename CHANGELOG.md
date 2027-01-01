@@ -21,6 +21,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- fix: stale keep-alive sentinel no longer defers every book (B105) — `server_health_check` now treats a dead-pid sentinel as a cold start when no external `SURYA_INFERENCE_URL` is pinned (returns healthy, "stale sentinel ... cold start", so surya spawns a fresh server on demand); a live pid (hung/wedged) or a pinned external URL keeps the defer behaviour. The stale record never self-healed because the spawn that overwrites it only fires on a cold start. Tests: 3 hermetic pins (dead-pid cold start, external-URL defer, live-pid defer).
 - feat: GUI repair per-file progress (roadmap 108) — all three repair
   runners (`run_fix_markdown` / `run_fix_epub` / `run_undo`) gain a
   `progress(index, total, path)` callback fired at each file's start

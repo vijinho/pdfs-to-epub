@@ -211,7 +211,11 @@ def server_health_check() -> tuple[bool, str]:
     Retries once after a short pause so a transient blip never defers a
     book. No recorded server (cold start) is healthy — the backend spawns
     one on demand and the first book absorbs the model-load cost.
+
+    A dead-pid sentinel reads as a cold start too (B105) — the exited
+    server's record must not defer the next run.
     """
+    external = bool(os.environ.get("SURYA_INFERENCE_URL", "").strip())
     url = resolve_server_url()
     if url is None:
         return True, "no keep-alive server recorded — cold start (the backend spawns one on demand)"
@@ -220,8 +224,19 @@ def server_health_check() -> tuple[bool, str]:
             return True, f"healthy ({url})"
         if attempt == 1:
             time.sleep(PROBE_RETRY_PAUSE_SECONDS)
-    detail = f"/health unreachable twice at {url} ({_pid_state(sentinel_pid(resolve_backend()))})"
+    pid = sentinel_pid(resolve_backend())
+    detail = f"/health unreachable twice at {url} ({_pid_state(pid)})"
     logger.warning("Server health check failed: %s", detail)
+    # B105: a dead sentinel pid means the recorded keep-alive server has
+    # exited (e.g. idle shutdown) — it is not hung. With no external server
+    # pinned, the next dispatch cold-starts and surya spawns a fresh one,
+    # so report a cold start instead of deferring every book against the
+    # stale record (the stale sentinel never self-heals: the spawn that
+    # would overwrite it only happens on a cold start). A live pid (hung
+    # or wedged) or a pinned external URL keeps the defer behaviour.
+    if not external and pid is not None and not _pid_alive(pid):
+        return True, (f"stale sentinel ({_pid_state(pid)}) — cold start "
+                      "(the backend spawns one on demand)")
     return False, detail
 
 

@@ -261,6 +261,62 @@ def test_health_check_transient_blip_does_not_defer(monkeypatch):
     assert healthy is True
 
 
+def test_health_check_stale_sentinel_is_cold_start(monkeypatch, tmp_path):
+    """B105: a dead sentinel pid (the keep-alive server idle-exited) with no
+    external URL pinned reads as a cold start — the backend spawns a fresh
+    server on demand instead of deferring every book against the stale
+    record (which never self-heals: the overwriting spawn only fires on a
+    cold start)."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    monkeypatch.setattr("pdfs_to_epub.hardware.detect_gpu_vendor", lambda: None)
+    (tmp_path / "llamacpp_server.json").write_text(
+        json.dumps({"port": 49653, "pid": 424242, "backend": "llamacpp"}))
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: (_ for _ in ()).throw(ConnectionRefusedError()))
+    monkeypatch.setattr(server_health.time, "sleep", lambda s: None)
+    monkeypatch.setattr(server_health, "_pid_alive", lambda pid: False)
+    healthy, detail = server_health_check()
+    assert healthy is True
+    assert "stale sentinel" in detail and "cold start" in detail
+
+
+def test_health_check_stale_sentinel_external_url_defers(monkeypatch, tmp_path):
+    """B105: with an external server pinned there is no local spawn to fall
+    back to — a dead sentinel pid still defers (the pinned server is gone
+    and nothing can replace it)."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    monkeypatch.setattr("pdfs_to_epub.hardware.detect_gpu_vendor", lambda: None)
+    monkeypatch.setenv("SURYA_INFERENCE_URL", "http://fake:1")
+    (tmp_path / "llamacpp_server.json").write_text(
+        json.dumps({"port": 49653, "pid": 424242, "backend": "llamacpp"}))
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: (_ for _ in ()).throw(ConnectionRefusedError()))
+    monkeypatch.setattr(server_health.time, "sleep", lambda s: None)
+    monkeypatch.setattr(server_health, "_pid_alive", lambda pid: False)
+    healthy, detail = server_health_check()
+    assert healthy is False
+    assert "/health unreachable twice" in detail
+
+
+def test_health_check_live_pid_defers(monkeypatch, tmp_path):
+    """B105 boundary: a live pid that is unreachable is hung/wedged, not
+    exited — the defer behaviour stays (the server exists but is stuck)."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    monkeypatch.setattr("pdfs_to_epub.hardware.detect_gpu_vendor", lambda: None)
+    (tmp_path / "llamacpp_server.json").write_text(
+        json.dumps({"port": 49653, "pid": 424242, "backend": "llamacpp"}))
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: (_ for _ in ()).throw(ConnectionRefusedError()))
+    monkeypatch.setattr(server_health.time, "sleep", lambda s: None)
+    monkeypatch.setattr(server_health, "_pid_alive", lambda pid: True)
+    healthy, detail = server_health_check()
+    assert healthy is False
+    assert "hung or wedged" in detail
+
+
 # ── In-book monitor ──────────────────────────────────────────────────────────
 
 
