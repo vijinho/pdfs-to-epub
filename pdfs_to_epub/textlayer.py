@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +83,7 @@ def classify_page(chars: int, image_coverage: float, text_invisible: bool = Fals
     return "ocr"
 
 
-def _textpage_invisible(textpage) -> bool:
+def _textpage_invisible(textpage: Any) -> bool:
     """Whether a text page's layer is drawn invisibly (an OCR overlay).
 
     Samples up to INVISIBLE_SAMPLE_CAP characters — evenly spread so a
@@ -120,7 +121,7 @@ def _textpage_invisible(textpage) -> bool:
         return False
 
 
-def probe_pages(pdf_path: Path) -> list[dict] | None:
+def probe_pages(pdf_path: Path) -> list[dict[str, Any]] | None:
     """Per-page char count, image coverage, and text-invisibility for one PDF.
 
     Returns a list of {"page": n, "chars": int, "image_coverage": float,
@@ -146,7 +147,7 @@ def probe_pages(pdf_path: Path) -> list[dict] | None:
         logger.warning("Born-digital probe: could not open %s: %s", pdf_path.name, e)
         return None
 
-    stats: list[dict] = []
+    stats: list[dict[str, Any]] = []
     try:
         for i in range(len(doc)):
             page = doc[i]

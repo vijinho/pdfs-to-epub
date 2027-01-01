@@ -47,9 +47,11 @@ Usage:
 """
 
 import json
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, cast
 
 from .json_utils import load_json, save_json
 
@@ -71,7 +73,7 @@ def rel_key(pdf: Path, source: Path) -> str:
         return str(Path(pdf))
 
 
-def map_get(mapping: dict, pdf: Path, source: Path):
+def map_get(mapping: dict[str, Any], pdf: Path, source: Path) -> Any:
     """Read `mapping` for `pdf`: relative key first, absolute-path fallback.
 
     New writers store source-relative keys (portable across hosts — roadmap
@@ -105,7 +107,7 @@ VALID_STATUSES = {"pending", "done", "failed", "retries-exhausted", "abandoned",
 
 
 @contextmanager
-def _locked_progress(output_dir: Path):
+def _locked_progress(output_dir: Path) -> Iterator[None]:
     """Hold an exclusive flock on the lock file for the duration of the block.
 
     Serializes read-modify-write cycles across concurrent writers (and across
@@ -124,7 +126,7 @@ def _locked_progress(output_dir: Path):
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)  # always release, even on error
 
 
-def _atomic_save(path: Path, data: dict) -> None:
+def _atomic_save(path: Path, data: dict[str, Any]) -> None:
     """Write JSON atomically — tmp file + rename, so a reader never sees a partial file.
 
     Uses os.replace (atomic on POSIX) so concurrent readers see either the old
@@ -134,7 +136,7 @@ def _atomic_save(path: Path, data: dict) -> None:
     save_json(Path(path), data)
 
 
-def _read_all(output_dir: Path) -> dict:
+def _read_all(output_dir: Path) -> dict[str, Any]:
     """Read the raw progress JSON; empty dicts on any failure.
 
     Returns {"pdfs": {...}, "failures": {...}} with entries validated:
@@ -179,16 +181,17 @@ def _read_all(output_dir: Path) -> dict:
             "page_counts": {}, "retry_attempts": {}, "abandon_caps": {}}
 
 
-def load_progress(output_dir: Path) -> dict:
+def load_progress(output_dir: Path) -> dict[str, str]:
     """Load the .progress.json file (or an empty dict).
 
     Returns only the pdfs status mapping (key -> valid status), which is what
     the pipeline uses to decide what to skip on resume.
     """
-    return _read_all(output_dir)["pdfs"]
+    # _read_all validated every status value; the cast records that invariant.
+    return cast(dict[str, str], _read_all(output_dir)["pdfs"])
 
 
-def save_progress(output_dir: Path, pdfs: dict) -> None:
+def save_progress(output_dir: Path, pdfs: dict[str, str]) -> None:
     """Save the .progress.json file, preserving failure reasons.
 
     Under a lock, reads the current failure map and replaces only the pdfs
@@ -201,7 +204,7 @@ def save_progress(output_dir: Path, pdfs: dict) -> None:
         _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
 
 
-def _apply_timestamps(ts: dict, status: str, now: str) -> None:
+def _apply_timestamps(ts: dict[str, str], status: str, now: str) -> None:
     """Apply the pending/done/failed/terminal timestamp semantics to one key's ts dict."""
     if status == "pending" and "created_at" not in ts:
         ts["created_at"] = now  # first attempt stamp
@@ -233,12 +236,13 @@ def set_status(output_dir: Path, key: str, status: str, reason: str | None = Non
         _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
 
 
-def load_timestamps(output_dir: Path) -> dict:
+def load_timestamps(output_dir: Path) -> dict[str, dict[str, str]]:
     """Load per-file {created_at, finished_at} timestamps ({key: {...}})."""
-    return _read_all(output_dir)["timestamps"]
+    # _read_all kept only dict values; the cast records that invariant.
+    return cast(dict[str, dict[str, str]], _read_all(output_dir)["timestamps"])
 
 
-def stale_done_keys(output_dir: Path, progress: dict) -> set:
+def stale_done_keys(output_dir: Path, progress: dict[str, str]) -> set[str]:
     """Return keys marked "done" with no finished_at timestamp — stale-but-done.
 
     A done status without a terminal timestamp is inconsistent (e.g. hand-edited
@@ -252,12 +256,13 @@ def stale_done_keys(output_dir: Path, progress: dict) -> set:
     return {k for k, st in progress.items() if st == "done" and not timestamps.get(k, {}).get("finished_at")}
 
 
-def load_failures(output_dir: Path) -> dict:
+def load_failures(output_dir: Path) -> dict[str, str]:
     """Load failure reasons from .progress.json ({key: reason})."""
-    return _read_all(output_dir)["failures"]
+    # _read_all kept only string reasons; the cast records that invariant.
+    return cast(dict[str, str], _read_all(output_dir)["failures"])
 
 
-def save_failures(output_dir: Path, failures: dict) -> None:
+def save_failures(output_dir: Path, failures: dict[str, str]) -> None:
     """Persist failure reasons (keeps the pdfs status dict intact)."""
     with _locked_progress(output_dir):
         data = _read_all(output_dir)
@@ -265,7 +270,7 @@ def save_failures(output_dir: Path, failures: dict) -> None:
         _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
 
 
-def load_epub_done(output_dir: Path) -> dict:
+def load_epub_done(output_dir: Path) -> dict[str, bool]:
     """Load the epub_done map ({key: bool}) — keyed like the pdfs status map."""
     return dict(_read_all(output_dir)["epub_done"])
 
@@ -284,7 +289,7 @@ def set_epub_done(output_dir: Path, key: str, ok: bool) -> None:
         _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
 
 
-def load_page_counts(output_dir: Path) -> dict:
+def load_page_counts(output_dir: Path) -> dict[str, int]:
     """Load the page-count cache ({key: int}) — the --order pages source (roadmap 70).
 
     Keys are source-relative (roadmap 64 convention — portable across hosts;
@@ -294,7 +299,7 @@ def load_page_counts(output_dir: Path) -> dict:
     return dict(_read_all(output_dir)["page_counts"])
 
 
-def save_page_counts(output_dir: Path, counts: dict) -> None:
+def save_page_counts(output_dir: Path, counts: dict[str, int]) -> None:
     """Merge page-count entries into the cache (every other section kept).
 
     Under a lock, reads the current file and updates only the page_counts
@@ -309,7 +314,7 @@ def save_page_counts(output_dir: Path, counts: dict) -> None:
         _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
 
 
-def load_retry_attempts(output_dir: Path) -> dict:
+def load_retry_attempts(output_dir: Path) -> dict[str, int]:
     """Load the terminal-failure counter ({key: int}) — the roadmap 88 retry cap.
 
     Keys follow the same portable convention as every other section
@@ -371,7 +376,7 @@ def record_abandonment(output_dir: Path, key: str, cap_hours: float) -> None:
         _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
 
 
-def load_abandon_caps(output_dir: Path) -> dict:
+def load_abandon_caps(output_dir: Path) -> dict[str, float]:
     """Load the per-key abandonment cap hours ({key: float}) — roadmap 89.
 
     Keys follow the same portable convention as every other section
@@ -382,7 +387,7 @@ def load_abandon_caps(output_dir: Path) -> dict:
     return dict(_read_all(output_dir)["abandon_caps"])
 
 
-def page_counts_for(output_dir: Path, source: Path, pdfs: list[Path]) -> dict:
+def page_counts_for(output_dir: Path, source: Path, pdfs: list[Path]) -> dict[Path, int | None]:
     """Resolve per-PDF page counts for --order pages (roadmap 70).
 
     Cache-first: reads the ``page_counts`` cache (rel-keyed — portable across
@@ -412,7 +417,7 @@ def page_counts_for(output_dir: Path, source: Path, pdfs: list[Path]) -> dict:
     return counts
 
 
-def load_resume_progress(output_dir: Path) -> tuple[dict, list[str]]:
+def load_resume_progress(output_dir: Path) -> tuple[dict[str, str], list[str]]:
     """Load the resume map: done/pending/failed + drop stale done-keys.
 
     A corrupt .progress.json is treated as untracked (empty map). Done-keys
@@ -431,7 +436,7 @@ def load_resume_progress(output_dir: Path) -> tuple[dict, list[str]]:
     return progress, sorted(stale)
 
 
-def _normalize_legacy_keys(data: dict, source: Path) -> bool:
+def _normalize_legacy_keys(data: dict[str, Any], source: Path) -> bool:
     """Rewrite absolute-path keys under `source` to source-relative keys.
 
     Legacy writers (and hand-written files) key entries by absolute path;
@@ -449,7 +454,7 @@ def _normalize_legacy_keys(data: dict, source: Path) -> bool:
         sec = data.get(section)
         if not isinstance(sec, dict):
             continue
-        normalized: dict = {}
+        normalized: dict[str, Any] = {}
         for key, value in sec.items():
             if not Path(key).is_absolute():
                 normalized[key] = value  # already portable — keep
@@ -493,7 +498,7 @@ def epub_rebuild_due(md_exists: bool, epub_ok: bool,
 def resolve_resume(output_dir: Path, source_dir: Path, pdf: Path,
                    explicit_output: bool = False, status: str | None = None,
                    epub_done: bool | None = None,
-                   preserve_folders: bool = True) -> dict:
+                   preserve_folders: bool = True) -> dict[str, Any]:
     """Single owner for resume-time deliverable checks (shared by CLI + GUI).
 
     Returns a plain dict with md_file / epub_file / md_exists / epub_ok, plus the
@@ -537,9 +542,9 @@ def deliverables_ok(pdf: Path, source: Path, output: Path,
     return md_ok and epub_ok
 
 
-def reconcile_progress(progress: dict, source: Path, output: Path,
+def reconcile_progress(progress: dict[str, str], source: Path, output: Path,
                        preserve_folders: bool = True,
-                       explicit_output: bool = False) -> tuple[dict, list[str]]:
+                       explicit_output: bool = False) -> tuple[dict[str, str], list[str]]:
     """Single pass: drop "done" marks whose deliverables are gone.
 
     Returns (progress, stale_keys) — `progress` has stale done-keys removed,
@@ -550,7 +555,7 @@ def reconcile_progress(progress: dict, source: Path, output: Path,
     if not progress:
         return {}, []
     source = Path(source)
-    keep: dict = {}
+    keep: dict[str, str] = {}
     stale: list[str] = []
     for key, st in progress.items():
         if st != "done":
@@ -611,7 +616,7 @@ def prune_stale(output_dir: Path, source: Path | None = None,
 
 def init_resume(output_dir: Path, source_dir: Path,
                 preserve_folders: bool = True,
-                explicit_output: bool = False) -> dict:
+                explicit_output: bool = False) -> dict[str, Any]:
     """Run-start resume init shared by the CLI and the GUI (one sequence).
 
     Four steps both front ends run before converting: migrate legacy

@@ -7,8 +7,10 @@ rather than flowing into subprocess args, YAML, or the filesystem.
 
 from __future__ import annotations
 
+import argparse
 import re
 from pathlib import Path
+from typing import Any, cast
 
 # BCP-47 tag: 2-3 letter language, then optional subtags (script/region/variant)
 _LANG_RE = re.compile(r"^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$")
@@ -19,21 +21,21 @@ TOC_DEPTH_MIN, TOC_DEPTH_MAX = 0, 9
 SPLIT_LEVEL_MIN, SPLIT_LEVEL_MAX = 0, 9
 
 
-def valid_lang(value) -> bool:
+def valid_lang(value: Any) -> bool:
     """True when value is a plausible BCP-47 language tag."""
     if not isinstance(value, str):
         return False
     return bool(_LANG_RE.match(value.strip()))
 
 
-def clean_lang(value, default: str = "en") -> str:
+def clean_lang(value: Any, default: str = "en") -> str:
     """Return a normalized BCP-47 tag, or default when invalid."""
     if isinstance(value, str) and valid_lang(value):
         return value.strip().lower()
     return default
 
 
-def check_dpi(value, name: str = "dpi") -> int:
+def check_dpi(value: Any, name: str = "dpi") -> int:
     """Validate an integer DPI value (50-1200). Raises ValueError."""
     try:
         n = int(value)
@@ -44,7 +46,8 @@ def check_dpi(value, name: str = "dpi") -> int:
     return n
 
 
-def check_parallel(value, name: str = "parallel", allow_zero: bool = False) -> int:
+def check_parallel(value: Any, name: str = "parallel",
+                   allow_zero: bool = False) -> int:
     """Validate an integer parallelism value. Raises ValueError."""
     try:
         n = int(value)
@@ -56,7 +59,7 @@ def check_parallel(value, name: str = "parallel", allow_zero: bool = False) -> i
     return n
 
 
-def check_max_hours(value, name: str = "max-hours") -> float:
+def check_max_hours(value: Any, name: str = "max-hours") -> float:
     """Validate the per-book wall-time cap (roadmap 89/96). Raises ValueError.
 
     Any non-negative number is accepted (0 disables the cap — the ``--max-hours``
@@ -72,7 +75,7 @@ def check_max_hours(value, name: str = "max-hours") -> float:
     return n
 
 
-def check_page_bound(value, name: str = "pages") -> int:
+def check_page_bound(value: Any, name: str = "pages") -> int:
     """Validate a page-band bound (roadmap 90/96): a non-negative integer. Raises ValueError."""
     try:
         n = int(value)
@@ -83,7 +86,7 @@ def check_page_bound(value, name: str = "pages") -> int:
     return n
 
 
-def check_max_size(value, name: str = "max-size") -> str | int:
+def check_max_size(value: Any, name: str = "max-size") -> str | int:
     """Validate the file-size cap (roadmap 91/96): 'auto' or a non-negative whole-MB int. Raises ValueError."""
     if isinstance(value, str) and value.strip() == "auto":
         return "auto"
@@ -96,7 +99,7 @@ def check_max_size(value, name: str = "max-size") -> str | int:
     return n
 
 
-def check_cpu_cores(value, name: str = "cpu-cores") -> int:
+def check_cpu_cores(value: Any, name: str = "cpu-cores") -> int:
     """Validate a CPU-core count (>= 1). Raises ValueError."""
     try:
         n = int(value)
@@ -107,7 +110,7 @@ def check_cpu_cores(value, name: str = "cpu-cores") -> int:
     return n
 
 
-def check_int_range(value, lo, hi, name) -> int:
+def check_int_range(value: Any, lo: int, hi: int, name: str) -> int:
     """Validate an integer in [lo, hi]. Raises ValueError."""
     try:
         n = int(value)
@@ -118,14 +121,15 @@ def check_int_range(value, lo, hi, name) -> int:
     return n
 
 
-def check_lang(value, name: str = "lang") -> str:
+def check_lang(value: Any, name: str = "lang") -> str:
     """Validate a BCP-47 language tag; raise ValueError when invalid."""
     if not valid_lang(value):
         raise ValueError(f"{name}: not a valid BCP-47 tag (got {value!r})")
-    return value.strip().lower()
+    # valid_lang accepted it, so the str cast is sound (mypy cannot see that).
+    return cast(str, value).strip().lower()
 
 
-def resolve_existing_file(path, name: str, *, must_exist: bool = True) -> Path:
+def resolve_existing_file(path: Any, name: str, *, must_exist: bool = True) -> Path:
     """Resolve a user-supplied file path; raise ValueError when it cannot be used."""
     p = Path(path).expanduser()
     if not p.is_absolute():
@@ -136,7 +140,7 @@ def resolve_existing_file(path, name: str, *, must_exist: bool = True) -> Path:
     return p
 
 
-def parse_pages_range(value) -> list[int]:
+def parse_pages_range(value: Any) -> list[int]:
     """Parse a 1-indexed inclusive page range like "1-50,83" into a sorted,
     de-duplicated list of 1-indexed page numbers. Raises ValueError on bad input.
     """
@@ -187,7 +191,9 @@ def pages_to_surya_string(pages: list[int]) -> str:
     return ",".join(tokens)
 
 
-def add_ocr_args(parser, *, parallel_default=0, dpi_default=None):
+def add_ocr_args(parser: argparse.ArgumentParser, *,
+                 parallel_default: int = 0,
+                 dpi_default: int | None = None) -> None:
     """Add the shared OCR CLI args: --parallel (0 = auto), --dpi, --force-ocr."""
     parser.add_argument("--parallel", type=int, default=parallel_default,
                         help="Inference workers (0 = auto)")
@@ -197,7 +203,7 @@ def add_ocr_args(parser, *, parallel_default=0, dpi_default=None):
                         help="OCR every page (skip the born-digital text-layer fast path)")
 
 
-def check_bool(value, default=False) -> bool:
+def check_bool(value: Any, default: bool = False) -> bool:
     """Coerce a value to bool; strings parse as truthy/falsy tokens.
 
     Pure coercion: never raises — anything unparseable falls back to default.

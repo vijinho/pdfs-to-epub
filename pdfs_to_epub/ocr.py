@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 ProgressCb = Callable[[float], None]
 
@@ -121,7 +121,7 @@ def get_backend(name: str | None = None) -> OCRBackend:
         ) from None
 
 
-def resolve_backend_name(settings: dict | None = None) -> str:
+def resolve_backend_name(settings: dict[str, Any] | None = None) -> str:
     """Resolve the backend name: settings.yml > "surya"."""
     if settings:
         name = settings.get("ocr_backend")
@@ -139,7 +139,8 @@ def _ensure_default_backends() -> None:
     register_backend(SuryaBackend())
 
 
-def backend_unavailable_warning(backend_name: str, is_available: bool | None = None, backend=None) -> str | None:
+def backend_unavailable_warning(backend_name: str, is_available: bool | None = None,
+                                backend: Any = None) -> str | None:
     """Warning text for a non-surya backend that is unavailable (None = no warning).
 
     The surya backend is handled by the caller (conda env bootstrap); every

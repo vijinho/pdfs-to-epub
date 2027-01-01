@@ -33,8 +33,9 @@ import subprocess  # Popen/run of the surya_ocr CLI
 import sys  # sys.stderr/sys.exit in the CLI entry point
 import threading  # reader thread draining subprocess stdout to avoid pipe-buffer deadlock
 import time  # wall-time deadline math for the per-book cap (roadmap 89)
-from collections.abc import Callable  # chunk progress-hook type (roadmap 100)
+from collections.abc import Callable, Sequence  # chunk progress-hook type (roadmap 100)
 from pathlib import Path  # path handling for pdf/output_dir
+from typing import IO, Any, cast  # JSON payload typing + narrowed runtime values
 
 from .agreement import AgreementRule  # sampled agreement cross-check (roadmap 46)
 from .book_quality import BookQualityRule, append_reprocess_queue  # book-level gate (roadmap 47)
@@ -56,6 +57,7 @@ from .paths import flat_md_path  # low-level PNG writer for block images
 from .quality_rules import (  # quality-rules harness (roadmap 55)
     VERDICT_FAIL,
     VERDICT_FLAG,
+    Finding,
     evaluate,
     merge_findings,
 )
@@ -80,10 +82,10 @@ logger = logging.getLogger(__name__)
 # ── Process-group tracking (B2/B9) ─────────────────────────────────────
 # Module-level handle so the GUI can kill the in-flight surya_ocr subprocess
 # group on cancel/closeEvent (B2). Set at Popen, cleared on every return path.
-_current_proc: subprocess.Popen | None = None
+_current_proc: subprocess.Popen[str] | None = None
 
 
-def _set_current_proc(proc: subprocess.Popen | None) -> None:
+def _set_current_proc(proc: subprocess.Popen[str] | None) -> None:
     """Track (or clear) the current surya_ocr subprocess."""
     global _current_proc
     _current_proc = proc
@@ -107,7 +109,7 @@ def kill_current_ocr() -> None:
 _WAIT_SLICE_SECONDS = 10.0  # wait granularity for the in-book health monitor (roadmap 98)
 
 
-def _kill_ocr_group(proc: subprocess.Popen) -> None:
+def _kill_ocr_group(proc: subprocess.Popen[str]) -> None:
     """Kill the surya_ocr process group (fallback to a plain kill)."""
     try:
         os.killpg(proc.pid, signal.SIGKILL)
@@ -159,7 +161,7 @@ _TAG_RE = re.compile(r"<(/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s[^<>]*?)?)/?>")
 def _filter_inline_tags(html: str) -> str:
     """Keep only inline tags in _KEEP_INLINE_TAGS; strip every other tag."""
 
-    def _repl(m):  # regex match object
+    def _repl(m: re.Match[str]) -> str:  # regex match object
         # m.group(1): '/' for closing tag, '' for opening/self-closing
         closing, tag = m.group(1), m.group(2).lower()
         if tag not in _KEEP_INLINE_TAGS:
@@ -189,7 +191,7 @@ def _clean_block_html(html: str) -> str:
     return _filter_inline_tags(cleaned).strip()
 
 
-def quality_report(results: dict, stem: str, threshold: float = 0.80) -> dict:
+def quality_report(results: dict[str, Any], stem: str, threshold: float = 0.80) -> dict[str, Any]:
     """Aggregate per-block confidence into a quality report (B2).
 
     Returns a dict with stem, threshold, total_blocks, low_count and a list
@@ -224,10 +226,12 @@ def quality_report(results: dict, stem: str, threshold: float = 0.80) -> dict:
 _IMAGE_LABELS = {"picture", "diagram", "image"}
 
 # Stems whose page has already logged the missing-image_bbox warning (reset per run)
-_bbox_warned: set = set()
+_bbox_warned: set[str] = set()
 
 
-def _render_block_image(bmp, bbox, bbox_scale, pno, order, images_dir, images, stem_label):
+def _render_block_image(bmp: Any, bbox: Sequence[float] | None, bbox_scale: float,
+                        pno: int, order: int, images_dir: Path,
+                        images: dict[tuple[int, int], str], stem_label: str) -> str | None:
     """Crop one block's window from the page bitmap and write it as a PNG.
 
     Returns the relative image path ("images/<name>.png") or None when the block
@@ -269,7 +273,8 @@ def _render_block_image(bmp, bbox, bbox_scale, pno, order, images_dir, images, s
         return None
 
 
-def extract_block_images(results: dict, stem: str, pdf_path: Path, mdc_dir: Path, dpi: int = 96) -> dict:
+def extract_block_images(results: dict[str, Any], stem: str, pdf_path: Path,
+                         mdc_dir: Path, dpi: int = 96) -> dict[tuple[int, int], str]:
     """Render Picture/Diagram blocks as PNGs next to the Markdown file.
 
     Args:
@@ -284,7 +289,7 @@ def extract_block_images(results: dict, stem: str, pdf_path: Path, mdc_dir: Path
         mdc_dir, suitable for `![alt](images/…)` markdown embeds. Empty when
         pypdfium2 is unavailable, blocks lack a bbox, or nothing renders.
     """
-    images: dict = {}
+    images: dict[tuple[int, int], str] = {}
     try:
         import pypdfium2 as pdfium  # optional dependency — skip images if missing
     except ImportError:
@@ -338,7 +343,8 @@ def extract_block_images(results: dict, stem: str, pdf_path: Path, mdc_dir: Path
     return images
 
 
-def _page_markdown(page: dict, images: dict | None = None) -> str:
+def _page_markdown(page: dict[str, Any],
+                   images: dict[tuple[int, int], str] | None = None) -> str:
     """Render one results page (blocks in reading order) to Markdown text.
 
     Picture/Diagram blocks become `![alt](images/….png)` embeds via the
@@ -384,7 +390,8 @@ def _page_markdown(page: dict, images: dict | None = None) -> str:
     return "\n\n".join(out_parts)
 
 
-def _markdown_from_results(results: dict, stem: str, images: dict | None = None) -> str:
+def _markdown_from_results(results: dict[str, Any], stem: str,
+                           images: dict[tuple[int, int], str] | None = None) -> str:
     """Convert a results.json payload (keyed by stem) into Markdown text.
 
     Pages are rendered in document order by _page_markdown and joined with
@@ -398,7 +405,7 @@ def _markdown_from_results(results: dict, stem: str, images: dict | None = None)
     return "\n\n".join(out_parts) + ("\n" if out_parts else "")
 
 
-def _remap_page_numbers(results: dict, stem: str, page_range: list[int]) -> None:
+def _remap_page_numbers(results: dict[str, Any], stem: str, page_range: list[int]) -> None:
     """Rewrite results[stem][i]["page"] to the original 1-indexed page.
 
     surya_ocr numbers its output pages 1..N in processed order; the caller's
@@ -489,7 +496,7 @@ def _checkpoint_fragment(ckpt_dir: Path, page: int) -> Path:
     return ckpt_dir / f"page-{page:06d}.json"
 
 
-def _load_checkpoint(ckpt_dir: Path, page_count: int | None) -> dict[int, dict]:
+def _load_checkpoint(ckpt_dir: Path, page_count: int | None) -> dict[int, dict[str, Any]]:
     """Load checkpointed per-page results; {} when absent, stale, or unreadable.
 
     Roadmap 97 validation: the manifest's page_count must match the source
@@ -512,7 +519,7 @@ def _load_checkpoint(ckpt_dir: Path, page_count: int | None) -> dict[int, dict]:
                        "(full redo)", recorded, page_count)
         shutil.rmtree(ckpt_dir, ignore_errors=True)  # the stale state is dead
         return {}
-    pages: dict[int, dict] = {}
+    pages: dict[int, dict[str, Any]] = {}
     for raw in manifest.get("completed") or []:
         try:
             pno = int(raw)
@@ -529,7 +536,7 @@ def _load_checkpoint(ckpt_dir: Path, page_count: int | None) -> dict[int, dict]:
     return pages
 
 
-def _save_checkpoint(ckpt_dir: Path, pages: list[dict],
+def _save_checkpoint(ckpt_dir: Path, pages: list[dict[str, Any]],
                      page_count: int | None) -> None:
     """Persist completed pages as checkpoint fragments + update the manifest.
 
@@ -592,7 +599,10 @@ def _pdf_page_count(pdf_path: Path) -> int | None:
     return pdf_page_count(pdf_path)
 
 
-def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600, health_probe=None):
+def _run_ocr_subprocess(cmd: list[str], env: dict[str, str], pdf_name: str,
+                        timeout: float = 3600,
+                        health_probe: Callable[[], str | None] | None = None
+                        ) -> tuple[str, int] | None:
     """Spawn surya_ocr, drain stdout, kill on timeout.
 
     Returns (combined_output, exit_code) on a successful launch. Raises
@@ -622,10 +632,12 @@ def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600, health_probe=None):
         _set_current_proc(proc)
         output_lines: list[str] = []
 
-        def _reader_thread():
+        def _reader_thread() -> None:
             """Drain stdout line-by-line into output_lines."""
             try:
-                for line in proc.stdout:
+                # cast: stdout=PIPE above — the stream is always attached;
+                # a None at runtime would raise inside the try, as before.
+                for line in cast(IO[str], proc.stdout):
                     output_lines.append(line)
             except Exception:
                 pass  # reader exits on pipe close / proc death
@@ -649,7 +661,9 @@ def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600, health_probe=None):
             except subprocess.TimeoutExpired as slice_timeout:
                 # A slice expiry is not the timeout — only the deadline is.
                 # The chained exception is kept for context (B904).
-                if health_probe is not None and time.monotonic() >= next_probe:
+                # cast: next_probe is None only when health_probe is None —
+                # unreachable inside this branch (the cast never checks).
+                if health_probe is not None and time.monotonic() >= cast(float, next_probe):
                     next_probe = time.monotonic() + HEALTH_CHECK_INTERVAL_SECONDS
                     verdict = health_probe()
                     if verdict:
@@ -684,7 +698,9 @@ def _run_ocr_subprocess(cmd, env, pdf_name, timeout=3600, health_probe=None):
 
         _set_current_proc(None)
         output = "".join(output_lines)
-        return output, proc.returncode
+        # cast: returncode is None only before the process exits; the wait
+        # above guarantees it is set by this point.
+        return output, cast(int, proc.returncode)
     except FileNotFoundError:
         _set_current_proc(None)
         logger.error("Error: surya_ocr executable not found")
@@ -743,7 +759,7 @@ def run_surya_single(
     dpi: int,
     cpu_cores: int | None = None,
     keep_alive: bool = True,
-    progress_cb=None,
+    progress_cb: Callable[[float], None] | None = None,
     lang: str | None = None,
     page_range: list[int] | None = None,
     force_ocr: bool = False,
@@ -842,10 +858,10 @@ def run_surya_single(
     plan = _plan_pages(pdf_path, page_range, force_ocr)
     # Roadmap 45/46 state — filled when the fast path extracts text-layer
     # pages; merged into quality.json at the end of the run.
-    text_rule_payload: dict | None = None
-    text_findings: list = []
-    agree_payload: dict | None = None
-    agree_findings: list = []
+    text_rule_payload: dict[str, Any] | None = None
+    text_findings: list[Finding] = []
+    agree_payload: dict[str, Any] | None = None
+    agree_findings: list[Finding] = []
     invisible_pages: set[int] = set()
     if plan is None:
         modes = None
@@ -922,7 +938,7 @@ def run_surya_single(
                         pdf_path.name, len(text_by_page), len(ocr_pages))
 
     need_ocr = ocr_pages is None or len(ocr_pages) > 0
-    results: dict | None = None
+    results: dict[str, Any] | None = None
 
     if need_ocr:
         env = os.environ.copy()  # inherit process env, override tesseract/surya knobs
@@ -981,7 +997,7 @@ def run_surya_single(
         # Checkpointed pages within this run's scope seed the merged results
         # (a page_range subset never pulls in out-of-scope fragments).
         scope = set(planned_ocr or [])
-        merged: dict | None = (
+        merged: dict[str, Any] | None = (
             {stem: [ck_pages[p] for p in sorted(ck_pages) if p in scope]}
             if ck_pages else None)
         # Roadmap 100: in-flight page counters for the chunk-boundary
@@ -1056,8 +1072,10 @@ def run_surya_single(
             timeout = min(base_timeout, wall_remaining) if wall_remaining is not None else base_timeout
             wall_bound = wall_remaining is not None and wall_remaining < base_timeout
             try:
-                output = _run_ocr_subprocess(cmd, env, pdf_path.name, timeout=timeout,
-                                             health_probe=monitor.check)
+                # Any: the local is rebound to the unwrapped output text below
+                # (the tuple is dead after `output = output[0]`).
+                output: Any = _run_ocr_subprocess(cmd, env, pdf_path.name, timeout=timeout,
+                                                  health_probe=monitor.check)
             except subprocess.TimeoutExpired:
                 # Wall-bound timeout -> abandon (roadmap 89, no retry event);
                 # per-call timeout -> normal failure (the B45/B99 budget expired).
@@ -1135,7 +1153,7 @@ def run_surya_single(
     # roles; predictions cache in the output directory. Best-effort: a
     # failed annotation layer degrades to the surya-structure core, which
     # never fails. Born-digital pages are untouched (item 34 covers them).
-    layout_annotations: dict[int, list[dict]] | None = None
+    layout_annotations: dict[int, list[dict[str, Any]]] | None = None
     heights: dict[int, float] = {}
     if layout and results:
         try:
@@ -1151,7 +1169,7 @@ def run_surya_single(
     # OCR pages render via the per-page path selected by the layout flag;
     # text-layer pages contribute their extracted text verbatim.
     page_texts: dict[int, str] = dict(text_by_page)
-    layout_stats: dict | None = None
+    layout_stats: dict[str, Any] | None = None
     for page in (results or {}).get(stem) or []:
         if layout:
             pno = page.get("page", 0)
@@ -1174,7 +1192,7 @@ def run_surya_single(
     # degenerate text) with Tesseract; disagreements flag the page's blocks
     # in quality.json. Annotation only — the Markdown keeps the primary
     # engine's text. Best-effort: a failed pass never blocks the conversion.
-    consensus_report: dict | None = None
+    consensus_report: dict[str, Any] | None = None
     if consensus and results:
         try:
             consensus_report = consensus_check(results, stem, pdf_path, dpi,
@@ -1240,8 +1258,8 @@ def run_surya_single(
         # reference vocabulary; books below the threshold flag in quality.json
         # and join the run's reprocessing queue (.reprocess.jsonl), which
         # item 48 (LM correction) and full-OCR reprocessing consume.
-        book_payload: dict = {"text": md_file.read_text(encoding="utf-8"),
-                              "archaic": archaic}
+        book_payload: dict[str, Any] = {"text": md_file.read_text(encoding="utf-8"),
+                                        "archaic": archaic}
         book_findings = evaluate([BookQualityRule()], book_payload)
         merge_findings(quality, book_findings)
         for bf in book_findings:
@@ -1287,7 +1305,7 @@ class SuryaBackend:
         dpi: int,
         cpu_cores: int | None = None,
         keep_alive: bool = True,
-        progress_cb=None,
+        progress_cb: Callable[[float], None] | None = None,
         lang: str | None = None,
         page_range: list[int] | None = None,
         force_ocr: bool = False,

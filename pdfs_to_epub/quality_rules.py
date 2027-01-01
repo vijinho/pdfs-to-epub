@@ -100,7 +100,7 @@ def evaluate(rules: list[QualityRule], payload: Any) -> list[Finding]:
     return findings
 
 
-def merge_findings(quality: dict, findings: list[Finding]) -> dict:
+def merge_findings(quality: dict[str, Any], findings: list[Finding]) -> dict[str, Any]:
     """Record findings in the quality.json schema, in place.
 
     Findings append to the `rules` list — multiple rules (the per-page

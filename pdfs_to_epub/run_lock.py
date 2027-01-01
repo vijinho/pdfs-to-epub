@@ -15,7 +15,7 @@ explicitly (GUI). The fd is keep-alive: do not close it until the run ends.
 
 import fcntl
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 RUN_LOCK_FILE = ".run.lock"
 
@@ -55,12 +55,12 @@ class RunLock:
                 self._fd.close()
                 self._fd = None
 
-    def __enter__(self):
+    def __enter__(self) -> "RunLock":
         if not self.acquire():
             raise RuntimeError(f"output folder is locked by another instance: {self.lock_path}")
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc: object) -> Literal[False]:
         self.release()
         return False
 

@@ -11,6 +11,7 @@ Pure functions; no I/O, no sleeps, no subprocess calls.
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from .settings import DEFAULTS
 
@@ -55,7 +56,7 @@ def seconds_until_open(start_hour: int, stop_hour: int, now: datetime | None = N
     return max(0, wait)
 
 
-def settings_bounds(settings: dict) -> tuple[int, int] | None:
+def settings_bounds(settings: dict[str, Any]) -> tuple[int, int] | None:
     """(start, stop) from running_hours settings, or None when disabled.
 
     Missing keys fall back to the schema defaults — settings.DEFAULTS is

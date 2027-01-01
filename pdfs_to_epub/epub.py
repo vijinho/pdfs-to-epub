@@ -115,8 +115,8 @@ REPAIR_CATEGORIES = (
 )
 
 
-def _count_changed(pattern: str, repl, text: str,
-                   flags: int = 0) -> tuple[str, int]:
+def _count_changed(pattern: str, repl: Callable[[re.Match[str]], str] | str,
+                   text: str, flags: int = 0) -> tuple[str, int]:
     """re.sub whose count includes only replacements that change the match.
 
     A repair pass that rewrites a match to itself (e.g. an already-named
@@ -128,7 +128,7 @@ def _count_changed(pattern: str, repl, text: str,
     """
     n = 0
 
-    def _wrapped(m: re.Match) -> str:
+    def _wrapped(m: re.Match[str]) -> str:
         """Apply one replacement, counting only real changes."""
         nonlocal n
         out = repl(m) if callable(repl) else m.expand(repl)
@@ -361,7 +361,7 @@ def _balance_block_tags(text: str) -> tuple[str, int]:
     return "\n".join(out2), n
 
 
-def _math_fix(m: re.Match) -> str:
+def _math_fix(m: re.Match[str]) -> str:
     """Rewrite an OCR <math> wrapper so the output validates (B46).
 
     Three classes of content, in priority order:
@@ -395,7 +395,7 @@ def _math_fix(m: re.Match) -> str:
     # td-content) and carries no information — drop it (B46/ch038).
     inner = re.sub(r"<td>\s*</td>", "", inner)
 
-    def _wrap_text_run(t: re.Match) -> str:
+    def _wrap_text_run(t: re.Match[str]) -> str:
         """Wrap a LaTeX-like text run (outside tags) in $...$, keeping spacing."""
         run = t.group(0)
         core = run.strip()
@@ -1311,7 +1311,7 @@ def _classify_output(text: str) -> str:
     return "transient"
 
 
-def _append_output(messages: list, seen: set, text: str) -> None:
+def _append_output(messages: list[str], seen: set[str], text: str) -> None:
     """Append non-blank, non-duplicate lines of `text` to the messages list."""
     for line in text.strip().split("\n"):
         line = line.strip()
@@ -1321,7 +1321,7 @@ def _append_output(messages: list, seen: set, text: str) -> None:
         messages.append(line)
 
 
-def _empty_img(m: re.Match):
+def _empty_img(m: re.Match[str]) -> str:
     """Keep the alt text of an empty-src image (pandoc emits src='../' — RSC-007)."""
     alt = m.group(1).strip()
     return f"*{alt}*" if alt else ""  # keep alt as italics; drop it entirely if blank
@@ -1338,7 +1338,7 @@ def _clean_title_line(line: str) -> str:
     return f"{hm.group(1)} {v}"
 
 
-def _clean_fm(m: re.Match):
+def _clean_fm(m: re.Match[str]) -> str:
     """Drop empty scalar keys and strip OCR markup from the front-matter title."""
     header, body, footer = m.group(1), m.group(2), m.group(3)
     lines = [_clean_title_line(line) for line in body.splitlines() if line.strip()]
@@ -1364,7 +1364,7 @@ def _clean_ocr_alt(value: str) -> str:
     return value.split("&lt;", 1)[0].rstrip("|").strip()
 
 
-def _normalize_img(m: re.Match) -> str:
+def _normalize_img(m: re.Match[str]) -> str:
     """Normalize a raw <img> tag from OCR output (B46).
 
     The match ends at the tag's '>' or the line end — never crossing a
@@ -1447,7 +1447,7 @@ def run_epubcheck(epub_file: Path, timeout: int = EPUBCHECK_TIMEOUT,
     return True, lines, bad
 
 
-def _pandoc_build(md_file: Path, epub_file: Path, use_resource_path: bool, toc_depth: int, split_level: int, strict_epub: bool, cover: Path | None, messages: list, epubcheck: bool = True):
+def _pandoc_build(md_file: Path, epub_file: Path, use_resource_path: bool, toc_depth: int, split_level: int, strict_epub: bool, cover: Path | None, messages: list[str], epubcheck: bool = True) -> tuple[bool, list[str]]:
     """Run pandoc on the scratch markdown file.
 
     Returns (success, messages). Side effects: appends log lines to `messages`.

@@ -158,7 +158,7 @@ class AgreementRule:
             dpi = self._dpi
             transcribe = lambda pno: tesseract_transcribe(pdf_path, pno, dpi)  # noqa: E731
 
-        scores: list[dict] = []
+        scores: list[dict[str, Any]] = []
         for pno in sample_pages(pages, self._k):
             layer = pages.get(pno) or ""
             ocr = transcribe(pno)

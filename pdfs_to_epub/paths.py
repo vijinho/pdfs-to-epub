@@ -247,8 +247,8 @@ def filter_pdfs_by_queue(pdfs: list[Path], queue_file: Path, output_dir: Path,
     return _filter_resolved(pdfs, set(reasons))
 
 
-def classify_reconvert_reasons(pdf: Path, source: Path, progress: dict,
-                               epub_done: dict, failures: dict,
+def classify_reconvert_reasons(pdf: Path, source: Path, progress: dict[str, str],
+                               epub_done: dict[str, bool], failures: dict[str, str],
                                queue_reasons: set[str]) -> set[str]:
     """Map one PDF's recorded evidence to the canonical reasons it matches (roadmap 95).
 
@@ -335,7 +335,7 @@ def filter_pdfs_by_reconvert_reason(pdfs: list[Path], reasons: list[str],
     return keep
 
 
-def filter_pdfs_by_page_count(pdfs: list[Path], counts: dict,
+def filter_pdfs_by_page_count(pdfs: list[Path], counts: dict[Path, int | None],
                               min_pages: int | None = None,
                               max_pages: int | None = None) -> list[Path]:
     """Keep only the PDFs whose page count falls within the band (roadmap 90).
@@ -402,7 +402,7 @@ def filter_pdfs_by_size(pdfs: list[Path], max_bytes: int) -> list[Path]:
     return kept
 
 
-def common_ancestor(paths: list) -> Path:
+def common_ancestor(paths: list[Path]) -> Path:
     """Common ancestor directory of `paths` — the source root for the preserved layout."""
     dirs = [Path(p).resolve().parent for p in paths]
     if not dirs:

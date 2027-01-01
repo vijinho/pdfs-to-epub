@@ -215,7 +215,7 @@ class TextLayerRule:
         # for it (the encoding-damage gate still applies).
         archaic = bool(payload.get("archaic", False))
         vocab = self._vocab if self._vocab is not None else load_vocabulary()
-        scores: list[dict] = []
+        scores: list[dict[str, Any]] = []
         for page, text in sorted(pages.items()):
             metrics = page_metrics(text, vocab)
             verdict, demote = verdict_for(metrics, archaic=archaic)

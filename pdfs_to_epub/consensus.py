@@ -83,7 +83,7 @@ def _similarity(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, _normalize(a), _normalize(b)).ratio()
 
 
-def _page_mean_confidence(page: dict) -> float | None:
+def _page_mean_confidence(page: dict[str, Any]) -> float | None:
     """Mean confidence of a page's scored blocks; None when there is no signal.
 
     Skipped, errored, and confidence-less blocks are excluded — the same
@@ -117,7 +117,7 @@ def _degeneracy_reason(text: str) -> str | None:
     return None
 
 
-def _primary_text(page: dict) -> str:
+def _primary_text(page: dict[str, Any]) -> str:
     """Join a page's text blocks into one plain-text string (consensus input).
 
     Skipped/errored/image blocks contribute nothing; block HTML is cleaned the
@@ -234,7 +234,7 @@ def _transcribe_variant(exe: str, bmp: Any, gray: bytes, wd: Path, pno: int,
         return None
     return drop_noise_lines(proc.stdout), tsv_mean_confidence(proc.stdout)
 
-def _disagreement_blocks(page: dict) -> list[dict]:
+def _disagreement_blocks(page: dict[str, Any]) -> list[dict[str, Any]]:
     """The page's review-worthy blocks (skipped/errored excluded) — the flag payload."""
     return [{"reading_order": b.get("reading_order"),
              "label": b.get("label"),
@@ -243,10 +243,10 @@ def _disagreement_blocks(page: dict) -> list[dict]:
             if not b.get("skipped") and not b.get("error")]
 
 
-def consensus_check(results: dict, stem: str, pdf_path: Path, dpi: int,
+def consensus_check(results: dict[str, Any], stem: str, pdf_path: Path, dpi: int,
                     page_texts: dict[int, str] | None = None,
                     *, transcribe: Callable[[Path, int, int], str | None] | None = None
-                    ) -> dict | None:
+                    ) -> dict[str, Any] | None:
     """Run the opt-in consensus gate over one PDF's OCR results.
 
     Selects pages below the confidence floor or degenerate by the
@@ -267,8 +267,8 @@ def consensus_check(results: dict, stem: str, pdf_path: Path, dpi: int,
         return None
 
     pages = (results or {}).get(stem) or []
-    selected: list[dict] = []
-    disagreements: list[dict] = []
+    selected: list[dict[str, Any]] = []
+    disagreements: list[dict[str, Any]] = []
     untranscribed: list[int] = []
 
     for page in pages:

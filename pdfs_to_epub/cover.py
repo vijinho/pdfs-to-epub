@@ -18,6 +18,7 @@ import logging
 import struct
 import zlib
 from pathlib import Path
+from typing import Any
 
 from .constants import COVER_DPI
 
@@ -26,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 
 
-def rasterize_page(doc, page_index: int, dpi: int = COVER_DPI):
+def rasterize_page(doc: Any, page_index: int, dpi: int = COVER_DPI) -> Any:
     """Render one page of an open pypdfium2 doc; return the bitmap or None.
 
     Only 3-channel (BGR) bitmaps are handled downstream; anything else → None.
@@ -80,7 +81,7 @@ def _write_png(path: Path, bgr: bytes, width: int, height: int, stride: int | No
         raw.extend(out[y * width * 3:(y + 1) * width * 3])
 
     # Build one PNG chunk: length-prefixed data + CRC32 over tag+data.
-    def chunk(tag, data):
+    def chunk(tag: bytes, data: bytes) -> bytes:
         c = tag + data
         return struct.pack(">I", len(data)) + c + struct.pack(">I", zlib.crc32(c) & 0xffffffff)
 

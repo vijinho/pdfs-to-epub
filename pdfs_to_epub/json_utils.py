@@ -15,11 +15,12 @@ import logging
 import os
 import sys
 from pathlib import Path
+from typing import Any, TextIO
 
 logger = logging.getLogger(__name__)
 
 
-def load_json(path: Path, default=None):
+def load_json(path: Path, default: Any = None) -> Any:
     """Load JSON from a path; return default on any error."""
     try:
         path = Path(path)
@@ -61,7 +62,7 @@ def atomic_replace(tmp: Path, path: Path, text: str, *, mkdir: bool = False,
         raise
 
 
-def save_json(path: Path, data) -> None:
+def save_json(path: Path, data: Any) -> None:
     """Save data as JSON to a path (creates the folder). Errors are ignored.
 
     Writes atomically (tmp file + rename on the same filesystem) so readers
@@ -77,7 +78,7 @@ def save_json(path: Path, data) -> None:
         pass
 
 
-def append_jsonl(path: Path, record: dict, *, mkdir: bool = False) -> None:
+def append_jsonl(path: Path, record: dict[str, Any], *, mkdir: bool = False) -> None:
     """Append one JSON record as a line; raises on failure — the caller keeps
     the error policy (some sites log and continue, benchlog propagates).
 
@@ -94,7 +95,7 @@ def append_jsonl(path: Path, record: dict, *, mkdir: bool = False) -> None:
         f.write(json.dumps(record) + "\n")
 
 
-def load_jsonl(path: Path) -> list[dict]:
+def load_jsonl(path: Path) -> list[dict[str, Any]]:
     """Parse a JSONL file into dict records: blank and malformed lines are
     skipped; raises OSError when the file is unreadable.
 
@@ -103,7 +104,7 @@ def load_jsonl(path: Path) -> list[dict]:
     fall back to empty or emit their own message). Shared read mechanics of
     the JSONL family (cohesion pass step 6).
     """
-    rows: list[dict] = []
+    rows: list[dict[str, Any]] = []
     text = Path(path).read_text(encoding="utf-8")
     for line in text.splitlines():
         line = line.strip()
@@ -119,6 +120,6 @@ def load_jsonl(path: Path) -> list[dict]:
     return rows
 
 
-def emit_json(data, file=None) -> None:
+def emit_json(data: Any, file: TextIO | None = None) -> None:
     """Print data as JSON to stdout (or the given file)."""
     print(json.dumps(data), file=file or sys.stdout)
