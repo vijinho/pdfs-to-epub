@@ -368,7 +368,11 @@ progress file + logs, never from log silence:
   book is legitimately silent mid-book; CLI runs emit a `[HEARTBEAT] in
   flight: <book> — N/M pages OCR'd` line at each OCR chunk boundary —
   roadmap 100 — so a chunked book shows log progress, but a single-dispatch
-  book or the gap between boundaries is still quiet).
+  book or the gap between boundaries is still quiet). The CLI's liveness
+  telemetry (roadmap 132) also records the worker-side signal per run:
+  `<output>/.liveness.jsonl` — a `frozen:true` record is this rule's trigger
+  (design.md — "Liveness / throughput telemetry"); the server-idle side is
+  still judged by sampling per this rule.
 - **No-double-restart:** if the running command line already carries the
   restart marker (e.g. an `--order` flag added at the last restart), a
   restart already happened — verify health only.

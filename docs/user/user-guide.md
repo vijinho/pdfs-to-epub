@@ -179,7 +179,14 @@ visible in the log. Through the OCR phase of a long run, `converted` and
 `EPUBs built` sit at 0 by design — the CLI defers every EPUB build to the
 end of the run (the drain), where the counters advance; that is not a
 stall ([docs/dev/design.md](../dev/design.md) §CLI-specific design — "Two-phase
-execution").
+execution"). Every run also records machine-readable liveness telemetry:
+one JSON line every 60 s through the log (`[LIVENESS]`) and to
+`<output>/.liveness.jsonl` — the in-flight book, pages done, rolling
+pages/min, server busy, and a verdict (progressing / idle / frozen /
+no-data). A `frozen:true` record is the huge-book rule's worker-side
+trigger, readable from the record instead of manual server-CPU sampling
+([docs/dev/design.md](../dev/design.md) — "Liveness / throughput
+telemetry"); the watchdog still checks the server before acting.
 
 ### Machine-readable output — `--json`
 

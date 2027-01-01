@@ -8,6 +8,7 @@ behaviour pinned here is the former cli.main() loop body — the CLI
 integration tests pin the same behaviour end-to-end through main().
 """
 
+import json
 import time
 from pathlib import Path
 
@@ -155,6 +156,75 @@ def test_chunk_progress_hook_wired_to_emit_seam(tmp_path):
                    wait_for_window=fake_wait(wait_calls))
     assert seen == [cfg.emit]                    # installed during the run
     assert surya_worker._progress_hook is None   # cleared in the finally
+
+
+def test_liveness_tracker_wired_and_records(tmp_path):
+    """Roadmap 132: run_conversion installs the liveness tracker around the
+    run and clears it in the finally; the emitter writes one [LIVENESS]
+    record per interval to <output>/.liveness.jsonl and emits the same line
+    through the emit seam. The fake process_pdf feeds no chunk events, so
+    the records read no-data — this pins the wiring (install/clear/file/
+    seam); the event flow is pinned in test_surya_checkpoint.py and the
+    verdict logic in test_liveness.py."""
+    cfg, source, output, emit_lines = make_env(tmp_path, liveness_interval=0.05)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)  # not on disk pre-run — the OCR creates it
+    epub = epub_path_for(pdf, source, output, False, True)
+    seen: list = []
+
+    def recording_process(pdf_arg, *a, **k):
+        """Test helper: fake — record the tracker visible during the OCR and
+        hold the run open long enough for a few liveness records to land."""
+        seen.append(surya_worker._liveness_tracker)
+        time.sleep(0.2)
+        return {"status": "converted", "rel_path": Path(pdf_arg).name,
+                "stem": Path(pdf_arg).stem, "md_file": str(md),
+                "epub_file": str(epub), "already_converted": False}
+
+    make_calls: list = []
+    wait_calls: list = []
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=recording_process, make_epub_bg=fake_make(make_calls),
+                   wait_for_window=fake_wait(wait_calls))
+    assert len(seen) == 1 and seen[0] is not None       # installed during the run
+    assert surya_worker._liveness_tracker is None       # cleared in the finally
+    status_file = output / ".liveness.jsonl"
+    assert status_file.exists()
+    lines = status_file.read_text(encoding="utf-8").strip().splitlines()
+    assert lines                                        # records were written
+    for line in lines:
+        assert line.startswith("[LIVENESS] ")
+        rec = json.loads(line[len("[LIVENESS] "):])
+        assert rec["verdict"] == "no-data"              # no chunk events fed
+        assert rec["book"] is None
+    assert any(line.startswith("[LIVENESS] ") for line in emit_lines)
+
+
+def test_liveness_disabled_by_zero_interval(tmp_path):
+    """Roadmap 132: liveness_interval <= 0 disables the telemetry thread —
+    no tracker installed, no status file, no [LIVENESS] lines (the escape
+    hatch, like the heartbeat's <= 0 disable)."""
+    cfg, source, output, emit_lines = make_env(tmp_path, liveness_interval=0)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    epub = epub_path_for(pdf, source, output, False, True)
+
+    def quiet_process(pdf_arg, *a, **k):
+        """Test helper: fake — a converted result."""
+        return {"status": "converted", "rel_path": Path(pdf_arg).name,
+                "stem": Path(pdf_arg).stem, "md_file": str(md),
+                "epub_file": str(epub), "already_converted": False}
+
+    make_calls: list = []
+    wait_calls: list = []
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=quiet_process, make_epub_bg=fake_make(make_calls),
+                   wait_for_window=fake_wait(wait_calls))
+    assert surya_worker._liveness_tracker is None
+    assert not (output / ".liveness.jsonl").exists()
+    assert not any(line.startswith("[LIVENESS] ") for line in emit_lines)
 
 
 def test_bench_file_fires_on_converted_only(tmp_path):
