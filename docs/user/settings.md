@@ -17,7 +17,7 @@ any manual edit.
 | `log_file` | string | `""` | GUI: log file path |
 | `keep_markdown` | bool | `true` | Keep intermediate [Markdown](https://daringfireball.net/projects/markdown/) after EPUB build |
 | `lang` | BCP-47 | `"en"` | EPUB language tag |
-| `[calibre](https://calibre-ebook.com)` | bool | `false` | Push finished EPUBs into Calibre |
+| `[calibre](https://calibre-ebook.com)` | bool | `false` | Push finished EPUBs into Calibre — the CLI/GUI warn at startup when the target is unusable (roadmap 110) |
 | `on_complete` | string | `""` (disabled) | User script path run after each EPUB build completes — receives the EPUB/Markdown/source paths as arguments (argv-list, no shell); warn-only on failure (item 41) |
 | `strict_epub` | bool | `false` | Fail EPUB job if [epubcheck](https://github.com/w3c/epubcheck) reports ERROR/FATAL |
 | `preserve_folders` | bool | `true` | Preserve source-relative layout in the output tree |

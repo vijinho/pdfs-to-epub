@@ -670,6 +670,33 @@ def test_log_copy_all_copies_console_to_clipboard(gui):
     assert "Log copied to clipboard" in win.log_view.toPlainText()
 
 
+def test_calibre_startup_warning_when_unusable(gui, monkeypatch):
+    """Roadmap 110: an enabled calibre target that is unusable warns."""
+    module, win = gui
+    import pdfs_to_epub.calibre as calibre_mod
+    monkeypatch.setattr(calibre_mod, "calibre_available", lambda library=None: False)
+    win.settings["calibre"] = True
+    win._check_calibre()
+    assert "calibre is enabled but the target is unusable" in win.log_view.toPlainText()
+
+
+def test_calibre_startup_warning_silent_when_usable_or_off(gui, monkeypatch):
+    """No new warning when the target is usable, or when calibre is off.
+
+    The count form survives a pre-existing warning from construction (the
+    fixture loads the real settings file, which may already carry calibre: true).
+    """
+    module, win = gui
+    import pdfs_to_epub.calibre as calibre_mod
+    monkeypatch.setattr(calibre_mod, "calibre_available", lambda library=None: True)
+    before = win.log_view.toPlainText().count("unusable")
+    win.settings["calibre"] = True
+    win._check_calibre()
+    win.settings["calibre"] = False
+    win._check_calibre()
+    assert win.log_view.toPlainText().count("unusable") == before
+
+
 def test_settings_dialog_toggles_running_hours(gui, qtbot):
     module, win = gui
     dlg = module.SettingsDialog(win.settings, win)

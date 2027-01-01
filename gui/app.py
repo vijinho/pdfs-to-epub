@@ -120,6 +120,9 @@ class MainWindow(QMainWindow):
         self._build_ui()
         self._refresh_convert_button()
         self._log("Ready. Drag & drop PDFs or folders onto the drop zone, or use the buttons.")
+        # Early calibre validation (roadmap 110): warn before any work when the
+        # enabled target is unusable — the run starts regardless.
+        self._check_calibre()
 
     # ── UI construction ──
 
@@ -791,6 +794,22 @@ class MainWindow(QMainWindow):
         )
 
     # ── Settings ──
+
+    def _check_calibre(self) -> None:
+        """Warn at startup when calibre is enabled but the target is unusable.
+
+        Early validation (roadmap 110): the push is fire-and-forget at
+        completion, so an unusable target (calibredb missing from PATH, library
+        folder missing) would otherwise surface only after a long conversion,
+        when every push fails. Warn-only — the run starts regardless.
+        """
+        if not self.settings.get("calibre"):
+            return
+        from pdfs_to_epub.calibre import calibre_available
+        if not calibre_available():
+            self._log("WARNING: calibre is enabled but the target is unusable — "
+                      "calibredb not found in PATH, or the library folder is "
+                      "missing. EPUB pushes will warn at completion.")
 
     def _open_settings(self) -> None:
         # Open the settings dialog and persist changes

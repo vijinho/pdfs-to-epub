@@ -21,6 +21,14 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- feat: early calibre-target validation (roadmap 110) — when the `calibre`
+  setting/flag is on, the CLI (`cli._calibre_warning`, one stderr line before
+  any work) and the GUI (`MainWindow._check_calibre` at startup) now warn when
+  calibredb is missing from PATH or the library folder is absent — the
+  unusable target is no longer discovered only after a long conversion, when
+  every push fails. Warn-only: the run starts regardless and the push stays
+  fire-and-forget. design.md/settings.md/user-guide.md updated.
+
 - feat: GUI settings-panel calibre/strict_epub parity (roadmap 109) — the
   Settings dialog gains two checkboxes: "Add EPUBs to the Calibre library"
   (the `calibre` setting — finished EPUBs are pushed into the library at
