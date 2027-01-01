@@ -38,6 +38,7 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Any, cast
 
 from .constants import CONDA_ENV
 from .epub_jobs import launch_epub_job, retry_failed_epubs, run_completion_hook, wait_with_progress
@@ -95,7 +96,7 @@ def _activate_conda() -> None:
 
 
 
-def _setup_report() -> dict:
+def _setup_report() -> dict[str, Any]:
     """Probe the environment and return a report dict (B3: setup/doctor)."""
     from .pipeline import hardware_json
     from .platform import detect_platform
@@ -110,13 +111,13 @@ def _setup_report() -> dict:
 
     tools = []
 
-    def _check(name: str, required: bool, hint: str, cmd=None):
+    def _check(name: str, required: bool, hint: str, cmd: str | None = None) -> None:
         """Record one tool's presence (or absence) in the tools list."""
         path = shutil.which(cmd or name)
         tools.append({"tool": name, "required": required, "status": "ok" if path else "missing",
                       "path": path, "hint": hint})
 
-    def _check_surya():
+    def _check_surya() -> None:
         """Record surya_ocr's presence via the conda-env resolution."""
         from .surya_worker import surya_ocr_path
         path = surya_ocr_path()
@@ -148,7 +149,7 @@ def _setup_report() -> dict:
     }
 
 
-def _print_setup_report(report: dict) -> None:
+def _print_setup_report(report: dict[str, Any]) -> None:
     """Human-readable setup/doctor report (version, platform, python, hw, tools)."""
     print(f"Version:   {report.get('version', 'unknown')}")
     print(f"Platform:  {report['platform']}")
@@ -163,7 +164,7 @@ def _print_setup_report(report: dict) -> None:
         print(f"{mark} {t['tool']:<14}{t['status']:<10}{t['hint']}")
 
 
-def _info_report() -> dict:
+def _info_report() -> dict[str, Any]:
     """Build the OS/arch/CPU/RAM/GPU/NPU/MLX detection report (shared source of truth)."""
     from .hardware import detect_arch, detect_hardware, gpu_backend_lib, gpu_enabled
     from .platform import detect_platform
@@ -186,7 +187,7 @@ def _info_report() -> dict:
     }
 
 
-def _print_info(report: dict) -> None:
+def _print_info(report: dict[str, Any]) -> None:
     """Human-readable detection table (the hardware-profiles table format)."""
     vram = report["vram_mb"]
     print(f"OS:          {report['os']}")
@@ -211,7 +212,7 @@ def _print_info(report: dict) -> None:
         print("MLX:         not installed")
 
 
-def _gpu_not_enabled_warning(report: dict | None = None) -> str | None:
+def _gpu_not_enabled_warning(report: dict[str, Any] | None = None) -> str | None:
     """Warning text when a GPU is detected but not usable by the project.
 
     Returns None when no GPU is detected (nothing to warn about) or when the
@@ -243,7 +244,7 @@ def _gpu_not_enabled_warning(report: dict | None = None) -> str | None:
     return warn
 
 
-def _mlx_not_active_warning(report: dict | None = None) -> str | None:
+def _mlx_not_active_warning(report: dict[str, Any] | None = None) -> str | None:
     """Report-only nudge when Apple Silicon has MLX installed but it is not opted in.
 
     MLX is surya's experimental Apple Silicon backend; on the fleet M6 16 GB Mac
@@ -278,7 +279,7 @@ def _mlx_not_active_warning(report: dict | None = None) -> str | None:
             "SURYA_INFERENCE_BACKEND=mlx + SURYA_MLX_MODEL (docs/user/surya.md §7).")
 
 
-def _stale_parallel_warning(settings_file=None) -> str | None:
+def _stale_parallel_warning(settings_file: str | Path | None = None) -> str | None:
     """Report-only nudge when settings.yml pins parallel below the hardware suggestion.
 
     settings.yml wins over auto-detection (precedence: CLI > env > settings.yml >
@@ -303,7 +304,7 @@ def _stale_parallel_warning(settings_file=None) -> str | None:
             "automatically (docs/user/settings.md).")
 
 
-def _calibre_warning(settings: dict) -> str | None:
+def _calibre_warning(settings: dict[str, Any]) -> str | None:
     """Report-only nudge when calibre is enabled but the target is unusable.
 
     The push is fire-and-forget at completion (a failure warns, never aborts —
@@ -323,7 +324,7 @@ def _calibre_warning(settings: dict) -> str | None:
             "calibre setting off.")
 
 
-def _unknown_keys_warning(settings_file=None) -> str | None:
+def _unknown_keys_warning(settings_file: str | Path | None = None) -> str | None:
     """Report-only nudge naming the settings.yml keys that were ignored.
 
     Unknown keys are dropped on load (settings.validate_settings) and erased
@@ -343,12 +344,12 @@ def _unknown_keys_warning(settings_file=None) -> str | None:
 
 
 def _run_summary(source: Path, single_pdf: Path | None, pages_raw: str | None,
-                 total: int, converted: int, skipped: int, failures: list[dict],
+                 total: int, converted: int, skipped: int, failures: list[dict[str, Any]],
                  epub_failures: int, window_count: int, wall_seconds: float,
                  backend_name: str, gpu: str, vram: int, cores: int, gpu_enabled: bool,
                  backend_lib: str | None, python_ver: str, date: str,
-                 quarantined: list[dict] | None = None,
-                 power: dict | None = None) -> dict:
+                 quarantined: list[dict[str, Any]] | None = None,
+                 power: dict[str, Any] | None = None) -> dict[str, Any]:
     """Build the machine-readable run summary shared by the markdown and --json outputs.
 
     power (item 43) is the PowerSampler measurement when a --benchmark run
@@ -380,7 +381,7 @@ def _run_summary(source: Path, single_pdf: Path | None, pages_raw: str | None,
     }
 
 
-def _markdown_summary(s: dict) -> str:
+def _markdown_summary(s: dict[str, Any]) -> str:
     """Render a copy/paste-ready markdown results table for docs/user/benchmarking.md.
 
     Appends an energy line (item 43) when the summary carries power
@@ -418,7 +419,7 @@ def _markdown_summary(s: dict) -> str:
     return "\n".join(lines)
 
 
-def _window_bounds(args_window: str, settings: dict) -> tuple[str, int, int | None]:
+def _window_bounds(args_window: str, settings: dict[str, Any]) -> tuple[str, int, int | None]:
     """Return (name, window_end_hour, settings_start_hour).
 
     When --window is left at its default ("off") and settings enable
@@ -438,7 +439,7 @@ def _window_bounds(args_window: str, settings: dict) -> tuple[str, int, int | No
 _JSON_MODE = False  # toggled by main() so module-level printers silence with --json
 
 
-def _emit(*a, **kw) -> None:
+def _emit(*a: Any, **kw: Any) -> None:
     """Print human-readable output, silenced when --json is active."""
     if not _JSON_MODE:
         print(*a, **kw)
@@ -474,7 +475,7 @@ _stop_requested = False
 def _interruptible_sleep(wait_secs: int) -> None:
     """Sleep in short intervals, honoring SIGINT/SIGTERM so Ctrl-C exits promptly."""
     global _stop_requested
-    def _handler(sig: int, frame) -> None:
+    def _handler(sig: int, frame: Any) -> None:
         """Flag stop requested while the user waits out a --window interval."""
         global _stop_requested
         _stop_requested = True
@@ -493,19 +494,23 @@ def _interruptible_sleep(wait_secs: int) -> None:
 
 
 def _make_epub_bg(md_file: Path, epub_file: Path, strict_epub: bool = False,
-                  cover: Path | None = None, force: bool = False):
+                  cover: Path | None = None, force: bool = False) -> subprocess.Popen[bytes] | None:
     """Launch a background EPUB job (non-blocking) — shared epub_jobs (D3).
 
     Returns the Popen, or None when the EPUB already exists (skipped) — callers
     must tolerate a None handle and not tracker.add() it. ``force`` bypasses
     the exists-skip (roadmap 85 --reconvert: deliverables overwrite in place).
     """
+    # launch_epub_job carries no return annotation yet (its owner adds it), so
+    # the call yields Any — the declared local pins the documented
+    # (Popen | None) contract so the return below stays typed.
+    proc: subprocess.Popen[bytes] | None
     proc, _status = launch_epub_job(md_file, epub_file, strict_epub, cover=cover,
                                     force=force)
     return proc
 
 
-def _print_corpus_report(summary: dict) -> None:
+def _print_corpus_report(summary: dict[str, Any]) -> None:
     """Print the corpus-verifier summary (human-readable, roadmap 58).
 
     Lists up to 20 flagged books (name + finding count) for immediate triage;
@@ -563,7 +568,7 @@ def _early_exit_root(args: argparse.Namespace, flag: str) -> Path | None:
 
 
 def _run_repair_mode(args: argparse.Namespace, value: str | None,
-                     run: Callable[..., dict], **extra) -> int:
+                     run: Callable[..., dict[str, Any]], **extra: Any) -> int:
     """Run one early-exit repair mode (--fix-markdown / --fix-epub).
 
     Shared flow (release-readiness A25): resolve the target (``value`` —
@@ -1395,7 +1400,7 @@ def main(argv: list[str] | None = None) -> int:
     # via the shared facade — one place resolves settings, backend, hardware,
     # and the validated output dir for the CLI, pipeline, and GUI.
     env_parallel = os.environ.get("SURYA_INFERENCE_PARALLEL")
-    overrides: dict = {}
+    overrides: dict[str, Any] = {}
     if args.parallel is not None:
         overrides["parallel"] = args.parallel
     elif env_parallel:
@@ -1632,7 +1637,7 @@ def main(argv: list[str] | None = None) -> int:
     # Inbox policies (roadmap 38): quarantine-folder exclusion, the size-
     # stability guard, and the re-drop policy. Notes are reported below; the
     # convert list feeds the unchanged batch loop.
-    inbox_notes: list[dict] = []
+    inbox_notes: list[dict[str, Any]] = []
     if args.inbox is not None:
         from .inbox import apply_inbox_policy
         pdfs, inbox_notes = apply_inbox_policy(pdfs, source)
@@ -1736,7 +1741,7 @@ def main(argv: list[str] | None = None) -> int:
     # sampler is active, record how long each window pause slept so the
     # row's energy excludes idle pause time (the sampler's add_inactive).
     if _power_sampler is not None:
-        def _tracked_wait_for_window(*a, **kw) -> None:
+        def _tracked_wait_for_window(*a: Any, **kw: Any) -> None:
             """Run the window wait, recording sleep time for the energy figure."""
             t0 = time.time()
             _wait_for_window(*a, **kw)
@@ -1780,6 +1785,10 @@ def main(argv: list[str] | None = None) -> int:
         _emit("Waiting for EPUB generation (up to 3 hours)…")
         epub_tracker_results = wait_with_progress(epub_tracker)
         for rel, rc in epub_tracker_results:
+            # wait_with_progress types the tracker key as str | Path
+            # conservatively (non-CLI callers key by Path); the CLI tracks
+            # rel-path strings (run_state.tracked_epubs / EpubJobTracker).
+            rel = cast(str, rel)
             if rc == 0:
                 epub_status[rel] = "built"
             else:
@@ -1903,7 +1912,7 @@ def main(argv: list[str] | None = None) -> int:
     # Inbox quarantine (roadmap 38): failed PDFs move out of the watched
     # folder with a fingerprint record (the re-drop policy consumes it on the
     # next run). Dry-runs move nothing. The report shape is pinned in tests.
-    quarantined: list[dict] = []
+    quarantined: list[dict[str, Any]] = []
     if args.inbox is not None and not args.dry_run and failures:
         from .inbox import format_quarantine_report, quarantine_pdf
         for f in failures:
@@ -2039,11 +2048,15 @@ def _pdf_code(status: str, epub: str) -> int:
     return 0
 
 
-def _per_pdf_with_epub(per_pdf: list[dict], epub_status: dict, epub_failures: dict) -> list[dict]:
+def _per_pdf_with_epub(per_pdf: list[dict[str, Any]], epub_status: dict[str, Any],
+                       epub_failures: dict[str, Any]) -> list[dict[str, Any]]:
     """Attach a per-file EPUB outcome + numeric status code to each per_pdf entry."""
     out = []
     for entry in per_pdf:
-        rel = entry.get("pdf")
+        # Every per_pdf entry is built with a "pdf" key (run_state owns the
+        # construction) — the cast keeps the str-key contract for the dict
+        # lookups below (entry.get would yield Any | None).
+        rel = cast(str, entry.get("pdf"))
         status = str(entry.get("status") or "")
         if status == "dry-run" or status == "pending":
             epub = "pending"

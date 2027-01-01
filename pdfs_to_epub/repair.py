@@ -117,9 +117,14 @@ import zipfile
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 from .book_quality import BOOK_FORM_RATIO_MIN, book_metrics
-from .constants import EXIT_CLEAN, EXIT_ERROR, EXIT_FINDINGS  # noqa: F401  # EXIT_ERROR re-exported: cli imports repair.EXIT_ERROR
+from .constants import (  # EXIT_ERROR re-exported: cli imports repair.EXIT_ERROR (alias = explicit under no_implicit_reexport)
+    EXIT_CLEAN,
+    EXIT_FINDINGS,
+)
+from .constants import EXIT_ERROR as EXIT_ERROR
 from .epub import (
     STRUCTURAL_REPAIR_CATEGORIES,
     XHTML_REPAIR_CATEGORIES,
@@ -133,7 +138,10 @@ from .epub import (
     write_zip_entries,
 )
 from .json_utils import append_jsonl, atomic_replace
-from .text_quality import load_vocabulary
+
+# Redundant-alias re-export (import X as X) — explicit under no_implicit_reexport
+# (roadmap 117 strictness); tests import it through repair.
+from .text_quality import load_vocabulary as load_vocabulary
 
 logger = logging.getLogger(__name__)
 
@@ -155,7 +163,7 @@ TRIAGE_NEEDS_RECONVERSION = "needs-reconversion"
 TRIAGE_UNDECIDABLE = "undecidable"
 
 
-def _triage_counts(records: list[dict]) -> dict:
+def _triage_counts(records: list[dict[str, Any]]) -> dict[str, int]:
     """Count the per-file repairability verdicts across all five classes
     (fixed-shape keys, zeros included) — the machine-readable surface the
     quality-flag workflow consumes (roadmap 73). Shared by both repair
@@ -169,7 +177,7 @@ def _triage_counts(records: list[dict]) -> dict:
     return counts
 
 
-def _failed_record(path: Path, *, epub: bool, backup: str = "—") -> dict:
+def _failed_record(path: Path, *, epub: bool, backup: str = "—") -> dict[str, Any]:
     """The record for a file whose repair raised (B89) — the batch
     continues past a per-file failure; one bad file never kills the run.
 
@@ -184,8 +192,9 @@ def _failed_record(path: Path, *, epub: bool, backup: str = "—") -> dict:
     repair runners so the failure shape stays in sync (the ``_triage_counts``
     convention).
     """
-    record: dict = {"file": str(path), "findings": {}, "status": "failed",
-                    "backup": backup, "triage": TRIAGE_UNDECIDABLE}
+    record: dict[str, Any] = {"file": str(path), "findings": {},
+                              "status": "failed", "backup": backup,
+                              "triage": TRIAGE_UNDECIDABLE}
     if epub:
         record["epubcheck_before"] = None
         record["epubcheck_after"] = None
@@ -193,7 +202,7 @@ def _failed_record(path: Path, *, epub: bool, backup: str = "—") -> dict:
     return record
 
 
-def _observe_backup(state: dict | None, record: dict) -> None:
+def _observe_backup(state: dict[str, str] | None, record: dict[str, Any]) -> None:
     """B95: land the backup state in the caller's observation slot.
 
     The runners pass ``state`` so a per-file failure recorded through
@@ -375,7 +384,7 @@ def _epub_triage(had_findings: bool, before: int | None,
     return TRIAGE_NEEDS_RECONVERSION
 
 
-def _queue_reprocess(path: Path, records: list[dict]) -> int:
+def _queue_reprocess(path: Path, records: list[dict[str, Any]]) -> int:
     """Append one reprocessing-queue record per needs-reconversion
     verdict (roadmap 80); return the number queued.
 
@@ -412,7 +421,7 @@ def _queue_reprocess(path: Path, records: list[dict]) -> int:
 
 def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
                          dry_run: bool = False,
-                         state: dict | None = None) -> dict:
+                         state: dict[str, str] | None = None) -> dict[str, Any]:
     """Repair one Markdown file in place; return its per-file record.
 
     Record shape::
@@ -452,8 +461,9 @@ def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
     atomic (``_write_text_atomically`` — roadmap 75): a crash mid-write
     never leaves a half-written file.
     """
-    record: dict = {"file": str(md_file), "findings": {}, "status": "clean",
-                    "backup": "—", "triage": TRIAGE_CLEAN}
+    record: dict[str, Any] = {"file": str(md_file), "findings": {},
+                              "status": "clean", "backup": "—",
+                              "triage": TRIAGE_CLEAN}
     try:
         original = md_file.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -508,7 +518,7 @@ def _write_text_atomically(target: Path, text: str) -> None:
 
 def run_fix_markdown(path: Path, *, backup_ext: str | None,
                      dry_run: bool = False,
-                     emit: Callable[..., None] | None = None) -> dict:
+                     emit: Callable[..., None] | None = None) -> dict[str, Any]:
     """Run the --fix-markdown mode over PATH; return the summary.
 
     Resolves the targets (``resolve_markdown_targets`` — a ``ValueError``
@@ -544,9 +554,9 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
     # records a failure record and the batch continues — one bad file never
     # kills the run (the same shape the rebuild path documents: a failed
     # build records, never raises).
-    records: list[dict] = []
+    records: list[dict[str, Any]] = []
     for t in targets:
-        state: dict = {}
+        state: dict[str, str] = {}
         try:
             records.append(repair_markdown_file(t, backup_ext=backup_ext,
                                                 dry_run=dry_run, state=state))
@@ -564,7 +574,7 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
     # beside the repair root (never on a dry run — it writes nothing).
     queued = _queue_reprocess(path, records) if not dry_run else 0
 
-    summary: dict = {
+    summary: dict[str, Any] = {
         "dry_run": dry_run,
         "files": len(records),
         "repaired": sum(1 for r in records if r["status"] == "repaired"),
@@ -626,8 +636,8 @@ def _format_epubcheck(before: int | None, after: int | None) -> str:
 
 def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
                      dry_run: bool = False,
-                     state: dict | None = None,
-                     epubcheck: bool = True) -> dict:
+                     state: dict[str, str] | None = None,
+                     epubcheck: bool = True) -> dict[str, Any]:
     """Repair one EPUB in place; return its per-file record.
 
     Record shape::
@@ -676,10 +686,11 @@ def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
     under ``dry_run`` the before/after counts are reported for judgment
     and nothing is written either way.
     """
-    record: dict = {"file": str(epub_file), "findings": {}, "status": "clean",
-                    "backup": "—", "epubcheck_before": None,
-                    "epubcheck_after": None, "documents": 0,
-                    "triage": TRIAGE_CLEAN}
+    record: dict[str, Any] = {"file": str(epub_file), "findings": {},
+                              "status": "clean", "backup": "—",
+                              "epubcheck_before": None,
+                              "epubcheck_after": None, "documents": 0,
+                              "triage": TRIAGE_CLEAN}
     try:
         entries = read_zip_entries(epub_file)
     except (zipfile.BadZipFile, OSError):
@@ -754,7 +765,7 @@ def repair_epub_file(epub_file: Path, *, backup_ext: str | None,
 
 def _maybe_restore_worse_repair(epub_file: Path,
                                 entries: list[tuple[zipfile.ZipInfo, bytes]],
-                                record: dict) -> None:
+                                record: dict[str, Any]) -> None:
     """Undo a repair whose epubcheck counts regressed (roadmap 75 guard).
 
     Fires only on evidence: both the before and after ERROR/FATAL counts
@@ -847,8 +858,8 @@ def _rebuild_cover(entries: list[tuple[zipfile.ZipInfo, bytes]],
 
 def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
                       dry_run: bool = False,
-                      state: dict | None = None,
-                      epubcheck: bool = True) -> dict:
+                      state: dict[str, str] | None = None,
+                      epubcheck: bool = True) -> dict[str, Any]:
     """Re-derive one EPUB from the source Markdown beside it (roadmap 74).
 
     Record shape (same keys as ``repair_epub_file`` — findings all zero:
@@ -903,13 +914,13 @@ def rebuild_epub_file(epub_file: Path, *, backup_ext: str | None,
     source presence: EPUBs with no source Markdown fall back to
     ``repair_epub_file`` (today's in-place patching).
     """
-    record: dict = {"file": str(epub_file),
-                    "findings": {**dict.fromkeys(XHTML_REPAIR_CATEGORIES, 0),
-                                 **dict.fromkeys(STRUCTURAL_REPAIR_CATEGORIES, 0)},
-                    "status": "clean",
-                    "backup": "—", "epubcheck_before": None,
-                    "epubcheck_after": None, "documents": 0,
-                    "triage": TRIAGE_CLEAN}
+    record: dict[str, Any] = {"file": str(epub_file),
+                              "findings": {**dict.fromkeys(XHTML_REPAIR_CATEGORIES, 0),
+                                           **dict.fromkeys(STRUCTURAL_REPAIR_CATEGORIES, 0)},
+                              "status": "clean",
+                              "backup": "—", "epubcheck_before": None,
+                              "epubcheck_after": None, "documents": 0,
+                              "triage": TRIAGE_CLEAN}
     md_file = epub_file.with_suffix(".md")
     try:
         entries = read_zip_entries(epub_file)
@@ -985,7 +996,7 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
                  emit: Callable[..., None] | None = None,
                  rebuild: bool = False,
                  jobs: int = 1,
-                 epubcheck: bool = True) -> dict:
+                 epubcheck: bool = True) -> dict[str, Any]:
     """Run the --fix-epub mode over PATH; return the summary.
 
     Resolves the targets (``resolve_epub_targets`` — a ``ValueError``
@@ -1063,7 +1074,7 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
     use_rebuild = [rebuild and t.with_suffix(".md").is_file() for t in targets]
     no_source = sum(1 for ur in use_rebuild if rebuild and not ur)
 
-    def _repair_one(t: Path, rebuild_dispatch: bool) -> dict:
+    def _repair_one(t: Path, rebuild_dispatch: bool) -> dict[str, Any]:
         """Repair one EPUB; a per-file failure records, never raises.
 
         B89: a per-file failure (write-path OSError, a non-UTF-8 source
@@ -1074,7 +1085,7 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
         before the failing write (observed through the state slot) — a
         backup that exists is never hidden.
         """
-        state: dict = {}
+        state: dict[str, str] = {}
         try:
             if rebuild_dispatch:
                 return rebuild_epub_file(t, backup_ext=backup_ext,
@@ -1106,7 +1117,7 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
     # Roadmap 80: needs-reconversion verdicts join the reprocessing
     # queue beside the repair root (never on a dry run).
     queued = _queue_reprocess(path, records) if not dry_run else 0
-    summary: dict = {
+    summary: dict[str, Any] = {
         "dry_run": dry_run,
         "files": len(records),
         "repaired": sum(1 for r in records if r["status"] == "repaired"),
@@ -1238,7 +1249,7 @@ def _epubcheck_count(epub_file: Path, *, enabled: bool = True) -> int | None:
     return len(bad)
 
 
-def exit_code_for(summary: dict) -> int:
+def exit_code_for(summary: dict[str, Any]) -> int:
     """Triage exit code for a repair summary: 1 when any findings or
     unreadable/failed files (or a guard-restored EPUB — roadmap 75, or a
     failed rebuild — roadmap 74), else 0.

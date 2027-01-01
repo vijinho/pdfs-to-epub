@@ -33,6 +33,7 @@ import sys
 import xml.etree.ElementTree as ET
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -66,7 +67,7 @@ def parse_pdf_arg(argv: list[str], usage: str) -> Path:
     return pdf
 
 
-def extract_pdf_meta(pdf_path: Path) -> dict:
+def extract_pdf_meta(pdf_path: Path) -> dict[str, Any]:
     """Extract metadata from a PDF file.
 
     Args:
@@ -104,7 +105,7 @@ _DC_NS = "{http://purl.org/dc/elements/1.1/}"
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 
 
-def read_calibre_opf(pdf_path: Path) -> dict:
+def read_calibre_opf(pdf_path: Path) -> dict[str, str]:
     """Read Calibre's metadata.opf beside a PDF; {} when absent/unparseable.
 
     Returns any of {"title", "author", "date", "language"} from the DC
@@ -120,7 +121,7 @@ def read_calibre_opf(pdf_path: Path) -> dict:
         return {}
     try:
         root = ET.parse(opf).getroot()
-        out: dict = {}
+        out: dict[str, str] = {}
         title = (root.findtext(f".//{_DC_NS}title") or "").strip()
         if title:
             out["title"] = title
@@ -140,7 +141,7 @@ def read_calibre_opf(pdf_path: Path) -> dict:
         return {}
 
 
-def parse_pdf_date(meta: dict) -> str:
+def parse_pdf_date(meta: dict[str, Any]) -> str:
     """Return an ISO date from PDF metadata (CreationDate/ModDate), else ''."""
     for key in ("creationdate", "moddate"):
         v = meta.get(key)
@@ -209,7 +210,8 @@ def is_archaic_era(pdf_path: Path, cutoff_year: int = ARCHAIC_CUTOFF_YEAR) -> bo
     return year is not None and year < cutoff_year
 
 
-def front_matter_for(pdf_path: Path, metadata: dict | None = None, lang: str = "en") -> dict:
+def front_matter_for(pdf_path: Path, metadata: dict[str, Any] | None = None,
+                     lang: str = "en") -> dict[str, str]:
     """Build the YAML front-matter dict for a PDF (shared by inject_metadata
     and the standalone extract_pdf_meta helper).
 
@@ -282,7 +284,7 @@ def _first_heading(md_file: Path) -> str:
     return ""
 
 
-def inject_metadata(md_file: Path, metadata: dict, lang: str = "en") -> None:
+def inject_metadata(md_file: Path, metadata: dict[str, Any], lang: str = "en") -> None:
     """Write YAML front matter to the Markdown file.
 
     Title fallback chain: metadata title (the caller may pre-merge Calibre's
@@ -332,7 +334,7 @@ if __name__ == "__main__":
     print(json.dumps(result))
 
 
-def inject_metadata_for(pdf_path: Path, md_file: Path, lang: str = "en") -> dict:
+def inject_metadata_for(pdf_path: Path, md_file: Path, lang: str = "en") -> dict[str, Any]:
     """Shared front-matter path: extract PDF metadata, inject into the Markdown file.
 
     Calibre's metadata.opf beside the PDF (when present) is merged into the

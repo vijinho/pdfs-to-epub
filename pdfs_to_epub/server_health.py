@@ -44,6 +44,7 @@ import logging  # module-level logger for diagnostics
 import os  # env reads + pid liveness (os.kill)
 import time  # wedge-window math + the pre-dispatch retry pause
 from pathlib import Path  # sentinel path handling
+from typing import Any
 from urllib.request import urlopen  # stdlib HTTP — no new dependency
 
 logger = logging.getLogger(__name__)
@@ -86,7 +87,7 @@ def resolve_backend() -> str:
     return "vllm" if detect_gpu_vendor() == "nvidia" else "llamacpp"
 
 
-def read_sentinel(backend: str) -> dict | None:
+def read_sentinel(backend: str) -> dict[str, Any] | None:
     """Read one backend's keep-alive sentinel; None when missing/malformed."""
     path = _cache_dir() / f"{backend}_server.json"
     try:
@@ -131,7 +132,10 @@ def probe_health(base_url: str, timeout: float = PROBE_TIMEOUT_SECONDS) -> bool:
     """True when the server reports healthy at /health (surya's own probe)."""
     try:
         with urlopen(f"{base_url.rstrip('/')}/health", timeout=timeout) as resp:
-            return resp.status == 200
+            # urlopen is untyped (Any) in typeshed — pin the HTTP status so the
+            # comparison stays a bool instead of leaking Any into the caller.
+            status: int = resp.status
+            return status == 200
     except Exception:
         return False
 

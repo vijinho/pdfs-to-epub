@@ -21,6 +21,23 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- chore: strict mypy for the shared pipeline modules (roadmap 117) —
+  pyproject.toml gains an explicit per-module strict-flag override for
+  `pdfs_to_epub/*` (the `strict = true` bundle inside an override leaks to
+  every module — verified with a minimal repro — so the flags are listed
+  explicitly; `warn_redundant_casts` lives globally because mypy 2.x rejects
+  it per-module). 410 errors fixed across 42 files, annotation-only (no
+  behavior changes): bare generics parameterized, missing signatures
+  annotated, re-export hubs (pipeline/repair/corpus_verify/constants names)
+  converted to redundant-alias form under `no_implicit_reexport`, precise
+  `Popen`/`re.Match`/watchdog types, four commented casts in surya_worker,
+  two justified pymupdf ignores in structure.py (untyped upstream), and a
+  gui/worker.py progress lambda de-defaulted (mypy cannot infer defaulted
+  lambdas against precise callables; B023 noqa with the synchronous-fire
+  justification). GUI override stays lenient; tests stay non-strict. 0 mypy
+  errors, ruff clean, full suite green. design.md §Linting & CI documents the
+  strictness.
+
 - feat: optional inbox auto-scan timer in the GUI watcher pane (roadmap 107) —
   an opt-in Auto-scan checkbox arms a QTimer that re-runs `_scan_inbox` every
   `INBOX_AUTO_SCAN_SECS` (10 s) while checked + pane open + folder set

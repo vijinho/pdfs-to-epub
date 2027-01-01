@@ -22,6 +22,7 @@ import sys
 from datetime import datetime, timezone
 from importlib import metadata as importlib_metadata
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -114,7 +115,7 @@ def _sibling_of_executable(name: str) -> str | None:
     return str(candidate) if candidate.exists() else None
 
 
-def probe_environment() -> dict:
+def probe_environment() -> dict[str, Any]:
     """Probe the live environment; every probe is best-effort (None on failure)."""
     python_path = sys.executable
     # B33: PATH lookup first, then the env bin dir beside the interpreter.
@@ -147,7 +148,7 @@ def probe_environment() -> dict:
     }
 
 
-def load_lock(path: Path) -> dict:
+def load_lock(path: Path) -> dict[str, Any]:
     """Load a lockfile; returns {} if missing/malformed."""
     try:
         data = yaml.safe_load(Path(path).read_text())
@@ -156,7 +157,7 @@ def load_lock(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def write_lock(path: Path, data: dict) -> None:
+def write_lock(path: Path, data: dict[str, Any]) -> None:
     """Atomically write the lockfile (temp file + rename).
 
     Delegates the tmp+rename mechanics to json_utils.atomic_replace; this site
@@ -170,13 +171,13 @@ def write_lock(path: Path, data: dict) -> None:
                    yaml.safe_dump(data, sort_keys=False))
 
 
-def _get_tool(data: dict, key: str) -> dict:
+def _get_tool(data: dict[str, Any], key: str) -> dict[str, Any]:
     """Fetch a tool dict from a lock/live entry, tolerating missing keys."""
     value = data.get(key)
     return value if isinstance(value, dict) else ({"value": value} if value is not None else {})
 
 
-def _extract_version(tool: dict) -> str | None:
+def _extract_version(tool: dict[str, Any]) -> str | None:
     """Extract the version string from a tool dict."""
     for key in ("version", "value"):
         if tool.get(key):
@@ -184,7 +185,7 @@ def _extract_version(tool: dict) -> str | None:
     return None
 
 
-def conda_env_state(live: dict | None = None) -> str:
+def conda_env_state(live: dict[str, Any] | None = None) -> str:
     """Classify the conda env as "active" | "available" | "missing" (roadmap 24).
 
     active    — CONDA_DEFAULT_ENV names an active env (set by `conda activate`).
@@ -205,7 +206,7 @@ def conda_env_state(live: dict | None = None) -> str:
     return "available" if find_env_python() is not None else "missing"
 
 
-def probe_missing(live: dict | None = None) -> list[dict]:
+def probe_missing(live: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Report tools that are missing or unavailable (never writes anything).
 
     Required tools first, then optional. A tool counts as missing when its
@@ -217,7 +218,7 @@ def probe_missing(live: dict | None = None) -> list[dict]:
     best-effort-probed and skipped.
     """
     live = live or probe_environment()
-    missing: list[dict] = []
+    missing: list[dict[str, Any]] = []
     for key in REQUIRED_KEYS:
         tool = _get_tool(live, key)
         if not _extract_version(tool):
@@ -236,11 +237,11 @@ def probe_missing(live: dict | None = None) -> list[dict]:
     return missing
 
 
-def diff_environment(lock: dict, live: dict) -> list[dict]:
+def diff_environment(lock: dict[str, Any], live: dict[str, Any]) -> list[dict[str, Any]]:
     """Compare lock vs live. Returns [{key, kind, detail}] mismatches (kind = required|optional)."""
-    mismatches: list[dict] = []
+    mismatches: list[dict[str, Any]] = []
 
-    def _compare(key: str, locked: dict, live_tool: dict, kind: str) -> None:
+    def _compare(key: str, locked: dict[str, Any], live_tool: dict[str, Any], kind: str) -> None:
         """Record one tool's match/mismatch."""
         if key == "conda_env":
             l_val = locked.get("value")
@@ -277,7 +278,7 @@ def diff_environment(lock: dict, live: dict) -> list[dict]:
     return mismatches
 
 
-def verify_environment(lock: dict, live: dict | None = None) -> dict:
+def verify_environment(lock: dict[str, Any], live: dict[str, Any] | None = None) -> dict[str, Any]:
     """Return {"status": match|drift|partial, "mismatches": [...]}."""
     if live is None:
         live = probe_environment()
@@ -292,7 +293,7 @@ def verify_environment(lock: dict, live: dict | None = None) -> dict:
     return {"status": status, "mismatches": mismatches}
 
 
-def restore_commands(lock: dict, platform: str | None = None) -> list[str]:
+def restore_commands(lock: dict[str, Any], platform: str | None = None) -> list[str]:
     """Exact reinstall commands, one per line. Never a sudo command."""
     platform = platform or detect_platform()
     restore_key = {"macos": "darwin", "windows": "win32"}.get(platform, platform)
@@ -347,7 +348,7 @@ def restore_commands(lock: dict, platform: str | None = None) -> list[str]:
     return lines
 
 
-def mid_run_check(output_dir: Path) -> dict | None:
+def mid_run_check(output_dir: Path) -> dict[str, Any] | None:
     """Refuse when a conversion is actively in progress (pending entries in .progress.json)."""
     from .progress import load_progress
     try:

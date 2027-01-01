@@ -13,7 +13,7 @@ import yaml
 from pdfs_to_epub.metadata import front_matter_for, parse_pdf_arg
 
 
-def main():
+def main() -> None:
     """CLI: print the PDF metadata as YAML front matter on stdout."""
     # Shared argument preamble — metadata.parse_pdf_arg is the one owner
     # (cohesion pass step 16 / A9); usage text stays this entry point's.

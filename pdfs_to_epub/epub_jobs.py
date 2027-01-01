@@ -22,14 +22,16 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from .paths import epub_exists_nonempty
 from .subprocess_utils import run_text
 
 
-def _kill_proc(proc: subprocess.Popen | None) -> None:
+def _kill_proc(proc: subprocess.Popen[bytes] | None) -> None:
     """Best-effort kill of a background job (tolerate already-exited processes)."""
     if proc is None:
         return
@@ -40,7 +42,8 @@ def _kill_proc(proc: subprocess.Popen | None) -> None:
 
 
 def launch_epub_job(md_file: Path, epub_file: Path, strict_epub: bool = False,
-                    cover: Path | None = None, force: bool = False):
+                    cover: Path | None = None, force: bool = False
+                    ) -> tuple[subprocess.Popen[bytes] | None, str]:
     """Launch a background EPUB build; skip when the EPUB already exists non-empty.
 
     ``force`` bypasses the exists-skip (roadmap 85 --reconvert: queued sources
@@ -57,7 +60,7 @@ def launch_epub_job(md_file: Path, epub_file: Path, strict_epub: bool = False,
 
 
 def make_epub_job(md_file: Path, epub_file: Path, strict_epub: bool = False,
-                  cover: Path | None = None) -> subprocess.Popen:
+                  cover: Path | None = None) -> subprocess.Popen[bytes]:
     """Launch a background EPUB build (non-blocking)."""
     # Build argv: the current interpreter running the epub module on the input md.
     cmd = [sys.executable, "-m", "pdfs_to_epub.epub", str(md_file), "--output", str(epub_file)]
@@ -89,25 +92,27 @@ class EpubJobTracker:
         """
         # Insertion-ordered list of (proc, key); order of outcomes is preserved
         # by recording the original order in wait_all and re-sorting at the end.
-        self._jobs: list[tuple[subprocess.Popen, str]] = []
+        # Keys are caller labels: the CLI/run_state pass str (rel_path), the GUI
+        # passes its Path (epub_file) — both accepted, both reported verbatim.
+        self._jobs: list[tuple[subprocess.Popen[bytes], str | Path]] = []
 
     def __len__(self) -> int:
         """Number of live (unwaited) jobs."""
         return len(self._jobs)
 
-    def add(self, proc: subprocess.Popen, key) -> None:
+    def add(self, proc: subprocess.Popen[bytes], key: str | Path) -> None:
         """Register a Popen so wait_all/kill_all can track it."""
         # Store the key alongside the proc so outcomes can be attributed to the
         # caller's label (CLI rel_path / GUI epub_file name), not the process.
         self._jobs.append((proc, key))
 
-    def kill_all(self) -> list[tuple]:
+    def kill_all(self) -> list[tuple[str | Path, int]]:
         """Abort every tracked job (non-blocking) and report outcomes.
 
         A job that already exited keeps its return code; a live job is
         killed and reported as rc=-1.
         """
-        outcomes: list[tuple[object, int]] = []
+        outcomes: list[tuple[str | Path, int]] = []
         # Snapshot the list (copy) since we mutate self._jobs while iterating.
         for proc, key in list(self._jobs):
             self._jobs.remove((proc, key))  # consume the entry so it can't double-report
@@ -125,7 +130,7 @@ class EpubJobTracker:
             outcomes.append((key, rc))
         return outcomes
 
-    def wait_all(self, timeout: float = 3 * 3600) -> list[tuple]:
+    def wait_all(self, timeout: float = 3 * 3600) -> list[tuple[str | Path, int]]:
         """Wait for every tracked job (concurrent); return [(key, returncode)] in insertion order.
 
         Polls every tracked job so a finished job returns immediately instead of
@@ -140,7 +145,7 @@ class EpubJobTracker:
         # Key pending jobs by proc id so outcomes can be recorded without
         # depending on object identity/mutability.
         remaining = {id(proc): (proc, key) for proc, key in pending}
-        outcomes: dict[int, tuple[object, int]] = {}  # pid -> (key, rc)
+        outcomes: dict[int, tuple[str | Path, int]] = {}  # pid -> (key, rc)
         insertion_order = []
         for proc, key in pending:
             insertion_order.append((id(proc), key))  # remember original insertion order
@@ -171,7 +176,9 @@ class EpubJobTracker:
         return [outcomes[pid] for pid, _ in insertion_order if pid in outcomes]
 
 
-def wait_with_progress(tracker: EpubJobTracker, on_done=None, kill_on_cancel: bool = False) -> list:
+def wait_with_progress(tracker: EpubJobTracker,
+                       on_done: Callable[[str | Path, int], None] | None = None,
+                       kill_on_cancel: bool = False) -> list[tuple[str | Path, int]]:
     """Wait for all tracked jobs; report per-job outcomes to on_done(key, rc).
 
     kill_on_cancel=True: kill+reap immediately (GUI Cancel path) instead of
@@ -196,7 +203,7 @@ EPUB_RETRY_ATTEMPTS = 1
 EPUB_RETRY_BACKOFF_BASE = 10
 
 
-def _backoff_wait(cancel_event, seconds: float) -> bool:
+def _backoff_wait(cancel_event: threading.Event | None, seconds: float) -> bool:
     """Sleep `seconds`; return True when cancelled early.
 
     cancel_event given (GUI): waits on the event so Cancel interrupts the
@@ -209,7 +216,8 @@ def _backoff_wait(cancel_event, seconds: float) -> bool:
     return False
 
 
-def _wait_one_job(proc, cancel_event, timeout: float = 3 * 3600) -> int:
+def _wait_one_job(proc: subprocess.Popen[bytes], cancel_event: threading.Event | None,
+                  timeout: float = 3 * 3600) -> int:
     """Wait for one retry job; return its exit code (-1 on cancel/timeout).
 
     Poll cadence mirrors EpubJobTracker.wait_all (a finished job returns
@@ -235,8 +243,10 @@ def _wait_one_job(proc, cancel_event, timeout: float = 3 * 3600) -> int:
         time.sleep(0.1)  # poll cadence — avoids busy-spin while the job runs
 
 
-def retry_failed_epubs(failed: list[tuple[str, Path, Path]], relaunch,
-                       on_log=None, cancel_event=None,
+def retry_failed_epubs(failed: list[tuple[str, Path, Path]],
+                       relaunch: Callable[[str, Path, Path], subprocess.Popen[bytes] | None],
+                       on_log: Callable[[str, str], None] | None = None,
+                       cancel_event: threading.Event | None = None,
                        attempts: int = EPUB_RETRY_ATTEMPTS) -> list[tuple[str, bool]]:
     """Retry failed EPUB builds with bounded exponential backoff — item 25.
 
@@ -303,7 +313,7 @@ def retry_failed_epubs(failed: list[tuple[str, Path, Path]], relaunch,
 HOOK_TIMEOUT_SECONDS = 300
 
 
-def run_completion_hook(script, epub_file: Path | None = None,
+def run_completion_hook(script: str | Path | None, epub_file: Path | None = None,
                         md_file: Path | None = None,
                         source_pdf: Path | None = None,
                         timeout: float = HOOK_TIMEOUT_SECONDS) -> str | None:

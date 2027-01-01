@@ -41,7 +41,7 @@ import re
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.request import Request, urlopen  # stdlib HTTP — no new dependency
 
 from .json_utils import append_jsonl
@@ -559,7 +559,7 @@ def run_lm_correction(output_dir: Path, generate: Callable[[str], str], *,
         lines = queue_path.read_text(encoding="utf-8").splitlines()
     except OSError:
         return summary                      # no queue — nothing to do
-    records: list[dict] = []
+    records: list[dict[str, Any]] = []
     seen: set[str] = set()
     for line in lines:
         line = line.strip()
@@ -822,8 +822,10 @@ def mlx_generate(prompt: str) -> str:
             add_generation_prompt=True)
     except Exception:
         rendered = prompt
-    return mlx_lm.generate(model, tokenizer, rendered,
-                           max_tokens=LM_MAX_NEW_TOKENS)
+    # mlx_lm ships no type stubs — cast the generated text so the declared
+    # str return is honest without changing runtime behaviour.
+    return cast(str, mlx_lm.generate(model, tokenizer, rendered,
+                                     max_tokens=LM_MAX_NEW_TOKENS))
 
 
 def remote_generate(prompt: str) -> str:
@@ -861,7 +863,9 @@ def remote_generate(prompt: str) -> str:
                       headers=headers)
     with urlopen(request, timeout=LM_REMOTE_TIMEOUT_SECONDS) as response:
         data = json.loads(response.read().decode("utf-8"))
-    return data["choices"][0]["message"]["content"]
+    # json.loads returns Any — cast the chat-completion content to its real
+    # str type so the declared return is honest without changing behaviour.
+    return cast(str, data["choices"][0]["message"]["content"])
 
 
 def make_mlx_generate() -> Callable[[str], str] | None:

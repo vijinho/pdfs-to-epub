@@ -152,23 +152,24 @@ class RunState:
         self.window_count = 0
         self.total_converted = 0
         # Collectors consumed by the downstream summary/EPUB/Calibre stages
-        self.per_pdf: list[dict] = []
-        self.failures: list[dict] = []
+        self.per_pdf: list[dict[str, Any]] = []
+        self.failures: list[dict[str, str]] = []
         self.generated_markdowns: list[Path] = []
         self.tracked_epubs: dict[str, Path] = {}
         self.rel_to_pdf: dict[str, Path] = {}
         self.epub_tracker = EpubJobTracker()
         # Worker bookkeeping (the former closure state)
-        self._results: dict[str, dict] = {}
+        self._results: dict[str, dict[str, Any]] = {}
         self._threads: list[threading.Thread] = []
-        self._handle_jobs: list[tuple] = []  # (pdf, key) in dispatch order
+        self._handle_jobs: list[tuple[Path, str]] = []  # (pdf, key) in dispatch order
         self._sem = threading.Semaphore(max(1, config.jobs) if config.jobs else 1)
         # Serialises per-file benchmark-row appends across concurrent workers
         # (roadmap 69 option (a): the worker records its row at completion, so
         # with --jobs > 1 several workers can reach the recorder together).
         self._bench_lock = threading.Lock()
 
-    def dispatch(self, pdf: Path, key: str, process_pdf: Callable[..., dict]) -> None:
+    def dispatch(self, pdf: Path, key: str,
+                 process_pdf: Callable[..., dict[str, Any]]) -> None:
         """Spawn one OCR worker bounded by the jobs semaphore.
 
         Exact behaviour of the former _dispatch closure: the per-file wall time
@@ -179,7 +180,7 @@ class RunState:
         """
         cfg = self.cfg
 
-        def _work():
+        def _work() -> None:
             """Worker body: run process_pdf, record the result + wall time."""
             t0 = time.time()
             try:
@@ -456,9 +457,10 @@ class _Heartbeat(threading.Thread):
         )
 
 
-def run_conversion(state: RunState, pdfs: list[Path], progress: dict, epub_done: dict,
+def run_conversion(state: RunState, pdfs: list[Path], progress: dict[str, str],
+                   epub_done: dict[str, bool],
                    *, is_stopped: Callable[[], bool],
-                   process_pdf: Callable[..., dict],
+                   process_pdf: Callable[..., dict[str, Any]],
                    make_epub_bg: Callable[..., Any],
                    wait_for_window: Callable[..., None]) -> None:
     """Run the main loop + drain — exact behaviour of the cli.main() loop body.

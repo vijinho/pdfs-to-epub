@@ -140,7 +140,7 @@ class BookQualityRule:
             name=self.name, score=ratio, verdict=verdict, detail=detail)
 
 
-def append_reprocess_queue(output_dir: Path, pdf_path: Path, metrics: dict,
+def append_reprocess_queue(output_dir: Path, pdf_path: Path, metrics: dict[str, Any],
                            reason: str = "book-quality") -> None:
     """Append one flagged book to the run's reprocessing queue (.reprocess.jsonl).
 
@@ -153,7 +153,7 @@ def append_reprocess_queue(output_dir: Path, pdf_path: Path, metrics: dict,
     repaired file); only the metric keys present in
     ``metrics`` (word_form_ratio, distinct_forms, agreement) are recorded.
     """
-    record: dict = {"source": str(pdf_path), "stem": pdf_path.stem, "reason": reason}
+    record: dict[str, Any] = {"source": str(pdf_path), "stem": pdf_path.stem, "reason": reason}
     for key in ("word_form_ratio", "distinct_forms", "agreement"):
         if key in metrics:
             record[key] = metrics[key]

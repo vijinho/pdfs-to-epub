@@ -33,6 +33,7 @@ import os
 import socket
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from .json_utils import append_jsonl, load_jsonl
 
@@ -42,7 +43,7 @@ logger = logging.getLogger(__name__)
 HISTORY_NAME = "history.jsonl"
 
 
-def fingerprint() -> dict:
+def fingerprint() -> dict[str, Any]:
     """Hardware fingerprint for benchmark rows (hardware.py + platform.py).
 
     Returns:
@@ -72,9 +73,9 @@ def fingerprint() -> dict:
 def build_row(*, version: str, backend: str, source: str, output: str, pages: str,
               page_count: int | None, pdfs: int, durations: dict[str, float],
               wall_seconds: float, total: int, converted: int, skipped: int,
-              failed: int, failures: list[dict], hw: dict,
+              failed: int, failures: list[dict[str, Any]], hw: dict[str, Any],
               iteration: int | None = None, machine: str | None = None,
-              power: dict | None = None, scope: str = "run") -> dict:
+              power: dict[str, Any] | None = None, scope: str = "run") -> dict[str, Any]:
     """Assemble one benchmark history row (pure — easy to test).
 
     Args:
@@ -129,7 +130,7 @@ def build_row(*, version: str, backend: str, source: str, output: str, pages: st
     }
 
 
-def _power_section(power: dict | None, page_count: int | None) -> dict | None:
+def _power_section(power: dict[str, Any] | None, page_count: int | None) -> dict[str, Any] | None:
     """Derive the row's energy fields from sampler output (pure — testable).
 
     energy_wh = total_w × net_seconds / 3600; pages_per_kwh = page_count /
@@ -201,7 +202,7 @@ def resolve_history_path(explicit: str | Path | None = None, output_dir: Path | 
     return Path.cwd() / "benchmarks" / HISTORY_NAME
 
 
-def append_row(path: Path, row: dict) -> None:
+def append_row(path: Path, row: dict[str, Any]) -> None:
     """Append one row as a JSON line, creating parent folders as needed."""
     append_jsonl(path, row, mkdir=True)
 
@@ -211,7 +212,7 @@ def record_history_row(*, version: str, backend: str, source: str,
                        page_range: list[int] | None = None,
                        durations: dict[str, float], wall_seconds: float,
                        total: int, converted: int, skipped: int, failed: int,
-                       failures: list[dict], power: dict | None = None,
+                       failures: list[dict[str, Any]], power: dict[str, Any] | None = None,
                        explicit: str | Path | None = None) -> Path:
     """Resolve the history path, build one row, append it; return the path.
 
@@ -236,7 +237,7 @@ def record_history_row(*, version: str, backend: str, source: str,
 
 def record_file_row(*, version: str, backend: str, source: str,
                     output_dir: Path, pdf: Path, rel: str, seconds: float,
-                    pages: str = "all", hw: dict | None = None,
+                    pages: str = "all", hw: dict[str, Any] | None = None,
                     explicit: str | Path | None = None) -> Path:
     """Resolve the history path, build one per-file row, append it; return the path.
 
@@ -265,7 +266,7 @@ def record_file_row(*, version: str, backend: str, source: str,
     return hist
 
 
-def load_rows(path: Path) -> list[dict]:
+def load_rows(path: Path) -> list[dict[str, Any]]:
     """Load JSONL rows best-effort: blank and malformed lines are skipped."""
     try:
         return load_jsonl(path)
@@ -307,7 +308,7 @@ def page_count_for(pdfs: list[Path], page_range: list[int] | None = None) -> int
     return total
 
 
-def format_report(rows: list[dict]) -> str:
+def format_report(rows: list[dict[str, Any]]) -> str:
     """Render the trend report (pure formatting — no file access).
 
     Groups rows by machine. Run rows (scope "run" — the default for rows
@@ -321,7 +322,7 @@ def format_report(rows: list[dict]) -> str:
     """
     if not rows:
         return "(no rows)"
-    machines: dict[str, list[dict]] = {}
+    machines: dict[str, list[dict[str, Any]]] = {}
     for r in rows:
         machines.setdefault(str(r.get("machine") or "(unknown)"), []).append(r)
     n_file = sum(1 for r in rows if r.get("scope") == "file")

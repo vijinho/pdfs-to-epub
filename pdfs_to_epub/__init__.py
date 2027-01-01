@@ -1,5 +1,7 @@
 """Shared library for pdfs-to-epub pipeline."""
 
+from typing import Any
+
 from .hardware import (
     auto_dpi,
     auto_max_size_mb,
@@ -62,7 +64,7 @@ __all__ = [
     "validate_settings",
 ]
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     # Lazy imports so `python3 -m pdfs_to_epub.pipeline` / `python3 -m pdfs_to_epub.epub` do not
     # re-execute the module (which would trigger a RuntimeWarning)
     """Lazily re-export pipeline/epub/metadata without importing them eagerly (import-time avoidance)."""

@@ -37,7 +37,7 @@ def split_front_matter(text: str) -> tuple[str, str]:
     return m.group(0), text[m.end():]
 
 
-def clean_text(value) -> str:
+def clean_text(value: object) -> str:
     """Strip OCR raw markup from a metadata string.
 
     PDFs with OCR'd metadata carry HTML spans and markdown links — both are

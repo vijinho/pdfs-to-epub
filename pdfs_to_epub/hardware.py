@@ -22,6 +22,7 @@ import shutil
 import subprocess
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -476,7 +477,7 @@ def detect_mlx() -> bool:
     return False
 
 
-def detect_hardware() -> dict:
+def detect_hardware() -> dict[str, Any]:
     """Detect hardware and return a dictionary of detected values.
 
     Returns:
@@ -655,7 +656,7 @@ def parallel_default() -> int:
     return auto_parallel(detect_vram_mb(), detect_cpu_cores(), detect_ram_mb())
 
 
-def hardware_summary() -> dict:
+def hardware_summary() -> dict[str, Any]:
     """Detect hardware and return display-ready values (incl. no-GPU fallback)."""
     hw = detect_hardware()
     gpu = hw.get("gpu_name") or ""

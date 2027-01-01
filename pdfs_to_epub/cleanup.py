@@ -18,6 +18,7 @@ artifacts from the output tree when keep_markdown is false.
 
 import logging
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -35,7 +36,7 @@ def _rmdir_if_empty(path: Path) -> None:
         pass
 
 
-def delete_intermediate_markdown(markdown_paths) -> int:
+def delete_intermediate_markdown(markdown_paths: Iterable[str | Path]) -> int:
     """Delete the generated Markdown files (and their sidecars) for the given paths.
 
     Returns the number of files deleted.
@@ -68,7 +69,7 @@ def delete_intermediate_markdown(markdown_paths) -> int:
     return deleted
 
 
-def should_cleanup(keep_markdown: bool, dry_run: bool, generated_markdowns) -> bool:
+def should_cleanup(keep_markdown: bool, dry_run: bool, generated_markdowns: Iterable[Path]) -> bool:
     """True when intermediary Markdown should be deleted after the run."""
     return not keep_markdown and not dry_run and bool(generated_markdowns)
 
@@ -79,7 +80,7 @@ _ORPHAN_SUFFIXES = (".tmp", ".lock")
 _ORPHAN_EXACT_NAMES = (".progress.json",)
 
 
-def sweep_orphans(root, max_age_hours: float = 24.0, dry_run: bool = False):
+def sweep_orphans(root: str | Path, max_age_hours: float = 24.0, dry_run: bool = False) -> list[str]:
     """Sweep stale orphan files under `root` (item 13).
 
     Removes .tmp files, lock files (except an active .run.lock), and stray

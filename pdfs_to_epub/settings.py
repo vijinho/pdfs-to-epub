@@ -23,7 +23,7 @@ source of truth for:
 
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import yaml
 
@@ -60,39 +60,39 @@ class _LazySettingsFile:
     """Resolves SETTINGS_FILE on every access so import order / cwd changes
     don't leave a stale path baked in at import time."""
 
-    def __fspath__(self):
+    def __fspath__(self) -> str:
         return str(_default_settings_file())
 
-    def __str__(self):
+    def __str__(self) -> str:
         return str(_default_settings_file())
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"_LazySettingsFile({str(_default_settings_file())!r})"
 
-    def exists(self):
+    def exists(self) -> bool:
         return Path(self).exists()
 
-    def read_text(self, **kwargs):
+    def read_text(self, **kwargs: Any) -> str:
         return Path(self).read_text(**kwargs)
 
     @property
-    def parent(self):
+    def parent(self) -> Path:
         return Path(self).parent
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         try:
-            return Path(self) == Path(other)
+            return Path(self) == Path(cast(str, other))
         except Exception:
             return False
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash(str(_default_settings_file()))
 
 
 SETTINGS_FILE = _LazySettingsFile()
 
 
-def _parse_int(v, lo: int, hi: int, default: int):
+def _parse_int(v: Any, lo: int, hi: int, default: int) -> int:
     """Best-effort int within [lo, hi]; return default for anything else."""
     from .validation import check_int_range
     try:
@@ -101,7 +101,7 @@ def _parse_int(v, lo: int, hi: int, default: int):
         return default
 
 
-def _parse_int_loose(v):  # returns int | None
+def _parse_int_loose(v: Any) -> int | None:  # returns int | None
     """Best-effort int with no range check; None on failure."""
     from .validation import check_int_range
     try:
@@ -110,26 +110,26 @@ def _parse_int_loose(v):  # returns int | None
         return None
 
 
-def _parse_bool(v, default: bool):
+def _parse_bool(v: Any, default: bool) -> bool:
     """Coerce a setting value to bool; strings parse as truthy/falsy tokens."""
     from .validation import check_bool
     return check_bool(v, default)
 
 
-def _parse_str(v, default: str):
+def _parse_str(v: Any, default: str) -> str:
     """Coerce a setting value to a stripped string."""
     if isinstance(v, str):
         return v.strip()
     return default
 
 
-def _parse_lang(v, default: str):
+def _parse_lang(v: Any, default: str) -> str:
     """Coerce to a validated BCP-47 tag; invalid values fall back to default."""
     from .validation import clean_lang
     return clean_lang(v, default)
 
 
-def _parse_backend(v, default: str):
+def _parse_backend(v: Any, default: str) -> str:
     """Coerce an OCR backend name; unknown names fall back to the default."""
     from .ocr import available_backends
     name = (v or "").strip() if isinstance(v, str) else ""
@@ -138,7 +138,7 @@ def _parse_backend(v, default: str):
     return default
 
 
-def _parse_max_hours(v, default: float):
+def _parse_max_hours(v: Any, default: float) -> float:
     """Coerce the per-book wall-time cap (roadmap 89/96); invalid -> default.
 
     Any non-negative number is kept verbatim (0 disables the cap — the
@@ -152,7 +152,7 @@ def _parse_max_hours(v, default: float):
     return n if n >= 0 else default
 
 
-def _parse_page_bound(v):
+def _parse_page_bound(v: Any) -> int | None:
     """Coerce a page-band bound (roadmap 90/96): None (off) or a non-negative int.
 
     Invalid values fall back to None — the bound's default (off), so a corrupt
@@ -167,7 +167,7 @@ def _parse_page_bound(v):
     return n if n >= 0 else None
 
 
-def _parse_max_size(v):
+def _parse_max_size(v: Any) -> int | str | None:
     """Coerce the file-size cap (roadmap 91/96): None (off), 'auto', or a non-negative int MB.
 
     'auto' selects the hardware-calibrated ceiling (hardware.max_size_default_mb
@@ -215,7 +215,7 @@ DEFAULTS: dict[str, Any] = {
 }
 
 
-def default_settings() -> dict:
+def default_settings() -> dict[str, Any]:
     """Build the default settings dict, auto-detecting hardware-based values."""
     return {
         **DEFAULTS,
@@ -226,7 +226,7 @@ def default_settings() -> dict:
     }
 
 
-def validate_settings(raw: dict) -> dict:
+def validate_settings(raw: Any) -> dict[str, Any]:
     """Validate a loaded settings dict; fall back to defaults for invalid values."""
     defaults = default_settings()
     if not isinstance(raw, dict):
@@ -263,7 +263,7 @@ def validate_settings(raw: dict) -> dict:
     }
 
 
-def load_settings(settings_file=None) -> dict:
+def load_settings(settings_file: str | Path | None = None) -> dict[str, Any]:
     """Load settings from the YAML file. Errors/warnings are ignored; invalid
     values are replaced with defaults."""
     try:
@@ -280,7 +280,7 @@ def load_settings(settings_file=None) -> dict:
 
 
 
-def _strip_auto_derived(settings: dict) -> dict:
+def _strip_auto_derived(settings: dict[str, Any]) -> dict[str, Any]:
     """Drop auto-derived keys (parallel, dpi) carrying the hardware-detected value."""
     out = dict(settings)
     if out.get("parallel") == parallel_default():
@@ -290,7 +290,8 @@ def _strip_auto_derived(settings: dict) -> dict:
     return out
 
 
-def save_settings(settings: dict, settings_file=None) -> None:
+def save_settings(settings: dict[str, Any],
+                  settings_file: str | Path | None = None) -> None:
     """Save settings to the YAML file. Errors are ignored.
 
     Auto-derived keys (parallel, dpi) that carry exactly the hardware-detected
@@ -310,7 +311,7 @@ def save_settings(settings: dict, settings_file=None) -> None:
         pass
 
 
-def explicit_parallel(settings_file=None) -> int | None:
+def explicit_parallel(settings_file: str | Path | None = None) -> int | None:
     """Return the settings.yml's explicit parallel pin, or None when absent/invalid.
 
     Only the file's own key counts: auto-derived values are stripped on save
@@ -332,7 +333,7 @@ def explicit_parallel(settings_file=None) -> int | None:
     return pin if 1 <= pin <= 64 else None
 
 
-def unknown_keys(settings_file=None) -> list[str]:
+def unknown_keys(settings_file: str | Path | None = None) -> list[str]:
     """Names of settings.yml keys the schema (DEFAULTS) doesn't recognize.
 
     validate_settings silently drops unknown keys and the next save erases
@@ -345,7 +346,8 @@ def unknown_keys(settings_file=None) -> list[str]:
     return sorted(k for k in raw if k not in DEFAULTS)
 
 
-def parse_settings(settings_file=None, overrides=None) -> dict:
+def parse_settings(settings_file: str | Path | None = None,
+                   overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     """Parsed, validated settings: defaults <- settings.yml <- CLI/GUI overrides.
 
     Args:
@@ -372,9 +374,11 @@ def parse_settings(settings_file=None, overrides=None) -> dict:
     return settings
 
 
-def resolve_context(source_dir: Path, output_dir=None, *, settings_file=None,
-                    overrides: dict | None = None, explicit_output: bool | None = None,
-                    settings: dict | None = None) -> dict:
+def resolve_context(source_dir: Path, output_dir: str | Path | None = None, *,
+                    settings_file: str | Path | None = None,
+                    overrides: dict[str, Any] | None = None,
+                    explicit_output: bool | None = None,
+                    settings: dict[str, Any] | None = None) -> dict[str, Any]:
     """Shared option-resolution facade (D10 + D11).
 
     Resolves the full run context in one call: hardware defaults, settings,
@@ -454,9 +458,9 @@ def resolve_context(source_dir: Path, output_dir=None, *, settings_file=None,
     }
 
 
-def cli_settings_json(settings_file=None) -> dict:
+def cli_settings_json(settings_file: str | Path | None = None) -> dict[str, Any]:
     """Return the settings keys the CLI uses: parallel, dpi, output_dir. Missing or invalid values are omitted."""
-    raw: dict = {}
+    raw: dict[str, Any] = {}
     try:
         path = Path(settings_file) if settings_file else SETTINGS_FILE
         if path.exists():
@@ -486,12 +490,12 @@ def cli_settings_json(settings_file=None) -> dict:
 SCHEMA_VERSION = 1  # bump when the settings schema changes; migrate_settings() converges older files
 
 
-def _resolve_settings_path(settings_file=None) -> Path:
+def _resolve_settings_path(settings_file: str | Path | None = None) -> Path:
     """Resolve the settings path (explicit arg wins, else default file)."""
     return Path(settings_file) if settings_file else Path(SETTINGS_FILE)
 
 
-def _read_raw(path: Path) -> dict:
+def _read_raw(path: Path) -> dict[str, Any]:
     """Load raw YAML front-matter; {} on any failure."""
     import yaml
     try:
@@ -503,7 +507,7 @@ def _read_raw(path: Path) -> dict:
     return {}
 
 
-def _write_raw(path: Path, raw: dict) -> None:
+def _write_raw(path: Path, raw: dict[str, Any]) -> None:
     """Atomically write raw YAML (tmp + rename); never raises.
 
     Delegates the tmp+rename mechanics to json_utils.atomic_replace; this site
@@ -519,7 +523,7 @@ def _write_raw(path: Path, raw: dict) -> None:
 
 
 
-def persist_backend(name: str, settings_file=None) -> None:
+def persist_backend(name: str, settings_file: str | Path | None = None) -> None:
     """Persist ocr_backend into settings.yml (writes the single key, keeps the rest)."""
     path = _resolve_settings_path(settings_file)
     raw = _read_raw(path)
@@ -527,7 +531,7 @@ def persist_backend(name: str, settings_file=None) -> None:
     _write_raw(path, raw)
 
 
-def migrate_settings(settings_file=None) -> dict:
+def migrate_settings(settings_file: str | Path | None = None) -> dict[str, Any]:
     """Idempotent settings-file migration (item 11).
 
     Drops unknown keys, fills missing keys with defaults, rewrites the file

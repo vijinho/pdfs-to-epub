@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import logging
 import math
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +64,7 @@ DESKEW_ANGLE_RANGE = 3.0
 DESKEW_ANGLE_STEP = 0.5
 
 
-def bitmap_to_gray(bmp) -> bytes:
+def bitmap_to_gray(bmp: Any) -> bytes:
     """pypdfium2 BGR bitmap -> grayscale bytes (one byte per pixel).
 
     Luma weighting (299/587/114); the bitmap stride is handled per row.
@@ -258,14 +259,14 @@ _TSV_WORD_LEVEL = 5
 _TSV_MIN_COLS = 12
 
 
-def _tsv_word_rows(tsv_text: str) -> list[dict]:
+def _tsv_word_rows(tsv_text: str) -> list[dict[str, Any]]:
     """Parse a tesseract TSV into word-row dicts; malformed rows are skipped.
 
     The caller decodes tesseract's stdout with errors="replace" (B43: invalid
     UTF-8 bytes on bad scans); rows with fewer columns or unparseable numbers
     are skipped, never fatal.
     """
-    rows: list[dict] = []
+    rows: list[dict[str, Any]] = []
     for line in (tsv_text or "").splitlines():
         cols = line.split("\t")
         if len(cols) < _TSV_MIN_COLS or cols[0] == "level":
@@ -307,7 +308,7 @@ def drop_noise_lines(tsv_text: str, min_conf: float = NOISE_LINE_MIN_CONF) -> st
     newlines. An all-noise page yields "" (the caller treats it as an empty
     transcription).
     """
-    by_line: dict[tuple, list[dict]] = {}
+    by_line: dict[tuple[int, int, int, int], list[dict[str, Any]]] = {}
     for r in _tsv_word_rows(tsv_text):
         by_line.setdefault((r["page"], r["block"], r["par"], r["line"]), []).append(r)
     kept: list[str] = []

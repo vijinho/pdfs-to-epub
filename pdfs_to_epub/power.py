@@ -39,6 +39,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -297,7 +298,7 @@ class PowerSampler:
         if seconds > 0:
             self._inactive += seconds
 
-    def stop(self) -> dict:
+    def stop(self) -> dict[str, Any]:
         """End sampling; return the measurements dict (never raises).
 
         Returns:

@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from typing import Any
 
 from .settings import _read_raw, _resolve_settings_path, _write_raw
 from .validation import (
@@ -139,7 +140,7 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def map_cli_args(argv: list[str]) -> tuple[dict, str | None, list[str]]:
+def map_cli_args(argv: list[str]) -> tuple[dict[str, Any], str | None, list[str]]:
     """Map CLI args onto settings keys; collect ignored items.
 
     Returns (overrides, settings_file, ignored) where overrides maps settings
@@ -150,7 +151,7 @@ def map_cli_args(argv: list[str]) -> tuple[dict, str | None, list[str]]:
     positional (the GUI picks its source folder in the app).
     """
     ns, unknown = _build_parser().parse_known_args(list(argv))
-    overrides: dict = {}
+    overrides: dict[str, Any] = {}
     ignored: list[str] = []
 
     # Value-bearing flags → validated settings keys. An invalid value warns

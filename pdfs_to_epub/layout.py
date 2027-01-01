@@ -34,7 +34,9 @@ import json
 import logging
 import os
 import re
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 from .inbox import content_fingerprint  # shared content identity (item 38)
 from .json_utils import atomic_replace  # shared tmp+rename write mechanics (cohesion pass)
@@ -64,8 +66,8 @@ _REFINE_ROLES = {"footnote", "code", "formula"}
 _CACHE_NAME = ".layout.json"
 
 
-def render_page(page: dict, images: dict | None = None,
-                roles: dict[int, str] | None = None) -> tuple[str, dict]:
+def render_page(page: dict[str, Any], images: dict[tuple[int, int], str] | None = None,
+                roles: dict[int, str] | None = None) -> tuple[str, dict[str, int]]:
     """Render one surya results page with its own structure (layout pass).
 
     Returns ``(markdown, stats)``. Differences from the base rendering
@@ -214,7 +216,7 @@ def page_heights_pt(pdf_path: Path) -> dict[int, float]:
         doc.close()
 
 
-def _docling_annotations(pdf_path: Path, pages: list[int]) -> list[dict] | None:
+def _docling_annotations(pdf_path: Path, pages: list[int]) -> list[dict[str, Any]] | None:
     """Default layout_fn: Docling's standard PDF pipeline (MIT, optional).
 
     Structure only — ``do_ocr=False`` (surya is the text source of truth;
@@ -254,7 +256,7 @@ def _docling_annotations(pdf_path: Path, pages: list[int]) -> list[dict] | None:
         return None
 
     wanted = set(pages)
-    out: list[dict] = []
+    out: list[dict[str, Any]] = []
     try:
         for item, _ in result.document.iterate_items():
             prov = getattr(item, "prov", None)
@@ -275,7 +277,7 @@ def _docling_annotations(pdf_path: Path, pages: list[int]) -> list[dict] | None:
 
 
 def annotate_pages(pdf_path: Path, ocr_pages: list[int], cache_dir: Path | None = None,
-                   layout_fn=None) -> dict[int, list[dict]] | None:
+                   layout_fn: Callable[[Path, list[int]], list[dict[str, Any]] | None] | None = None) -> dict[int, list[dict[str, Any]]] | None:
     """Docling layout annotations for the OCR'd pages (refinement layer).
 
     Returns ``{page: [{label, bbox(l,b,r,t)}]}`` or None when the layer is
@@ -307,7 +309,7 @@ def annotate_pages(pdf_path: Path, ocr_pages: list[int], cache_dir: Path | None 
     if items is None:
         return None
 
-    by_page: dict[int, list[dict]] = {}
+    by_page: dict[int, list[dict[str, Any]]] = {}
     for item in items:
         by_page.setdefault(int(item["page"]), []).append(item)
     by_page = {p: by_page[p] for p in pages if p in by_page}
@@ -317,7 +319,7 @@ def annotate_pages(pdf_path: Path, ocr_pages: list[int], cache_dir: Path | None 
     return by_page or None
 
 
-def _load_cache(cache_path: Path, pdf_path: Path) -> dict[int, list[dict]] | None:
+def _load_cache(cache_path: Path, pdf_path: Path) -> dict[int, list[dict[str, Any]]] | None:
     """Cached annotations when the fingerprint matches, else None."""
     try:
         data = json.loads(cache_path.read_text(encoding="utf-8"))
@@ -332,7 +334,7 @@ def _load_cache(cache_path: Path, pdf_path: Path) -> dict[int, list[dict]] | Non
     return {int(k): v for k, v in pages.items()} or None
 
 
-def _save_cache(cache_path: Path, pdf_path: Path, by_page: dict[int, list[dict]]) -> None:
+def _save_cache(cache_path: Path, pdf_path: Path, by_page: dict[int, list[dict[str, Any]]]) -> None:
     """Write the cache atomically (temp + rename — the quarantine pattern).
 
     Delegates the tmp+rename mechanics to json_utils.atomic_replace; this site
@@ -348,8 +350,8 @@ def _save_cache(cache_path: Path, pdf_path: Path, by_page: dict[int, list[dict]]
         logger.debug("Layout cache write failed for %s: %s", pdf_path.name, e)
 
 
-def refine_roles(page: dict, page_items: list[dict] | None, page_height_pts: float | None,
-                 dpi: int) -> dict[int, str] | None:
+def refine_roles(page: dict[str, Any], page_items: list[dict[str, Any]] | None,
+                 page_height_pts: float | None, dpi: int) -> dict[int, str] | None:
     """Map surya block indexes to refinement roles via Docling regions.
 
     Returns ``{block index: role}`` (positions follow the reading-order sort
@@ -368,7 +370,7 @@ def refine_roles(page: dict, page_items: list[dict] | None, page_height_pts: flo
     scale = 72.0 / dpi
     H = page_height_pts
 
-    def to_points(bbox):  # surya [x0, y0, x1, y1] px top-left -> (l, b, r, t) pts
+    def to_points(bbox: Sequence[float]) -> tuple[float, float, float, float]:  # surya [x0, y0, x1, y1] px top-left -> (l, b, r, t) pts
         # Scale each pixel coordinate first, then flip y against the page
         # height (H is in points; y0/y1 are pixels — verified empirically on
         # the A-9050 sample: content-matched surya/docling boxes agree within

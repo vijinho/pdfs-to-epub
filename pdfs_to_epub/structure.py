@@ -46,7 +46,9 @@ import logging
 import os
 import re
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 logger = logging.getLogger(__name__)
 
@@ -176,7 +178,7 @@ def extract_structured(pdf_path: Path, pages: list[int]) -> dict[int, str]:
         out.update(extract_text(pdf_path, still_missing))
     return {p: out[p] for p in pages if p in out}
 
-def _quiet_call(fn):
+def _quiet_call(fn: Callable[..., Any]) -> Any:
     """Run fn with fd 1/2 silenced — pymupdf's parser messages are C-level writes.
 
     Python stream redirection does not catch them; the extension call produces
@@ -210,8 +212,14 @@ def _pymupdf4llm_pages(pdf_path: Path, pages: list[int]) -> dict[int, str] | Non
         import pymupdf4llm  # optional AGPL extra — never required
     except ImportError:
         return None
+    # pymupdf ships py.typed, but the Document class is unannotated upstream,
+    # and CI's mypy environment lacks the optional extra entirely (there
+    # `ignore_missing_imports` types the module as Any). A typed Any alias
+    # keeps the calls clean under both environments — no ignores that diverge
+    # between mypy versions (the unused-ignore divergence is the CI lesson).
+    pm: Any = pymupdf
     try:
-        doc = pymupdf.open(str(pdf_path))
+        doc = pm.open(str(pdf_path))
     except Exception as e:
         logger.warning("pymupdf4llm could not open %s: %s — using baseline", pdf_path.name, e)
         return None
@@ -230,6 +238,7 @@ def _pymupdf4llm_pages(pdf_path: Path, pages: list[int]) -> dict[int, str] | Non
                        pdf_path.name, e)
         return None
     finally:
+        # doc is Any (the pm alias) — close() stays clean in both environments.
         doc.close()
 
 
@@ -252,7 +261,7 @@ def _baseline_pages(pdf_path: Path, pages: list[int]) -> dict[int, str] | None:
         return None
 
     try:
-        spans_by_page: dict[int, list[dict]] = {}
+        spans_by_page: dict[int, list[dict[str, Any]]] = {}
         heights: dict[int, float] = {}
         widths: dict[int, float] = {}
         for p in pages:
@@ -280,7 +289,7 @@ def _baseline_pages(pdf_path: Path, pages: list[int]) -> dict[int, str] | None:
         doc.close()
 
 
-def _collect_page_spans(page) -> list[dict]:
+def _collect_page_spans(page: Any) -> list[dict[str, Any]]:
     """One dict per text object: text, effective size, bold, and bounds.
 
     Text objects are grouped by their underlying pdfium object address (the
@@ -292,7 +301,8 @@ def _collect_page_spans(page) -> list[dict]:
     """
     textpage = page.get_textpage()
     n = textpage.count_chars()
-    spans: dict = {}
+    # Keyed by the pdfium object address; c_void_p.value is int | None.
+    spans: dict[int | None, dict[str, Any]] = {}
     for i in range(n):
         obj = textpage.get_textobj(i)
         if obj is None:
@@ -320,7 +330,7 @@ def _collect_page_spans(page) -> list[dict]:
         except Exception:
             continue  # unreadable object — skip it, keep the rest
     # Split multi-line objects into one span per line (same box, approximated).
-    out: list[dict] = []
+    out: list[dict[str, Any]] = []
     for span in spans.values():
         lines = [ln for ln in span["text"].split("\n") if ln.strip()]
         if len(lines) <= 1:
@@ -333,14 +343,14 @@ def _collect_page_spans(page) -> list[dict]:
     return out
 
 
-def _document_body_size(spans_by_page: dict[int, list[dict]]) -> int:
+def _document_body_size(spans_by_page: dict[int, list[dict[str, Any]]]) -> int:
     """Character-weighted modal effective size across all pages — the body size.
 
     Rounding to whole points keeps font-size noise (12.8 vs 13.0) out of the
     heading math; an empty document degrades to 0 (every line then reads as
     a heading — harmless, the caller demotes empty pages anyway).
     """
-    counter: Counter = Counter()
+    counter: Counter[int] = Counter()
     for spans in spans_by_page.values():
         for s in spans:
             text_len = len(s["text"].strip())
@@ -351,7 +361,7 @@ def _document_body_size(spans_by_page: dict[int, list[dict]]) -> int:
     return counter.most_common(1)[0][0]
 
 
-def _is_glyph_level(spans: list[dict]) -> bool:
+def _is_glyph_level(spans: list[dict[str, Any]]) -> bool:
     """True when a page's text layer is drawn per glyph, not per word.
 
     Glyph-level layers are OCR overlays that emit one text object per glyph
@@ -396,10 +406,12 @@ def _line_space_threshold(gaps: list[float]) -> float | None:
             best_ratio, best_i = hi / lo, i
     if best_i < 0:
         return None
-    return (vals[best_i - 1] * vals[best_i]) ** 0.5
+    # typeshed types float ** float as Any (the result is float | complex);
+    # both factors are positive, so the geometric mean is a float.
+    return cast(float, (vals[best_i - 1] * vals[best_i]) ** 0.5)
 
 
-def _is_spaced_header(spans: list[dict], gaps: list[float],
+def _is_spaced_header(spans: list[dict[str, Any]], gaps: list[float],
                       threshold: float) -> bool:
     """True for a typographically tracked line: "H E A D I N G" -> "HEADING".
 
@@ -424,7 +436,7 @@ def _is_spaced_header(spans: list[dict], gaps: list[float],
     return max(gaps) <= 3.0 * min(gaps)
 
 
-def _join_spans(spans: list[dict], glyph_level: bool) -> str:
+def _join_spans(spans: list[dict[str, Any]], glyph_level: bool) -> str:
     """Join one line's x-sorted spans into text, gap-driven (roadmap 50).
 
     Measured calibration (a dense-scan page, 2026-12-29): word ends carry
@@ -472,7 +484,7 @@ def _join_spans(spans: list[dict], glyph_level: bool) -> str:
     return "".join(out)
 
 
-def _group_lines(spans: list[dict]) -> list[dict]:
+def _group_lines(spans: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Group spans into reading-order lines (top first), x-sorted within each.
 
     Two spans share a line when their vertical ranges overlap by at least
@@ -487,7 +499,7 @@ def _group_lines(spans: list[dict]) -> list[dict]:
     the column-first reassembly (_reassemble_columns, roadmap 51) calls it
     per band — one implementation, two callers.
     """
-    lines: list[dict] = []
+    lines: list[dict[str, Any]] = []
     for s in sorted(spans, key=lambda s: -s["y0"]):  # top of the page first
         placed = False
         for line in lines:
@@ -516,7 +528,7 @@ def _group_lines(spans: list[dict]) -> list[dict]:
     return lines
 
 
-def _column_bands(spans: list[dict], page_width: float, body: int,
+def _column_bands(spans: list[dict[str, Any]], page_width: float, body: int,
                   depth: int = 0) -> list[tuple[float, float]] | None:
     """Detect vertical column bands from the page's x-projection (roadmap 51).
 
@@ -567,7 +579,7 @@ def _column_bands(spans: list[dict], page_width: float, body: int,
     if len(left) < COLUMN_MIN_SIDE_SPANS or len(right) < COLUMN_MIN_SIDE_SPANS:
         return None
 
-    def vband(group: list[dict]) -> tuple[float, float]:
+    def vband(group: list[dict[str, Any]]) -> tuple[float, float]:
         """The group's vertical extent (bottom, top)."""
         return (min(s["y0"] for s in group), max(s["y1"] for s in group))
 
@@ -591,8 +603,8 @@ def _column_bands(spans: list[dict], page_width: float, body: int,
     return bands
 
 
-def _reassemble_columns(spans: list[dict],
-                        bands: list[tuple[float, float]]) -> list[dict] | None:
+def _reassemble_columns(spans: list[dict[str, Any]],
+                        bands: list[tuple[float, float]]) -> list[dict[str, Any]] | None:
     """Read validated column bands column-first (EB-387 ordering, roadmap 51).
 
     Each span joins the band holding its x-centre; a span whose centre falls
@@ -612,8 +624,8 @@ def _reassemble_columns(spans: list[dict],
                 return i
         return None
 
-    grouped: list[list[dict]] = [[] for _ in bands]
-    spanning: list[dict] = []
+    grouped: list[list[dict[str, Any]]] = [[] for _ in bands]
+    spanning: list[dict[str, Any]] = []
     for s in spans:
         idx = band_index((s["x0"] + s["x1"]) / 2)
         if idx is None:
@@ -626,15 +638,15 @@ def _reassemble_columns(spans: list[dict],
     top = max(s["y1"] for s in band_spans)          # top of the band content
     head = [s for s in spanning if (s["y0"] + s["y1"]) / 2 > top]
     tail = [s for s in spanning if (s["y0"] + s["y1"]) / 2 <= top]
-    out: list[dict] = []
+    out: list[dict[str, Any]] = []
     for group in [head, *grouped, tail]:
         if group:
             out.extend(_group_lines(group))
     return out
 
 
-def _assemble_lines(spans: list[dict], page_width: float = 0.0,
-                    body: int = 0) -> list[dict]:
+def _assemble_lines(spans: list[dict[str, Any]], page_width: float = 0.0,
+                    body: int = 0) -> list[dict[str, Any]]:
     """Group spans into reading-order lines, column-first when the page has columns.
 
     Single-column pages (the default — page_width 0) group exactly as before.
@@ -697,7 +709,7 @@ def _boilerplate_fingerprint(text: str) -> str:
     return re.sub(r"\d+", "#", norm)
 
 
-def _strip_boilerplate(page_lines: dict[int, list[dict]],
+def _strip_boilerplate(page_lines: dict[int, list[dict[str, Any]]],
                        heights: dict[int, float], body: int) -> None:
     """Remove page-number lines and repeated headers/footers, in place.
 
@@ -725,8 +737,8 @@ def _strip_boilerplate(page_lines: dict[int, list[dict]],
     # letter-spacing) is removed only inside the band — mid-page content
     # whose digits carry meaning ("Age at impact: 33 years old", a
     # bibliography year) survives.
-    seen_exact: dict[str, set] = {}
-    seen_fp: dict[str, set] = {}
+    seen_exact: dict[str, set[int]] = {}
+    seen_fp: dict[str, set[int]] = {}
     banded_exact: dict[str, bool] = {}
     for pno, lines in page_lines.items():
         height = max(heights.get(pno, 0.0), 1.0)
@@ -744,7 +756,7 @@ def _strip_boilerplate(page_lines: dict[int, list[dict]],
     repeat_fp = {f for f, pgs in seen_fp.items() if len(pgs) >= 2}
     for pno, lines in page_lines.items():
         height = max(heights.get(pno, 0.0), 1.0)
-        kept: list[dict] = []
+        kept: list[dict[str, Any]] = []
         for idx, ln in enumerate(lines):
             norm = re.sub(r"\s+", " ", ln["text"].strip().lower())
             fp = _boilerplate_fingerprint(ln["text"])
@@ -769,7 +781,7 @@ def _strip_boilerplate(page_lines: dict[int, list[dict]],
         lines[:] = kept
 
 
-def _heading_level(line: dict, body: int) -> int | None:
+def _heading_level(line: dict[str, Any], body: int) -> int | None:
     """1/2/3 when the line reads as a heading at/above the body size, else None."""
     eff = line["eff_size"]
     if eff >= body + HEADING_H1_DELTA:
@@ -792,7 +804,7 @@ def _list_marker(text: str) -> str | None:
     return None
 
 
-def _is_table_line(line: dict) -> bool:
+def _is_table_line(line: dict[str, Any]) -> bool:
     """True when the line reads as a table row: >= MIN_CELLS short cells."""
     cells = [s for s in line["spans"] if s["text"].strip()]
     if len(cells) < TABLE_MIN_CELLS:
@@ -800,7 +812,7 @@ def _is_table_line(line: dict) -> bool:
     return all(len(s["text"].strip()) <= TABLE_MAX_CELL_LEN for s in cells)
 
 
-def _columns_consistent(rows: list[dict]) -> bool:
+def _columns_consistent(rows: list[dict[str, Any]]) -> bool:
     """True when every row's column x-starts agree with the first row's (tol)."""
     base = [s["x0"] for s in rows[0]["spans"] if s["text"].strip()]
     for line in rows[1:]:
@@ -812,7 +824,7 @@ def _columns_consistent(rows: list[dict]) -> bool:
     return True
 
 
-def _table_row_groups(lines: list[dict]) -> list[list[int]]:
+def _table_row_groups(lines: list[dict[str, Any]]) -> list[list[int]]:
     """Index groups of consecutive table-like lines that form a consistent grid.
 
     A single table-like line is a nav row, not a table — MIN_ROWS consecutive
@@ -833,9 +845,9 @@ def _table_row_groups(lines: list[dict]) -> list[list[int]]:
     return [g for g in groups if _columns_consistent([lines[i] for i in g])]
 
 
-def _render_table(rows: list[dict]) -> str:
+def _render_table(rows: list[dict[str, Any]]) -> str:
     """Render one table group as a Markdown pipe table (first row = header)."""
-    def cells(line: dict) -> list[str]:
+    def cells(line: dict[str, Any]) -> list[str]:
         """One line's cell texts, pipe-escaped."""
         return [re.sub(r"\s+", " ", s["text"].strip()).replace("|", "\\|")
                 for s in line["spans"] if s["text"].strip()]
@@ -848,7 +860,7 @@ def _render_table(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def _render_page(lines: list[dict], body: int) -> str:
+def _render_page(lines: list[dict[str, Any]], body: int) -> str:
     """Render one page's assembled lines as Markdown (headings/lists/tables/paras).
 
     The input order is the reading order (top first for single-column pages;

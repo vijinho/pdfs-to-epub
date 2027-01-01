@@ -46,9 +46,14 @@ import subprocess
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
+from typing import Any
 
 from .archive_paths import resolve_in_archive  # shared archive-relative resolution (roadmap 113)
-from .constants import EPUBCHECK_TIMEOUT, EXIT_CLEAN, EXIT_FINDINGS
+from .constants import (  # EXIT_FINDINGS re-exported: cli imports corpus_verify.EXIT_FINDINGS (alias = explicit under no_implicit_reexport)
+    EPUBCHECK_TIMEOUT,
+    EXIT_CLEAN,
+)
+from .constants import EXIT_FINDINGS as EXIT_FINDINGS
 from .epub import run_epubcheck
 
 logger = logging.getLogger(__name__)
@@ -130,7 +135,7 @@ def _first_spine_href(opf_root: ET.Element) -> str | None:
 
 
 def _check_date_match(opf_name: str, opf_root: ET.Element | None,
-                      zf: zipfile.ZipFile, findings: list[dict]) -> None:
+                      zf: zipfile.ZipFile, findings: list[dict[str, Any]]) -> None:
     """Title-page date vs the curated date (the magazine refresh audit, automated).
 
     Compares full ISO dates on the first spine document against the OPF's
@@ -162,7 +167,7 @@ def _check_date_match(opf_name: str, opf_root: ET.Element | None,
 
 
 def _scan_document(name: str, text: str, zip_names: list[str],
-                   findings: list[dict]) -> None:
+                   findings: list[dict[str, Any]]) -> None:
     """Run the text-level artifact checks over one content document.
 
     U+FFFD damage, literal emphasis residue, page-span anchors leaked into
@@ -204,7 +209,8 @@ def _scan_document(name: str, text: str, zip_names: list[str],
                              "detail": f"{name}: image '{src}' not found in the EPUB"})
 
 
-def _check_epubcheck(epub: Path, findings: list[dict], checks: dict) -> None:
+def _check_epubcheck(epub: Path, findings: list[dict[str, Any]],
+                     checks: dict[str, str]) -> None:
     """epubcheck strict: ERROR/FATAL lines are findings; absent binary skips.
 
     Delegates the run and the ERROR/FATAL classification to epub.run_epubcheck
@@ -227,7 +233,7 @@ def _check_epubcheck(epub: Path, findings: list[dict], checks: dict) -> None:
         findings.append({"check": "epubcheck", "detail": ln[:300]})
 
 
-def verify_epub(epub: Path) -> dict:
+def verify_epub(epub: Path) -> dict[str, Any]:
     """Audit one EPUB; returns its record. Never raises — a corrupt zip is a finding.
 
     Record shape::
@@ -240,8 +246,9 @@ def verify_epub(epub: Path) -> dict:
     nothing to the audited tree.
     """
     epub = Path(epub)
-    record: dict = {"epub": str(epub), "book": epub.stem, "findings": [], "checks": {}}
-    findings: list[dict] = record["findings"]
+    record: dict[str, Any] = {"epub": str(epub), "book": epub.stem,
+                              "findings": [], "checks": {}}
+    findings: list[dict[str, Any]] = record["findings"]
     _check_epubcheck(epub, findings, record["checks"])
     try:
         with zipfile.ZipFile(epub) as zf:
@@ -259,7 +266,7 @@ def verify_epub(epub: Path) -> dict:
     return record
 
 
-def audit_corpus(root: Path, jsonl_path: Path | None = None) -> dict:
+def audit_corpus(root: Path, jsonl_path: Path | None = None) -> dict[str, Any]:
     """Audit every EPUB under ``root``; write the aggregate JSONL; return the summary.
 
     Walks ``*.epub`` recursively (sorted — deterministic output), verifies each
@@ -295,7 +302,7 @@ def audit_corpus(root: Path, jsonl_path: Path | None = None) -> dict:
     }
 
 
-def exit_code_for(summary: dict) -> int:
+def exit_code_for(summary: dict[str, Any]) -> int:
     """Triage exit code for an audit summary: 1 when any findings, else 0.
 
     An empty corpus (``audited == 0``) is the CLI's usage error (exit 2) —

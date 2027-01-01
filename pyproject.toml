@@ -61,7 +61,35 @@ ignore = ["E501", "RUF001", "RUF002", "RUF003"]
 python_version = "3.10"
 warn_unused_configs = true
 warn_unused_ignores = true
+# Global (not per-module): mypy 2.x rejects warn_redundant_casts in
+# per-module sections ("should only specify per-module flags"); tree-wide it
+# is clean, so the strict bundle's flag stays active for pdfs_to_epub/.
+warn_redundant_casts = true
 ignore_missing_imports = true
+
+# Strict checks for the shared pipeline modules (roadmap 117): the codebase
+# carries type hints as a convention (py.typed, "type hints on signatures"),
+# so strict catches untyped signatures and loose returns in the shared code.
+# The flags are listed explicitly — the `strict = true` bundle inside an
+# override leaks to every module (observed: it applied to tests/ too), while
+# the explicit set stays scoped to the matched modules. The GUI override below
+# stays lenient (PySide6 runtime-shorthand enums); ignore_missing_imports
+# stays global for third-party stubs. warn_redundant_casts is absent here on
+# purpose: mypy 2.x rejects it in per-module sections, so it lives globally.
+[[tool.mypy.overrides]]
+module = ["pdfs_to_epub", "pdfs_to_epub.*"]
+strict_optional = true
+disallow_any_generics = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_untyped_decorators = true
+no_implicit_optional = true
+warn_unused_ignores = true
+warn_return_any = true
+no_implicit_reexport = true
+strict_equality = true
 
 # GUI file is a PySide6 monolith: runtime shorthand enums (Qt.Bold, QFont.Bold,
 # QDialogButtonBox.Ok, ...) are valid but not what the stubs expose. The file

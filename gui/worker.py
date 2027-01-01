@@ -395,7 +395,12 @@ class ConversionWorker(QThread):
                         pdf, self._ocr_out_dir(pdf),
                         self.settings["parallel"], self.settings["dpi"],
                         cpu_cores,
-                        progress_cb=lambda frac, p=pdf: self.file_progress.emit(str(p), frac),
+                        # No default-arg capture (p=pdf): mypy cannot infer a
+                        # defaulted lambda against the precise ProgressCb context
+                        # (roadmap 117). B023 (late-binding heuristic) is safe
+                        # here — the callback fires synchronously inside this
+                        # loop iteration, so `pdf` cannot be stale at fire time.
+                        progress_cb=lambda frac: self.file_progress.emit(str(pdf), frac),  # noqa: B023
                         backend=backend,
                         lang=self.settings.get("lang", "en") or "en",
                         preserve_folders=self._preserve_folders(),

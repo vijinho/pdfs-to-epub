@@ -31,6 +31,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, cast
 
 from .constants import COVER_DPI
 from .cover import cover_image
@@ -47,16 +48,21 @@ from .hardware import (
 )
 from .json_utils import emit_json
 from .metadata import inject_metadata_for
-from .ocr import get_backend, resolve_backend_name
+from .ocr import OCRBackend, ProgressCb, get_backend, resolve_backend_name
 from .paths import (
-    _check_inside,  # noqa: F401  # re-exported: tests bind pipeline._check_inside
-    common_ancestor,  # noqa: F401  # re-exported: GUI imports pipeline.common_ancestor
-    epub_path_for,
-    find_pdfs,
-    md_exists_nonempty,  # re-exported: cli imports pipeline.md_exists_nonempty
-    md_path_for,
-    order_pdfs,  # noqa: F401  # re-exported: cli imports pipeline.order_pdfs
+    # Redundant-alias re-exports (import X as X) make the re-export explicit
+    # under no_implicit_reexport (roadmap 117 strictness) — tests/bench import
+    # these through pipeline, and the GUI likewise.
+    _check_inside as _check_inside,  # tests bind pipeline._check_inside
 )
+from .paths import common_ancestor as common_ancestor  # GUI imports pipeline.common_ancestor
+from .paths import epub_path_for as epub_path_for
+from .paths import find_pdfs as find_pdfs
+from .paths import (
+    md_exists_nonempty as md_exists_nonempty,  # cli imports pipeline.md_exists_nonempty
+)
+from .paths import md_path_for as md_path_for
+from .paths import order_pdfs as order_pdfs  # cli imports pipeline.order_pdfs
 from .server_health import ServerUnhealthy  # inference-server health guard (roadmap 98)
 from .validation import add_ocr_args, check_cpu_cores, check_dpi, check_parallel
 from .walltime_policy import DEFAULT_MAX_HOURS, WallTimeAbandoned, make_deadline  # roadmap 89
@@ -66,7 +72,7 @@ logger = logging.getLogger(__name__)
 
 
 
-def _backend(backend: object | None = None):
+def _backend(backend: object | None = None) -> OCRBackend:
     """Resolve a backend name/instance to an OCRBackend instance."""
     # No backend given: resolve the configured default name and instantiate it.
     if backend is None:
@@ -74,8 +80,11 @@ def _backend(backend: object | None = None):
     # String: treat as a backend name and instantiate.
     if isinstance(backend, str):
         return get_backend(backend)
-    # Already an instance: pass through unchanged.
-    return backend
+    # Already an instance: pass through unchanged. The cast narrows the
+    # caller-supplied object to the protocol — OCRBackend is structural, so
+    # every registered backend satisfies it (the callers pass get_backend()
+    # results or names; nothing else reaches this branch in practice).
+    return cast(OCRBackend, backend)
 
 
 def run_pipeline(
@@ -89,7 +98,7 @@ def run_pipeline(
     preserve_folders: bool = True,
     force_ocr: bool = False,
     max_hours: float = DEFAULT_MAX_HOURS,
-) -> dict:
+) -> dict[str, Any]:
     """
     Run the PDF to EPUB conversion pipeline.
 
@@ -163,7 +172,7 @@ def run_pipeline(
     # Per-PDF wall time and failure details (item 20) — keyed by relative path
     # so benchmark rows can report which file was slow without re-probing.
     durations: dict[str, float] = {}
-    failures: list[dict] = []
+    failures: list[dict[str, str]] = []
 
     for pdf in unconverted:
         rel_path = str(pdf.relative_to(source_dir))
@@ -244,14 +253,14 @@ class StageContext:
     md_file: Path           # Markdown output path (set by _make_ctx)
     epub_file: Path         # EPUB output path (set by _make_ctx)
     backend: object = None  # OCR backend name/instance; None = resolve configured default
-    progress_cb: object = None  # optional page-progress callback
+    progress_cb: ProgressCb | None = None  # optional page-progress callback
     page_range: list[int] | None = None  # optional 1-indexed page restriction
     force_ocr: bool = False # skip the born-digital text-layer fast path (item 18)
     consensus: bool = False # opt-in cross-engine consensus gate (roadmap 37)
     layout: bool = False    # opt-in layout-aware structure pass (roadmap 35)
     deadline: float | None = None  # absolute wall-time cap for the OCR attempt (roadmap 89)
     ocr_result: Path | None = None   # set by OcrStage (the .md path)
-    metadata: dict | None = None     # set by MetadataStage
+    metadata: dict[str, Any] | None = None  # set by MetadataStage
     metadata_error: str | None = None  # set if front-matter injection failed
     epub_error: str | None = None    # set if EPUB generation failed
     lang: str = "en"        # front-matter language tag
@@ -351,7 +360,8 @@ FULL_CHAIN = (OcrStage, MetadataStage, EpubStage)
 
 
 def _make_ctx(pdf_path: Path, output_dir: Path, parallel: int, dpi: int, cpu_cores: int,
-              backend=None, progress_cb=None, source_dir: Path | None = None,
+              backend: object | None = None, progress_cb: ProgressCb | None = None,
+              source_dir: Path | None = None,
               explicit_output: bool | None = None, lang: str = "en",
               page_range: list[int] | None = None,
               preserve_folders: bool = True,
@@ -383,7 +393,7 @@ def _make_ctx(pdf_path: Path, output_dir: Path, parallel: int, dpi: int, cpu_cor
     )
 
 
-def _run_stages(ctx: StageContext, chain: tuple) -> StageContext:
+def _run_stages(ctx: StageContext, chain: tuple[type, ...]) -> StageContext:
     """Run a chain of stages in declared order."""
     for stage_cls in chain:
         # Instantiate-then-call each stage in declared order.
@@ -397,15 +407,15 @@ def run_single_pdf(
     parallel: int,
     dpi: int,
     cpu_cores: int,
-    progress_cb=None,
-    backend=None,
+    progress_cb: ProgressCb | None = None,
+    backend: object | None = None,
     lang: str = "en",
     explicit_output: bool = False,
     page_range: list[int] | None = None,
     preserve_folders: bool = True,
     force_ocr: bool = False,
     max_hours: float = DEFAULT_MAX_HOURS,
-) -> dict | None:
+) -> dict[str, Any] | None:
     """Run OCR on a single PDF via the OCR-only chain.
 
     Args:
@@ -458,14 +468,14 @@ def run_full_pipeline(
     dpi: int,
     cpu_cores: int,
     pipeline: str = "full",
-    backend=None,
+    backend: object | None = None,
     lang: str = "en",
     explicit_output: bool = False,
     page_range: list[int] | None = None,
     preserve_folders: bool = True,
     force_ocr: bool = False,
     max_hours: float = DEFAULT_MAX_HOURS,
-) -> dict:
+) -> dict[str, Any]:
     """Run the full pipeline for a single PDF: OCR → metadata → EPUB.
 
     Args:
@@ -630,7 +640,7 @@ def process_pdf(
     explicit_output: bool,
     dry_run: bool = False,
     verbose: bool = False,
-    backend=None,
+    backend: object | None = None,
     lang: str = "en",
     page_range: list[int] | None = None,
     preserve_folders: bool = True,
@@ -639,7 +649,7 @@ def process_pdf(
     layout: bool = False,
     force: bool = False,
     max_hours: float = DEFAULT_MAX_HOURS,
-) -> dict:
+) -> dict[str, Any]:
     """Run the per-PDF orchestration: skip check, OCR, metadata injection.
 
     ``force`` (roadmap 85 --reconvert) re-runs over an existing Markdown —
@@ -735,7 +745,7 @@ def process_pdf(
     return result
 
 
-def hardware_json() -> dict:
+def hardware_json() -> dict[str, Any]:
     """Return hardware detection + auto-detected defaults as a dict."""
     # Imported lazily to keep module import light.
     from .hardware import auto_parallel, detect_hardware
@@ -752,7 +762,7 @@ def hardware_json() -> dict:
     }
 
 
-def settings_json(settings_file: Path | None = None) -> dict:
+def settings_json(settings_file: Path | None = None) -> dict[str, Any]:
     """Return the shared settings.yml defaults as a dict.
 
     Reads the given settings file (default: <repo>/settings.yml, gitignored)

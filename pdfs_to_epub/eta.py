@@ -1,6 +1,7 @@
 """ETA / time-remaining math (pure functions, unit-tested)."""
 
 import logging
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,7 @@ def pre_run_seconds(n_files: int, seconds_per_file: float) -> float | None:
     return seconds_per_file * n_files
 
 
-def history_seconds_per_file(rows: list[dict], machine: str | None = None,
+def history_seconds_per_file(rows: list[dict[str, Any]], machine: str | None = None,
                              window: int = 3) -> float | None:
     """Average per-file seconds from benchmark history rows (roadmap 39).
 
