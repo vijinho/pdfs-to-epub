@@ -55,8 +55,17 @@ one hardcoding a machine name).
   changes (PyYAML/pypdfium2/PySide6 wheels cover 3.10–3.15 as of 2026-12-28).
 - **Before any commit**: `ruff check .` + the full suite (all files, not just the
   touched one). `tests/` failing is never a merge.
-- **Suite runtime is part of the gate**: a several-fold slowdown of the whole
-  suite (baseline ~4 min) is a defect, not a cost — suite-wide test-infrastructure
+- **Suite runtime is part of the gate** — and it is checked mechanically:
+  `tests/conftest.py` carries the runtime-budget guard (roadmap 143 — the B107
+  lesson: a leaked GUI timer took the suite ~4 min → ~35 min and nothing
+  mechanical caught it). A `pytest_runtest_logreport` hook accumulates
+  per-test durations (every phase) and `pytest_sessionfinish` fails the
+  session when the total exceeds `SUITE_BUDGET_SECONDS` (currently 180 s —
+  3× the recorded ~1-min baseline; the constant updates when the suite
+  changes materially), printing the ten slowest tests so the cause is
+  visible immediately. Subset runs (-k / -m) stay under the budget by
+  construction — the guard is for the full suite. A several-fold slowdown of
+  the whole suite is a defect, not a cost — suite-wide test-infrastructure
   bugs get urgency per AGENTS.md §Bug handling (precedent B107).
 - **`integration` is intentionally opt-in** — `pytest -m integration` runs only the
   real-subprocess golden test; it needs [pandoc](https://pandoc.org) + a real fixture. Real OCR is never
@@ -394,6 +403,7 @@ outside the repo in `~/fleet/tests/` (roadmap 99).
 | `test_born_digital.py` | born-digital text-layer fast path |
 | `test_cli_help.py` | CLI help surface (AGENTS.md §Conventions "CLI help surface") — every long flag carries a unique single-dash short alias; the gui_bridge mirror carries the identical mapping; both parsers register options in hyphen-insensitive alphabetical order; help strings carry no internal references (roadmap items, B-numbers) |
 | `test_cli_list_backends.py` | `--list-backends` inventory |
+| `test_conftest_budget.py` | suite-runtime budget guard (roadmap 143 — B107 lesson) — `check_duration_budget` fed with synthetic reports (no timing dependency); the conftest hook accumulates per-test durations and the session-end check fails an over-budget run printing the ten slowest tests |
 | `test_epub_retry.py` | `retry_failed_epubs` bounded retry + backoff + cancel |
 | `test_gpu_warning.py` | GPU-detected-but-disabled warning |
 | `test_gui_bridge.py` | CLI-args → settings.yml bridge; roadmap 96 — the cap flags map onto their settings keys (`--max-hours` → `max_hours`, `--min-pages`/`--max-pages` → `min_pages`/`max_pages`, `--max-size` → `max_size`) with warn-and-skip on invalid values |
