@@ -21,6 +21,15 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- feat: optional inbox auto-scan timer in the GUI watcher pane (roadmap 107) —
+  an opt-in Auto-scan checkbox arms a QTimer that re-runs `_scan_inbox` every
+  `INBOX_AUTO_SCAN_SECS` (10 s) while checked + pane open + folder set
+  (`_update_inbox_timer` gates all three); the tick skips while a run/repair is
+  in flight (`_auto_scan_tick`). Scan machinery unchanged — apply_inbox_policy's
+  size-stability guard carries partial files; checkbox is session-only state.
+  3 tests (timer state gating, timer fires + arrival picked up, skip-while-
+  running); user-guide + design.md updated.
+
 - feat: GUI queue persistence across restarts (roadmap 106) — the queued PDF
   paths persist via QSettings beside the window geometry (UI state, not a
   settings.yml key): every mutation (add/remove/clear/re-queue) re-persists,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QSettings, Qt, QUrl
+from PySide6.QtCore import QPoint, QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -49,6 +49,12 @@ from .settings_panel import SettingsDialog
 from .themes import build_qss, theme_colors
 from .widgets import DroppableFrame, _FileListWidget
 from .worker import ConversionWorker, RepairWorker
+
+# Inbox auto-scan interval (roadmap 107): seconds between timer-driven inbox
+# scans while the Auto-scan checkbox is checked, the pane is open, and an inbox
+# folder is set. The scan itself reuses _scan_inbox (apply_inbox_policy carries
+# the size-stability guard — partial files are skipped until they settle).
+INBOX_AUTO_SCAN_SECS = 10
 
 
 class HoverButton(QPushButton):
@@ -116,6 +122,10 @@ class MainWindow(QMainWindow):
         # one-shot scans, no resident watcher (item 38's daemon toggle is deferred).
         self.inbox_folder: Path | None = None
         self._inbox_notes: list[dict] = []
+        # Inbox auto-scan timer (roadmap 107): driven by the Auto-scan
+        # checkbox; _update_inbox_timer decides when it runs.
+        self._inbox_timer = QTimer(self)
+        self._inbox_timer.timeout.connect(self._auto_scan_tick)
 
         self._build_ui()
         self._refresh_convert_button()
@@ -231,6 +241,14 @@ class MainWindow(QMainWindow):
         self.btn_inbox_refresh.setObjectName("inboxRefreshButton")
         self.btn_inbox_refresh.clicked.connect(self._scan_inbox)
         inbox_row1.addWidget(self.btn_inbox_refresh)
+        # Auto-scan opt-in (roadmap 107): a timer re-runs the same scan while
+        # checked, the pane is open, and an inbox folder is set — the pane then
+        # reflects arrivals without a manual click. Session-only state (the
+        # CLI --inbox mode watches continuously; this is the GUI convenience).
+        self.chk_inbox_auto = QCheckBox(f"Auto-scan ({INBOX_AUTO_SCAN_SECS}s)")
+        self.chk_inbox_auto.setObjectName("inboxAutoScan")
+        self.chk_inbox_auto.toggled.connect(self._update_inbox_timer)
+        inbox_row1.addWidget(self.chk_inbox_auto)
         inbox_layout.addLayout(inbox_row1)
         # Queue status line — arrivals/ready/skipped counts from the last scan
         self.inbox_status_label = QLabel("—")
@@ -946,6 +964,39 @@ class MainWindow(QMainWindow):
         visible = not self.inbox_group.isVisible()
         self.inbox_group.setVisible(visible)
         self.btn_inbox.setText("📥 Inbox ✕" if visible else "📥 Inbox")
+        # The auto-scan timer only runs while the pane is open (roadmap 107)
+        self._update_inbox_timer()
+
+    def _update_inbox_timer(self) -> None:
+        """Start/stop the inbox auto-scan timer from the live state (roadmap 107).
+
+        The timer runs only while all three hold: the Auto-scan checkbox is
+        checked, the inbox pane is visible, and an inbox folder is set. Any
+        change to those (checkbox toggle, pane toggle, folder pick) calls this;
+        the tick itself additionally skips while a run/repair is in flight.
+        """
+        active = (self.chk_inbox_auto.isChecked()
+                  and self.inbox_group.isVisible()
+                  and self.inbox_folder is not None)
+        if active:
+            self._inbox_timer.start(INBOX_AUTO_SCAN_SECS * 1000)
+        else:
+            self._inbox_timer.stop()
+
+    def _auto_scan_tick(self) -> None:
+        """One timer-driven inbox scan (roadmap 107).
+
+        Skips while a conversion or repair is in flight — the queue mirrors the
+        inbox only between runs, and a mid-flight scan would reshuffle the next
+        run's queue without disturbing the current one. The scan reuses
+        _scan_inbox, whose apply_inbox_policy carries the size-stability guard
+        (partial files are skipped until they settle, then picked up).
+        """
+        if self.worker is not None and self.worker.isRunning():
+            return
+        if self._repair_worker is not None and self._repair_worker.isRunning():
+            return
+        self._scan_inbox()
 
     def _pick_inbox_folder(self) -> None:
         """Pick the watched inbox folder via the directory dialog and scan it."""
@@ -962,6 +1013,8 @@ class MainWindow(QMainWindow):
         self.inbox_folder = folder
         self.inbox_folder_label.setText(str(folder))
         self._scan_inbox()
+        # The new folder can arm the auto-scan timer if the checkbox is set
+        self._update_inbox_timer()
 
     def _scan_inbox(self) -> None:
         """One-shot inbox scan: apply the item-38 policies and repopulate the queue.

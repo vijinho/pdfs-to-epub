@@ -1086,6 +1086,83 @@ def test_pick_inbox_folder_sets_folder_via_dialog(gui, tmp_path, monkeypatch):
     assert win.file_list.count() == 1
 
 
+def test_inbox_auto_scan_timer_state(gui, tmp_path, monkeypatch):
+    """The auto-scan timer (roadmap 107) runs only while the checkbox is
+    checked, the pane is visible, and an inbox folder is set — every state
+    change re-gates it."""
+    import pdfs_to_epub.inbox as inbox_mod
+    monkeypatch.setattr(inbox_mod, "_STABILITY_POLL_S", 0.0)  # speed only
+    module, win = gui
+    app_mod = sys.modules["gui.app"]
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    touch_pdf(inbox / "a.pdf")
+
+    # Checked but no folder — the timer stays stopped.
+    win.chk_inbox_auto.setChecked(True)
+    assert win._inbox_timer.isActive() is False
+
+    # Open the pane + pick a folder — the timer arms.
+    win._toggle_inbox()
+    win._set_inbox_folder(inbox)
+    assert win._inbox_timer.isActive() is True
+    assert win._inbox_timer.interval() == app_mod.INBOX_AUTO_SCAN_SECS * 1000
+
+    # Hiding the pane stops it; showing again re-arms it.
+    win._toggle_inbox()
+    assert win._inbox_timer.isActive() is False
+    win._toggle_inbox()
+    assert win._inbox_timer.isActive() is True
+
+    # Unchecking stops it outright.
+    win.chk_inbox_auto.setChecked(False)
+    assert win._inbox_timer.isActive() is False
+
+
+def test_inbox_auto_scan_timer_fires(qtbot, gui, tmp_path, monkeypatch):
+    """A timer-driven tick rescans the inbox (roadmap 107): an arrival after
+    the initial scan shows up in the queue without a manual click."""
+    import pdfs_to_epub.inbox as inbox_mod
+    monkeypatch.setattr(inbox_mod, "_STABILITY_POLL_S", 0.0)  # speed only
+    module, win = gui
+    # Short interval so the test waits milliseconds, not seconds.
+    monkeypatch.setattr(sys.modules["gui.app"], "INBOX_AUTO_SCAN_SECS", 0.05)
+
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    touch_pdf(inbox / "a.pdf")
+    win._toggle_inbox()
+    win._set_inbox_folder(inbox)
+    assert win.file_list.count() == 1
+
+    touch_pdf(inbox / "b.pdf")                 # an arrival after the scan
+    win.chk_inbox_auto.setChecked(True)        # arms the timer
+    qtbot.waitUntil(lambda: win.file_list.count() == 2, timeout=3000)
+    assert "2 ready" in win.inbox_status_label.text()
+
+
+def test_inbox_auto_scan_skips_while_worker_running(gui, tmp_path, monkeypatch):
+    """The auto-scan tick skips while a conversion is in flight (roadmap 107)
+    — the queue mirrors the inbox only between runs — and resumes when idle."""
+    import pdfs_to_epub.inbox as inbox_mod
+    monkeypatch.setattr(inbox_mod, "_STABILITY_POLL_S", 0.0)  # speed only
+    module, win = gui
+
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    touch_pdf(inbox / "a.pdf")
+    win._set_inbox_folder(inbox)
+    assert win.file_list.count() == 1
+
+    touch_pdf(inbox / "b.pdf")
+    win.worker = FakeRunningWorker()           # a run is "in flight"
+    win._auto_scan_tick()
+    assert win.file_list.count() == 1          # the arrival is not picked up
+    win.worker = None
+    win._auto_scan_tick()
+    assert win.file_list.count() == 2          # idle — the scan runs
+
+
 def test_quarantine_failed_moves_files_and_records(gui, tmp_path, monkeypatch):
     """Quarantine Failed moves each failed inbox file to <inbox>/quarantine
     with the fingerprint record, and prunes queue + Failed listing."""
