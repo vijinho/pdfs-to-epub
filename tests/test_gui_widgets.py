@@ -752,11 +752,31 @@ def test_settings_dialog_values_roundtrip(gui, qtbot):
     qtbot.addWidget(dlg)
     values = dlg.values()
     for key in ("running_hours_enabled", "parallel", "dpi", "ocr_backend", "lang",
-                "keep_markdown", "benchmark", "font_sans", "font_mono", "save_logs", "output_dir"):
+                "keep_markdown", "benchmark", "calibre", "strict_epub",
+                "font_sans", "font_mono", "save_logs", "output_dir"):
         assert key in values
     # Item 26: benchmark is opt-in — the checkbox starts unchecked when the
     # settings carry no value (the DEFAULTS do not turn it on).
     assert dlg.benchmark.isChecked() is False
+
+
+def test_settings_dialog_calibre_strict_epub_roundtrip(gui, qtbot):
+    """Roadmap 109: the calibre and strict_epub checkboxes load the settings
+    values and write them back through values() — GUI parity with the CLI's
+    --calibre / --strict-epub flags."""
+    module, win = gui
+    win.settings.update({"calibre": True, "strict_epub": True})
+    dlg = module.SettingsDialog(win.settings, win)
+    qtbot.addWidget(dlg)
+    # Load: the settings values tick the checkboxes.
+    assert dlg.calibre.isChecked() is True
+    assert dlg.strict_epub.isChecked() is True
+    # Save: toggling them off round-trips through values().
+    dlg.calibre.setChecked(False)
+    dlg.strict_epub.setChecked(False)
+    values = dlg.values()
+    assert values["calibre"] is False
+    assert values["strict_epub"] is False
 
 
 def test_settings_dialog_cap_controls_roundtrip(gui, qtbot):

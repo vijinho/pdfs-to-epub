@@ -711,6 +711,11 @@ Settings dialog — each row and its default:
 - benchmark history row (default off — a completed run appends one `benchlog`
   run row; the CLI's `--benchmark` flag additionally records per-file rows
   during the run — roadmap 63);
+- add EPUBs to the Calibre library (default off — finished EPUBs are pushed
+  into the library at completion, fire-and-forget; the GUI counterpart of
+  `--calibre` — roadmap 109);
+- strict EPUB output (default off — build to strict conformance; the GUI
+  counterpart of `--strict-epub` — roadmap 109);
 - wall-time cap per book (default 3 h, `0` disables — roadmap 96, the GUI
   counterpart of `--max-hours`);
 - page band (min/max pages, `0` = off — roadmap 96, the GUI counterparts of

@@ -195,6 +195,23 @@ class SettingsDialog(QDialog):
         self.benchmark.setChecked(settings.get("benchmark", False))
         form.addRow("", self.benchmark)
 
+        # Calibre push (roadmap 109 — GUI parity with the CLI's --calibre):
+        # when on, finished EPUBs are pushed into the Calibre library at
+        # completion (fire-and-forget). Default off, mirroring the settings
+        # default.
+        self.calibre = QCheckBox("Add EPUBs to the Calibre library")
+        self.calibre.setObjectName("calibreCheck")
+        self.calibre.setChecked(settings.get("calibre", False))
+        form.addRow("", self.calibre)
+
+        # Strict EPUB output (roadmap 109 — GUI parity with the CLI's
+        # --strict-epub): build to strict conformance. Default off, mirroring
+        # the settings default.
+        self.strict_epub = QCheckBox("Strict EPUB output")
+        self.strict_epub.setObjectName("strictEpubCheck")
+        self.strict_epub.setChecked(settings.get("strict_epub", False))
+        form.addRow("", self.strict_epub)
+
         # Item 41: on-complete hook — a user script path run after each EPUB
         # build completes (empty = disabled; warn-only on failure, never blocks)
         self.on_complete_edit = QLineEdit(settings.get("on_complete", ""))
@@ -362,6 +379,8 @@ class SettingsDialog(QDialog):
         self.keep_markdown.setChecked(bool(d["keep_markdown"]))
         self.preserve_folders.setChecked(bool(d["preserve_folders"]))
         self.benchmark.setChecked(bool(d["benchmark"]))
+        self.calibre.setChecked(bool(d["calibre"]))
+        self.strict_epub.setChecked(bool(d["strict_epub"]))
         self.on_complete_edit.setText(str(d["on_complete"]))
         # Fonts: the default families (bundled first choice, else platform);
         # setCurrentIndex fires the preview refresh via currentTextChanged
@@ -395,6 +414,8 @@ class SettingsDialog(QDialog):
             "keep_markdown": self.keep_markdown.isChecked(),
             "preserve_folders": self.preserve_folders.isChecked(),
             "benchmark": self.benchmark.isChecked(),
+            "calibre": self.calibre.isChecked(),
+            "strict_epub": self.strict_epub.isChecked(),
             "on_complete": self.on_complete_edit.text().strip(),
             "ocr_backend": self.ocr_backend.currentText(),
             "lang": self.lang.text().strip() or "en",

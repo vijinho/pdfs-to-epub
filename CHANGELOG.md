@@ -21,6 +21,15 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- feat: GUI settings-panel calibre/strict_epub parity (roadmap 109) — the
+  Settings dialog gains two checkboxes: "Add EPUBs to the Calibre library"
+  (the `calibre` setting — finished EPUBs are pushed into the library at
+  completion, fire-and-forget) and "Strict EPUB output" (the `strict_epub`
+  setting — build to strict conformance). Both load from settings.yml,
+  round-trip through values(), refill via 🔄 Defaults, and persist on OK;
+  the CLI flags --calibre / --strict-epub keep working unchanged.
+  user-guide.md settings list updated.
+
 - feat: GUI log export/copy (roadmap 105) — the log console gains two
   on-demand surfaces: a 💾 Save Log button on the main row writes the
   console's current contents to a user-chosen file (the save dialog
