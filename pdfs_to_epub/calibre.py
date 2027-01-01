@@ -104,10 +104,17 @@ def push_to_library(epub_path: Path, library: Path | None = None) -> bool:
         # contract (captured output, invalid-byte replacement) lives in
         # subprocess_utils.run_text — cohesion pass step 7.
         result = run_text(cmd, 300)
-        # Success is defined by a zero exit code; calibredb exits non-zero on
-        # duplicate/invalid adds, so we treat anything but 0 as failure.
+        # Success is defined by a zero exit code — and calibredb add exits 0
+        # on a duplicate too, with an "already exist" notice (non-zero only
+        # for genuine add errors). Distinguish the two on the rc==0 path so
+        # the log is honest about what happened; the end state is the same
+        # (the book is in the library) and the return value stays True.
         if result.returncode == 0:
-            logger.info("Calibre: added %s", epub_path.name)
+            output = ((result.stdout or "") + (result.stderr or "")).lower()
+            if "already exist" in output:
+                logger.info("Calibre: already in library — %s", epub_path.name)
+            else:
+                logger.info("Calibre: added %s", epub_path.name)
             return True
         # Truncate stderr/stdout to 200 chars so the log line stays compact.
         logger.warning("Calibre: add failed (exit %d): %s", result.returncode,
