@@ -55,6 +55,9 @@ one hardcoding a machine name).
   changes (PyYAML/pypdfium2/PySide6 wheels cover 3.10–3.15 as of 2026-12-28).
 - **Before any commit**: `ruff check .` + the full suite (all files, not just the
   touched one). `tests/` failing is never a merge.
+- **Suite runtime is part of the gate**: a several-fold slowdown of the whole
+  suite (baseline ~4 min) is a defect, not a cost — suite-wide test-infrastructure
+  bugs get urgency per AGENTS.md §Bug handling (precedent B107).
 - **`integration` is intentionally opt-in** — `pytest -m integration` runs only the
   real-subprocess golden test; it needs [pandoc](https://pandoc.org) + a real fixture. Real OCR is never
   automated.
@@ -298,7 +301,7 @@ filesystem, real progress file. `tmp_path` everywhere.
 | `test_text_quality.py` | Text-layer quality gate (roadmap 45) — page metrics (U+FFFD ratio, dictionary hit rate decidable/undecidable/no-vocab, short/long token shares, alphabetic ratio), verdict gates (garbled + lexical implausibility demote; suspect U+FFFD + artifacts flag; clean passes), TextLayerRule protocol conformance + per-page score recording + book-level Finding + empty pages, bundled vocabulary load + missing-file fallback, run_surya_single integration (damaged layer demoted to OCR + quality.json rules/text_scores; clean layer passes and skips OCR); hermetic via make_pdf + injected vocabulary |
 | `test_walltime_policy.py` | Per-book wall-time cap (roadmap 89 — `--max-hours`) — walltime_policy units (DEFAULT_MAX_HOURS 3, make_deadline 0 disables, abandon_retry_due truth table, WallTimeAbandoned type), progress abandon storage (record_abandonment round-trip, abandon_caps section survives other writers + numeric-only validation, legacy-key normalization, no retry event — manager-kill semantics), surya enforcement (effective timeout = min(per-call, remaining wall time); wall-bound timeout raises WallTimeAbandoned, per-call timeout stays a normal failure, spent cap raises before the call), pipeline abandonment (process_pdf status "abandoned", run_single_pdf re-raise, run_full_pipeline abandoned flag); hermetic via fake_backend run_error + fake OCR subprocess |
 
-**3. GUI widget tests (pytest-qt, the `gui` marker)** — `test_gui_widgets.py` (55
+**3. GUI widget tests (pytest-qt, the `gui` marker)** — `test_gui_widgets.py` (64
 tests). Drives the real `MainWindow`/`SettingsDialog` offscreen via the
 `qtbot` fixture and `QTest` clicks; widgets are located by `objectName`. The
 offscreen platform is pinned process-wide at `tests/conftest.py` module
@@ -340,7 +343,14 @@ class — found on the roadmap 84 pass). Covers:
   scan populating the queue with the quarantine folder excluded, partial-file
   skip, dialog-driven folder pick, Quarantine Failed moving + fingerprint
   record + queue pruning, Retry Failed re-queue + drain start, action-button
-  gating);
+  gating) and the inbox auto-scan timer (roadmap 107 — the timer runs only
+  while the checkbox is checked, the pane visible, and an inbox folder set,
+  and every state change re-gates it; a timer-driven tick rescans between
+  runs and skips while a run/repair is in flight; B107 — closing the window
+  stops the timer, pinned by `test_close_stops_inbox_auto_scan_timer`: a
+  parented QTimer outlives the window close, and the leaked window's ticks
+  ran during every later test's pytest-qt event processing, saturating the
+  loop with each tick's synchronous stability-poll sleep);
 - the repair surface (roadmap 84 — the 🔧 Repair button opens the
   RepairDialog: defaults + the mode selector disabling the EPUB-only
   modifiers under Markdown mode + the backup mapping mirroring the CLI's
