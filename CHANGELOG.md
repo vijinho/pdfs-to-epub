@@ -21,6 +21,16 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- refactor: split tests/test_repair.py by concern (roadmap 116) — the 2342-line
+  file becomes four files that each map to one part of `repair.py`:
+  `test_repair_markdown.py` (markdown repair + roadmap-75 atomic writes),
+  `test_repair_epub.py` (EPUB repair + guards + structural doctor + corpus-scale
+  performance), `test_repair_rebuild.py` (`--fix-epub --rebuild`), and
+  `test_repair_triage.py` (triage verdicts + reprocessing queue). The shared
+  fixtures (markdown/EPUB builders, epubcheck/make_epub seam patches) move to
+  `tests/helpers.py` under public names. No behaviour change — the same 140
+  tests carry over verbatim. testing.md + design.md updated.
+
 - feat: parallel CI test runs via pytest-xdist (roadmap 115) — the dev extra
   gains pytest-xdist (floor 3.6: per-worker main-thread execution keeps the
   PySide6 legs safe); the CI test job runs `-n auto` (verified locally: 1339
