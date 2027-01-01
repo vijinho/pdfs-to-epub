@@ -34,6 +34,7 @@ from html.entities import html5  # HTML5 entity table — entity-safe structural
 from pathlib import Path  # path types for inputs/outputs
 from typing import Any  # untyped result type for the injectable seam
 
+from .archive_paths import resolve_in_archive  # shared archive-relative resolution (roadmap 113)
 from .constants import EPUBCHECK_TIMEOUT, PANDOC_TIMEOUT_S
 from .epub_text import paragraphize  # line-structured md -> paragraph form (roadmap 52)
 from .paths import sibling_epub  # shared "EPUB beside the source" rule (cohesion pass step 18)
@@ -689,28 +690,11 @@ STRUCTURAL_REPAIR_CATEGORIES = (
     "nav_dangling",        # EPUB3 nav entries dropped — anchor href unresolved
 )
 
-# Fully-qualified tag prefixes for the structural pass (the ET convention;
-# ``_resolve_in_archive`` mirrors corpus_verify's ``_resolve_in_zip``).
+# Fully-qualified tag prefixes for the structural pass (the ET convention).
+# The archive-relative resolver lives in archive_paths.resolve_in_archive
+# (shared with corpus_verify — roadmap 113 folded the duplicated bodies).
 _OPF_TAG = "{http://www.idpf.org/2007/opf}"
 _XHTML_TAG = "{http://www.w3.org/1999/xhtml}"
-
-
-def _resolve_in_archive(target: str, names: list[str]) -> str | None:
-    """Resolve an archive-relative path to a zip entry name, or None.
-
-    The corpus_verify ``_resolve_in_zip`` convention: exact match wins;
-    otherwise any entry whose name ends with ``/<target>`` matches (a
-    document referencing a file across a directory boundary). Fragments
-    and queries are stripped; percent-encoding is decoded. Pure.
-    """
-    target = urllib.parse.unquote(target.split("#", 1)[0].split("?", 1)[0]).strip()
-    if not target:
-        return None
-    target = posixpath.normpath(target)
-    if target in names:
-        return target
-    suffix = "/" + target
-    return next((n for n in names if n.endswith(suffix)), None)
 
 
 def _xml_head(text: str) -> str:
@@ -855,7 +839,7 @@ def _reconcile_opf(out: list[tuple[zipfile.ZipInfo, bytes]], opf_name: str,
     for item_id, (href, media, _props) in inventory.items():
         if media.endswith("xhtml+xml") or media == "text/html":
             base = posixpath.join(opf_dir, href) if opf_dir else href
-            if _resolve_in_archive(base, names) is None:
+            if resolve_in_archive(base, names) is None:
                 dangling.add(item_id)
     for item_id in dangling:
         del inventory[item_id]
@@ -926,7 +910,7 @@ def _repair_nav(out: list[tuple[zipfile.ZipInfo, bytes]], nav_name: str,
                 # exists in the archive, so it is never dangling.
                 continue
             base = posixpath.join(nav_dir, href) if nav_dir else href
-            if _resolve_in_archive(base, names) is not None:
+            if resolve_in_archive(base, names) is not None:
                 continue
             el: ET.Element | None = anchor
             while el is not None and not el.tag.endswith("}li"):
@@ -976,7 +960,7 @@ def compute_structural_repairs(
     if nav_href:
         opf_dir = posixpath.dirname(opf_name)
         base = posixpath.join(opf_dir, nav_href) if opf_dir else nav_href
-        nav_name = _resolve_in_archive(base, names)
+        nav_name = resolve_in_archive(base, names)
         if nav_name is not None:
             _repair_nav(out, nav_name, names, findings)
     return out, findings
@@ -992,7 +976,7 @@ def extract_cover(entries: list[tuple[zipfile.ZipInfo, bytes]]) -> tuple[bytes, 
     ``*.opf`` entry when the container is missing or unreadable (no
     container repair here: the caller may hold these entries for an exact
     restore, and ``_locate_opf``'s repairs would mutate them). The href
-    resolves through the shared ``_resolve_in_archive`` convention with the
+    resolves through the shared ``resolve_in_archive`` convention (archive_paths) with the
     nav resolution's opf-directory join. The bytes come back with an
     extension sniffed from magic bytes (png/jpeg/gif; undecidable →
     ``.png``, the pipeline's cover convention). Best-effort — a missing
@@ -1013,7 +997,7 @@ def extract_cover(entries: list[tuple[zipfile.ZipInfo, bytes]]) -> tuple[bytes, 
             return None
         opf_dir = posixpath.dirname(opf_name)
         base = posixpath.join(opf_dir, href) if opf_dir else href
-        resolved = _resolve_in_archive(base, list(by_name))
+        resolved = resolve_in_archive(base, list(by_name))
         if resolved is None:
             return None
         return by_name[resolved], _image_suffix(by_name[resolved])

@@ -47,6 +47,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
+from .archive_paths import resolve_in_archive  # shared archive-relative resolution (roadmap 113)
 from .constants import EPUBCHECK_TIMEOUT, EXIT_CLEAN, EXIT_FINDINGS
 from .epub import run_epubcheck
 
@@ -85,20 +86,6 @@ def _text_only(text: str) -> str:
     ``_scan_document`` owns well-formedness.
     """
     return re.sub(r"<[^>]+>", " ", text)
-
-
-def _resolve_in_zip(target: str, names: list[str]) -> str | None:
-    """Resolve an archive-relative path to a zip entry name, or None.
-
-    Exact match wins; otherwise any entry whose name ends with ``/<target>``
-    matches (handles a document referencing images across a directory
-    boundary, e.g. the OPF directory vs the archive root).
-    """
-    target = posixpath.normpath(target)
-    if target in names:
-        return target
-    suffix = "/" + target
-    return next((n for n in names if n.endswith(suffix)), None)
 
 
 def _read_opf(zf: zipfile.ZipFile) -> tuple[str, ET.Element | None]:
@@ -160,7 +147,7 @@ def _check_date_match(opf_name: str, opf_root: ET.Element | None,
         return
     base = posixpath.dirname(opf_name)
     target = posixpath.join(base, href) if base else href
-    doc_name = _resolve_in_zip(target, zf.namelist())
+    doc_name = resolve_in_archive(target, zf.namelist())
     if doc_name is None:
         return
     dates = _ISO_DATE_RE.findall(_text_only(zf.read(doc_name).decode("utf-8", errors="replace")))
@@ -212,7 +199,7 @@ def _scan_document(name: str, text: str, zip_names: list[str],
         if not src or src.startswith(("http://", "https://", "data:")):
             continue  # external or inline resources — nothing on disk to check
         target = posixpath.join(doc_dir, src) if doc_dir else src
-        if _resolve_in_zip(target, zip_names) is None:
+        if resolve_in_archive(target, zip_names) is None:
             findings.append({"check": "missing-image",
                              "detail": f"{name}: image '{src}' not found in the EPUB"})
 

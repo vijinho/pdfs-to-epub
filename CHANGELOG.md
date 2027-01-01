@@ -21,6 +21,15 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- refactor: dedup the archive-path resolver (roadmap 113) — epub.py's
+  `_resolve_in_archive` and corpus_verify.py's `_resolve_in_zip` carried
+  identical resolution logic; both now delegate to one shared library
+  helper, `archive_paths.resolve_in_archive` (the epub superset canonical:
+  fragments/queries stripped, percent-decoding decoded). corpus_verify's
+  resolution gains the superset's fragment/percent handling — a
+  fragment-carrying image href now resolves instead of reporting missing.
+  7 unit tests; testing.md updated.
+
 - chore: ratchet the CI coverage floor 75 → 85 (roadmap 112) — measured
   hermetic coverage is 86% (2027-01-01, 1326 tests), so the floor moves to
   measured-minus-margin with a 1-point safety margin; testing.md + AGENTS.md
