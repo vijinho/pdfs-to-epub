@@ -37,6 +37,7 @@ from typing import Any  # untyped result type for the injectable seam
 from .archive_paths import resolve_in_archive  # shared archive-relative resolution (roadmap 113)
 from .constants import EPUBCHECK_TIMEOUT, PANDOC_TIMEOUT_S
 from .epub_text import paragraphize  # line-structured md -> paragraph form (roadmap 52)
+from .json_utils import fsync_dir, fsync_file  # crash-durable EPUB rewrite (roadmap 121)
 from .paths import sibling_epub  # shared "EPUB beside the source" rule (cohesion pass step 18)
 from .subprocess_utils import run_text  # B43 decode contract (cohesion pass step 7)
 from .text_utils import FRONT_MATTER_RE, clean_text  # front-matter owner + OCR markup strip
@@ -1208,7 +1209,14 @@ def _ensure_mathml_props(epub_file: Path) -> int:
                for i, (zi, nd) in enumerate(entries)]
     try:
         write_zip_entries(tmp, swapped)
+        # Roadmap 121: crash durability around the atomic swap — fsync the
+        # rewritten zip's data before the rename, then the directory entry,
+        # so a crash cannot roll the EPUB rewrite back. B94's best-effort
+        # wrap below keeps any fsync failure non-fatal (the pass never
+        # fails a build).
+        fsync_file(tmp)
         os.replace(tmp, epub_file)  # atomic — a failed rewrite never halves the EPUB
+        fsync_dir(epub_file)
     except OSError:
         # B94: best-effort like the read phase — a write-path IO failure
         # (read-only directory, ENOSPC) degrades silently instead of

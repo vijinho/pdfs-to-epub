@@ -354,6 +354,23 @@ def test_fix_epub_write_failure_records_and_continues(tmp_path, monkeypatch):
     assert rp.exit_code_for(summary) == 1
 
 
+def test_write_repaired_zip_fsyncs_the_deliverable(tmp_path, monkeypatch):
+    """Roadmap 121: the repaired-EPUB deliverable write opts into crash
+    durability — the zip's data is fsynced before the rename and the
+    directory entry after it."""
+    import zipfile
+
+    import pdfs_to_epub.json_utils as json_utils
+    calls = []
+    monkeypatch.setattr(json_utils.os, "fsync", lambda fd: calls.append(fd))
+    target = tmp_path / "a.epub"
+    zi = zipfile.ZipInfo("mimetype")
+    zi.compress_type = zipfile.ZIP_STORED
+    rp._write_repaired_zip(target, [(zi, b"application/epub+zip")])
+    assert target.exists()
+    assert len(calls) == 2  # fsync_file(tmp) + fsync_dir(target)
+
+
 # ── CLI wiring: --fix-epub ─────────────────────────────────────────────────
 
 def test_cli_fix_epub_folder(tmp_path, monkeypatch, capsys):

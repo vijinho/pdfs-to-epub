@@ -3,6 +3,7 @@
 import zipfile
 from pathlib import Path
 
+import pdfs_to_epub.json_utils as json_utils
 from pdfs_to_epub.epub import (
     _balance_block_tags,
     _ensure_mathml_props,
@@ -48,6 +49,23 @@ def test_ensure_mathml_props_declares_missing(tmp_path):
         assert b'<item id="c1" href="text/ch001.xhtml" properties="mathml" />' in out
         assert b'<item id="c2" href="text/ch002.xhtml" />' in out
         assert zf.read("EPUB/nav.xhtml") == b"<html><math>x</math></html>"
+
+
+def test_ensure_mathml_props_fsyncs_the_rewrite(tmp_path, monkeypatch):
+    """Roadmap 121: the EPUB rewrite fsyncs the tmp data before the rename
+    and the directory entry after it; B94's best-effort wrap is unchanged —
+    a fsync failure would still degrade to 0, never fail the build."""
+    epub = tmp_path / "book.epub"
+    opf = (b'<package><manifest>'
+           b'<item id="nav" href="nav.xhtml" />'
+           b'</manifest></package>')
+    _write_mathml_zip(epub, opf, {
+        "EPUB/nav.xhtml": b"<html><math>x</math></html>",
+    })
+    calls = []
+    monkeypatch.setattr(json_utils.os, "fsync", lambda fd: calls.append(fd))
+    assert _ensure_mathml_props(epub) == 1
+    assert len(calls) == 2  # fsync_file(tmp) + fsync_dir(epub)
 
 
 def test_ensure_mathml_props_no_math_leaves_zip_alone(tmp_path):

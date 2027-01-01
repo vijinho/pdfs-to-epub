@@ -46,6 +46,7 @@ from .hardware import (
     default_dpi,
     detect_cpu_cores,  # CLI auto-detect
 )
+from .json_utils import atomic_replace  # crash-durable checkpoint manifest (roadmap 121)
 from .layout import (  # layout pass (roadmap 35)
     annotate_pages,
     page_heights_pt,
@@ -577,8 +578,13 @@ def _save_checkpoint(ckpt_dir: Path, pages: list[dict[str, Any]],
                 "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     tmp = manifest_path.with_suffix(".json.tmp")
     try:
-        tmp.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-        os.replace(tmp, manifest_path)  # atomic commit point
+        # Roadmap 121: crash-durable commit point — the resume reads the
+        # manifest back, so a rolled-back commit re-OCRs finished pages.
+        # The shared atomic mechanism (json_utils) with fsync; the caller's
+        # warning policy stays here, and the tmp cleanup is belt-and-braces
+        # on top of atomic_replace's unlink_tmp_on_error.
+        atomic_replace(tmp, manifest_path, json.dumps(manifest, indent=2),
+                       fsync=True, unlink_tmp_on_error=True)
     except OSError as e:
         logger.warning("Checkpoint manifest write failed: %s", e)
         try:

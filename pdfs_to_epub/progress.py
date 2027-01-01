@@ -126,14 +126,17 @@ def _locked_progress(output_dir: Path) -> Iterator[None]:
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)  # always release, even on error
 
 
-def _atomic_save(path: Path, data: dict[str, Any]) -> None:
+def _atomic_save(path: Path, data: dict[str, Any], *, fsync: bool = False) -> None:
     """Write JSON atomically — tmp file + rename, so a reader never sees a partial file.
 
     Uses os.replace (atomic on POSIX) so concurrent readers see either the old
     or the new file, never a torn one. Failures are logged, not raised, so a
-    progress write never crashes the pipeline.
+    progress write never crashes the pipeline. ``fsync`` (roadmap 121) opts
+    into crash durability — the done-mark writers (set_status / set_epub_done)
+    set it; the cheap-to-rewrite family (page counts, failures, retries)
+    does not.
     """
-    save_json(Path(path), data)
+    save_json(Path(path), data, fsync=fsync)
 
 
 def _read_all(output_dir: Path) -> dict[str, Any]:
@@ -233,7 +236,11 @@ def set_status(output_dir: Path, key: str, status: str, reason: str | None = Non
             data["failures"][key] = reason  # record reason for failed PDF
         else:
             data["failures"].pop(key, None)  # clear stale reason on success/pending
-        _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
+        # Roadmap 121: the status write carries the done mark (and the
+        # failed/pending transitions) — the resume predicate reads it back,
+        # so a crash must not roll the commit back. Once per book per state
+        # transition, so the fsync cost is negligible against OCR time.
+        _atomic_save(Path(output_dir) / PROGRESS_FILE, data, fsync=True)
 
 
 def load_timestamps(output_dir: Path) -> dict[str, dict[str, str]]:
@@ -286,7 +293,9 @@ def set_epub_done(output_dir: Path, key: str, ok: bool) -> None:
         else:
             epub_done.pop(key, None)
         data["epub_done"] = epub_done
-        _atomic_save(Path(output_dir) / PROGRESS_FILE, data)
+        # Roadmap 121: the EPUB outcome marker is a resume predicate (the
+        # rebuild/skip decision reads it back) — crash durability.
+        _atomic_save(Path(output_dir) / PROGRESS_FILE, data, fsync=True)
 
 
 def load_page_counts(output_dir: Path) -> dict[str, int]:

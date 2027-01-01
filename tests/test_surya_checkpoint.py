@@ -123,6 +123,17 @@ def test_checkpoint_roundtrip_and_manifest_shape(tmp_path):
     assert manifest["updated"]
 
 
+def test_checkpoint_manifest_write_fsyncs(tmp_path, monkeypatch):
+    """Roadmap 121: the manifest commit point opts into crash durability —
+    the file fsync and the directory fsync each fire on the save."""
+    import pdfs_to_epub.json_utils as json_utils
+    calls = []
+    monkeypatch.setattr(json_utils.os, "fsync", lambda fd: calls.append(fd))
+    ck = tmp_path / "ck"
+    surya_worker._save_checkpoint(ck, [_text_page(1)], 100)
+    assert len(calls) == 2  # file fsync + directory fsync
+
+
 def test_stale_page_count_discards_and_removes(tmp_path):
     """A manifest whose page count mismatches the source discards the
     checkpoint — and removes the folder (the stale state is dead)."""

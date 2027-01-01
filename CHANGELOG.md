@@ -21,6 +21,22 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- feat: crash-durable fsync at the crash-critical commit points
+  (roadmap 121) — `json_utils.atomic_replace` gains an opt-in `fsync`
+  (write + flush + fsync the fd before the rename, then fsync the parent
+  directory so the rename itself persists) with new `fsync_file` /
+  `fsync_dir` helpers for binary sites. Enabled at: the done-mark writers
+  (`progress.set_status` / `set_epub_done` — the resume-predicate sources,
+  forwarded through `_atomic_save` / `save_json`), the surya checkpoint
+  manifest (now on the shared atomic mechanism), the EPUB mathml rewrite
+  (`epub._ensure_mathml_props` — B94's best-effort wrap unchanged, a fsync
+  failure still degrades to 0), and the repair deliverable writes
+  (`repair._write_text_atomically` / `_write_repaired_zip`). The rest of
+  the progress-write family (page counts, failures, retries, bulk saves)
+  stays non-fsync — cheap rewrites need no per-write durability. 9 tests
+  pin the ordering (file fsync → rename → dir fsync) and reachability at
+  every site; design.md records the commit-point list.
+
 - chore: strict mypy for the shared pipeline modules (roadmap 117) —
   pyproject.toml gains an explicit per-module strict-flag override for
   `pdfs_to_epub/*` (the `strict = true` bundle inside an override leaks to
