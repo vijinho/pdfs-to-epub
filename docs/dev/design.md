@@ -122,7 +122,11 @@ half the hardware-suggested value — the pin is deliberate intent (auto-derived
 values are stripped on save, `_strip_auto_derived`), but it can go stale after a
 hardware change; a CLI `--parallel` or `SURYA_INFERENCE_PARALLEL` override on the
 same run silences it (warn-only, never blocks). User-facing: docs/user/troubleshooting.md
-documents the warnings.
+documents the warnings. A fourth report-only warning (`cli._unknown_keys_warning`,
+fed by `settings.unknown_keys()`) names the settings.yml keys the schema doesn't
+recognize — they are dropped on load (`validate_settings`) and erased on the next
+save, so a typo'd key would otherwise do nothing silently (roadmap 114; warn-only,
+never blocks).
 
 **Auto-detected defaults** (only when not set by the CLI/env var):
 

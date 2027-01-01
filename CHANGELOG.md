@@ -21,6 +21,14 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- feat: report-only unknown-key warning for settings.yml (roadmap 114) —
+  `settings.unknown_keys()` names the keys the schema doesn't recognize;
+  `cli._unknown_keys_warning` prints one stderr line before any work (mirrors
+  `_stale_parallel_warning`). Unknown keys still drop silently — no behaviour
+  change; the next save erases them, and the nudge surfaces a typo'd key
+  before that. 5 tests; settings.md/troubleshooting.md/user-guide.md/design.md
+  updated.
+
 - refactor: dedup the archive-path resolver (roadmap 113) — epub.py's
   `_resolve_in_archive` and corpus_verify.py's `_resolve_in_zip` carried
   identical resolution logic; both now delegate to one shared library

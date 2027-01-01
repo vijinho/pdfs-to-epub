@@ -323,6 +323,25 @@ def _calibre_warning(settings: dict) -> str | None:
             "calibre setting off.")
 
 
+def _unknown_keys_warning(settings_file=None) -> str | None:
+    """Report-only nudge naming the settings.yml keys that were ignored.
+
+    Unknown keys are dropped on load (settings.validate_settings) and erased
+    on the next save (migrate_settings), so a typo'd key (e.g. 'parallelism'
+    for 'parallel') does nothing with no feedback. This names them before any
+    work starts (roadmap 114) — warn-only, never blocks; one stderr line
+    (mirrors _stale_parallel_warning).
+    """
+    from .settings import unknown_keys
+
+    unknown = unknown_keys(settings_file)
+    if not unknown:
+        return None
+    return (f"NOTE: settings.yml carries unrecognized key(s): {', '.join(unknown)} "
+            "— ignored, and dropped on the next save; check for typos "
+            "(docs/user/settings.md).")
+
+
 def _run_summary(source: Path, single_pdf: Path | None, pages_raw: str | None,
                  total: int, converted: int, skipped: int, failures: list[dict],
                  epub_failures: int, window_count: int, wall_seconds: float,
@@ -1375,6 +1394,10 @@ def main(argv: list[str] | None = None) -> int:
         # settings.yml pins parallel below the hardware suggestion — nudge to unpin
         # (warn, never block). Skipped when this run already overrides parallel via
         # CLI flag or SURYA_INFERENCE_PARALLEL env (both land in `overrides`).
+        print(warn, file=sys.stderr)
+    if warn := _unknown_keys_warning(args.settings):
+        # settings.yml carries keys the schema doesn't recognize — name them
+        # before the next save erases them (warn, never block; roadmap 114).
         print(warn, file=sys.stderr)
 
     cores = ctx["cores"]
