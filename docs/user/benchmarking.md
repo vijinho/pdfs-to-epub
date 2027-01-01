@@ -6,6 +6,8 @@ How to time the default backend (`[surya](https://github.com/datalab-to/surya)`)
 
 What the comparison is for: which settings/workloads are worth using for a given sample (quality vs speed vs hardware). It is not a regression harness — treat numbers as a sanity check, not a benchmark suite.
 
+**A/B and sweep runs are manual tests — never automated in CI.** The automated suite (the hermetic pytest run and its CI jobs) proves the code works; a benchmark measures the machine, and only a human invokes one. A long A/B run — the roadmap-119 `--jobs` spike (three full multi-book conversions, ~50 min of wall time on a contended GPU machine) — is executed by hand when a decision needs fresh evidence, and its rows land in `benchmarks/history.jsonl` via `--benchmark`. No CI job waits on a benchmark; future bench modes (roadmap 141's jobs sweep) inherit the same manual-trigger rule.
+
 ## 1. Check what's available
 
 ```bash
