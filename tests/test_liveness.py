@@ -96,7 +96,7 @@ def test_stalled_book_reads_frozen():
 def test_slow_but_moving_never_frozen():
     """Scenario (c): an event every 4 min — idle at worst (age past the busy
     window 3 min), NEVER frozen (age under the frozen window 5 min). A slow
-    book under contention is not a false alarm (the m1pro live case)."""
+    book under contention is not a false alarm (the M1 machine live case)."""
     clock = FakeClock()
     t = _tracker(clock)
     t.note_book_start("Slow Book.pdf")
@@ -132,7 +132,7 @@ def test_recovery_after_stall():
 def test_no_data_before_any_event():
     """Scenario (e): a fresh tracker — no-data, all-None record (the run's
     startup phase; a single-dispatch failure before any chunk reads the
-    same — the k12 first-attempt failure case)."""
+    same — the CUDA box first-attempt failure case)."""
     clock = FakeClock()
     t = _tracker(clock)
     assert t.verdict() == "no-data"
