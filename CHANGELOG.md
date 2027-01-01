@@ -21,6 +21,7 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- docs: roadmap 137 + 141 reassigned to the fleet agent (decision 2027-01-01) — the agent-led bench pair fits its multi-host bench-evidence role; 137 (bench rows carry the `jobs` value) lands before 141 (the manual-trigger `--jobs` sweep). Order note updated; the fleet agent instructed by follow-up prompt. Dev session keeps 135/136/138/139/140 + 128/133/134. Docs-only — no behaviour change.
 - ci: `setup-contract` is manual-only — moved out of ci.yml into `.github/workflows/setup-contract.yml` (`workflow_dispatch` trigger; decision 2027-01-01, same manual-only class as the A/B bench rule). Every automatic run (push to main, PRs) now stays fast — the job was the 35–45 min pole (fresh venv + full dependency install + serial suite); run it by hand after setup-surface changes (CONTRIBUTING.md, pyproject.toml, launchers, environment.lock) or periodically. The contract itself is unchanged (job body moved verbatim). docs/dev/testing.md + AGENTS.md updated in the same commit; the docs-sync CI pin is unaffected (it pins the epub-conformance toolchain, which stays in ci.yml).
 
 ## v3.14.0 — tagged v3.14.0 (main) (2027-01-01)
