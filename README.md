@@ -341,7 +341,7 @@ Schema: [docs/user/settings.md](docs/user/settings.md).
 |--------|-------------|---------|
 | `-w, --window <name>` | `off` (no pause), `default` (00:00–07:00) | `off` |
 | `-p, --parallel <n>` | `SURYA_INFERENCE_PARALLEL` | auto-detected (VRAM tiers: see Hardware requirements) |
-| `-j, --jobs <n>` | — (cross-PDF thread pool; without the flag the `jobs` settings key applies; also bounds the per-file repair pool of `--fix-epub`) | `1` (serial) |
+| `-j, --jobs <n>` | — (cross-PDF thread pool; without the flag the `jobs` settings key applies; also bounds the per-file repair pool of `--fix-epub`. Tuning: `--jobs 2` on multi-book runs overlaps CPU stages with GPU OCR — a ~20–30% wall-time win measured on a GPU-shared machine; per-file durations stretch — GPU-bound) | `1` (serial) |
 | `-d, --dpi <n>` | `IMAGE_DPI_HIGHRES` | auto-detected (96/192) |
 | `-s, --settings <path>` | Path to the settings.yml file to read defaults from | `~/.config/pdfs-to-epub/settings.yml` |
 | `-D, --dry-run` | Print what would be done without doing it | — |
