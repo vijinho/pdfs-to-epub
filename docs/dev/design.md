@@ -52,7 +52,7 @@ Start
   → print summary
 ```
 
-Both front ends process PDFs **in a bounded cross-PDF thread pool**: the CLI is semaphore-bound by `--jobs` (default 1, serial); the GUI by the `jobs` settings key (default 1, serial — roadmap 118; the settings panel exposes it as "Parallel books", which disables during a repair run — repair mode keeps its own knob and markdown repair stays serial under any value, roadmap 139). Both preserve dispatch order and drain results serially — the GUI worker mirrors `run_conversion`'s dispatch/drain shape. The window cap (`_wait_for_window`) reads a live count (`window_count` + already-dispatched jobs) so it blocks mid-dispatch.
+Both front ends process PDFs **in a bounded cross-PDF thread pool**: the CLI is semaphore-bound by `--jobs` (default 1, serial); the GUI by the `jobs` settings key (default 1, serial — roadmap 118; the settings panel exposes it as "Parallel books", which disables during a repair run — repair mode keeps its own knob and markdown repair stays serial under any value, roadmap 139). Both preserve dispatch order and drain results serially — the GUI worker mirrors `run_conversion`'s dispatch/drain shape. The product of the two knobs (jobs × parallel) is the real GPU pressure — the count of concurrent OCR streams — and `hardware.oversubscription_warning` surfaces a soft notice at run start when it exceeds twice the `auto_parallel` tier budget (`hardware.ocr_stream_budget`; calibrated on the roadmap-119 A/B: jobs=2 stayed comfortable, jobs=4 stretched per-book durations) — surfaced, never clamped; the run proceeds regardless (roadmap 140). The window cap (`_wait_for_window`) reads a live count (`window_count` + already-dispatched jobs) so it blocks mid-dispatch.
 
 **CLI vs GUI at a glance:**
 

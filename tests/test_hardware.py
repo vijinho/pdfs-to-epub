@@ -10,7 +10,13 @@ import os
 
 import pytest
 
-from pdfs_to_epub.hardware import auto_dpi, auto_max_size_mb, auto_parallel
+from pdfs_to_epub.hardware import (
+    auto_dpi,
+    auto_max_size_mb,
+    auto_parallel,
+    ocr_stream_budget,
+    oversubscription_warning,
+)
 
 
 def test_auto_parallel_gpu_thresholds():
@@ -93,6 +99,43 @@ def test_auto_parallel_no_gpu_uses_min_cores_four(monkeypatch):
     assert auto_parallel(0, 16) == 4
     assert auto_parallel(0, 2) == 2
     assert auto_parallel(0, 1) == 1
+
+
+# --- Oversubscription guidance (roadmap 140) ------------------------------
+
+def test_ocr_stream_budget_is_double_the_tier():
+    """The budget is 2× the auto_parallel tier (roadmap 119 A/B: jobs=2
+    comfortable, jobs=4 stretched) — every tier, GPU and CPU-only."""
+    assert ocr_stream_budget(24576, 16) == 16   # ≥20 GB tier 8
+    assert ocr_stream_budget(16384, 16) == 12   # 12-20 GB tier 6
+    assert ocr_stream_budget(8192, 16) == 8     # 8-12 GB tier 4
+    assert ocr_stream_budget(32000, 2) == 4     # core-capped tier 2
+
+
+def test_oversubscription_warning_fires_over_budget():
+    """Product over the budget → the notice names both numbers and states
+    the run is not capped (surfaced, never clamped)."""
+    msg = oversubscription_warning(8, 2, 8192, 4, 16384)  # 16 > budget 8
+    assert msg is not None
+    assert "jobs×parallel = 16 concurrent OCR streams" in msg
+    assert "exceeds the 8-stream budget" in msg
+    assert "not capped" in msg
+
+
+def test_oversubscription_warning_silent_at_or_under_budget():
+    """Product == budget stays silent (the boundary is inclusive); so does
+    a serial run at the auto parallel default (jobs=1 × tier ≤ 2×tier)."""
+    assert oversubscription_warning(4, 2, 8192, 4, 16384) is None   # 8 == 8
+    assert oversubscription_warning(1, 4, 8192, 4, 16384) is None   # 4 ≤ 8
+    assert oversubscription_warning(2, 6, 16384, 16, 32768) is None  # 12 == 12
+
+
+def test_oversubscription_warning_floors_non_positive_inputs():
+    """jobs/parallel below 1 floor to 1 (a settings snapshot may carry odd
+    values; the product never under-reports them as zero pressure — without
+    the floor, (0, 16) would read as 0 and stay silent)."""
+    assert oversubscription_warning(0, 0, 8192, 4, 16384) is None   # 1 ≤ 8
+    assert "16 concurrent OCR streams" in oversubscription_warning(0, 16, 8192, 4, 16384)
 
 
 def test_probe_strips_stdout_and_degrades_to_none(monkeypatch):

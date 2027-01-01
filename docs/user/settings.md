@@ -15,8 +15,8 @@ next save erases them from the file. The CLI names them in a startup warning
 | `running_hours_enabled` | bool | `false` | Gate conversion to the daily window |
 | `start_hour` | int 0–23 | `0` | Window start (exclusive end handled by `stop_hour`) |
 | `stop_hour` | int 0–23 | `8` | Window end |
-| `parallel` | int 1–64 | hardware-derived | OCR inference workers |
-| `jobs` | int 1–64 | `1` | Cross-PDF parallelism — the `--jobs` counterpart (roadmap 118); how many books the queue converts concurrently. The GUI worker and the CLI-without-flag read it |
+| `parallel` | int 1–64 | hardware-derived | OCR inference workers (intra-book; the product `jobs` × `parallel` is the real GPU pressure — see the `jobs` row) |
+| `jobs` | int 1–64 | `1` | Cross-PDF parallelism — the `--jobs` counterpart (roadmap 118); how many books the queue converts concurrently. The GUI worker and the CLI-without-flag read it. The product `jobs` × `parallel` is the real GPU pressure (concurrent OCR streams): a soft run-start warning surfaces when it exceeds twice the hardware's tier budget — guidance, never a cap (roadmap 140) |
 | `dpi` | int 50–1200 | hardware-derived (`96`/`192`) | Raster DPI |
 | `output_dir` | string | `""` (unset) | Explicit output root; unset → `<source>/output` |
 | `save_logs` | bool | `false` | GUI: keep timestamped log file |

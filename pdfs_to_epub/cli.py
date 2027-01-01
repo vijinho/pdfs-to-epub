@@ -1632,6 +1632,18 @@ def main(argv: list[str] | None = None) -> int:
         else:
             _emit(f"Window:  settings ({settings_start:02d}:00–{window_end_hour:02d}:00)")
         _emit()
+        # Roadmap 140: soft oversubscription guidance — the product of the
+        # two concurrency knobs (jobs × parallel) is the real GPU pressure
+        # (concurrent OCR streams); beyond the hardware's tier budget,
+        # per-book durations stretch (the roadmap-119 A/B). Surfaced, never
+        # clamped — the run proceeds regardless. stderr like the other
+        # pre-run warnings (calibre/unknown-keys): never suppressed, and
+        # --json consumers parse stdout untouched.
+        from .hardware import oversubscription_warning
+        _ow = oversubscription_warning(int(settings["jobs"]), parallel,
+                                       vram, cores, ram)
+        if _ow:
+            print(_ow, file=sys.stderr)
         # Roadmap 126: run delimiter — the id every benchmark row this run
         # writes carries; filter the history by it to scope to this run.
         _emit(f"[RUN-START] {run_id}")

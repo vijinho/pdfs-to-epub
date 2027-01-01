@@ -98,6 +98,35 @@ def test_worker_converts_and_records_done(worker_setup):
     assert load_progress(out_dir) == {"book.pdf": "done"}  # portable rel key (roadmap 64)
 
 
+def test_worker_oversubscription_warning(monkeypatch, tmp_path):
+    """Roadmap 140: the worker surfaces the soft oversubscription notice
+    when jobs×parallel exceeds the hardware's stream budget, and stays
+    silent when the product fits — surfaced, never clamped (the book
+    converts either way). Hermetic: no context, so the worker's local
+    probes are the seam — patched to a fixed 8 GB / 4-core machine
+    (tier 4 → budget 8)."""
+    import pdfs_to_epub.hardware as hw_mod
+    monkeypatch.setattr(hw_mod, "detect_vram_mb", lambda: 8192)
+    monkeypatch.setattr(hw_mod, "detect_cpu_cores", lambda: 4)
+    monkeypatch.setattr(hw_mod, "detect_ram_mb", lambda: 16384)
+    # Over budget: jobs 8 × parallel 2 = 16 > 8 → the notice names both.
+    worker, logs, calls, out_dir, pdf = _worker_env(
+        monkeypatch, tmp_path, settings_extra={"parallel": 2, "jobs": 8})
+    worker.run()
+    warn = next((ln for ln in logs if "jobs×parallel" in ln), None)
+    assert warn is not None
+    assert "16 concurrent OCR streams" in warn
+    assert "exceeds the 8-stream budget" in warn
+    assert len(calls) == 1  # never clamped — the book converts
+    # At budget: jobs 4 × parallel 2 = 8 → silent (boundary inclusive).
+    (tmp_path / "b").mkdir()  # _worker_env creates src/out under this root
+    worker2, logs2, calls2, _out2, _pdf2 = _worker_env(
+        monkeypatch, tmp_path / "b", settings_extra={"parallel": 2, "jobs": 4})
+    worker2.run()
+    assert not any("jobs×parallel" in ln for ln in logs2)
+    assert len(calls2) == 1
+
+
 def test_worker_skips_done_pdf(worker_setup):
     """Tests worker skips done pdf."""
     worker, calls, pdf, out_dir = worker_setup

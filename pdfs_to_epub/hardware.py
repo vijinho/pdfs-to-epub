@@ -565,6 +565,40 @@ def auto_parallel(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
     return max(1, n)
 
 
+def ocr_stream_budget(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
+    """Comfortable ceiling for concurrent OCR streams (jobs × parallel) — roadmap 140.
+
+    The auto_parallel tier is the measured comfortable intra-book worker count
+    for the hardware class. The product jobs × parallel is the real GPU
+    pressure (concurrent OCR streams); the fleet A/B (roadmap 119 — GPU-shared
+    machine, 6 books ~277 pp: jobs=1 1281.3 s / jobs=2 988.7 s / jobs=4 768.3 s,
+    one book failed) showed jobs=2 stayed comfortable while jobs=4 stretched
+    per-book durations. The budget is 2× the tier: the line between the
+    comfortable and the stretched. Best-effort heuristic — callers surface,
+    never clamp.
+    """
+    return 2 * auto_parallel(vram_mb, cpu_cores, ram_mb)
+
+
+def oversubscription_warning(jobs: int, parallel: int, vram_mb: int,
+                             cpu_cores: int = 1, ram_mb: int = 0) -> str | None:
+    """Soft notice when jobs × parallel exceeds the hardware's stream budget.
+
+    Beyond the tier budget (ocr_stream_budget) per-book durations stretch
+    under GPU contention (roadmap 119 A/B). Returns None when the product
+    fits — never raises, never clamps: the run proceeds regardless (guidance,
+    not a cap — roadmap 140). The message carries no internal item references
+    (the CLI log convention).
+    """
+    product = max(1, jobs) * max(1, parallel)
+    budget = ocr_stream_budget(vram_mb, cpu_cores, ram_mb)
+    if product <= budget:
+        return None
+    return (f"WARNING: jobs×parallel = {product} concurrent OCR streams exceeds "
+            f"the {budget}-stream budget for this hardware — per-book durations "
+            f"may stretch under GPU contention; the run is not capped.")
+
+
 def auto_dpi(vram_mb: int, cpu_cores: int = 1, ram_mb: int = 0) -> int:
     """Auto-detect OCR image DPI based on hardware (docs/user/surya.md §4).
 

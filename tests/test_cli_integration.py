@@ -62,6 +62,32 @@ def test_dry_run_json_summary(monkeypatch, fake_pdf, settings_file, tmp_path, ca
     assert data["failures"] == []
 
 
+def test_oversubscription_warning_in_main(monkeypatch, fake_pdf, tmp_path, capsys):
+    """Roadmap 140 end-to-end: main() surfaces the soft oversubscription
+    notice on stderr when jobs×parallel exceeds the hardware's stream budget
+    (fake_hw: 8 GB VRAM / 4 cores → tier 4 → budget 8), and stays silent
+    when the product fits — surfaced, never clamped (rc 0 and the run
+    starts either way)."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    fake_pdf("a.pdf")
+    src, out = tmp_path / "src", tmp_path / "out"
+    # Over budget: jobs 8 × parallel 2 = 16 > 8 → the notice names both.
+    sfile = mk_settings_file(tmp_path, "parallel: 2\njobs: 8\nkeep_markdown: true\n")
+    rc = main(["--dry-run", "--settings", str(sfile), str(src), str(out)])
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert "jobs×parallel = 16 concurrent OCR streams" in captured.err
+    assert "exceeds the 8-stream budget" in captured.err
+    assert "[RUN-START]" in captured.out  # the run proceeds regardless
+    # At budget: jobs 4 × parallel 2 = 8 → silent (boundary inclusive).
+    mk_settings_file(tmp_path, "parallel: 2\njobs: 4\nkeep_markdown: true\n")
+    rc = main(["--dry-run", "--settings", str(sfile), str(src), str(out)])
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert "jobs×parallel" not in captured.err
+
+
 def test_converted_path_writes_progress_and_json(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
     """Tests converted path writes progress and json."""
     no_conda(monkeypatch)

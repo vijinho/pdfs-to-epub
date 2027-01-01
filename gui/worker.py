@@ -296,6 +296,24 @@ class ConversionWorker(QThread):
             # Roadmap 118: surface the active pool size — the line above
             # reports intra-book OCR workers only.
             self.log.emit(f"  Cross-PDF parallelism: {jobs} books concurrently")
+        # Roadmap 140: soft oversubscription guidance — the product of the
+        # two knobs (jobs × parallel) is the real GPU pressure (concurrent
+        # OCR streams); beyond the hardware's tier budget, per-book durations
+        # stretch (the roadmap-119 A/B). Surfaced, never clamped. The probe
+        # values follow the worker's existing context-vs-derivation pattern
+        # (cpu_cores above): the resolved context when present, the local
+        # probes for hermetic callers.
+        from pdfs_to_epub.hardware import detect_ram_mb, detect_vram_mb, oversubscription_warning
+        if self._context is not None:
+            _vram = int(self._context["vram_mb"])
+            _ram = int(self._context["ram_mb"])
+        else:
+            _vram = detect_vram_mb()
+            _ram = detect_ram_mb()
+        _ow = oversubscription_warning(jobs, int(self.settings["parallel"]),
+                                       _vram, cpu_cores, _ram)
+        if _ow:
+            self.log.emit(_ow)
         sem = threading.Semaphore(jobs)
         threads: list[threading.Thread] = []
         # (pdf, key, md_file) in dispatch order — the drain processes
