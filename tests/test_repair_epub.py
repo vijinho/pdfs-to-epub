@@ -19,6 +19,7 @@ one part of the module; shared fixtures live in helpers.py.
 """
 
 import json
+import threading
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -369,6 +370,32 @@ def test_write_repaired_zip_fsyncs_the_deliverable(tmp_path, monkeypatch):
     rp._write_repaired_zip(target, [(zi, b"application/epub+zip")])
     assert target.exists()
     assert len(calls) == 2  # fsync_file(tmp) + fsync_dir(target)
+
+
+# ── Cancel seam (roadmap 104) ──────────────────────────────────────────────
+
+def test_fix_epub_cancel_event_stops_between_files(tmp_path):
+    """Roadmap 104: a pre-set cancel event stops the serial pass before the
+    first file — the summary reports cancelled with zero records."""
+    build_epub(tmp_path / "book.epub")
+    cancel = threading.Event()
+    cancel.set()
+    summary = rp.run_fix_epub(tmp_path, backup_ext=None, cancel=cancel)
+    assert summary["cancelled"] is True
+    assert summary["records"] == []
+
+
+def test_fix_epub_pool_cancel_stops_dispatch(tmp_path):
+    """Roadmap 104: under jobs > 1 a pre-set event stops dispatch before the
+    first file — the same cancelled summary (the staged submit honours the
+    event at the dispatch head)."""
+    build_epub(tmp_path / "book.epub")
+    cancel = threading.Event()
+    cancel.set()
+    summary = rp.run_fix_epub(tmp_path, backup_ext=None, jobs=2,
+                              cancel=cancel)
+    assert summary["cancelled"] is True
+    assert summary["records"] == []
 
 
 # ── CLI wiring: --fix-epub ─────────────────────────────────────────────────

@@ -18,6 +18,7 @@ one part of the module; shared fixtures live in helpers.py.
 """
 
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -258,6 +259,43 @@ def test_write_text_atomically_fsyncs_the_deliverable(tmp_path, monkeypatch):
     rp._write_text_atomically(tmp_path / "a.md", "# hi")
     assert (tmp_path / "a.md").read_text() == "# hi"
     assert len(calls) == 2  # file fsync + directory fsync
+
+
+# ── Cancel seam (roadmap 104) ──────────────────────────────────────────────
+
+def test_fix_markdown_cancel_event_stops_between_files(tmp_path):
+    """Roadmap 104: a pre-set cancel event stops the pass before the first
+    file — the summary reports cancelled with zero records and the tree is
+    untouched (the GUI cancel seam at the runner level)."""
+    (tmp_path / "book.md").write_text(DIRTY)
+    cancel = threading.Event()
+    cancel.set()
+    summary = rp.run_fix_markdown(tmp_path, backup_ext=None, cancel=cancel)
+    assert summary["cancelled"] is True
+    assert summary["records"] == []
+    assert (tmp_path / "book.md").read_text() == DIRTY   # nothing ran
+
+
+def test_fix_markdown_keyboard_interrupt_records_partial(tmp_path, monkeypatch):
+    """Roadmap 104: a KeyboardInterrupt (Ctrl-C) mid-batch stops between
+    files — the partial summary reports the processed file and cancelled
+    (the CLI's interruptibility mirrors the GUI's event)."""
+    (tmp_path / "a.md").write_text(DIRTY)
+    (tmp_path / "b.md").write_text(DIRTY)
+    calls = {"n": 0}
+    real = rp.repair_markdown_file
+
+    def interrupt_on_second(t, **kw):
+        """Test helper: interrupt_on_second — the second file raises."""
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise KeyboardInterrupt
+        return real(t, **kw)
+
+    monkeypatch.setattr(rp, "repair_markdown_file", interrupt_on_second)
+    summary = rp.run_fix_markdown(tmp_path, backup_ext=None)
+    assert summary["cancelled"] is True
+    assert summary["files"] == 1          # the interrupted file records nothing
 
 
 # ── CLI wiring ────────────────────────────────────────────────────────────

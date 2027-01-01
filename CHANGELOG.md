@@ -21,6 +21,25 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- feat: repair cancel seam (roadmap 104) — all three repair runners
+  (`run_fix_markdown` / `run_fix_epub` / `run_undo`) gain a `cancel`
+  keyword (`threading.Event`), checked between files: when set, the pass
+  stops before the next file and the summary reports what ran with a
+  fixed-shape `cancelled` key. The EPUB pool path switches from `pool.map`
+  to a staged submit + ordered result collection — same target-order
+  determinism, but a set event stops further dispatch and the pool exit
+  waits for the in-flight work (the current files finish first). A
+  `KeyboardInterrupt` (Ctrl-C) is caught at the same boundary — the CLI
+  gains the same clean between-files stop as the GUI event (the B83
+  break-to-report convention, repair side); the partial summary still
+  reports the processed files. GUI: `RepairWorker.cancel()` mirrors
+  `ConversionWorker.cancel`; the Cancel button and Esc now reach a repair
+  pass, the close confirmation offers cancel-then-close, and a cancelled
+  pass reports the processed-file counts in the status bar without a
+  verdict. `exit_code_for` unchanged. Tests: runner cancel pins for all
+  three modes (pre-set event + Ctrl-C partial) and the worker cancel
+  end-to-end. Docs synced: design.md (three repair-mode entries + repair
+  surface), user-guide.md (CLI interruptibility + GUI repair paragraph).
 - feat: repair undo mode (roadmap 103) — `--undo [PATH]` undoes completed
   repair passes: a stateless walk-restore (`repair.run_undo`) finds every
   backup of the chosen extension (`--backup` selects it) under the target,

@@ -785,7 +785,9 @@ class RepairWorker(QThread):
     surfaces them in the log and the status bar). Otherwise the finished
     signal carries the runner's summary dict. The caller (RepairDialog via
     app.py) enforces the option ranges — jobs within [1, PARALLEL_MAX]
-    through the spinbox, as the CLI validates --jobs.
+    through the spinbox, as the CLI validates --jobs. Cancel seam (roadmap
+    104): cancel() sets the event the runners check between files — the
+    current file finishes first, then the pass stops.
     """
 
     log = Signal(str)
@@ -804,6 +806,18 @@ class RepairWorker(QThread):
         self.rebuild = rebuild        # EPUB mode: rebuild from source Markdown
         self.jobs = jobs              # EPUB mode: per-file thread pool bound
         self.epubcheck = epubcheck    # EPUB mode: run the epubcheck probes
+        self._cancel = threading.Event()  # set by cancel(); checked between files (roadmap 104)
+
+    def cancel(self) -> None:
+        """Signal the repair pass to stop; takes effect between files (roadmap 104).
+
+        Mirrors ConversionWorker.cancel — the current file finishes first,
+        then the pass stops and the finished signal carries the partial
+        summary (``cancelled: True``). No OCR subprocess to kill here: the
+        runner's per-file work is bounded by the repair write / epubcheck
+        probe, not an hour-scale OCR pass.
+        """
+        self._cancel.set()
 
     def run(self) -> None:
         """Run the selected repair mode; log the table, report the summary."""
@@ -815,18 +829,20 @@ class RepairWorker(QThread):
                     self.path, backup_ext=self.backup_ext,
                     dry_run=self.dry_run, emit=self.log.emit,
                     rebuild=self.rebuild, jobs=self.jobs,
-                    epubcheck=self.epubcheck)
+                    epubcheck=self.epubcheck, cancel=self._cancel)
             elif self.mode == "undo":
                 # Undo a completed repair pass (roadmap 103) — the same
                 # runner the CLI's --undo calls; the backup extension and
                 # dry-run carry over (the other modifiers are EPUB-only).
                 summary = repair.run_undo(
                     self.path, backup_ext=self.backup_ext,
-                    dry_run=self.dry_run, emit=self.log.emit)
+                    dry_run=self.dry_run, emit=self.log.emit,
+                    cancel=self._cancel)
             else:
                 summary = repair.run_fix_markdown(
                     self.path, backup_ext=self.backup_ext,
-                    dry_run=self.dry_run, emit=self.log.emit)
+                    dry_run=self.dry_run, emit=self.log.emit,
+                    cancel=self._cancel)
         except (ValueError, OSError) as e:
             # The CLI's usage-error mapping (exit 2) — the GUI surfaces it in
             # the log; an empty summary tells the app nothing ran.

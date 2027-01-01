@@ -1174,8 +1174,9 @@ class MainWindow(QMainWindow):
 
     def _set_cancel_running(self, active: bool) -> None:
         """Cancel button visual state (2026-12-31): red background while a
-        conversion is in flight, and on run end the plain "Cancel" label +
-        theme styling (this also reverts the yellow "Stopping…" state set by
+        run is in flight (conversion or repair — roadmap 104 shares the
+        button), and on run end the plain "Cancel" label + theme styling
+        (this also reverts the yellow "Stopping…" state set by
         _cancel_conversion). The widget-level stylesheet overrides the app-wide
         QSS and survives a theme switch mid-run."""
         self.btn_cancel.setText("Cancel")
@@ -1378,6 +1379,10 @@ class MainWindow(QMainWindow):
         # Button state — the run is in flight (mirrors the conversion launch).
         self.btn_convert.setEnabled(False)
         self.btn_repair.setEnabled(False)
+        # Cancel seam (roadmap 104): the repair pass is cancellable between
+        # files — the button mirrors the conversion run's state.
+        self.btn_cancel.setEnabled(True)
+        self._set_cancel_running(True)
         self.status.showMessage("Repairing…")
         self._log(f"Repair pass started — {dlg.mode()} repair of {target}"
                   + (" (dry run)" if dlg.dry_run() else ""))
@@ -1389,7 +1394,9 @@ class MainWindow(QMainWindow):
         """Re-enable the run controls and surface the repair verdict (roadmap 84).
 
         An empty summary is the usage-error case (bad path, wrong file type,
-        nothing found — the worker logged the error). Otherwise the status
+        nothing found — the worker logged the error). A cancelled summary
+        (roadmap 104) reports the processed-file counts without a verdict.
+        Otherwise the status
         bar carries a compact verdict single-sourced through the CLI's triage
         mapping (repair.exit_code_for — findings versus clean), with the
         reprocessing-queue count when needs-reconversion records were
@@ -1398,13 +1405,23 @@ class MainWindow(QMainWindow):
         self._repair_worker = None
         self.btn_convert.setEnabled(bool(self.pdfs))
         self.btn_repair.setEnabled(True)
+        # The run ended — restore the cancel button (roadmap 104 mirrors
+        # the conversion run's _on_finished restoration).
+        self.btn_cancel.setEnabled(False)
+        self._set_cancel_running(False)
         if not summary:
             self.status.showMessage("Repair failed — see the log")
             return
         from pdfs_to_epub.repair import exit_code_for
-        verdict = "clean" if exit_code_for(summary) == 0 else "findings"
-        msg = (f"Repair done — {summary.get('files', 0)} file(s), "
-               f"{verdict}, {summary.get('findings_total', 0)} finding(s)")
+        if summary.get("cancelled"):
+            # A cancelled pass reports what ran (roadmap 104) — the counts
+            # cover the processed files only.
+            msg = (f"Repair cancelled — {summary.get('files', 0)} file(s) "
+                   f"processed, {summary.get('findings_total', 0)} finding(s)")
+        else:
+            verdict = "clean" if exit_code_for(summary) == 0 else "findings"
+            msg = (f"Repair done — {summary.get('files', 0)} file(s), "
+                   f"{verdict}, {summary.get('findings_total', 0)} finding(s)")
         queued = summary.get("queued", 0)
         if queued:
             msg += f" — {queued} queued for reprocessing (.reprocess.jsonl)"
@@ -1459,22 +1476,42 @@ class MainWindow(QMainWindow):
         return str(p)
 
     def _cancel_conversion(self) -> None:
-        """Ask the worker to stop and log the request."""
+        """Ask the running worker to stop and log the request (roadmap 104).
+
+        Covers both surfaces: the conversion worker and the repair worker —
+        both cancels take effect between files (the current file finishes
+        first). The button feedback is shared (_cancel_feedback).
+        """
         if self.worker and self.worker.isRunning():
             self.worker.cancel()  # worker checks the flag between files and when waiting on EPUBs
-            self._log("Cancellation requested…")
-            # Stopping indication (2026-12-31): Cancel takes effect between
-            # files, so the button turns yellow "Stopping…" — the current
-            # file finishes first. _on_finished reverts both the label and
-            # the styling when the run ends.
-            self.btn_cancel.setText("Stopping…")
-            self.btn_cancel.setStyleSheet(
-                "background: #f0ad4e; color: white; border: 1px solid #f0ad4e;")
-            self.status.showMessage("Cancelling — the current file finishes first")
+            self._cancel_feedback()
+        elif self._repair_worker is not None and self._repair_worker.isRunning():
+            self._repair_worker.cancel()  # checked between files (roadmap 104)
+            self._cancel_feedback()
+
+    def _cancel_feedback(self) -> None:
+        """Shared cancel feedback: log the request + the yellow "Stopping…" state.
+
+        Stopping indication (2026-12-31): Cancel takes effect between
+        files, so the button turns yellow "Stopping…" — the current file
+        finishes first. _on_finished / _on_repair_finished revert both the
+        label and the styling when the run ends.
+        """
+        self._log("Cancellation requested…")
+        self.btn_cancel.setText("Stopping…")
+        self.btn_cancel.setStyleSheet(
+            "background: #f0ad4e; color: white; border: 1px solid #f0ad4e;")
+        self.status.showMessage("Cancelling — the current file finishes first")
 
     def _escape_cancel(self) -> None:
-        """Escape cancels the run — no-op when idle (2026-12-31 shortcut)."""
-        if self.worker is not None and self.worker.isRunning():
+        """Escape cancels the run — no-op when idle (2026-12-31 shortcut).
+
+        Covers both surfaces (roadmap 104): the conversion and the repair
+        worker — _cancel_conversion dispatches on whichever is running.
+        """
+        if ((self.worker is not None and self.worker.isRunning())
+                or (self._repair_worker is not None
+                    and self._repair_worker.isRunning())):
             self._cancel_conversion()
 
     def _update_output_button(self) -> None:
@@ -1727,16 +1764,15 @@ class MainWindow(QMainWindow):
             if answer != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
-        # Confirm before closing on an in-flight repair pass (roadmap 84) —
-        # the runner is synchronous with no cancel seam; declining keeps the
-        # window and the repair alive.
+        # Confirm before closing on an in-flight repair pass (roadmap 84;
+        # the cancel seam is roadmap 104) — declining keeps the window and
+        # the repair alive.
         rw = self._repair_worker
         if rw is not None and rw.isRunning():
             answer = QMessageBox.question(
                 self, "Repair in flight",
-                "A repair pass is in flight — close anyway?\n"
-                "The repair batch finishes in the background; its log lines "
-                "may stop when the window closes.")
+                "A repair pass is in flight — cancel it and close?\n"
+                "The current file finishes first, then the pass stops.")
             if answer != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
@@ -1771,8 +1807,10 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         if rw is not None and rw.isRunning():
-            # Roadmap 84: a short grace period, then detach — never destroy a
-            # running QThread (the confirmation above covers the user's choice).
+            # Roadmap 104: cancel first — the runner stops between files —
+            # then a short grace period, then detach (roadmap 84: never
+            # destroy a running QThread).
+            rw.cancel()
             rw.wait(2000)
             if rw.isRunning():
                 rw.setParent(None)
