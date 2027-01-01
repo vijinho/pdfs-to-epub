@@ -47,6 +47,7 @@ Usage:
 """
 
 import json
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -54,6 +55,8 @@ from pathlib import Path
 from typing import Any, cast
 
 from .json_utils import load_json, save_json
+
+logger = logging.getLogger(__name__)
 
 PROGRESS_FILE = ".progress.json"  # status/failure record kept in the output folder
 LOCK_FILE = ".progress.lock"      # flock target used to serialize read-modify-write cycles
@@ -504,6 +507,32 @@ def epub_rebuild_due(md_exists: bool, epub_ok: bool,
     return md_exists and (not epub_ok or epub_done is False) and status in ("done", None)
 
 
+def resume_existence(md_file: Path, epub_file: Path,
+                     status: str | None) -> tuple[bool, bool]:
+    """(md_exists, epub_ok) with the roadmap-123 integrity demotion.
+
+    Non-empty-but-truncated deliverables must not silently skip: for the
+    done-candidate statuses ("done" and None — the only ones that can
+    done-skip or rebuild), a truncated Markdown demotes md_exists to False
+    (the book re-converts) and a truncated EPUB demotes epub_ok to False
+    (the EPUB rebuilds from the Markdown). Other statuses keep the pure
+    existence flags — their paths never consult the deliverables for a
+    skip. Single owner shared by resolve_resume (CLI + run_state) and the
+    GUI worker's inline resume check — one implementation, no drift.
+    """
+    from .paths import epub_exists_nonempty, epub_intact, md_exists_nonempty, md_intact
+    md_exists = md_exists_nonempty(md_file)
+    epub_ok = epub_exists_nonempty(epub_file)
+    if status in ("done", None):
+        if md_exists and not md_intact(md_file):
+            logger.debug("truncated markdown demoted (roadmap 123): %s", md_file)
+            md_exists = False
+        if epub_ok and not epub_intact(epub_file):
+            logger.debug("truncated epub demoted (roadmap 123): %s", epub_file)
+            epub_ok = False
+    return md_exists, epub_ok
+
+
 def resolve_resume(output_dir: Path, source_dir: Path, pdf: Path,
                    explicit_output: bool = False, status: str | None = None,
                    epub_done: bool | None = None,
@@ -515,14 +544,20 @@ def resolve_resume(output_dir: Path, source_dir: Path, pdf: Path,
       done_skip — PDFs marked done AND both deliverables present (skip).
       rebuild   — Markdown exists but EPUB missing, status in ("done", None)
                   (rebuild the EPUB only, no OCR).
+
+    md_exists / epub_ok carry the roadmap-123 integrity demotion: for the
+    done-candidate statuses a truncated deliverable reads as missing
+    (resume_existence — the shared owner), so truncation re-converts or
+    rebuilds instead of silently skipping.
     """
-    from .paths import epub_exists_nonempty, epub_path_for, md_exists_nonempty, md_path_for
+    from .paths import epub_path_for, md_path_for
 
     pdf = Path(pdf)
     md_file = md_path_for(output_dir, source_dir, pdf, preserve_folders)
     epub_file = epub_path_for(pdf, source_dir, output_dir, explicit_output, preserve_folders)
-    md_exists = md_exists_nonempty(md_file)
-    epub_ok = epub_exists_nonempty(epub_file)
+    # Roadmap 123: existence + integrity demotion — a non-empty-but-truncated
+    # deliverable re-converts/rebuilds instead of silently skipping.
+    md_exists, epub_ok = resume_existence(md_file, epub_file, status)
     # The epub_done semantics live in the predicates: False = the recorded EPUB
     # outcome was a failure (do not skip); None (missing marker, e.g. from a
     # pre-v3 writer) falls back to the md+epub existence check only.

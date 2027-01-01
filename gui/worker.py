@@ -15,7 +15,6 @@ from pdfs_to_epub.epub_jobs import (
     wait_with_progress,
 )
 from pdfs_to_epub.metadata import inject_metadata_for
-from pdfs_to_epub.paths import epub_exists_nonempty, md_exists_nonempty
 from pdfs_to_epub.pipeline import cover_for
 
 
@@ -147,6 +146,7 @@ class ConversionWorker(QThread):
             map_get,
             record_abandonment,
             rel_key,
+            resume_existence,
             set_epub_done,
             set_status,
         )
@@ -299,9 +299,12 @@ class ConversionWorker(QThread):
                 key = str(pdf)  # internal bookkeeping; progress keys are portable
                 status = map_get(progress, pdf, src_dir)  # relative first, legacy absolute fallback (roadmap 64)
                 md_file = self._md_path_for(pdf)
-                md_exists = md_exists_nonempty(md_file)
                 epub_file_early = self._epub_path_for(pdf)
-                epub_ok = epub_exists_nonempty(epub_file_early)
+                # Roadmap 123: existence + integrity demotion via the shared
+                # owner (progress.resume_existence) — a truncated deliverable
+                # re-converts/rebuilds instead of silently skipping, and the
+                # GUI's resume decision stays identical to the CLI's.
+                md_exists, epub_ok = resume_existence(md_file, epub_file_early, status)
 
                 epub_done_val = map_get(epub_done, pdf, src_dir)  # portable key (roadmap 64)
 

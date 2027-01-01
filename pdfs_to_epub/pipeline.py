@@ -61,6 +61,7 @@ from .paths import find_pdfs as find_pdfs
 from .paths import (
     md_exists_nonempty as md_exists_nonempty,  # cli imports pipeline.md_exists_nonempty
 )
+from .paths import md_intact  # roadmap 123: the pre-scan skip must not accept a truncated md
 from .paths import md_path_for as md_path_for
 from .paths import order_pdfs as order_pdfs  # cli imports pipeline.order_pdfs
 from .server_health import ServerUnhealthy  # inference-server health guard (roadmap 98)
@@ -689,7 +690,11 @@ def process_pdf(
     # Skip check (B31): non-empty Markdown means this PDF was converted — the
     # same rule as resolve_resume and the CLI's already-converted count; a
     # zero-byte md (crash mid-write) re-runs OCR instead of skipping.
-    already_converted = md_exists_nonempty(ctx.md_file)
+    # Roadmap 123: the pre-scan skip must not accept a non-empty-but-truncated
+    # Markdown — the integrity demotion here keeps this layer consistent with
+    # the resume decision (progress.resume_existence), so a truncated md
+    # re-OCRs instead of being silently re-skipped.
+    already_converted = md_exists_nonempty(ctx.md_file) and md_intact(ctx.md_file)
 
     result = {
         "status": None,

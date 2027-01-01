@@ -16,7 +16,7 @@ rebuild/jobs/epubcheck/backup_ext/dry_run — must reach it unchanged).
 from pathlib import Path
 
 import pytest
-from helpers import FakeProc, load_gui_module, no_gui_epubs, qapp, touch_pdf, write_md
+from helpers import FakeProc, build_epub, load_gui_module, no_gui_epubs, qapp, touch_pdf, write_md
 
 gui = load_gui_module()
 
@@ -92,7 +92,7 @@ def test_worker_skips_done_pdf(worker_setup):
     """Tests worker skips done pdf."""
     worker, calls, pdf, out_dir = worker_setup
     write_md(out_dir, pdf.stem, "# done\n")  # deliverable must exist for a true skip
-    (pdf.parent / f"{pdf.stem}.epub").write_bytes(b"epub")  # EPUB deliverable too
+    build_epub(pdf.parent / f"{pdf.stem}.epub")  # real zip — integrity check passes (roadmap 123)
     from pdfs_to_epub.progress import set_status
     set_status(out_dir, str(pdf.resolve()), "done")
 
@@ -102,6 +102,29 @@ def test_worker_skips_done_pdf(worker_setup):
 
     assert finished == [(0, 1, 0)]  # skipped
     assert calls == []  # OCR never invoked
+
+
+def test_worker_truncated_epub_rebuilds_not_skips(monkeypatch, tmp_path):
+    """Roadmap 123: done-marked + intact Markdown + truncated EPUB → the
+    worker takes the EPUB-rebuild branch (OCR skipped, EPUB rebuilt), not the
+    silent skip — the GUI's resume decision matches the CLI's."""
+    worker, logs, calls, out_dir, pdf = _worker_env(monkeypatch, tmp_path)
+    write_md(out_dir, pdf.stem, "# done\n")
+    epub = pdf.parent / f"{pdf.stem}.epub"
+    build_epub(epub)
+    data = epub.read_bytes()
+    epub.write_bytes(data[: len(data) // 2])   # truncated zip tail
+    from pdfs_to_epub.progress import set_status
+    set_status(out_dir, str(pdf.resolve()), "done")
+
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+    worker.run()
+
+    assert calls == []                        # OCR never re-run
+    assert any("[EPUB-REBUILD]" in line for line in logs)
+    assert not any("(already done)" in line for line in logs)
+    assert finished == [(1, 0, 0)]            # converted (rebuild), not skipped
 
 
 def test_worker_reruns_stale_done_pdf(worker_setup):
@@ -216,8 +239,8 @@ def test_worker_preserve_folders_layout(monkeypatch, tmp_path):
     assert (out_dir / "other" / "x" / "x.md").exists()
 
     # a second worker run finds markdowns + EPUBs already on disk → both skipped
-    (pdf_a.parent / "book.epub").write_bytes(b"epub")
-    (pdf_b.parent / "x.epub").write_bytes(b"epub")
+    build_epub(pdf_a.parent / "book.epub")   # real zips — integrity passes (roadmap 123)
+    build_epub(pdf_b.parent / "x.epub")
     worker2 = gui.ConversionWorker([pdf_a, pdf_b], out_dir, settings)
     finished2 = []
     worker2.finished.connect(lambda c, s, f: finished2.append((c, s, f)))
@@ -552,7 +575,7 @@ def test_worker_dry_run_already_done_skips(monkeypatch, tmp_path):
     md_file.parent.mkdir(parents=True, exist_ok=True)
     md_file.write_text("# done\n")
     epub_file.parent.mkdir(parents=True, exist_ok=True)
-    epub_file.write_bytes(b"PK\x03\x04stub")
+    build_epub(epub_file)  # real zip — integrity passes (roadmap 123)
     from pdfs_to_epub.progress import set_epub_done, set_status
     key = str(Path(pdf).resolve())  # the worker keys on the resolved path
     set_status(out_dir, key, "done")

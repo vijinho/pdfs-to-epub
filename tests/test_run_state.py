@@ -11,7 +11,7 @@ integration tests pin the same behaviour end-to-end through main().
 import time
 from pathlib import Path
 
-from helpers import make_pdf, touch_pdf
+from helpers import build_epub, make_pdf, touch_pdf
 
 import pdfs_to_epub.surya_worker as surya_worker
 from pdfs_to_epub.paths import epub_path_for, md_path_for
@@ -445,7 +445,7 @@ def test_done_skip_branch(tmp_path):
     md.write_text("# t\n")
     epub = epub_path_for(pdf, source, output, False, True)
     epub.parent.mkdir(parents=True, exist_ok=True)
-    epub.write_bytes(b"epub")
+    build_epub(epub)  # real zip — the roadmap-123 integrity check passes
 
     fake, calls = fake_process(lambda p: {"status": "converted"})
     make_calls: list = []
@@ -458,6 +458,35 @@ def test_done_skip_branch(tmp_path):
     assert state.per_pdf == [{"pdf": "book.pdf", "status": "skipped"}]
     assert calls == [] and make_calls == []
     assert any("(already done)" in line for line in emit_lines)
+
+
+def test_truncated_epub_triggers_rebuild_branch(tmp_path):
+    """Roadmap 123: done-marked PDF with intact Markdown and a truncated
+    (non-empty, not a valid zip) EPUB: the resume demotes the EPUB to missing,
+    so the early rebuild branch runs — the EPUB rebuilds from the Markdown,
+    OCR skipped — instead of the truncated file silently skipping."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    md.parent.mkdir(parents=True, exist_ok=True)
+    md.write_text("# t\n")
+    epub = epub_path_for(pdf, source, output, False, True)
+    build_epub(epub)
+    data = epub.read_bytes()
+    epub.write_bytes(data[: len(data) // 2])   # truncated zip tail
+
+    fake, calls = fake_process(lambda p: {"status": "converted"})
+    make_calls: list = []
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {str(pdf): "done"}, {str(pdf): True},
+                   is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make(make_calls),
+                   wait_for_window=fake_wait([]))
+    assert state.count == 1 and state.total_converted == 1
+    assert state.per_pdf == [{"pdf": "book.pdf", "status": "epub-rebuilt"}]
+    assert len(make_calls) == 1       # the EPUB stage relaunched
+    assert calls == []                # OCR was skipped entirely
+    assert any("[EPUB-REBUILD]" in line for line in emit_lines)
 
 
 def test_force_bypasses_done_skip(tmp_path):
@@ -611,7 +640,7 @@ def test_resume_matches_across_source_roots(tmp_path):
     md.write_text("# Hello\n")
     epub = epub_path_for(pdf, source, output, False, True)
     epub.parent.mkdir(parents=True, exist_ok=True)
-    epub.write_bytes(b"epub")
+    build_epub(epub)  # real zip — the roadmap-123 integrity check passes
 
     resume = init_resume(output, source)  # normalizes + reconciles (real path)
     assert resume["progress"].get("book.pdf") == "done"

@@ -21,6 +21,24 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- feat: deliverable integrity check on resume (roadmap 123) — the resume
+  skip's existence predicates accepted a non-empty-but-truncated deliverable
+  (power loss before fsync), silently treating it as done. New integrity
+  helpers in `paths.py` — `md_intact` (the Markdown decodes as UTF-8) and
+  `epub_intact` (the zip opens and its OPF entry reads; container.xml
+  full-path with a *.opf fallback) — plus a shared demotion owner
+  `progress.resume_existence`: for the done-candidate statuses ("done" and
+  untracked) a truncated Markdown reads as missing (the book re-converts)
+  and a truncated EPUB reads as missing (the EPUB rebuilds from the
+  Markdown). Wired into `resolve_resume` (CLI + run_state), the GUI worker's
+  inline resume check, and `process_pdf`'s already_converted check (layer 2
+  never re-skips what the demotion caught). Other statuses keep the
+  existence-only contract — 123 covers done-skips. Cost gate measured
+  first: ~0.4 ms per book on real deliverables. 6 new tests pin the
+  predicates, the demotion, and both end-to-end rebuild paths; resume
+  fixtures using fake EPUB bytes moved to the real `build_epub` helper.
+  design.md records the demotion in the resume logic.
+
 - feat: crash-durable fsync at the crash-critical commit points
   (roadmap 121) — `json_utils.atomic_replace` gains an opt-in `fsync`
   (write + flush + fsync the fd before the rename, then fsync the parent

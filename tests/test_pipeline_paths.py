@@ -256,6 +256,46 @@ def test_exists_nonempty_helpers(tmp_path):
     assert md_exists_nonempty(full) is True
 
 
+def test_intact_helpers_accept_real_and_reject_truncated(tmp_path):
+    """Roadmap 123: the integrity predicates accept intact deliverables and
+    reject truncated ones — a mid-multibyte Markdown cut fails to decode, a
+    zip tail cut loses the central directory, garbage is not a zip, and an
+    archive with no OPF entry is not a usable EPUB."""
+    import zipfile
+
+    from helpers import build_epub
+
+    from pdfs_to_epub.paths import epub_intact, md_intact
+
+    md_ok = tmp_path / "a.md"
+    md_ok.write_text("# title — café\n\nbody\n", encoding="utf-8")
+    assert md_intact(md_ok) is True
+
+    raw = md_ok.read_bytes()
+    cut = raw.index(b"\xc3\xa9") + 1   # keep the é lead byte, drop the continuation
+    md_trunc = tmp_path / "b.md"
+    md_trunc.write_bytes(raw[:cut])
+    assert md_intact(md_trunc) is False
+    assert md_intact(tmp_path / "missing.md") is False
+
+    epub_ok = build_epub(tmp_path / "c.epub")
+    assert epub_intact(epub_ok) is True
+
+    epub_trunc = tmp_path / "d.epub"
+    data = epub_ok.read_bytes()
+    epub_trunc.write_bytes(data[: len(data) // 2])   # tail cut — central directory gone
+    assert epub_intact(epub_trunc) is False
+
+    garbage = tmp_path / "e.epub"
+    garbage.write_bytes(b"this is not a zip archive, just bytes")
+    assert epub_intact(garbage) is False
+
+    no_opf = tmp_path / "f.epub"
+    with zipfile.ZipFile(no_opf, "w") as z:
+        z.writestr("mimetype", "application/epub+zip")
+    assert epub_intact(no_opf) is False
+
+
 def test_process_pdf_dry_run_no_ocr_touch(tmp_path):
     """Tests process pdf dry run no ocr touch."""
     pdf = tmp_path / "book.pdf"
