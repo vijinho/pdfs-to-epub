@@ -6,6 +6,7 @@ keep_markdown deletion, window logic) runs for real.
 """
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -623,6 +624,56 @@ def test_deferred_band_report_log_lines(monkeypatch, settings_file, tmp_path, ca
     text = (out_dir / "deferred-band.txt").read_text()
     assert text.startswith("deferred-band report — run ")  # the run id heads the report
     assert "small.pdf\t100\tpage band (>= 200 pages)" in text
+
+
+def test_stdout_line_buffered_for_piped_logs(monkeypatch, settings_file, tmp_path, capsys):
+    """Roadmap 130: main() line-buffers stdout so piped logs (`| tee run.log`)
+    stream live instead of block-buffering — on a terminal stdout is already
+    line-buffered, so the behaviour is identical there. The reconfigure is
+    guarded (a replaced stdout may lack it), so this test pins the call
+    through a recording double."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
+    src = tmp_path / "src"
+    src.mkdir()
+    touch_pdf(src / "one.pdf", data=b"%PDF-1.4")
+    out_dir = tmp_path / "out"
+
+    def fake_process(pdf, source, output, *a, **k):
+        """Convert the single PDF."""
+        stem = Path(pdf).stem
+        md = output / stem / f"{stem}.md"
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# Hello\n")
+        return {"status": "converted", "rel_path": Path(pdf).name, "stem": stem,
+                "md_file": str(md), "epub_file": str(tmp_path / "book.epub"),
+                "already_converted": False}
+
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+
+    class Recorder:
+        """Test double: a replaced stdout that records reconfigure calls
+        and absorbs print output (write/flush are the print protocol)."""
+
+        def __init__(self):
+            self.calls: list[dict] = []
+
+        def reconfigure(self, **kw):
+            """Record the reconfigure kwargs."""
+            self.calls.append(kw)
+
+        def write(self, s):
+            """Absorb printed output."""
+
+        def flush(self):
+            """No-op flush."""
+
+    recorder = Recorder()
+    monkeypatch.setattr(sys, "stdout", recorder)
+    rc = main(["--settings", str(settings_file), str(src), str(out_dir)])
+    assert rc == 0
+    assert {"line_buffering": True} in recorder.calls
 
 
 def test_failed_path_records_failure(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
