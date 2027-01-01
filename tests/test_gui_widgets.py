@@ -4,22 +4,15 @@ These tests drive MainWindow/SettingsDialog through qtbot + QTest instead of
 calling methods directly — clicking buttons, toggling checkboxes and finding
 widgets by objectName, exactly what a user does. Heavy parts (OCR, pandoc)
 are never started here.
+
+Offscreen platform: pinned process-wide at tests/conftest.py module level
+(canonical home — roadmap 111). conftest is imported before every test
+module, before any fixture runs, so this file inherits the pin without
+carrying its own copy.
 """
 
-import os
 import sys
 import threading
-
-# Offscreen platform BEFORE any fixture runs (B81 class — pre-existing flake,
-# found on the roadmap 84 pass): pytest-qt's session fixture creates the
-# QApplication from the ambient environment before function-scoped fixtures
-# run, so running this file alone without QT_QPA_PLATFORM=offscreen picks
-# wayland/xcb, where QTest.keyClick is not delivered to window-scoped
-# shortcuts (test_keyboard_shortcuts fails). The module import happens at
-# collection time — before every fixture — so the platform is pinned here;
-# conftest's per-test guard (helpers.qt_env_guard) snapshots and restores it
-# like any other env write.
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from helpers import count_driven_size, load_gui_module, touch_pdf
