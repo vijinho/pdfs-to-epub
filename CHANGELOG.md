@@ -21,6 +21,25 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- feat: GUI repair per-file progress (roadmap 108) — all three repair
+  runners (`run_fix_markdown` / `run_fix_epub` / `run_undo`) gain a
+  `progress(index, total, path)` callback fired at each file's start
+  (markdown: file start; epub: dispatch in both the serial path and the
+  pool path — dispatch order = target order, deterministic; undo: backup
+  restore start). `RepairWorker` surfaces it as `file_started` /
+  `overall_progress` signals (at file i's start, i - 1 files are complete —
+  the same observable sequence the conversion run produces); the app wires
+  them to the per-file label/bar (the shared `_on_file_started` handler —
+  its queue-item colour/scroll steps no-op for files outside the queue) and
+  the overall bar (its maximum set on the first callback — the repair total
+  is unknown at launch), and resets the per-file bar at pass end. Under
+  `jobs > 1` the completed count at dispatch is the lower bound
+  (best-effort feedback; the final value is exact). The CLI path stays
+  silent (no progress callback passed). Tests: callback-sequence pins for
+  all three modes (serial + pool + undo), the worker signal sequence, the
+  widget overall-bar pin; the widget fake repair worker carries the new
+  surface. Docs synced: design.md (three repair-mode entries + repair
+  surface), user-guide.md (GUI repair paragraph).
 - feat: repair cancel seam (roadmap 104) — all three repair runners
   (`run_fix_markdown` / `run_fix_epub` / `run_undo`) gain a `cancel`
   keyword (`threading.Event`), checked between files: when set, the pass

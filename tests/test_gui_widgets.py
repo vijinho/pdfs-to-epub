@@ -1291,21 +1291,32 @@ def test_start_repair_launches_and_reports(gui, monkeypatch, tmp_path):
 
     class FakeRepairWorker(QObject):
         """RepairWorker stand-in: records the construction choices, stays
-        "running"; the test drives finished explicitly."""
+        "running"; the test drives finished explicitly. Carries the
+        surfaces the app now uses — the progress signals (roadmap 108) and
+        cancel() (roadmap 104)."""
 
         log = Signal(str)
         finished = Signal(dict)
+        file_started = Signal(str, int)      # roadmap 108
+        overall_progress = Signal(int, int)  # roadmap 108
 
         def __init__(self, mode, path, **kw):
             super().__init__()
             self.kwargs = (mode, path, kw)
             self.running = True
+            self.cancelled = False
 
         def start(self):
             pass  # stay "running"; the test drives finished
 
         def isRunning(self):
             return self.running
+
+        def cancel(self):
+            self.cancelled = True  # roadmap 104: the cancel seam record
+
+        def wait(self, ms):
+            return True  # "stopped" — mirrors FakeRunningWorker's close path
 
     monkeypatch.setattr(app_mod, "RepairWorker", FakeRepairWorker)
     target = tmp_path / "tree"
@@ -1339,6 +1350,16 @@ def test_start_repair_launches_and_reports(gui, monkeypatch, tmp_path):
     fw2.finished.emit({})
     assert "failed" in win.status.currentMessage().lower()
     assert win.btn_repair.isEnabled() is True
+
+
+def test_repair_progress_sets_overall_bar(gui):
+    """Roadmap 108: the repair overall bar's maximum is set on the first
+    progress callback — the repair total is unknown at launch (unlike a
+    conversion run, which sets it upfront)."""
+    module, win = gui
+    win._on_repair_progress(2, 5)
+    assert win.overall_bar.maximum() == 5
+    assert win.overall_bar.value() == 2
 
 
 def test_start_repair_validates_path(gui, monkeypatch):

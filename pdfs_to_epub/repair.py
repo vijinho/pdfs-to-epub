@@ -116,7 +116,7 @@ import tempfile
 import threading
 import zipfile
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -527,7 +527,8 @@ def _write_text_atomically(target: Path, text: str) -> None:
 def run_fix_markdown(path: Path, *, backup_ext: str | None,
                      dry_run: bool = False,
                      emit: Callable[..., None] | None = None,
-                     cancel: threading.Event | None = None) -> dict[str, Any]:
+                     cancel: threading.Event | None = None,
+                     progress: Callable[[int, int, str], None] | None = None) -> dict[str, Any]:
     """Run the --fix-markdown mode over PATH; return the summary.
 
     Resolves the targets (``resolve_markdown_targets`` — a ``ValueError``
@@ -552,6 +553,13 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
     (Ctrl-C) is caught at the same boundary — the CLI's interruptibility
     mirrors the GUI's event (the B83 break-to-report convention, repair
     side); the partial summary still reports the processed files.
+
+    Progress seam (roadmap 108): ``progress(index, total, path)`` fires at
+    each file's START (1-based index, the target count, the file path) —
+    the GUI surfaces it as per-file/overall feedback (RepairWorker signals);
+    None is silent (the CLI path). At file ``i``'s start, ``i - 1`` files
+    are complete — the same observable sequence the CLI's own per-file
+    table produces.
 
     ``findings_total`` sums every repair count across every file; the CLI
     maps the summary to its exit code via ``exit_code_for``. ``triage``
@@ -581,6 +589,10 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
             if cancel is not None and cancel.is_set():
                 cancelled = True
                 break
+            # Progress seam (roadmap 108): report the file's start — the
+            # GUI surfaces it as per-file/overall feedback.
+            if progress is not None:
+                progress(len(records) + 1, len(targets), str(t))
             state: dict[str, str] = {}
             try:
                 records.append(repair_markdown_file(t, backup_ext=backup_ext,
@@ -1029,7 +1041,8 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
                  rebuild: bool = False,
                  jobs: int = 1,
                  epubcheck: bool = True,
-                 cancel: threading.Event | None = None) -> dict[str, Any]:
+                 cancel: threading.Event | None = None,
+                 progress: Callable[[int, int, str], None] | None = None) -> dict[str, Any]:
     """Run the --fix-epub mode over PATH; return the summary.
 
     Resolves the targets (``resolve_epub_targets`` — a ``ValueError``
@@ -1055,6 +1068,14 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
     gave), and the pool's exit waits for the in-flight work — the current
     files finish first. A ``KeyboardInterrupt`` (Ctrl-C) is caught at the
     same boundary — the CLI's interruptibility mirrors the GUI's event.
+
+    Progress seam (roadmap 108): ``progress(index, total, path)`` fires at
+    each file's DISPATCH (1-based index, the target count, the file path) —
+    in both the serial path and the pool path (dispatch order = target
+    order, deterministic); the GUI surfaces it as per-file/overall feedback.
+    Under ``jobs > 1`` the overall count at a file's dispatch is the
+    completed lower bound — the in-flight files have not finished yet
+    (best-effort feedback; the final value at pass end is exact).
 
     ``rebuild=True`` (the ``--rebuild`` modifier, roadmap 74) changes the
     per-file path: each EPUB whose source ``<stem>.md`` exists beside it
@@ -1157,6 +1178,9 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
                 if cancel is not None and cancel.is_set():
                     cancelled = True
                     break
+                # Progress seam (roadmap 108): report the file's dispatch.
+                if progress is not None:
+                    progress(len(records) + 1, len(targets), str(t))
                 records.append(_repair_one(t, ur))
         except KeyboardInterrupt:
             cancelled = True
@@ -1171,12 +1195,17 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
         # first. A Ctrl-C mid-collection keeps the records collected so
         # far.
         with ThreadPoolExecutor(max_workers=jobs) as pool:
-            futures = []
+            futures: list[Future[Any]] = []
             try:
                 for t, ur in zip(targets, use_rebuild, strict=True):
                     if cancel is not None and cancel.is_set():
                         cancelled = True
                         break
+                    # Progress seam (roadmap 108): report the file's
+                    # dispatch (dispatch order = target order, so the
+                    # sequence is deterministic regardless of jobs).
+                    if progress is not None:
+                        progress(len(futures) + 1, len(targets), str(t))
                     futures.append(pool.submit(_repair_one, t, ur))
                 for fut in futures:
                     records.append(fut.result())
@@ -1296,7 +1325,8 @@ def _backup_original(backup: Path) -> Path:
 def run_undo(path: Path, *, backup_ext: str | None = None,
              dry_run: bool = False,
              emit: Callable[..., None] | None = None,
-             cancel: threading.Event | None = None) -> dict[str, Any]:
+             cancel: threading.Event | None = None,
+             progress: Callable[[int, int, str], None] | None = None) -> dict[str, Any]:
     """Run the --undo mode over PATH; return the summary (roadmap 103).
 
     Walk-restore undo (approach (a) — stateless): every ``*.<ext>`` backup
@@ -1314,7 +1344,10 @@ def run_undo(path: Path, *, backup_ext: str | None = None,
     the batch (B89 convention). Cancel seam (roadmap 104): ``cancel`` is a
     ``threading.Event`` checked between backups; a ``KeyboardInterrupt``
     (Ctrl-C) is caught at the same boundary — the summary reports what ran
-    (``cancelled: True``).
+    (``cancelled: True``). Progress seam (roadmap 108): ``progress(index,
+    total, path)`` fires at each backup's restore start (1-based index, the
+    backup count, the backup path) — the GUI surfaces it as per-file/
+    overall feedback; None is silent.
     """
     ext = (backup_ext or "").strip().lstrip(".") or BACKUP_EXT_DEFAULT
     root = Path(path)
@@ -1335,6 +1368,9 @@ def run_undo(path: Path, *, backup_ext: str | None = None,
             if cancel is not None and cancel.is_set():
                 cancelled = True
                 break
+            # Progress seam (roadmap 108): report the backup's restore start.
+            if progress is not None:
+                progress(len(records) + 1, len(backups), str(backup))
             record: dict[str, Any] = {"file": "", "backup": str(backup),
                                       "status": "failed"}
             try:

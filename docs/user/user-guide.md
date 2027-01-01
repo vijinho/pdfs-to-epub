@@ -688,7 +688,9 @@ per run — no settings.yml key):
 The pass runs off the window thread (the log console opens with the table);
 Convert and Repair stay disabled until it finishes, and the status bar
 carries the verdict (file count, findings vs clean, and any queued
-needs-reconversion records). The Cancel button works during a repair pass —
+needs-reconversion records). Progress bars track the pass — the current-file
+label and the overall bar advance as each file starts (the overall total is
+set when the pass begins). The Cancel button works during a repair pass —
 the pass stops between files (the current file finishes first) and the status
 bar reports what ran; closing the window mid-pass offers cancel-then-close.
 Launch-time repair flags still warn-and-ignore

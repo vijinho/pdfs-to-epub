@@ -127,6 +127,19 @@ def test_undo_usage_errors(tmp_path):
         rp.run_undo(empty, emit=lambda *a: None)
 
 
+def test_undo_progress_fires_per_backup(tmp_path):
+    """Roadmap 108: the progress callback fires at each backup's restore
+    start with (index, total, path) — the GUI's feedback seam."""
+    (tmp_path / "a.bak").write_text("# first\n")
+    (tmp_path / "b.bak").write_text("# second\n")
+    seen: list[tuple[int, int, str]] = []
+    rp.run_undo(tmp_path, backup_ext="bak",
+                progress=lambda i, t, p: seen.append((i, t, p)))
+    assert [i for i, _, _ in seen] == [1, 2]      # 1-based, sorted order
+    assert all(t == 2 for _, t, _ in seen)        # the total is the backup count
+    assert [Path(p).name for _, _, p in seen] == ["a.bak", "b.bak"]
+
+
 # ── CLI wiring ────────────────────────────────────────────────────────────
 
 

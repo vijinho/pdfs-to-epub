@@ -971,6 +971,24 @@ def test_repair_worker_cancel_stops_between_files(tmp_path):
     assert (tmp_path / "book.md").read_text() == DIRTY   # nothing ran
 
 
+def test_repair_worker_progress_signals(tmp_path):
+    """Roadmap 108: the worker surfaces the runner's progress callback as
+    file_started + overall_progress signals — at file i's start, i - 1
+    files are complete (the ConversionWorker's observable sequence)."""
+    (tmp_path / "a.md").write_text(DIRTY)
+    (tmp_path / "b.md").write_text(DIRTY)
+    worker = gui.RepairWorker("markdown", tmp_path, backup_ext=None)
+    started: list[tuple[str, int]] = []
+    overall: list[tuple[int, int]] = []
+    worker.file_started.connect(lambda p, i: started.append((p, i)))
+    worker.overall_progress.connect(lambda d, t: overall.append((d, t)))
+    worker.run()
+
+    assert [i for _, i in started] == [1, 2]           # in order
+    assert all(t == 2 for _, t in overall)
+    assert [d for d, _ in overall] == [0, 1]           # i-1 complete at i's start
+
+
 def test_repair_worker_usage_error_reports_empty_summary(tmp_path):
     """A bad target (the resolver's ValueError) logs the error and finishes
     with an empty summary — the GUI surfaces it as a failure, never a raise
