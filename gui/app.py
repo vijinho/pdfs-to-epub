@@ -1838,6 +1838,14 @@ class MainWindow(QMainWindow):
             rw.wait(2000)
             if rw.isRunning():
                 rw.setParent(None)
+        # B107: stop the inbox auto-scan timer — a closed window must not
+        # keep scanning. Without this the timer outlives the window (close
+        # does not stop a parented QTimer): a closed-but-referenced window
+        # keeps firing ticks, and under pytest-qt's session QApplication the
+        # leaked ticks run during every later test's event processing — each
+        # tick's synchronous stability-poll sleep saturated the loop and
+        # slowed the whole suite (~35 min vs ~4 min baseline).
+        self._inbox_timer.stop()
         super().closeEvent(event)
 
     def _log(self, msg: str) -> None:

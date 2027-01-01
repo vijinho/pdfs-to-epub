@@ -1144,6 +1144,29 @@ def test_inbox_auto_scan_timer_state(gui, tmp_path, monkeypatch):
     assert win._inbox_timer.isActive() is False
 
 
+def test_close_stops_inbox_auto_scan_timer(gui, tmp_path, monkeypatch):
+    """B107: closing the window stops the inbox auto-scan timer — a closed
+    window must not keep scanning. A parented QTimer outlives the window
+    close unless closeEvent stops it; the leaked window kept firing ticks
+    under pytest-qt's session QApplication during every later test's event
+    processing, and each tick's synchronous stability-poll sleep saturated
+    the loop — slowing the whole suite (~35 min vs the ~4 min baseline)."""
+    import pdfs_to_epub.inbox as inbox_mod
+    monkeypatch.setattr(inbox_mod, "_STABILITY_POLL_S", 0.0)  # speed only
+    module, win = gui
+
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    touch_pdf(inbox / "a.pdf")
+    win._toggle_inbox()
+    win._set_inbox_folder(inbox)
+    win.chk_inbox_auto.setChecked(True)
+    assert win._inbox_timer.isActive() is True
+
+    win.close()
+    assert win._inbox_timer.isActive() is False
+
+
 def test_inbox_auto_scan_timer_fires(qtbot, gui, tmp_path, monkeypatch):
     """A timer-driven tick rescans the inbox (roadmap 107): an arrival after
     the initial scan shows up in the queue without a manual click."""
