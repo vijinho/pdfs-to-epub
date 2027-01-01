@@ -175,9 +175,10 @@ X/M · in flight K · queued J · EPUBs built N · failures F · ETA`), so a
 multi-day run that goes quiet between book boundaries still shows life.
 Books over 25 pages also emit an `[HEARTBEAT] in flight: <book> — N/M
 pages OCR'd` line at each OCR chunk boundary, so in-book progress is
-visible in the log. Through the OCR phase of a long run, `converted` and
-`EPUBs built` sit at 0 by design — the CLI defers every EPUB build to the
-end of the run (the drain), where the counters advance; that is not a
+visible in the log. Through the OCR phase of a long run, `converted`
+advances as each book's OCR completes (a live count, roadmap 125), while
+`EPUBs built` sits at 0 by design — the CLI defers every EPUB build to the
+end of the run (the drain), where it advances; that is not a
 stall ([docs/dev/design.md](../dev/design.md) §CLI-specific design — "Two-phase
 execution"). Every run also records machine-readable liveness telemetry:
 one JSON line every 60 s through the log (`[LIVENESS]`) and to

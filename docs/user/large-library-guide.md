@@ -347,7 +347,10 @@ at the log; it can sit quiet for minutes on a huge book. Check instead:
    CPU as the processing evidence, not the client's.
 2. **Progress file** — `<output>/.progress.json` parses. Pending counts grow
    as the run enqueues; fresh-conversion done marks land at drain only, so a
-   flat done count mid-run is expected, not a stall.
+   flat done count mid-run is expected, not a stall — books that finish OCR
+   carry a live `converted` status mid-run (roadmap 124) and the heartbeat
+   counts them (roadmap 125); watch those, not the done count, for mid-run
+   progress.
 3. **Log tail** — no new tracebacks or repeated errors. Long runs emit a
    `[HEARTBEAT]` line every 10 minutes (converted / in flight / queued /
    EPUBs built / failures / ETA); identical counters across consecutive beats
