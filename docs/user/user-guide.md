@@ -757,7 +757,10 @@ Settings dialog — each row and its default:
 - run-during-hours toggle + Start/Stop hours;
 - parallel workers;
 - parallel books (default 1 = serial — the GUI counterpart of `--jobs`,
-  roadmap 118: how many books the queue converts concurrently);
+  roadmap 118: how many books the queue converts concurrently; inert during
+  a repair run — repair mode keeps its own knob, the Repair dialog's
+  Parallel workers, and the control disables with a tooltip saying so,
+  roadmap 139);
 - DPI;
 - OCR backend (surya);
 - output folder;

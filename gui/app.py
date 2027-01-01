@@ -892,8 +892,21 @@ class MainWindow(QMainWindow):
                       "missing. EPUB pushes will warn at completion.")
 
     def _open_settings(self) -> None:
-        # Open the settings dialog and persist changes
+        """Open the settings dialog and persist changes on OK.
+
+        Roadmap 139: during a repair run the conversion `jobs` key is
+        inert — repair mode keeps its own knob (the Repair dialog's
+        Parallel workers, and Markdown repair stays serial under any
+        value), so the spinbox disables and its tooltip names the
+        repair-mode knob instead of inviting a change that does nothing.
+        """
         dlg = SettingsDialog(self.settings, self)
+        if self._repair_worker is not None and self._repair_worker.isRunning():
+            dlg.jobs.setEnabled(False)
+            dlg.jobs.setToolTip(
+                "Inert during a repair run — repair mode keeps its own knob "
+                "(the Repair dialog's Parallel workers); this key governs "
+                "conversion only.")
         if dlg.exec() == QDialog.Accepted:
             # Only applied on OK — values replace the current settings dict
             self.settings.update(dlg.values())

@@ -910,6 +910,39 @@ def test_settings_dialog_jobs_spinbox(gui, qtbot):
     assert dlg2.jobs.value() == DEFAULTS["jobs"] == 1
 
 
+def test_settings_jobs_spinbox_inert_during_repair(gui, monkeypatch):
+    """Roadmap 139: during a repair run the conversion `jobs` spinbox is
+    inert — repair mode keeps its own knob (the Repair dialog's Parallel
+    workers; Markdown repair stays serial under any value). The spinbox
+    disables and the tooltip names the repair-mode knob; idle (and a
+    conversion run, which leaves _repair_worker None/finished) keeps it
+    live."""
+    module, win = gui
+    captured: list = []
+
+    def fake_exec(self):
+        captured.append(self)
+        return QDialog.Rejected  # nothing applied — the test only reads state
+
+    monkeypatch.setattr(module.SettingsDialog, "exec", fake_exec)
+
+    # Idle: the spinbox is live (it governs the next conversion run).
+    win._open_settings()
+    assert captured[-1].jobs.isEnabled()
+
+    # During a repair run: disabled, and the tooltip names the knob.
+    class _RunningRepair:
+        def isRunning(self):
+            return True
+
+    win._repair_worker = _RunningRepair()
+    win._open_settings()
+    dlg = captured[-1]
+    assert not dlg.jobs.isEnabled()
+    assert "Repair dialog" in dlg.jobs.toolTip()
+    win._repair_worker = None
+
+
 def test_settings_defaults_button_refills_form(gui):
     """The Defaults button refills every field from settings.default_settings()
     (2026-12-31) — the CLI's no-file defaults with machine-derived

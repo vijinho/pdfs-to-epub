@@ -52,7 +52,7 @@ Start
   → print summary
 ```
 
-Both front ends process PDFs **in a bounded cross-PDF thread pool**: the CLI is semaphore-bound by `--jobs` (default 1, serial); the GUI by the `jobs` settings key (default 1, serial — roadmap 118; the settings panel exposes it as "Parallel books"). Both preserve dispatch order and drain results serially — the GUI worker mirrors `run_conversion`'s dispatch/drain shape. The window cap (`_wait_for_window`) reads a live count (`window_count` + already-dispatched jobs) so it blocks mid-dispatch.
+Both front ends process PDFs **in a bounded cross-PDF thread pool**: the CLI is semaphore-bound by `--jobs` (default 1, serial); the GUI by the `jobs` settings key (default 1, serial — roadmap 118; the settings panel exposes it as "Parallel books", which disables during a repair run — repair mode keeps its own knob and markdown repair stays serial under any value, roadmap 139). Both preserve dispatch order and drain results serially — the GUI worker mirrors `run_conversion`'s dispatch/drain shape. The window cap (`_wait_for_window`) reads a live count (`window_count` + already-dispatched jobs) so it blocks mid-dispatch.
 
 **CLI vs GUI at a glance:**
 
