@@ -6,8 +6,10 @@ Inputs: a pytest tmp_path (and fakes/monkeypatches where noted); each helper
 takes small explicit arguments rather than sharing state.
 
 Outputs: placeholder PDFs, src/out layouts, settings files, hardware dicts,
-fake OCR backends, and the loaded GUI module — everything the end-to-end
-tests need to drive the real pipeline without real subprocesses or Qt display.
+fake OCR backends, the loaded GUI module, and the repair-mode fixtures
+(markdown/EPUB builders + the epubcheck/make_epub seam patches) —
+everything the end-to-end tests need to drive the real pipeline without
+real subprocesses or Qt display.
 
 Pipeline position: these helpers sit at the top of the test stack. They
 occupy the same inputs the CLI/GUI would consume (a src/ dir of PDFs, a
@@ -21,7 +23,10 @@ Import as `from helpers import ...` (pytest prepends the tests/ dir to sys.path)
 import importlib.util
 import json
 import sys
+import zipfile
 from pathlib import Path
+
+import pdfs_to_epub.repair as rp  # the repair fixtures below patch this module's seams
 
 # Absolute path to the GUI script, resolved from this file's location so the
 # helper works regardless of the pytest invocation directory.
@@ -515,3 +520,103 @@ def _git_config(cwd):
     """
     _git(cwd, "config", "user.email", "test@example.com")
     _git(cwd, "config", "user.name", "Test")
+
+
+# ── repair-mode fixtures (roadmap 116 split of test_repair.py) ──────────────
+
+# A dirty markdown fixture: one heading page-anchor span (RSC-005) and one
+# bare <br> (the magazine fix 5) — two distinct repair categories.
+DIRTY = "# T\n\n## <span id=\"page-1-0\"></span>H\n\nx<br>y\n"
+# A clean fixture: no tags, no emphasis chars, no front matter.
+CLEAN = "# T\n\nClean body text.\n"
+
+
+# A dirty XHTML chapter: bare <br> (the magazine fix 5), crossed em/strong (the magazine fix
+# 6), and an unclosed <p> (B46) — four findings across three categories.
+DIRTY_CHAPTER = (
+    "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head>"
+    "<body><p>a<br>b</p>\n<em>x<strong>y</em></strong>\n<p>unclosed\n"
+    "</body></html>")
+# A clean chapter: one closed paragraph, no artifacts.
+CLEAN_CHAPTER = (
+    "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head>"
+    "<body><p>Clean body.</p></body></html>")
+_CONTAINER = ("<?xml version=\"1.0\"?>\n<container version=\"1.0\" "
+              "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">"
+              "<rootfiles><rootfile full-path=\"content.opf\" "
+              "media-type=\"application/oebps-package+xml\"/></rootfiles>"
+              "</container>")
+
+
+def build_epub(path: Path, chapter: str = CLEAN_CHAPTER, *, corrupt: bool = False,
+                extra: bytes | None = None) -> Path:
+    """Write a minimal EPUB fixture (mimetype + container + OPF + one chapter).
+
+    Mimetype is stored uncompressed first (the EPUB rule); the rest deflate
+    (the default writer compression) so ordering/compression preservation is
+    observable. ``corrupt`` writes garbage bytes; ``extra`` adds a non-xhtml
+    entry that must survive repair byte-identical.
+    """
+    if corrupt:
+        path.write_bytes(b"this is not a zip archive, just bytes")
+        return path
+    opf = ("<?xml version=\"1.0\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" "
+           "version=\"3.0\"><manifest><item id=\"c1\" href=\"ch1.xhtml\" "
+           "media-type=\"application/xhtml+xml\"/></manifest>"
+           "<spine><itemref idref=\"c1\"/></spine></package>")
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("mimetype", "application/epub+zip",
+                   compress_type=zipfile.ZIP_STORED)
+        z.writestr("META-INF/container.xml", _CONTAINER)
+        z.writestr("content.opf", opf)
+        if extra is not None:
+            z.writestr("OEBPS/style.css", extra)
+        z.writestr("ch1.xhtml", chapter)
+    return path
+
+
+def no_epubcheck(monkeypatch):
+    """Force the epubcheck probe to report unavailable (deterministic tests).
+
+    Patches repair's own reference — _epubcheck_count resolves run_epubcheck
+    from this module's globals at call time (the test_corpus_verify B77
+    lesson: patch the module's reference, not the shared stdlib/shutil).
+    """
+    monkeypatch.setattr(rp, "run_epubcheck", lambda path, **kw: (False, [], []))
+
+
+def fake_epubcheck(monkeypatch, counts: list[int]):
+    """Fake probe returning one ERROR/FATAL count per consecutive call.
+
+    Each call returns ``counts[i]`` fake ERROR lines (last value repeats
+    once exhausted). Makes the before/after count propagation observable
+    without the real binary.
+    """
+    calls = {"n": 0}
+
+    def probe(path, **kw):
+        i = min(calls["n"], len(counts) - 1)
+        calls["n"] += 1
+        return True, [], [f"ERROR({i})"] * counts[i]
+
+    monkeypatch.setattr(rp, "run_epubcheck", probe)
+
+
+def fake_make_epub(monkeypatch, *, result: bool = True,
+                    write: bytes | None = None,
+                    captured: list[dict] | None = None):
+    """Replace the repair module's ``make_epub`` seam (roadmap 74 tests).
+
+    Records every call as ``{"md", "epub", "kw"}`` in ``captured`` and
+    writes ``write`` bytes to the target EPUB when given. The repair code
+    resolves ``make_epub`` from this module's globals at call time, so
+    patching ``rp.make_epub`` intercepts the rebuild path (the
+    no_epubcheck convention).
+    """
+    def fake(md_file, epub_file, **kw):
+        if captured is not None:
+            captured.append({"md": md_file, "epub": epub_file, "kw": kw})
+        if write is not None:
+            epub_file.write_bytes(write)
+        return result, []
+    monkeypatch.setattr(rp, "make_epub", fake)
