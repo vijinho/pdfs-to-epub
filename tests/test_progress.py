@@ -252,7 +252,8 @@ def test_normalize_keeps_outside_keys_and_prefers_relative(tmp_path):
 def test_page_counts_round_trip_and_writer_preservation(tmp_path):
     """Roadmap 70: the page_counts section persists and survives the other
     writers — save_progress/set_status/set_epub_done round-trip through
-    _read_all, which carries the section."""
+    _read_all, which carries the section. Roadmap 127: the dict shape
+    ({"pages", "size", "mtime"}) round-trips alongside the legacy int."""
     from pdfs_to_epub.progress import (
         load_page_counts,
         save_page_counts,
@@ -261,23 +262,40 @@ def test_page_counts_round_trip_and_writer_preservation(tmp_path):
     )
     save_page_counts(tmp_path, {"a.pdf": 120})
     assert load_page_counts(tmp_path) == {"a.pdf": 120}
+    save_page_counts(tmp_path, {"b.pdf": {"pages": 88, "size": 1024, "mtime": 1700000000000000000}})
+    assert load_page_counts(tmp_path)["b.pdf"] == {"pages": 88, "size": 1024,
+                                                  "mtime": 1700000000000000000}
     set_status(tmp_path, "a.pdf", "pending")      # other writers must keep it
     set_epub_done(tmp_path, "a.pdf", True)
-    assert load_page_counts(tmp_path) == {"a.pdf": 120}
+    assert load_page_counts(tmp_path) == {"a.pdf": 120,
+                                          "b.pdf": {"pages": 88, "size": 1024,
+                                                    "mtime": 1700000000000000000}}
 
 
-def test_page_counts_filters_non_int_values(tmp_path):
-    """Roadmap 70: _read_all keeps only int page counts — a hand-edited
-    bool/string value is dropped, never trusted."""
+def test_page_counts_filters_malformed_entries(tmp_path):
+    """Roadmap 70 + 127: _read_all keeps a legacy int or a complete
+    {"pages", "size", "mtime"} int dict — bools, strings, and incomplete
+    dicts are dropped, never trusted."""
     from pdfs_to_epub.progress import load_page_counts
     (tmp_path / ".progress.json").write_text(
-        '{"pdfs": {}, "page_counts": {"ok.pdf": 5, "yes.pdf": true, "x.pdf": "5"}}')
-    assert load_page_counts(tmp_path) == {"ok.pdf": 5}
+        '{"pdfs": {}, "page_counts": {'
+        '"ok.pdf": 5, '
+        '"full.pdf": {"pages": 9, "size": 10, "mtime": 20}, '
+        '"yes.pdf": true, '
+        '"x.pdf": "5", '
+        '"partial.pdf": {"pages": 9}, '
+        '"badmtime.pdf": {"pages": 9, "size": 10, "mtime": "20"}}}')
+    assert load_page_counts(tmp_path) == {
+        "ok.pdf": 5,
+        "full.pdf": {"pages": 9, "size": 10, "mtime": 20},
+    }
 
 
 def test_page_counts_for_cache_first_and_probe_miss(monkeypatch, tmp_path):
-    """Roadmap 70: cached counts are used without probing; misses are probed
-    once and persisted; a failed probe returns None and is NOT cached."""
+    """Roadmap 70 + 127: a dict entry whose size + mtime still match is
+    used without probing; legacy int entries, stale entries, and misses
+    re-probe once and upgrade to the invalidation shape; a failed probe
+    returns None and is NOT cached."""
     from pathlib import Path
 
     from pdfs_to_epub import pdfinfo
@@ -287,27 +305,43 @@ def test_page_counts_for_cache_first_and_probe_miss(monkeypatch, tmp_path):
     a, b = src / "a.pdf", src / "b.pdf"
     a.touch()
     b.touch()
-    save_page_counts(tmp_path / "out", {"a.pdf": 42})  # rel-keyed cache hit
+    st_a = a.stat()
+    out = tmp_path / "out"
+    save_page_counts(out, {
+        "a.pdf": {"pages": 42, "size": st_a.st_size, "mtime": st_a.st_mtime_ns},  # verified hit
+        "b.pdf": 42,  # legacy int — no metadata, unverified (re-probes once)
+    })
     probed: list = []
 
     def fake_probe(p):
-        """Record the probe and return a fixed count for the miss."""
+        """Record the probe and return a fixed count."""
         probed.append(Path(p).name)
         return 7
 
     monkeypatch.setattr(pdfinfo, "pdf_page_count", fake_probe)
-    counts = page_counts_for(tmp_path / "out", src, [a, b])
-    assert counts == {a: 42, b: 7}               # a from cache, b probed
-    assert probed == ["b.pdf"]                   # the cached file is never probed
-    assert load_page_counts(tmp_path / "out") == {"a.pdf": 42, "b.pdf": 7}
+    counts = page_counts_for(out, src, [a, b])
+    assert counts == {a: 42, b: 7}               # a from the verified cache, b re-probed
+    assert probed == ["b.pdf"]                   # only the unverified entry re-probes
+    cached = load_page_counts(out)
+    assert cached["a.pdf"]["pages"] == 42        # the verified entry survives untouched
+    st_b = b.stat()
+    assert cached["b.pdf"] == {"pages": 7, "size": st_b.st_size, "mtime": st_b.st_mtime_ns}
+
+    # A stale entry (the file changed since measurement) re-probes and upgrades.
+    a.write_bytes(b"changed")                    # size changes -> invalidated
+    counts = page_counts_for(out, src, [a])
+    assert counts == {a: 7}
+    st_a2 = a.stat()
+    assert load_page_counts(out)["a.pdf"] == {"pages": 7, "size": st_a2.st_size,
+                                              "mtime": st_a2.st_mtime_ns}
 
     # a failed probe returns None and is not cached — retried next run
     monkeypatch.setattr(pdfinfo, "pdf_page_count", lambda p: None)
     c = src / "c.pdf"
     c.touch()
-    counts = page_counts_for(tmp_path / "out", src, [c])
+    counts = page_counts_for(out, src, [c])
     assert counts == {c: None}
-    assert load_page_counts(tmp_path / "out") == {"a.pdf": 42, "b.pdf": 7}
+    assert set(load_page_counts(out)) == {"a.pdf", "b.pdf"}   # c not cached
 
 
 def test_page_counts_for_corrupt_file_tolerated(monkeypatch, tmp_path):
@@ -324,7 +358,7 @@ def test_page_counts_for_corrupt_file_tolerated(monkeypatch, tmp_path):
     monkeypatch.setattr(pdfinfo, "pdf_page_count", lambda p: 99)
     counts = page_counts_for(tmp_path / "out", src, [a])
     assert counts == {a: 99}                      # probed despite the corrupt file
-    assert load_page_counts(tmp_path / "out") == {"a.pdf": 99}    # cache rebuilt
+    assert load_page_counts(tmp_path / "out")["a.pdf"]["pages"] == 99  # cache rebuilt
     assert load_progress(tmp_path / "out") == {}  # pdfs section rebuilt empty
 
 

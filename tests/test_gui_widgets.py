@@ -444,15 +444,25 @@ def test_list_entry_shows_size_and_path_data(gui, tmp_path):
 def test_page_count_annotation(gui, tmp_path):
     """Entries whose page count is cached in the progress file gain " · N pp"
     (2026-12-31, display-only; a missing/malformed cache leaves the entry
-    unannotated and never raises into the UI)."""
+    unannotated and never raises into the UI). Roadmap 127: both the legacy
+    int entry and the {"pages", "size", "mtime"} dict annotate; an entry
+    without a usable count stays unannotated."""
     module, win = gui
     pdf = touch_pdf(tmp_path / "book.pdf")
+    pdf2 = touch_pdf(tmp_path / "book2.pdf")
+    pdf3 = touch_pdf(tmp_path / "book3.pdf")
     out = tmp_path / "output"
     out.mkdir()
     from pdfs_to_epub.json_utils import save_json
-    save_json(out / ".progress.json", {"page_counts": {str(pdf): 42}})
-    win._add_paths([pdf])
+    save_json(out / ".progress.json", {"page_counts": {
+        str(pdf): 42,                                        # legacy int
+        str(pdf2): {"pages": 7, "size": 1, "mtime": 2},      # roadmap 127 dict
+        str(pdf3): {"size": 1, "mtime": 2},                  # no pages — malformed
+    }})
+    win._add_paths([pdf, pdf2, pdf3])
     assert " · 42 pp" in win.file_list.item(0).text()
+    assert " · 7 pp" in win.file_list.item(1).text()
+    assert "pp" not in win.file_list.item(2).text()          # malformed — unannotated
 
 
 def test_open_output_button(gui, tmp_path, monkeypatch):

@@ -573,6 +573,7 @@ class MainWindow(QMainWindow):
         exactly or as a path-suffix (source-relative cache keys).
         """
         from pdfs_to_epub.json_utils import load_json
+        from pdfs_to_epub.progress import page_count_value  # roadmap 127 shape owner
         cache: dict[str, dict] = {}
         for i in range(self.file_list.count()):
             item = self.file_list.item(i)
@@ -588,12 +589,14 @@ class MainWindow(QMainWindow):
                 except Exception:
                     cache[key] = {}
             counts = cache[key]
-            count = counts.get(str(path))
+            # Roadmap 127: entries are legacy ints or {"pages", ...} dicts —
+            # extract the usable count so the annotation never prints a dict.
+            count = page_count_value(counts.get(str(path)))
             if count is None:
                 posix = path.as_posix()
                 for cache_key, value in counts.items():
                     if posix.endswith(cache_key):
-                        count = value
+                        count = page_count_value(value)
                         break
             if count is not None:
                 item.setText(f"{item.text()} · {count} pp")
