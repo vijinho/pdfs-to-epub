@@ -1,12 +1,13 @@
 """Real tests for pdfs_to_epub.progress (crash-resume status tracking)."""
 
-
+import pdfs_to_epub.json_utils as json_utils
 from pdfs_to_epub.progress import (
     PROGRESS_FILE,
     VALID_STATUSES,
     load_failures,
     load_progress,
     save_progress,
+    set_epub_done,
     set_status,
 )
 
@@ -47,6 +48,22 @@ def test_set_status_ignores_invalid_status(tmp_path):
     set_status(tmp_path, "/abs/a.pdf", "done")
     set_status(tmp_path, "/abs/a.pdf", "garbage")  # must not raise or overwrite
     assert load_progress(tmp_path) == {"/abs/a.pdf": "done"}
+
+
+def test_done_mark_writers_fsync_the_commit_points(tmp_path, monkeypatch):
+    """Roadmap 121: set_status (the done mark) and set_epub_done (the EPUB
+    outcome) opt into crash durability — each fsyncs the file + the parent
+    directory; the bulk save_progress family stays off (cheap rewrites)."""
+    calls = []
+    monkeypatch.setattr(json_utils.os, "fsync", lambda fd: calls.append(fd))
+    set_status(tmp_path, "/abs/a.pdf", "done")
+    assert len(calls) == 2  # file fsync + directory fsync
+    calls.clear()
+    set_epub_done(tmp_path, "/abs/a.pdf", True)
+    assert len(calls) == 2
+    calls.clear()
+    save_progress(tmp_path, {"/abs/b.pdf": "done"})
+    assert calls == []  # the bulk writer keeps the default (off)
 
 
 def test_all_valid_statuses_accepted(tmp_path):

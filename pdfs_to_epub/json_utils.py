@@ -33,7 +33,7 @@ def load_json(path: Path, default: Any = None) -> Any:
 
 
 def atomic_replace(tmp: Path, path: Path, text: str, *, mkdir: bool = False,
-                   unlink_tmp_on_error: bool = False) -> None:
+                   unlink_tmp_on_error: bool = False, fsync: bool = False) -> None:
     """Write ``text`` to ``path`` atomically via a temp file + rename.
 
     The shared mechanics of the atomic-write family (cohesion pass step 5):
@@ -47,12 +47,33 @@ def atomic_replace(tmp: Path, path: Path, text: str, *, mkdir: bool = False,
     patch ``os.replace`` on the module singleton, and Python ≤ 3.12 resolves
     ``Path.replace`` through an import-time-bound accessor that ignores the
     patch — the direct call keeps the seam live on every supported version.
+
+    ``fsync`` (roadmap 121 — opt-in, off by default): crash durability for
+    the commit points where losing the write costs real work (done marks,
+    checkpoint manifests, deliverables). True flushes the tmp, fsyncs the
+    file before the rename, then fsyncs the parent directory so the rename
+    itself persists — a crash cannot roll the commit back. Off by default:
+    the remaining progress-write family (page counts, failures, retries,
+    bulk saves) rewrites cheaply and needs no per-write durability.
     """
     if mkdir:
         path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        tmp.write_text(text, encoding="utf-8")
+        if fsync:
+            # fsync path: write + flush + fsync the fd before the rename
+            # (the canonical durability sequence — the data must be on disk
+            # before the directory entry points at it).
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(text)
+                fh.flush()
+                os.fsync(fh.fileno())
+        else:
+            tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, path)
+        if fsync:
+            # Persist the rename itself — without the directory fsync a
+            # crash after the rename can roll the commit back.
+            fsync_dir(path)
     except Exception:
         if unlink_tmp_on_error:
             try:
@@ -62,17 +83,46 @@ def atomic_replace(tmp: Path, path: Path, text: str, *, mkdir: bool = False,
         raise
 
 
-def save_json(path: Path, data: Any) -> None:
+def fsync_file(path: Path) -> None:
+    """fsync a closed file's data (roadmap 121); raises OSError — the caller
+    keeps the error policy.
+
+    For binary commit points that wrote through another helper (the zip
+    writers close their own fd): opening read-only and fsyncing pushes the
+    file's data to disk before the rename that publishes it.
+    """
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def fsync_dir(path: Path) -> None:
+    """fsync the directory containing ``path`` so its entry (a rename target)
+    persists across a crash (roadmap 121); raises OSError — caller's policy.
+    """
+    fd = os.open(Path(path).parent, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def save_json(path: Path, data: Any, *, fsync: bool = False) -> None:
     """Save data as JSON to a path (creates the folder). Errors are ignored.
 
     Writes atomically (tmp file + rename on the same filesystem) so readers
     never see a partial file; the mechanics live in atomic_replace, and this
-    site keeps its swallow policy and its name+".tmp" convention.
+    site keeps its swallow policy and its name+".tmp" convention. ``fsync``
+    (roadmap 121) forwards the crash-durability opt-in to atomic_replace —
+    True only at the crash-critical commit points (the done-mark writers
+    call through progress._atomic_save); the rest of the family stays off.
     """
     try:
         path = Path(path)
         atomic_replace(path.with_name(path.name + ".tmp"), path,
-                       json.dumps(data, indent=2), mkdir=True)
+                       json.dumps(data, indent=2), mkdir=True, fsync=fsync)
     except Exception:
         logger.debug('ignored exception', exc_info=True)
         pass

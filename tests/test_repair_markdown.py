@@ -249,6 +249,17 @@ def test_fix_markdown_write_failure_records_and_continues(tmp_path,
     assert rp.exit_code_for(summary) == 1
 
 
+def test_write_text_atomically_fsyncs_the_deliverable(tmp_path, monkeypatch):
+    """Roadmap 121: the repaired-Markdown deliverable write opts into crash
+    durability — the file fsync and the directory fsync each fire."""
+    import pdfs_to_epub.json_utils as json_utils
+    calls = []
+    monkeypatch.setattr(json_utils.os, "fsync", lambda fd: calls.append(fd))
+    rp._write_text_atomically(tmp_path / "a.md", "# hi")
+    assert (tmp_path / "a.md").read_text() == "# hi"
+    assert len(calls) == 2  # file fsync + directory fsync
+
+
 # ── CLI wiring ────────────────────────────────────────────────────────────
 
 def test_cli_fix_markdown_folder(tmp_path, capsys):

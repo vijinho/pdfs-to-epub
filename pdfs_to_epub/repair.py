@@ -137,7 +137,12 @@ from .epub import (
     run_epubcheck,
     write_zip_entries,
 )
-from .json_utils import append_jsonl, atomic_replace
+from .json_utils import (  # atomic-write family (roadmap 121 adds the fsync opt-in)
+    append_jsonl,
+    atomic_replace,
+    fsync_dir,
+    fsync_file,
+)
 
 # Redundant-alias re-export (import X as X) — explicit under no_implicit_reexport
 # (roadmap 117 strictness); tests import it through repair.
@@ -511,7 +516,9 @@ def _write_text_atomically(target: Path, text: str) -> None:
     try:
         if mode is not None:
             os.chmod(tmp, mode)
-        atomic_replace(tmp, target, text)
+        # Roadmap 121: the repaired Markdown is a deliverable commit point —
+        # crash durability via the shared atomic mechanism's opt-in fsync.
+        atomic_replace(tmp, target, text, fsync=True)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -1211,7 +1218,11 @@ def _write_repaired_zip(target: Path,
     same convention ``_write_text_atomically`` documents, so a repaired or
     guard-restored EPUB keeps the mode it had before the run. The caller
     keeps its mkstemp naming, mode preservation, and cleanup; the write
-    mechanics belong to ``epub.write_zip_entries``.
+    mechanics belong to ``epub.write_zip_entries``. Roadmap 121: the
+    repaired EPUB is a deliverable commit point — the zip's data is fsynced
+    before the rename and the directory entry after it, so a crash cannot
+    roll the repair back (the caller's error policy is unchanged: a fsync
+    failure propagates like any other write-path error).
     """
     mode = target.stat().st_mode if target.exists() else None
     fd, tmp_name = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
@@ -1221,7 +1232,9 @@ def _write_repaired_zip(target: Path,
         write_zip_entries(tmp, entries)
         if mode is not None:
             os.chmod(tmp, mode)
+        fsync_file(tmp)  # roadmap 121: data on disk before the rename
         os.replace(tmp, target)
+        fsync_dir(target)  # roadmap 121: persist the rename itself
     finally:
         tmp.unlink(missing_ok=True)
 
