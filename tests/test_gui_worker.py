@@ -551,6 +551,7 @@ def test_worker_jobs_two_converts_concurrently(monkeypatch, tmp_path):
     assert finished == [(2, 0, 0)]              # both converted — the barrier was passed
     assert sorted(p.name for p in calls) == ["a.pdf", "b.pdf"]
     joined = "\n".join(logs)
+    assert "Cross-PDF parallelism: 2 books concurrently" in joined  # the pool size is surfaced
     assert joined.index("[DONE] a.pdf") < joined.index("[DONE] b.pdf")  # drain = dispatch order
     assert overall == [1, 2]                    # monotonic, complete
 
