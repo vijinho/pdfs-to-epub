@@ -1540,8 +1540,11 @@ def main(argv: list[str] | None = None) -> int:
 
     # Per-output-dir run lock: fail fast (not silently race) when another
     # instance (CLI or GUI) is already converting into this output folder.
-    # Skipped for dry-run (touches nothing). The fd stays alive in scope until
-    # process exit, which is what releases the flock.
+    # Skipped for dry-run (touches nothing). Roadmap 131: while held, the
+    # lock file carries the run identity ({"pid", "started_at"}) so a
+    # watchdog identifies the primary CLI; the try/finally below releases it
+    # on every return, so a clean exit REMOVES the record — a killed run
+    # leaves a stale pid behind (check liveness with kill -0 before acting).
     _run_lock = None
     if not args.dry_run:
         from .run_lock import acquire_run_lock
@@ -1551,527 +1554,534 @@ def main(argv: list[str] | None = None) -> int:
             print(f"       (lock file: {output / '.run.lock'})", file=sys.stderr)
             return 1
 
-    # Thread counts — respect existing env vars, otherwise use all cores
-    for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
-        if not os.environ.get(var):
-            os.environ[var] = str(cores)
+    try:
+        # Thread counts — respect existing env vars, otherwise use all cores
+        for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+            if not os.environ.get(var):
+                os.environ[var] = str(cores)
 
-    if not args.dry_run:
-        # Create the output tree only when actually converting — dry-run touches nothing.
-        output.mkdir(parents=True, exist_ok=True)
-    window_name, window_end_hour, settings_start = _window_bounds(args.window, settings)
+        if not args.dry_run:
+            # Create the output tree only when actually converting — dry-run touches nothing.
+            output.mkdir(parents=True, exist_ok=True)
+        window_name, window_end_hour, settings_start = _window_bounds(args.window, settings)
 
-    _emit(f"Hardware:  {cores} CPU cores, {ram} MB RAM, {gpu} ({vram} MB VRAM)")
-    _emit(f"Threads:   OMP/MKL/OPENBLAS = {cores} (cores: {cores})")
-    _emit(f"OCR:       {backend_name}")
-    _emit(f"Parallel:  {parallel}  |  DPI: {dpi}")
-    _emit()
-    _emit(f"Source:  {source}")
-    _emit(f"Output:  {output}")
-    if not explicit_output:
-        _emit("EPUBs:   same folder as source PDF (default)")
-    if settings_start is None:
-        _emit(f"Window:  {window_name} (00:00–{window_end_hour:02d}:00)")
-    else:
-        _emit(f"Window:  settings ({settings_start:02d}:00–{window_end_hour:02d}:00)")
-    _emit()
-
-    # Bounded observation window (roadmap 38, --inbox-wait): watchdog-based
-    # arrival collection for up to N seconds, then the one-shot drain below
-    # converts everything present (arrivals during the window included).
-    if args.inbox is not None and args.inbox_wait:
-        from .inbox import observe_arrivals
-        seen = observe_arrivals(source, args.inbox_wait,
-                                on_arrival=lambda name: _emit(f"  arrival: {name}"))
-        _emit(f"Observation window: {seen} arrival(s) in {args.inbox_wait}s.")
-
-    # Main processing loop
-    pdfs = find_pdfs(source)
-    if single_pdf is not None:
-        # Single-file invocation — restrict to that exact PDF.
-        pdfs = [p for p in pdfs if p == single_pdf]
-    if args.files_from is not None:
-        # Roadmap 54: explicit file-list subset — restrict discovery to the
-        # listed paths (fleet splits, page-count-balanced partitions). Resume
-        # state is keyed by source + relative path, so it is unaffected.
-        pdfs = filter_pdfs_by_file_list(pdfs, args.files_from)
-    if args.reconvert:
-        if args.reconvert_reason:
-            # Roadmap 95: reason-filtered reconvert — the recorded evidence
-            # (progress.json statuses/reason + queue quality flags) is the
-            # selector; the item-85 queue restriction is replaced, not
-            # intersected (--files-from still intersects upstream). Force
-            # bypasses exactly as with plain --reconvert.
-            from .paths import filter_pdfs_by_reconvert_reason
-            before = len(pdfs)
-            pdfs = filter_pdfs_by_reconvert_reason(pdfs, args.reconvert_reason,
-                                                  output, source)
-            if pdfs:
-                _emit(f"Reconvert reasons ({', '.join(args.reconvert_reason)}): "
-                      f"{len(pdfs)}/{before} PDF(s) selected — done marks "
-                      "bypassed, deliverables overwrite in place.")
-            else:
-                _emit(f"WARNING: reconvert reasons "
-                      f"({', '.join(args.reconvert_reason)}) matched no "
-                      "discovered PDFs — nothing to reconvert.")
+        _emit(f"Hardware:  {cores} CPU cores, {ram} MB RAM, {gpu} ({vram} MB VRAM)")
+        _emit(f"Threads:   OMP/MKL/OPENBLAS = {cores} (cores: {cores})")
+        _emit(f"OCR:       {backend_name}")
+        _emit(f"Parallel:  {parallel}  |  DPI: {dpi}")
+        _emit()
+        _emit(f"Source:  {source}")
+        _emit(f"Output:  {output}")
+        if not explicit_output:
+            _emit("EPUBs:   same folder as source PDF (default)")
+        if settings_start is None:
+            _emit(f"Window:  {window_name} (00:00–{window_end_hour:02d}:00)")
         else:
-            # Roadmap 85: bridge the reprocessing queue to the convert list — only
-            # the queued sources re-run; done marks and existing Markdown are
-            # bypassed (RunConfig.force below), deliverables overwrite in place.
-            # Applied after --files-from so the two discovery refiners intersect.
-            from .paths import filter_pdfs_by_queue
-            pdfs = filter_pdfs_by_queue(pdfs, output / ".reprocess.jsonl", output, source)
-            if pdfs:
-                _emit(f"Reconvert queue: {len(pdfs)} source(s) matched — done marks "
-                      "bypassed, deliverables overwrite in place.")
+            _emit(f"Window:  settings ({settings_start:02d}:00–{window_end_hour:02d}:00)")
+        _emit()
+
+        # Bounded observation window (roadmap 38, --inbox-wait): watchdog-based
+        # arrival collection for up to N seconds, then the one-shot drain below
+        # converts everything present (arrivals during the window included).
+        if args.inbox is not None and args.inbox_wait:
+            from .inbox import observe_arrivals
+            seen = observe_arrivals(source, args.inbox_wait,
+                                    on_arrival=lambda name: _emit(f"  arrival: {name}"))
+            _emit(f"Observation window: {seen} arrival(s) in {args.inbox_wait}s.")
+
+        # Main processing loop
+        pdfs = find_pdfs(source)
+        if single_pdf is not None:
+            # Single-file invocation — restrict to that exact PDF.
+            pdfs = [p for p in pdfs if p == single_pdf]
+        if args.files_from is not None:
+            # Roadmap 54: explicit file-list subset — restrict discovery to the
+            # listed paths (fleet splits, page-count-balanced partitions). Resume
+            # state is keyed by source + relative path, so it is unaffected.
+            pdfs = filter_pdfs_by_file_list(pdfs, args.files_from)
+        if args.reconvert:
+            if args.reconvert_reason:
+                # Roadmap 95: reason-filtered reconvert — the recorded evidence
+                # (progress.json statuses/reason + queue quality flags) is the
+                # selector; the item-85 queue restriction is replaced, not
+                # intersected (--files-from still intersects upstream). Force
+                # bypasses exactly as with plain --reconvert.
+                from .paths import filter_pdfs_by_reconvert_reason
+                before = len(pdfs)
+                pdfs = filter_pdfs_by_reconvert_reason(pdfs, args.reconvert_reason,
+                                                      output, source)
+                if pdfs:
+                    _emit(f"Reconvert reasons ({', '.join(args.reconvert_reason)}): "
+                          f"{len(pdfs)}/{before} PDF(s) selected — done marks "
+                          "bypassed, deliverables overwrite in place.")
+                else:
+                    _emit(f"WARNING: reconvert reasons "
+                          f"({', '.join(args.reconvert_reason)}) matched no "
+                          "discovered PDFs — nothing to reconvert.")
             else:
-                _emit("WARNING: reprocessing queue matched no discovered PDFs — "
-                      "nothing to reconvert.")
-    if min_pages is not None or max_pages is not None:
-        # Roadmap 90: page-count band — restrict the run to PDFs within the
-        # inclusive band, AND-combined. Counts resolve through the item-70
-        # owner (cache-first, probe-and-persist — a resume never re-probes);
-        # undecidable counts ride through with a warning (never a hard gate).
-        # Applied after the subset restrictions so the band intersects them;
-        # resume state is unchanged — the band steers discovery only.
-        # Roadmap 96: the bounds come from the flag or the settings keys
-        # (resolved above — flag wins).
-        from .paths import filter_pdfs_by_page_count
-        from .progress import page_counts_for
-        before = len(pdfs)
-        counts = page_counts_for(output, source, pdfs)
-        pdfs = filter_pdfs_by_page_count(pdfs, counts, min_pages, max_pages)
-        bounds = []
-        if min_pages is not None:
-            bounds.append(f">= {min_pages}")
-        if max_pages is not None:
-            bounds.append(f"<= {max_pages}")
-        _emit(f"Page-count band ({' and '.join(bounds)} pages): "
-              f"{len(pdfs)}/{before} PDF(s) selected.")
-    if max_size is not None:
-        # Roadmap 91: file-size cap — skip PDFs too large to finish inside one
-        # run's wall-time cap (item 89). 'auto' resolves the hardware-calibrated
-        # ceiling (hardware.max_size_default_mb — the memory-proportional
-        # formula); N is a fixed whole-MB ceiling (parsed to bytes here); 0 =
-        # no filter. Applied after the page-count band — the discovery refiners
-        # intersect (AND); resume state unchanged (the cap steers discovery only).
-        # Roadmap 96: the cap comes from the flag or the settings key
-        # (resolved above — flag wins).
-        from .hardware import max_size_default_mb
-        from .paths import filter_pdfs_by_size
-        cap_mb = max_size_default_mb() if max_size == "auto" else max_size
-        if cap_mb > 0:
+                # Roadmap 85: bridge the reprocessing queue to the convert list — only
+                # the queued sources re-run; done marks and existing Markdown are
+                # bypassed (RunConfig.force below), deliverables overwrite in place.
+                # Applied after --files-from so the two discovery refiners intersect.
+                from .paths import filter_pdfs_by_queue
+                pdfs = filter_pdfs_by_queue(pdfs, output / ".reprocess.jsonl", output, source)
+                if pdfs:
+                    _emit(f"Reconvert queue: {len(pdfs)} source(s) matched — done marks "
+                          "bypassed, deliverables overwrite in place.")
+                else:
+                    _emit("WARNING: reprocessing queue matched no discovered PDFs — "
+                          "nothing to reconvert.")
+        if min_pages is not None or max_pages is not None:
+            # Roadmap 90: page-count band — restrict the run to PDFs within the
+            # inclusive band, AND-combined. Counts resolve through the item-70
+            # owner (cache-first, probe-and-persist — a resume never re-probes);
+            # undecidable counts ride through with a warning (never a hard gate).
+            # Applied after the subset restrictions so the band intersects them;
+            # resume state is unchanged — the band steers discovery only.
+            # Roadmap 96: the bounds come from the flag or the settings keys
+            # (resolved above — flag wins).
+            from .paths import filter_pdfs_by_page_count
+            from .progress import page_counts_for
             before = len(pdfs)
-            pdfs = filter_pdfs_by_size(pdfs, cap_mb * 1024 * 1024)
-            origin = "auto" if max_size == "auto" else "fixed"
-            _emit(f"File-size cap (<= {cap_mb} MB, {origin}): "
+            counts = page_counts_for(output, source, pdfs)
+            pdfs = filter_pdfs_by_page_count(pdfs, counts, min_pages, max_pages)
+            bounds = []
+            if min_pages is not None:
+                bounds.append(f">= {min_pages}")
+            if max_pages is not None:
+                bounds.append(f"<= {max_pages}")
+            _emit(f"Page-count band ({' and '.join(bounds)} pages): "
                   f"{len(pdfs)}/{before} PDF(s) selected.")
-    # Roadmap 68: processing order — applied after the subset restrictions so
-    # the requested order steers dispatch of the final list. Resume state is
-    # keyed by source path, so ordering never affects resume.
-    # Roadmap 70: --order pages resolves the counts first — the .progress.json
-    # cache serves prior measurements, only the misses are probed (a one-time
-    # pre-pass) — then sorts ascending.
-    if args.order == "pages":
-        from .progress import page_counts_for
-        pdfs = order_pdfs(pdfs, args.order,
-                          page_counts=page_counts_for(output, source, pdfs))
-    else:
-        pdfs = order_pdfs(pdfs, args.order)
-    # Inbox policies (roadmap 38): quarantine-folder exclusion, the size-
-    # stability guard, and the re-drop policy. Notes are reported below; the
-    # convert list feeds the unchanged batch loop.
-    inbox_notes: list[dict[str, Any]] = []
-    if args.inbox is not None:
-        from .inbox import apply_inbox_policy
-        pdfs, inbox_notes = apply_inbox_policy(pdfs, source)
-    total = len(pdfs)
-    # Corrupt progress file → empty map; done-marks whose deliverables are
-    # gone are dropped in one pass (shared with the GUI resume path via
-    # progress.init_resume — the same sequence the worker runs).
-    preserve_folders = bool(settings.get("preserve_folders", True))
-    resume = init_resume(output, source, preserve_folders, explicit_output)
-    progress, stale = resume["progress"], resume["stale"]
-    # Validate the requested range against each PDF the run will actually
-    # process (B93): a resumed run's --pages must not exit 2 over a book the
-    # run skips untouched. The done-skip goes through the shared
-    # resolve_resume owner (the same check the conversion loop runs,
-    # run_state.py); --reconvert/--fresh (force) bypass the done mark, so
-    # those books are validated like any other. Best-effort: skipped silently when
-    # pypdfium2 is unavailable — surya_ocr will reject it. Per-document
-    # probing is the shared pdfinfo.pdf_page_count owner (cohesion pass step
-    # 19 / A11); None (library absent or document unreadable) ends the check,
-    # exactly as the old whole-loop except did.
-    if args.pages:
-        from .pdfinfo import pdf_page_count
-        from .progress import map_get, resolve_resume
-        for p in pdfs:
-            r = resolve_resume(output, source, p, explicit_output,
-                               map_get(resume["progress"], p, source),
-                               map_get(resume["epub_done"], p, source),
-                               preserve_folders)
-            if r["done_skip"] and not (args.reconvert or args.fresh):
-                continue        # done-skip — this run leaves the book untouched
-            n = pdf_page_count(p)
-            if n is None:
-                break
-            if max(args.pages) > n:
-                print(f"Error: --pages {args.pages_raw} exceeds {p.name} ({n} page(s))", file=sys.stderr)
-                return 2
-    if resume["corrupt"]:
-        _emit("WARNING: .progress.json is corrupt — treating all PDFs as untracked.")
-    elif stale:
-        _emit(f"WARNING: {len(stale)} done-marked PDF(s) have missing deliverables — treating as untracked.")
-    if args.fresh:
-        # Clean restart (roadmap 122): RunConfig.force bypasses the done marks
-        # below — every book reconverts and its deliverables overwrite in place.
-        _emit("Fresh run (--fresh): done marks bypassed — every book reconverts "
-              "and deliverables overwrite in place.")
-    # Count already-converted PDFs (non-empty Markdown file = treated as converted).
-    already = sum(1 for p in pdfs if md_exists_nonempty(md_path_for(output, source, p, preserve_folders)))
-
-    _emit("=== Phase 1: Converting PDFs to Markdown (OCR) ===")
-    _emit()
-    _emit(f"Found {total} PDF(s) in {source}")
-    _emit(f"Already converted: {already} / {total}")
-    # Inbox skips (roadmap 38): partial files and unchanged re-drops.
-    if inbox_notes:
-        _emit()
-        for note in inbox_notes:
-            _emit(f"  [SKIP] {note['rel']} — {note['note']}")
-    _emit()
-
-    # Conversion-loop orchestrator (roadmap 27): the loop body — the
-    # _dispatch/_handle closures over the run state — extracted to
-    # run_state.py. Behaviour unchanged; cli passes the real callables,
-    # tests inject fakes (the extraction's test seam).
-    epub_done = resume["epub_done"]  # loaded by init_resume above (same read point)
-    # Per-file benchmark rows (roadmap 63): when --benchmark is on, append one
-    # history row per completed file as the run proceeds — multi-day runs carry
-    # per-file timing from the first book onward, and a crash loses only the
-    # in-flight file. The fingerprint is probed once and the history path
-    # resolves with the same arguments as the run-end row, so both land in the
-    # same file. Warn-only: an append failure never fails the run (the run-end
-    # row keeps its own error policy).
-    bench_file: Callable[[Path, str, float], None] | None = None
-    if args.benchmark is not None and not args.dry_run:
-        from .benchlog import fingerprint, record_file_row
-        _bench_hw = fingerprint()
-        _bench_pages = args.pages_raw if args.pages else "all"
-
-        def _bench_file(pdf: Path, rel: str, secs: float) -> None:
-            """Append one per-file benchmark row for a completed file (warn-only)."""
-            try:
-                record_file_row(version=_version(), backend=backend_name,
-                                source=str(source), output_dir=output, pdf=pdf,
-                                rel=rel, seconds=secs, pages=_bench_pages,
-                                hw=_bench_hw, explicit=args.benchmark or None)
-            except Exception as exc:
-                _emit(f"WARNING: per-file benchmark row failed for {rel}: {exc}")
-
-        bench_file = _bench_file
-    from .run_state import RunConfig, RunState, run_conversion
-    state = RunState(RunConfig(
-        source=source, output=output, parallel=parallel, dpi=dpi, cores=cores,
-        explicit_output=explicit_output, backend=backend, backend_name=backend_name,
-        lang=lang, preserve_folders=preserve_folders, strict_epub=strict_epub,
-        dry_run=args.dry_run, verbose=args.verbose, page_range=args.pages,
-        force_ocr=args.force_ocr, force=args.reconvert or args.fresh,
-        jobs=int(settings["jobs"]),  # roadmap 118: the settings key carries the --jobs override
-        retries=args.retries, max_hours=max_hours,  # roadmap 96: flag or settings key
-        window_end_hour=window_end_hour, settings_start=settings_start,
-        emit=_emit, consensus=args.consensus, layout=args.layout,
-        bench_file=bench_file))
-    # Window-sleep tracking for the energy figure (item 43): when the
-    # sampler is active, record how long each window pause slept so the
-    # row's energy excludes idle pause time (the sampler's add_inactive).
-    if _power_sampler is not None:
-        def _tracked_wait_for_window(*a: Any, **kw: Any) -> None:
-            """Run the window wait, recording sleep time for the energy figure."""
-            t0 = time.time()
-            _wait_for_window(*a, **kw)
-            _power_sampler.add_inactive(time.time() - t0)
-        wait_for_window_fn = _tracked_wait_for_window
-    else:
-        wait_for_window_fn = _wait_for_window
-    run_conversion(state, pdfs, progress, epub_done,
-                   is_stopped=lambda: _stop_requested,
-                   process_pdf=process_pdf,
-                   make_epub_bg=_make_epub_bg,
-                   wait_for_window=wait_for_window_fn)
-    # Loop results live on the orchestrator; the downstream stages below read
-    # them through these aliases (failures is appended to by the EPUB retry
-    # pass — the same list object).
-    count = state.count
-    skipped = state.skipped
-    window_count = state.window_count
-    total_converted = state.total_converted
-    epub_tracker = state.epub_tracker
-    tracked_epubs = state.tracked_epubs
-    rel_to_pdf = state.rel_to_pdf
-    per_pdf = state.per_pdf
-    failures = state.failures
-    generated_markdowns = state.generated_markdowns
-    retries_exhausted = state.retries_exhausted  # roadmap 88: cap-exhausted resume skips
-    abandoned = state.abandoned  # roadmap 89: books abandoned at the wall-time cap this run
-    abandoned_deferred = state.abandoned_deferred  # roadmap 89: resume skips of abandoned books
-    deferred = state.deferred  # roadmap 98: books deferred on server health this run
-
-    # Wait for background EPUB jobs
-    _emit()
-    _emit("━" * 64)
-    _emit()
-    epub_failures = 0
-    epub_status: dict[str, str] = {}
-    epub_failure_msgs: dict[str, str] = {}
-    if args.dry_run:
-        _emit("Dry run — no EPUB generation.")
-    else:
-        _emit("Waiting for EPUB generation (up to 3 hours)…")
-        epub_tracker_results = wait_with_progress(epub_tracker)
-        for rel, rc in epub_tracker_results:
-            # wait_with_progress types the tracker key as str | Path
-            # conservatively (non-CLI callers key by Path); the CLI tracks
-            # rel-path strings (run_state.tracked_epubs / EpubJobTracker).
-            rel = cast(str, rel)
-            if rc == 0:
-                epub_status[rel] = "built"
-            else:
-                epub_failures += 1
-                epub_failure_msgs[rel] = f"epub failed (exit {rc})"
-                epub_status[rel] = "failed"
-
-        # B7: requeue failed EPUB jobs with exponential backoff instead of leaving
-        # them unbuilt. Bounded (3 attempts, 10s/20s/40s) and best-effort.
-        # Item 25: the retry loop itself lives in epub_jobs.retry_failed_epubs —
-        # the same owner the GUI worker's drain path now uses.
-        if epub_failure_msgs:
-            retryable: list[tuple[str, Path, Path]] = []
-            retry_pdfs: dict[str, Path] = {}  # rel → source PDF for the relaunch covers
-            for rel in list(epub_failure_msgs):
-                retry_pdf = rel_to_pdf.get(rel)
-                retry_md = md_path_for(output, source, retry_pdf, preserve_folders) if retry_pdf is not None else None
-                epub_file = tracked_epubs.get(rel)
-                if retry_pdf is None or epub_file is None or retry_md is None or not retry_md.exists():
-                    # Cannot rebuild (missing input or paths) — keep the failure.
-                    continue
-                retryable.append((rel, retry_md, epub_file))
-                retry_pdfs[rel] = retry_pdf
-            if retryable:
-                for rel, ok in retry_failed_epubs(
-                    retryable,
-                    relaunch=lambda label, md, ef: _make_epub_bg(
-                        md, ef, strict_epub, cover=cover_for(retry_pdfs[label], md.parent)),
-                    on_log=lambda label, msg: _emit(f"  {msg}"),
-                ):
-                    if ok:
-                        epub_failure_msgs.pop(rel, None)
-                        epub_status[rel] = "built"
-            epub_failures = len(epub_failure_msgs)
-            # Roadmap 88: a surviving EPUB failure is a terminal failure event —
-            # record it through the shared retry-cap owner (the same owner the
-            # OCR-failure branch uses — one attempt per event, both stages).
-            from .retry_policy import record_failure
-            for rel, msg in epub_failure_msgs.items():
-                failed_pdf = rel_to_pdf.get(rel)
-                if failed_pdf is not None:
-                    record_failure(output, source, failed_pdf, rel, msg, args.retries)
-            for rel, msg in epub_failure_msgs.items():
-                failures.append({"pdf": rel, "error": msg})
-
-        # Record the EPUB outcome per file so resume can tell a missing EPUB
-        # apart from an EPUB that failed to build. The key is the source-
-        # relative path (roadmap 64 — portable across hosts), which is what
-        # epub_status is keyed by and what rel_to_pdf resolves from.
-        for rel, st in epub_status.items():
-            done_pdf = rel_to_pdf.get(rel)
-            if done_pdf is not None:
-                set_epub_done(output, rel, st == "built")
-
-        # Item 41: on-complete hook — fire once per successfully built EPUB
-        # (initial builds and successful retries alike; failures never fire).
-        # Warn-only: a failed/hung script logs a warning and never blocks.
-        hook_script = str(settings.get("on_complete") or "").strip()
-        if hook_script:
-            for rel, st in epub_status.items():
-                if st != "built":
-                    continue
-                done_pdf = rel_to_pdf.get(rel)
-                if done_pdf is None:
-                    continue
-                md = md_path_for(output, source, done_pdf, preserve_folders)
-                warn = run_completion_hook(hook_script, tracked_epubs.get(rel), md, done_pdf)
-                if warn:
-                    _emit(f"  {warn}")
-        if epub_failures:
-            print(f"WARNING: {epub_failures} EPUB job(s) failed.", file=sys.stderr)
-
-        # C3: push finished EPUBs into the Calibre library
-        if calibre and not args.dry_run:
-            from .calibre import push_to_library
-            # Final outcomes from the post-retry epub_status map.
-            final_rc = {rel: (0 if st == "built" else 1) for rel, st in epub_status.items()}
-            pushed = 0
-            for rel, rc in final_rc.items():
-                if rc != 0:
-                    continue
-                epub_path = tracked_epubs.get(rel)
-                if epub_path and push_to_library(epub_path):
-                    pushed += 1
-            if pushed:
-                _emit(f"   Calibre:           pushed {pushed} EPUB(s) into library")
-
-    # Quality-gated LM post-correction (roadmap 48): after conversion, the
-    # reprocessing queue (.reprocess.jsonl — items 46/47 flags) is consumed
-    # by a small local LM pass: flagged books' Markdown is repaired (never
-    # polished), self-verified, and rebuilt to EPUB when verification passes;
-    # rejected books stay flagged for human review. Opt-in, backend
-    # machine-conditional (roadmap 67 — a remote OpenAI-compatible endpoint
-    # via PDFS_EPUB_LM_BASE_URL or the local mlx-lm adapter; absent means a
-    # warning and an untouched queue, never a failure). The pass runs before
-    # the Markdown cleanup so the queue's books still have their Markdown.
-    if args.lm_correct and not args.dry_run:
-        from . import lm_correction
-        # Roadmap 67: the backend is selected by env — a remote
-        # OpenAI-compatible endpoint when PDFS_EPUB_LM_BASE_URL is set,
-        # else the local MLX adapter; None means neither is available.
-        generate = lm_correction.make_lm_generate()
-        if generate is None:
-            _emit("  [WARN] --lm-correct: no LM backend — skipping "
-                  "(install mlx-lm in the env, or set PDFS_EPUB_LM_BASE_URL "
-                  "for a remote endpoint)")
+        if max_size is not None:
+            # Roadmap 91: file-size cap — skip PDFs too large to finish inside one
+            # run's wall-time cap (item 89). 'auto' resolves the hardware-calibrated
+            # ceiling (hardware.max_size_default_mb — the memory-proportional
+            # formula); N is a fixed whole-MB ceiling (parsed to bytes here); 0 =
+            # no filter. Applied after the page-count band — the discovery refiners
+            # intersect (AND); resume state unchanged (the cap steers discovery only).
+            # Roadmap 96: the cap comes from the flag or the settings key
+            # (resolved above — flag wins).
+            from .hardware import max_size_default_mb
+            from .paths import filter_pdfs_by_size
+            cap_mb = max_size_default_mb() if max_size == "auto" else max_size
+            if cap_mb > 0:
+                before = len(pdfs)
+                pdfs = filter_pdfs_by_size(pdfs, cap_mb * 1024 * 1024)
+                origin = "auto" if max_size == "auto" else "fixed"
+                _emit(f"File-size cap (<= {cap_mb} MB, {origin}): "
+                      f"{len(pdfs)}/{before} PDF(s) selected.")
+        # Roadmap 68: processing order — applied after the subset restrictions so
+        # the requested order steers dispatch of the final list. Resume state is
+        # keyed by source path, so ordering never affects resume.
+        # Roadmap 70: --order pages resolves the counts first — the .progress.json
+        # cache serves prior measurements, only the misses are probed (a one-time
+        # pre-pass) — then sorts ascending.
+        if args.order == "pages":
+            from .progress import page_counts_for
+            pdfs = order_pdfs(pdfs, args.order,
+                              page_counts=page_counts_for(output, source, pdfs))
         else:
-            from .calibre import push_to_library
-            lm_correction.run_lm_correction(
-                output, generate, source_dir=source,
-                preserve_folders=preserve_folders,
-                explicit_output=explicit_output, strict_epub=strict_epub,
-                emit=_emit,
-                push_calibre=push_to_library if calibre else None)
+            pdfs = order_pdfs(pdfs, args.order)
+        # Inbox policies (roadmap 38): quarantine-folder exclusion, the size-
+        # stability guard, and the re-drop policy. Notes are reported below; the
+        # convert list feeds the unchanged batch loop.
+        inbox_notes: list[dict[str, Any]] = []
+        if args.inbox is not None:
+            from .inbox import apply_inbox_policy
+            pdfs, inbox_notes = apply_inbox_policy(pdfs, source)
+        total = len(pdfs)
+        # Corrupt progress file → empty map; done-marks whose deliverables are
+        # gone are dropped in one pass (shared with the GUI resume path via
+        # progress.init_resume — the same sequence the worker runs).
+        preserve_folders = bool(settings.get("preserve_folders", True))
+        resume = init_resume(output, source, preserve_folders, explicit_output)
+        progress, stale = resume["progress"], resume["stale"]
+        # Validate the requested range against each PDF the run will actually
+        # process (B93): a resumed run's --pages must not exit 2 over a book the
+        # run skips untouched. The done-skip goes through the shared
+        # resolve_resume owner (the same check the conversion loop runs,
+        # run_state.py); --reconvert/--fresh (force) bypass the done mark, so
+        # those books are validated like any other. Best-effort: skipped silently when
+        # pypdfium2 is unavailable — surya_ocr will reject it. Per-document
+        # probing is the shared pdfinfo.pdf_page_count owner (cohesion pass step
+        # 19 / A11); None (library absent or document unreadable) ends the check,
+        # exactly as the old whole-loop except did.
+        if args.pages:
+            from .pdfinfo import pdf_page_count
+            from .progress import map_get, resolve_resume
+            for p in pdfs:
+                r = resolve_resume(output, source, p, explicit_output,
+                                   map_get(resume["progress"], p, source),
+                                   map_get(resume["epub_done"], p, source),
+                                   preserve_folders)
+                if r["done_skip"] and not (args.reconvert or args.fresh):
+                    continue        # done-skip — this run leaves the book untouched
+                n = pdf_page_count(p)
+                if n is None:
+                    break
+                if max(args.pages) > n:
+                    print(f"Error: --pages {args.pages_raw} exceeds {p.name} ({n} page(s))", file=sys.stderr)
+                    return 2
+        if resume["corrupt"]:
+            _emit("WARNING: .progress.json is corrupt — treating all PDFs as untracked.")
+        elif stale:
+            _emit(f"WARNING: {len(stale)} done-marked PDF(s) have missing deliverables — treating as untracked.")
+        if args.fresh:
+            # Clean restart (roadmap 122): RunConfig.force bypasses the done marks
+            # below — every book reconverts and its deliverables overwrite in place.
+            _emit("Fresh run (--fresh): done marks bypassed — every book reconverts "
+                  "and deliverables overwrite in place.")
+        # Count already-converted PDFs (non-empty Markdown file = treated as converted).
+        already = sum(1 for p in pdfs if md_exists_nonempty(md_path_for(output, source, p, preserve_folders)))
 
-    # Delete intermediary Markdown for files created this run, unless kept
-    if should_cleanup(keep_markdown, args.dry_run, generated_markdowns):
-        deleted = delete_intermediate_markdown(generated_markdowns)
-        _emit(f"Deleted {deleted} intermediary markdown folder(s).")
-
-    # Inbox quarantine (roadmap 38): failed PDFs move out of the watched
-    # folder with a fingerprint record (the re-drop policy consumes it on the
-    # next run). Dry-runs move nothing. The report shape is pinned in tests.
-    quarantined: list[dict[str, Any]] = []
-    if args.inbox is not None and not args.dry_run and failures:
-        from .inbox import format_quarantine_report, quarantine_pdf
-        for f in failures:
-            pdf = source / f["pdf"]  # failures carry source-relative paths
-            if pdf.is_file():
-                try:
-                    quarantined.append(quarantine_pdf(pdf, source, f.get("error", "OCR failed")))
-                except (ValueError, OSError) as e:
-                    _emit(f"  [WARN] quarantine failed for {f['pdf']}: {e}")
-        if quarantined:
+        _emit("=== Phase 1: Converting PDFs to Markdown (OCR) ===")
+        _emit()
+        _emit(f"Found {total} PDF(s) in {source}")
+        _emit(f"Already converted: {already} / {total}")
+        # Inbox skips (roadmap 38): partial files and unchanged re-drops.
+        if inbox_notes:
             _emit()
-            _emit(format_quarantine_report(quarantined))
-
-    # Summary
-    _emit()
-    _emit("━" * 64)
-    _emit()
-    if args.dry_run:
-        _emit("✅ Dry run complete — nothing was converted.")
-        _emit(f"   Would convert:     {count}")
-        _emit(f"   Already converted: {skipped}")
-    else:
-        _emit("✅ Conversion complete!")
-        _emit(f"   Total converted:   {total_converted}")
-        _emit(f"   Skipped (done):    {skipped}")
-    if retries_exhausted:
-        _emit(f"   Retries exhausted: {retries_exhausted}")
-    if abandoned:
-        _emit(f"   Abandoned (wall-time): {abandoned}")
-    if abandoned_deferred:
-        _emit(f"   Abandoned (deferred at resume): {abandoned_deferred}")
-    if deferred:
-        _emit(f"   Deferred (server unhealthy): {deferred}")
-    _emit(f"   This window:       {window_count}")
-    # Per-file durations (item 20): only the files this run actually processed
-    # (converted/failed) — resume-skips and dry-runs carry no timing.
-    timed = [(e["pdf"], e["seconds"]) for e in per_pdf if "seconds" in e]
-    if timed:
+            for note in inbox_notes:
+                _emit(f"  [SKIP] {note['rel']} — {note['note']}")
         _emit()
-        _emit("   Per-file durations:")
-        for rel, secs in timed:
-            _emit(f"     {rel}: {secs:.1f} s")
-    _emit()
-    if explicit_output:
-        _emit(f"   EPUBs saved to:    {output}")
-    else:
-        _emit("   EPUBs saved to:    same folder as source PDF (default)")
-    _emit(f"   Markdowns:         {source} → {output} (organized)")
-    _emit("━" * 64)
 
-    if _stop_requested:
-        _emit("Interrupted.")
-        return 130
-    # End the energy measurement window (item 43) — the summary and the
-    # benchmark row below both carry the measurements (None when not sampled).
-    power_measurements = _power_sampler.stop() if _power_sampler is not None else None
+        # Conversion-loop orchestrator (roadmap 27): the loop body — the
+        # _dispatch/_handle closures over the run state — extracted to
+        # run_state.py. Behaviour unchanged; cli passes the real callables,
+        # tests inject fakes (the extraction's test seam).
+        epub_done = resume["epub_done"]  # loaded by init_resume above (same read point)
+        # Per-file benchmark rows (roadmap 63): when --benchmark is on, append one
+        # history row per completed file as the run proceeds — multi-day runs carry
+        # per-file timing from the first book onward, and a crash loses only the
+        # in-flight file. The fingerprint is probed once and the history path
+        # resolves with the same arguments as the run-end row, so both land in the
+        # same file. Warn-only: an append failure never fails the run (the run-end
+        # row keeps its own error policy).
+        bench_file: Callable[[Path, str, float], None] | None = None
+        if args.benchmark is not None and not args.dry_run:
+            from .benchlog import fingerprint, record_file_row
+            _bench_hw = fingerprint()
+            _bench_pages = args.pages_raw if args.pages else "all"
 
-    # Markdown results table (copy/paste-ready for docs/user/benchmarking.md),
-    # or the same fields as JSON inside the --json payload.
-    from .hardware import gpu_backend_lib, gpu_enabled
-    summary = _run_summary(
-        source=source, single_pdf=single_pdf, pages_raw=args.pages_raw if args.pages else None,
-        total=total, converted=total_converted, skipped=skipped, failures=failures,
-        epub_failures=epub_failures, window_count=window_count,
-        wall_seconds=time.time() - _run_start, backend_name=backend_name,
-        gpu=gpu, vram=vram, cores=cores, gpu_enabled=gpu_enabled(),
-        backend_lib=gpu_backend_lib(), python_ver=sys.version.split()[0],
-        date=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        quarantined=quarantined, power=power_measurements,
-    )
-    if not args.json:
+            def _bench_file(pdf: Path, rel: str, secs: float) -> None:
+                """Append one per-file benchmark row for a completed file (warn-only)."""
+                try:
+                    record_file_row(version=_version(), backend=backend_name,
+                                    source=str(source), output_dir=output, pdf=pdf,
+                                    rel=rel, seconds=secs, pages=_bench_pages,
+                                    hw=_bench_hw, explicit=args.benchmark or None)
+                except Exception as exc:
+                    _emit(f"WARNING: per-file benchmark row failed for {rel}: {exc}")
+
+            bench_file = _bench_file
+        from .run_state import RunConfig, RunState, run_conversion
+        state = RunState(RunConfig(
+            source=source, output=output, parallel=parallel, dpi=dpi, cores=cores,
+            explicit_output=explicit_output, backend=backend, backend_name=backend_name,
+            lang=lang, preserve_folders=preserve_folders, strict_epub=strict_epub,
+            dry_run=args.dry_run, verbose=args.verbose, page_range=args.pages,
+            force_ocr=args.force_ocr, force=args.reconvert or args.fresh,
+            jobs=int(settings["jobs"]),  # roadmap 118: the settings key carries the --jobs override
+            retries=args.retries, max_hours=max_hours,  # roadmap 96: flag or settings key
+            window_end_hour=window_end_hour, settings_start=settings_start,
+            emit=_emit, consensus=args.consensus, layout=args.layout,
+            bench_file=bench_file))
+        # Window-sleep tracking for the energy figure (item 43): when the
+        # sampler is active, record how long each window pause slept so the
+        # row's energy excludes idle pause time (the sampler's add_inactive).
+        if _power_sampler is not None:
+            def _tracked_wait_for_window(*a: Any, **kw: Any) -> None:
+                """Run the window wait, recording sleep time for the energy figure."""
+                t0 = time.time()
+                _wait_for_window(*a, **kw)
+                _power_sampler.add_inactive(time.time() - t0)
+            wait_for_window_fn = _tracked_wait_for_window
+        else:
+            wait_for_window_fn = _wait_for_window
+        run_conversion(state, pdfs, progress, epub_done,
+                       is_stopped=lambda: _stop_requested,
+                       process_pdf=process_pdf,
+                       make_epub_bg=_make_epub_bg,
+                       wait_for_window=wait_for_window_fn)
+        # Loop results live on the orchestrator; the downstream stages below read
+        # them through these aliases (failures is appended to by the EPUB retry
+        # pass — the same list object).
+        count = state.count
+        skipped = state.skipped
+        window_count = state.window_count
+        total_converted = state.total_converted
+        epub_tracker = state.epub_tracker
+        tracked_epubs = state.tracked_epubs
+        rel_to_pdf = state.rel_to_pdf
+        per_pdf = state.per_pdf
+        failures = state.failures
+        generated_markdowns = state.generated_markdowns
+        retries_exhausted = state.retries_exhausted  # roadmap 88: cap-exhausted resume skips
+        abandoned = state.abandoned  # roadmap 89: books abandoned at the wall-time cap this run
+        abandoned_deferred = state.abandoned_deferred  # roadmap 89: resume skips of abandoned books
+        deferred = state.deferred  # roadmap 98: books deferred on server health this run
+
+        # Wait for background EPUB jobs
         _emit()
-        _emit(_markdown_summary(summary))
-    if args.json:
-        emit_json({
-            "summary": summary,
-            "total": total,
-            "converted": total_converted,
-            "skipped": skipped,
-            "retries_exhausted": retries_exhausted,
-            "abandoned": abandoned,
-            "abandoned_deferred": abandoned_deferred,
-            "deferred": deferred,
-            "failed": len(failures),
-            "epub_failures": epub_failures,
-            "window_count": window_count,
-            "per_pdf": _per_pdf_with_epub(per_pdf, epub_status, epub_failure_msgs),
-            "failures": [{**f, "code": 1 if f.get("error") else 2} for f in failures],
-        })
+        _emit("━" * 64)
+        _emit()
+        epub_failures = 0
+        epub_status: dict[str, str] = {}
+        epub_failure_msgs: dict[str, str] = {}
+        if args.dry_run:
+            _emit("Dry run — no EPUB generation.")
+        else:
+            _emit("Waiting for EPUB generation (up to 3 hours)…")
+            epub_tracker_results = wait_with_progress(epub_tracker)
+            for rel, rc in epub_tracker_results:
+                # wait_with_progress types the tracker key as str | Path
+                # conservatively (non-CLI callers key by Path); the CLI tracks
+                # rel-path strings (run_state.tracked_epubs / EpubJobTracker).
+                rel = cast(str, rel)
+                if rc == 0:
+                    epub_status[rel] = "built"
+                else:
+                    epub_failures += 1
+                    epub_failure_msgs[rel] = f"epub failed (exit {rc})"
+                    epub_status[rel] = "failed"
 
-    # Opportunistic benchmark collection (item 20): append one history row
-    # for this run. Skipped for dry-runs (nothing measured) and interrupts
-    # (the early return above never reaches here). The chosen location is
-    # logged to stderr so a --json stdout stays clean. The collection flow
-    # is the shared benchlog.record_history_row (cohesion pass step 13);
-    # the CLI keeps its explicit-path and page-range semantics, and a
-    # failure here propagates as before.
-    if args.benchmark is not None and not args.dry_run:
-        from .benchlog import record_history_row
-        hist = record_history_row(
-            version=_version(), backend=backend_name, source=str(source),
-            output_dir=output, pages=args.pages_raw if args.pages else "all",
-            page_range=args.pages, pdfs=pdfs,
-            durations={e["pdf"]: e["seconds"] for e in per_pdf if "seconds" in e},
-            wall_seconds=time.time() - _run_start,
-            total=total, converted=total_converted, skipped=skipped,
-            failed=len(failures), failures=failures, power=power_measurements,
-            explicit=args.benchmark or None,
+            # B7: requeue failed EPUB jobs with exponential backoff instead of leaving
+            # them unbuilt. Bounded (3 attempts, 10s/20s/40s) and best-effort.
+            # Item 25: the retry loop itself lives in epub_jobs.retry_failed_epubs —
+            # the same owner the GUI worker's drain path now uses.
+            if epub_failure_msgs:
+                retryable: list[tuple[str, Path, Path]] = []
+                retry_pdfs: dict[str, Path] = {}  # rel → source PDF for the relaunch covers
+                for rel in list(epub_failure_msgs):
+                    retry_pdf = rel_to_pdf.get(rel)
+                    retry_md = md_path_for(output, source, retry_pdf, preserve_folders) if retry_pdf is not None else None
+                    epub_file = tracked_epubs.get(rel)
+                    if retry_pdf is None or epub_file is None or retry_md is None or not retry_md.exists():
+                        # Cannot rebuild (missing input or paths) — keep the failure.
+                        continue
+                    retryable.append((rel, retry_md, epub_file))
+                    retry_pdfs[rel] = retry_pdf
+                if retryable:
+                    for rel, ok in retry_failed_epubs(
+                        retryable,
+                        relaunch=lambda label, md, ef: _make_epub_bg(
+                            md, ef, strict_epub, cover=cover_for(retry_pdfs[label], md.parent)),
+                        on_log=lambda label, msg: _emit(f"  {msg}"),
+                    ):
+                        if ok:
+                            epub_failure_msgs.pop(rel, None)
+                            epub_status[rel] = "built"
+                epub_failures = len(epub_failure_msgs)
+                # Roadmap 88: a surviving EPUB failure is a terminal failure event —
+                # record it through the shared retry-cap owner (the same owner the
+                # OCR-failure branch uses — one attempt per event, both stages).
+                from .retry_policy import record_failure
+                for rel, msg in epub_failure_msgs.items():
+                    failed_pdf = rel_to_pdf.get(rel)
+                    if failed_pdf is not None:
+                        record_failure(output, source, failed_pdf, rel, msg, args.retries)
+                for rel, msg in epub_failure_msgs.items():
+                    failures.append({"pdf": rel, "error": msg})
+
+            # Record the EPUB outcome per file so resume can tell a missing EPUB
+            # apart from an EPUB that failed to build. The key is the source-
+            # relative path (roadmap 64 — portable across hosts), which is what
+            # epub_status is keyed by and what rel_to_pdf resolves from.
+            for rel, st in epub_status.items():
+                done_pdf = rel_to_pdf.get(rel)
+                if done_pdf is not None:
+                    set_epub_done(output, rel, st == "built")
+
+            # Item 41: on-complete hook — fire once per successfully built EPUB
+            # (initial builds and successful retries alike; failures never fire).
+            # Warn-only: a failed/hung script logs a warning and never blocks.
+            hook_script = str(settings.get("on_complete") or "").strip()
+            if hook_script:
+                for rel, st in epub_status.items():
+                    if st != "built":
+                        continue
+                    done_pdf = rel_to_pdf.get(rel)
+                    if done_pdf is None:
+                        continue
+                    md = md_path_for(output, source, done_pdf, preserve_folders)
+                    warn = run_completion_hook(hook_script, tracked_epubs.get(rel), md, done_pdf)
+                    if warn:
+                        _emit(f"  {warn}")
+            if epub_failures:
+                print(f"WARNING: {epub_failures} EPUB job(s) failed.", file=sys.stderr)
+
+            # C3: push finished EPUBs into the Calibre library
+            if calibre and not args.dry_run:
+                from .calibre import push_to_library
+                # Final outcomes from the post-retry epub_status map.
+                final_rc = {rel: (0 if st == "built" else 1) for rel, st in epub_status.items()}
+                pushed = 0
+                for rel, rc in final_rc.items():
+                    if rc != 0:
+                        continue
+                    epub_path = tracked_epubs.get(rel)
+                    if epub_path and push_to_library(epub_path):
+                        pushed += 1
+                if pushed:
+                    _emit(f"   Calibre:           pushed {pushed} EPUB(s) into library")
+
+        # Quality-gated LM post-correction (roadmap 48): after conversion, the
+        # reprocessing queue (.reprocess.jsonl — items 46/47 flags) is consumed
+        # by a small local LM pass: flagged books' Markdown is repaired (never
+        # polished), self-verified, and rebuilt to EPUB when verification passes;
+        # rejected books stay flagged for human review. Opt-in, backend
+        # machine-conditional (roadmap 67 — a remote OpenAI-compatible endpoint
+        # via PDFS_EPUB_LM_BASE_URL or the local mlx-lm adapter; absent means a
+        # warning and an untouched queue, never a failure). The pass runs before
+        # the Markdown cleanup so the queue's books still have their Markdown.
+        if args.lm_correct and not args.dry_run:
+            from . import lm_correction
+            # Roadmap 67: the backend is selected by env — a remote
+            # OpenAI-compatible endpoint when PDFS_EPUB_LM_BASE_URL is set,
+            # else the local MLX adapter; None means neither is available.
+            generate = lm_correction.make_lm_generate()
+            if generate is None:
+                _emit("  [WARN] --lm-correct: no LM backend — skipping "
+                      "(install mlx-lm in the env, or set PDFS_EPUB_LM_BASE_URL "
+                      "for a remote endpoint)")
+            else:
+                from .calibre import push_to_library
+                lm_correction.run_lm_correction(
+                    output, generate, source_dir=source,
+                    preserve_folders=preserve_folders,
+                    explicit_output=explicit_output, strict_epub=strict_epub,
+                    emit=_emit,
+                    push_calibre=push_to_library if calibre else None)
+
+        # Delete intermediary Markdown for files created this run, unless kept
+        if should_cleanup(keep_markdown, args.dry_run, generated_markdowns):
+            deleted = delete_intermediate_markdown(generated_markdowns)
+            _emit(f"Deleted {deleted} intermediary markdown folder(s).")
+
+        # Inbox quarantine (roadmap 38): failed PDFs move out of the watched
+        # folder with a fingerprint record (the re-drop policy consumes it on the
+        # next run). Dry-runs move nothing. The report shape is pinned in tests.
+        quarantined: list[dict[str, Any]] = []
+        if args.inbox is not None and not args.dry_run and failures:
+            from .inbox import format_quarantine_report, quarantine_pdf
+            for f in failures:
+                pdf = source / f["pdf"]  # failures carry source-relative paths
+                if pdf.is_file():
+                    try:
+                        quarantined.append(quarantine_pdf(pdf, source, f.get("error", "OCR failed")))
+                    except (ValueError, OSError) as e:
+                        _emit(f"  [WARN] quarantine failed for {f['pdf']}: {e}")
+            if quarantined:
+                _emit()
+                _emit(format_quarantine_report(quarantined))
+
+        # Summary
+        _emit()
+        _emit("━" * 64)
+        _emit()
+        if args.dry_run:
+            _emit("✅ Dry run complete — nothing was converted.")
+            _emit(f"   Would convert:     {count}")
+            _emit(f"   Already converted: {skipped}")
+        else:
+            _emit("✅ Conversion complete!")
+            _emit(f"   Total converted:   {total_converted}")
+            _emit(f"   Skipped (done):    {skipped}")
+        if retries_exhausted:
+            _emit(f"   Retries exhausted: {retries_exhausted}")
+        if abandoned:
+            _emit(f"   Abandoned (wall-time): {abandoned}")
+        if abandoned_deferred:
+            _emit(f"   Abandoned (deferred at resume): {abandoned_deferred}")
+        if deferred:
+            _emit(f"   Deferred (server unhealthy): {deferred}")
+        _emit(f"   This window:       {window_count}")
+        # Per-file durations (item 20): only the files this run actually processed
+        # (converted/failed) — resume-skips and dry-runs carry no timing.
+        timed = [(e["pdf"], e["seconds"]) for e in per_pdf if "seconds" in e]
+        if timed:
+            _emit()
+            _emit("   Per-file durations:")
+            for rel, secs in timed:
+                _emit(f"     {rel}: {secs:.1f} s")
+        _emit()
+        if explicit_output:
+            _emit(f"   EPUBs saved to:    {output}")
+        else:
+            _emit("   EPUBs saved to:    same folder as source PDF (default)")
+        _emit(f"   Markdowns:         {source} → {output} (organized)")
+        _emit("━" * 64)
+
+        if _stop_requested:
+            _emit("Interrupted.")
+            return 130
+        # End the energy measurement window (item 43) — the summary and the
+        # benchmark row below both carry the measurements (None when not sampled).
+        power_measurements = _power_sampler.stop() if _power_sampler is not None else None
+
+        # Markdown results table (copy/paste-ready for docs/user/benchmarking.md),
+        # or the same fields as JSON inside the --json payload.
+        from .hardware import gpu_backend_lib, gpu_enabled
+        summary = _run_summary(
+            source=source, single_pdf=single_pdf, pages_raw=args.pages_raw if args.pages else None,
+            total=total, converted=total_converted, skipped=skipped, failures=failures,
+            epub_failures=epub_failures, window_count=window_count,
+            wall_seconds=time.time() - _run_start, backend_name=backend_name,
+            gpu=gpu, vram=vram, cores=cores, gpu_enabled=gpu_enabled(),
+            backend_lib=gpu_backend_lib(), python_ver=sys.version.split()[0],
+            date=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            quarantined=quarantined, power=power_measurements,
         )
-        print(f"Benchmark: appended history row to {hist}", file=sys.stderr)
+        if not args.json:
+            _emit()
+            _emit(_markdown_summary(summary))
+        if args.json:
+            emit_json({
+                "summary": summary,
+                "total": total,
+                "converted": total_converted,
+                "skipped": skipped,
+                "retries_exhausted": retries_exhausted,
+                "abandoned": abandoned,
+                "abandoned_deferred": abandoned_deferred,
+                "deferred": deferred,
+                "failed": len(failures),
+                "epub_failures": epub_failures,
+                "window_count": window_count,
+                "per_pdf": _per_pdf_with_epub(per_pdf, epub_status, epub_failure_msgs),
+                "failures": [{**f, "code": 1 if f.get("error") else 2} for f in failures],
+            })
 
-    # Exit 1 when any OCR/EPUB step failed — callers (CI, piped consumers)
-    # must not read a failure-laden run as success.
-    return 1 if (failures or epub_failures) else 0
+        # Opportunistic benchmark collection (item 20): append one history row
+        # for this run. Skipped for dry-runs (nothing measured) and interrupts
+        # (the early return above never reaches here). The chosen location is
+        # logged to stderr so a --json stdout stays clean. The collection flow
+        # is the shared benchlog.record_history_row (cohesion pass step 13);
+        # the CLI keeps its explicit-path and page-range semantics, and a
+        # failure here propagates as before.
+        if args.benchmark is not None and not args.dry_run:
+            from .benchlog import record_history_row
+            hist = record_history_row(
+                version=_version(), backend=backend_name, source=str(source),
+                output_dir=output, pages=args.pages_raw if args.pages else "all",
+                page_range=args.pages, pdfs=pdfs,
+                durations={e["pdf"]: e["seconds"] for e in per_pdf if "seconds" in e},
+                wall_seconds=time.time() - _run_start,
+                total=total, converted=total_converted, skipped=skipped,
+                failed=len(failures), failures=failures, power=power_measurements,
+                explicit=args.benchmark or None,
+            )
+            print(f"Benchmark: appended history row to {hist}", file=sys.stderr)
+
+        # Exit 1 when any OCR/EPUB step failed — callers (CI, piped consumers)
+        # must not read a failure-laden run as success.
+        return 1 if (failures or epub_failures) else 0
+    finally:
+        # Roadmap 131: every return from main() releases the
+        # lock — the held-guard makes this idempotent, and the
+        # unlink takes the run identity with it.
+        if _run_lock is not None:
+            _run_lock.release()
 
 
 def _pdf_code(status: str, epub: str) -> int:

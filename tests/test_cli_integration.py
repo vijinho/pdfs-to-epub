@@ -85,6 +85,42 @@ def test_converted_path_writes_progress_and_json(monkeypatch, fake_pdf, settings
     assert list(recorded.values()) == ["done"]
 
 
+def test_run_lock_identity_and_removal_on_clean_exit(monkeypatch, fake_pdf, settings_file,
+                                                  tmp_path, capsys):
+    """Roadmap 131: while the CLI holds the run lock the lock file carries the
+    run identity (pid + started_at) — observed from INSIDE the run through the
+    process_pdf seam — and main()'s finally releases it, so the clean exit
+    REMOVES the file (a killed run would leave a stale record instead)."""
+    import os
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
+    fake_pdf("book.pdf")
+    out_dir = tmp_path / "out"
+    md = out_dir / "book" / "book.md"
+    factory = fake_process_factory(md, tmp_path)
+
+    from pdfs_to_epub.run_lock import RUN_LOCK_FILE, read_run_identity
+    seen: list = []
+
+    def fake_process(pdf, source, output, *a, **k):
+        """Record the lock identity mid-run, then convert via the factory."""
+        seen.append(read_run_identity(out_dir))
+        return factory(pdf, source, output, *a, **k)
+
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+
+    rc = main(["--json", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out_dir)])
+    assert rc == 0
+    assert seen                                   # the run reached process_pdf
+    identity = seen[0]
+    assert identity is not None                   # held while the run is live
+    assert identity["pid"] == os.getpid()
+    assert identity["started_at"]                 # the record carries both fields
+    assert not (out_dir / RUN_LOCK_FILE).exists()  # removed on clean exit
+
+
 def test_files_from_restricts_conversion(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
     """Roadmap 54: --files-from converts only the listed PDFs — an unlisted
     one is left untouched (fleet-split / page-count-balanced subsets)."""
