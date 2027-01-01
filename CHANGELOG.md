@@ -19,6 +19,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
+## Unreleased
+
 ## v3.14.0 — tagged v3.14.0 (main) (2027-01-01)
 
 - docs: A/B bench runs are manual tests — never automated in CI. Pinned in docs/user/benchmarking.md: the automated suite (hermetic pytest + CI jobs) proves the code works; a benchmark measures the machine and only a human invokes one — the roadmap-119 `--jobs` spike (three full multi-book conversions, ~50 min of wall time on a contended GPU machine) is the precedent; its rows land in benchmarks/history.jsonl via `--benchmark`. No CI job waits on a benchmark. Roadmap 141 amended to match: its jobs sweep stays a bench mode but runs on a manual/opt-in trigger only. Docs-only — no behaviour change.
