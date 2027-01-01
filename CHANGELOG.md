@@ -21,6 +21,11 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- chore: ratchet the CI coverage floor 75 → 85 (roadmap 112) — measured
+  hermetic coverage is 86% (2027-01-01, 1326 tests), so the floor moves to
+  measured-minus-margin with a 1-point safety margin; testing.md + AGENTS.md
+  updated. The floor ratchets up again whenever the suite gains covered code.
+
 - feat: early calibre-target validation (roadmap 110) — when the `calibre`
   setting/flag is on, the CLI (`cli._calibre_warning`, one stderr line before
   any work) and the GUI (`MainWindow._check_calibre` at startup) now warn when

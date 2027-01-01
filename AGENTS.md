@@ -184,7 +184,7 @@ for every change:
   runs the pytest-qt widget tests offscreen.
 - **The gate:** before every commit — `ruff check .` + the full suite (a manual
   discipline, not an installed hook); CI adds mypy,
-  pip-audit, and the coverage floor (75%), plus the `epub-conformance` and
+  pip-audit, and the coverage floor (85%), plus the `epub-conformance` and
   `setup-contract` jobs. Run `mypy .` (full scope — CI checks the whole tree,
   tests included) locally before pushing; scoping it to `pdfs_to_epub/` misses
   test-file errors and left main red for five runs (the unused-ignore lesson).
