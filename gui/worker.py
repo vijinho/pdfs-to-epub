@@ -2,7 +2,9 @@
 
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QWidget
@@ -280,6 +282,88 @@ class ConversionWorker(QThread):
             for k in stale:
                 self.log.emit(f"WARNING: done-marked {Path(k).name} has missing deliverables — treating as untracked")
         self.log.emit(f"Processing {total} PDF(s) with parallel workers: {self.settings['parallel']}")
+        # Roadmap 118: GUI cross-PDF parallelism — the queue dispatches
+        # through the CLI's semaphore pattern (run_state: bounded dispatch,
+        # dispatch-order-preserving, serial drain). The bound is the `jobs`
+        # settings key (serial default 1 = CLI parity); the worker settings
+        # snapshot may lack the key (hermetic/test callers), so it is read
+        # with a default. Pause stops dispatch — books already in flight
+        # finish first (the between-files contract at the dispatch level);
+        # cancel breaks to the drain at the dispatch boundary (the CLI's B83
+        # spirit — in-flight workers are joined and their results handled).
+        jobs = max(1, int(self.settings.get("jobs", 1)))
+        if jobs > 1:
+            # Roadmap 118: surface the active pool size — the line above
+            # reports intra-book OCR workers only.
+            self.log.emit(f"  Cross-PDF parallelism: {jobs} books concurrently")
+        sem = threading.Semaphore(jobs)
+        threads: list[threading.Thread] = []
+        # (pdf, key, md_file) in dispatch order — the drain processes
+        # results in this order, so the signals/counters stay deterministic.
+        handle_jobs: list[tuple[Path, str, Path]] = []
+        # key -> (kind, reason, result, elapsed); written by the worker
+        # threads, read by the drain after the join (the join is the
+        # happens-before edge — no lock needed). Named to avoid colliding
+        # with the EPUB-wait `outcomes` below.
+        ocr_outcomes: dict[str, tuple[str, str | None, Any, float]] = {}
+        # Files finished processing — the overall bar's "done" count. A
+        # counter (not the queue index) keeps the bar monotonic when in-loop
+        # resume skips interleave with dispatched results; at jobs=1 it
+        # equals the index at every emission, so serial behaviour is
+        # unchanged.
+        completed = 0
+
+        def _progress_cb(pdf: Path) -> Callable[[float], None]:
+            """Bind the per-file progress callback to one dispatched PDF.
+
+            Worker threads run concurrently, so a bare loop-variable lambda
+            would late-bind to the last PDF; the factory binds at dispatch
+            time (the B023 late-binding case — roadmap 118 removes the
+            inline noqa).
+            """
+            return lambda frac: self.file_progress.emit(str(pdf), frac)
+
+        def _work(pdf: Path, key: str) -> None:
+            """OCR one dispatched PDF; store its outcome and release the slot.
+
+            The run_state._work shape: the wall time is measured around the
+            OCR call, the exceptions classify into the outcome kind
+            (abandoned / deferred / failed), and the semaphore release runs
+            in finally so a raising handler never stalls the pool (the CLI's
+            convention). All mutable UI state stays on the QThread — this
+            worker only fills `ocr_outcomes`, so the drain has no races.
+            """
+            t0 = time.time()
+            kind = "converted"
+            reason: str | None = None
+            result: dict[str, Any] | None = None
+            try:
+                result = run_single_pdf(
+                    pdf, self._ocr_out_dir(pdf),
+                    self.settings["parallel"], self.settings["dpi"],
+                    cpu_cores,
+                    progress_cb=_progress_cb(pdf),
+                    backend=backend,
+                    lang=self.settings.get("lang", "en") or "en",
+                    preserve_folders=self._preserve_folders(),
+                    max_hours=max_hours,  # roadmap 96: the settings key (default = the always-on cap; 0 disables)
+                )
+            except WallTimeAbandoned as e:
+                # Roadmap 89: the wall-time cap bound — an abandonment, NOT
+                # a failure; the drain records it (manager-kill semantics).
+                kind, reason = "abandoned", str(e)
+            except ServerUnhealthy as e:
+                # Roadmap 98: the inference server is dead/hung/wedged — a
+                # deferral, NOT a failure; the drain defers the book (resumes
+                # for free, no retry event).
+                kind, reason = "deferred", str(e)
+            except Exception as e:
+                # Per-file failure: the drain records it and moves on.
+                kind, reason = "failed", str(e)
+            finally:
+                ocr_outcomes[key] = (kind, reason, result, round(time.time() - t0, 2))
+                sem.release()
+
         # Main conversion loop
 
         try:
@@ -344,14 +428,16 @@ class ConversionWorker(QThread):
                         self.log.emit(f"  [DRY-RUN] would run {backend_name} OCR on: {pdf.name}")
                         self.log.emit(f"  [DRY-RUN] would inject PDF metadata into {md_file.name}")
                         self.log.emit(f"  [DRY-RUN] would generate EPUB: {epub_file_early.name}")
-                    self.overall_progress.emit(idx, total)
+                    completed += 1
+                    self.overall_progress.emit(completed, total)
                     continue
 
                 if fresh_deliverables(md_exists, epub_ok, epub_done_val):
                     # Both deliverables present — skip entirely
                     skipped += 1
                     self.log.emit(f"  [SKIP] {pdf.name} (already done)")
-                    self.overall_progress.emit(idx, total)
+                    completed += 1
+                    self.overall_progress.emit(completed, total)
                     continue
                 if epub_rebuild_due(md_exists, epub_ok, epub_done_val, status):
                     # Markdown exists but EPUB is missing/stale — do NOT re-run OCR;
@@ -362,18 +448,19 @@ class ConversionWorker(QThread):
                     t0 = time.time()
                     self.file_started.emit(str(pdf), idx)  # per-file bar/ETA start
                     epub_result = self._make_epub(pdf, md_file, epub_file_early)
+                    completed += 1  # this file's processing is done (roadmap 118 counter)
                     if self._record_epub_state(key, epub_file_early, epub_result, pending_done):
                         converted -= 1
                         failed += 1
                         failures.append({"pdf": self._rel_key(pdf), "error": "EPUB build failed to launch"})
-                        self.file_done.emit(str(pdf), False, time.time() - t0, idx)  # failed: bar→0, ETA out
+                        self.file_done.emit(str(pdf), False, time.time() - t0, completed)  # failed: bar→0, ETA out
                         self.failed.emit(str(pdf), "EPUB build failed to launch")
                     elif epub_result == "skipped":
                         self.epub_outcome.emit(key, True)
-                        self.file_done.emit(str(pdf), True, time.time() - t0, idx)
+                        self.file_done.emit(str(pdf), True, time.time() - t0, completed)
                     else:
-                        self.file_done.emit(str(pdf), True, time.time() - t0, idx)  # per-file bar/ETA done
-                    self.overall_progress.emit(idx, total)
+                        self.file_done.emit(str(pdf), True, time.time() - t0, completed)  # per-file bar/ETA done
+                    self.overall_progress.emit(completed, total)
                     continue
                 if abandon_deferred:
                     # Roadmap 89: the book was abandoned at its recorded cap —
@@ -381,66 +468,66 @@ class ConversionWorker(QThread):
                     # as skipped, never failed (an abandonment is not a failure).
                     skipped += 1
                     self.log.emit(f"  [ABANDONED] {pdf.name} (deferred at cap {cap_recorded:g}h)")
-                    self.overall_progress.emit(idx, total)
+                    completed += 1
+                    self.overall_progress.emit(completed, total)
                     continue
                 # Done-marked but deliverable is gone (stale progress) — fall through and re-run
                 set_status(self.output_dir, rel_key(pdf, src_dir), "pending")  # portable key (roadmap 64)
                 self.file_started.emit(str(pdf), idx)
                 self.log.emit(f"  [START] {pdf.name}")
 
-                # OCR the PDF via the shared pipeline (selected OCR backend)
-                t0 = time.time()
-                reason = None
-                abandoned_now = False
-                deferred_now = False  # roadmap 98: the server was unhealthy at dispatch
-                try:
-                    result = run_single_pdf(
-                        pdf, self._ocr_out_dir(pdf),
-                        self.settings["parallel"], self.settings["dpi"],
-                        cpu_cores,
-                        # No default-arg capture (p=pdf): mypy cannot infer a
-                        # defaulted lambda against the precise ProgressCb context
-                        # (roadmap 117). B023 (late-binding heuristic) is safe
-                        # here — the callback fires synchronously inside this
-                        # loop iteration, so `pdf` cannot be stale at fire time.
-                        progress_cb=lambda frac: self.file_progress.emit(str(pdf), frac),  # noqa: B023
-                        backend=backend,
-                        lang=self.settings.get("lang", "en") or "en",
-                        preserve_folders=self._preserve_folders(),
-                        max_hours=max_hours,  # roadmap 96: the settings key (default = the always-on cap; 0 disables)
-                    )
-                except WallTimeAbandoned as e:
-                    # Roadmap 89: the wall-time cap bound — an abandonment, NOT
-                    # a failure. record_abandonment below writes the status +
-                    # cap with no retry event (the manager-kill semantics).
-                    abandoned_now = True
-                    result = None
-                    reason = str(e)
-                except ServerUnhealthy as e:
-                    # Roadmap 98: the inference server is dead/hung/wedged —
-                    # a deferral, NOT a failure: the status rides the portable
-                    # key and the book resumes for free (no retry event).
-                    deferred_now = True
-                    result = None
-                    reason = str(e)
-                except Exception as e:
-                    # Per-file failure: record and continue with the next PDF
-                    result = None
-                    reason = str(e)
-                elapsed = time.time() - t0
+                # Roadmap 118: acquire a worker slot, honouring pause/cancel
+                # while waiting (the dispatch boundary). Cancel wins over
+                # dispatch: the book stays "pending" (its worker never
+                # started) and a resume re-runs it — the CLI's B83 semantics.
+                acquired = False
+                while not acquired:
+                    if self._cancel.is_set():
+                        break
+                    acquired = sem.acquire(blocking=False)
+                    if acquired:
+                        break
+                    while self._pause.is_set() and not self._cancel.is_set():
+                        self._pause.wait(0.1)
+                if not acquired:
+                    self.log.emit("Cancellation requested — stopping.")
+                    break
 
-                if abandoned_now:
+                # Spawn the OCR worker (the CLI's dispatch shape) and record
+                # it in dispatch order — the drain below processes the results
+                # in this order, so the log and the signals stay deterministic.
+                t = threading.Thread(target=_work, args=(pdf, key),
+                                     daemon=True, name=f"ocr-{pdf.stem}")
+                threads.append(t)
+                handle_jobs.append((pdf, key, md_file))
+                t.start()
+
+            # ── Drain: join the in-flight workers, then process every
+            #    dispatched result in dispatch order (the CLI's
+            #    run_conversion serial-drain template). All mutable state
+            #    (counters, durations, failures, pending_done, signals,
+            #    status writes) stays on the QThread — the worker threads
+            #    only fill ocr_outcomes, so there are no races. The overall
+            #    bar's "done" is the completed counter (monotonic under
+            #    parallelism; equals the queue index at jobs=1).
+            for t in threads:
+                t.join()
+            for pdf, key, md_file in handle_jobs:
+                kind, reason, result, elapsed = ocr_outcomes[key]
+
+                if kind == "abandoned":
                     # Counted as skipped — never failed. The abandonment record
                     # (status + cap hours) is what a later resume defers against.
                     record_abandonment(self.output_dir, rel_key(pdf, src_dir), max_hours)
                     skipped += 1
                     durations[self._rel_key(pdf)] = elapsed
                     self.log.emit(f"  [ABANDONED] {pdf.name} ({elapsed:.1f}s — wall-time cap {max_hours:g}h)")
-                    self.file_done.emit(str(pdf), True, elapsed, idx)
-                    self.overall_progress.emit(idx, total)
+                    completed += 1
+                    self.file_done.emit(str(pdf), True, elapsed, completed)
+                    self.overall_progress.emit(completed, total)
                     continue
 
-                if deferred_now:
+                if kind == "deferred":
                     # Counted as skipped — never failed (the outage is not the
                     # book's fault). The deferral status is what a later resume
                     # re-attempts for free.
@@ -448,8 +535,9 @@ class ConversionWorker(QThread):
                     skipped += 1
                     durations[self._rel_key(pdf)] = elapsed
                     self.log.emit(f"  [DEFERRED] {pdf.name} ({elapsed:.1f}s — {reason})")
-                    self.file_done.emit(str(pdf), True, elapsed, idx)
-                    self.overall_progress.emit(idx, total)
+                    completed += 1
+                    self.file_done.emit(str(pdf), True, elapsed, completed)
+                    self.overall_progress.emit(completed, total)
                     continue
 
                 if result is None:
@@ -461,9 +549,10 @@ class ConversionWorker(QThread):
                     durations[self._rel_key(pdf)] = elapsed
                     failures.append({"pdf": self._rel_key(pdf), "error": reason})
                     self.log.emit(f"  [FAIL]  {pdf.name}: {reason}")
-                    self.file_done.emit(str(pdf), False, elapsed, idx)
+                    completed += 1
+                    self.file_done.emit(str(pdf), False, elapsed, completed)
                     self.failed.emit(str(pdf), reason)
-                    self.overall_progress.emit(idx, total)
+                    self.overall_progress.emit(completed, total)
                     continue
 
                 converted += 1
@@ -471,7 +560,8 @@ class ConversionWorker(QThread):
                 # measured wall time (the CLI's durations convention).
                 durations[self._rel_key(pdf)] = elapsed
                 self.log.emit(f"  [DONE] {pdf.name} ({elapsed:.1f}s)")
-                self.file_done.emit(str(pdf), True, elapsed, idx)
+                completed += 1
+                self.file_done.emit(str(pdf), True, elapsed, completed)
 
                 # Inject PDF metadata, then launch the EPUB build as a background job
                 self._inject_metadata(pdf, md_file)
@@ -489,7 +579,7 @@ class ConversionWorker(QThread):
                     # Already built — count as converted, mark done
                     self.epub_outcome.emit(key, True)
 
-                self.overall_progress.emit(idx, total)
+                self.overall_progress.emit(completed, total)
 
             if self.dry_run:
                 # Dry-run summary (item 42): nothing was converted — label the

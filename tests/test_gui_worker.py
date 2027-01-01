@@ -13,6 +13,7 @@ mode's dispatch is pinned by capturing the runner call (the modifiers —
 rebuild/jobs/epubcheck/backup_ext/dry_run — must reach it unchanged).
 """
 
+import threading
 from pathlib import Path
 
 import pytest
@@ -504,6 +505,157 @@ def test_worker_dry_run_plans_without_converting(monkeypatch, tmp_path):
     assert finished == [(1, 0, 0)]
     assert calls == []                                # OCR never ran
     assert not (out_dir / ".progress.json").exists()  # nothing written
+
+
+# ── Roadmap 118: cross-PDF parallelism (the `jobs` settings key) ────────────
+
+
+def test_worker_jobs_two_converts_concurrently(monkeypatch, tmp_path):
+    """Roadmap 118: jobs=2 dispatches two books' OCR concurrently — a
+    barrier both workers must reach proves it (the serial path would break
+    the barrier and fail both). Both convert, and the drain keeps the
+    dispatch order and a monotonic overall bar."""
+    app()
+    src = tmp_path / "src"
+    src.mkdir()
+    pdf1 = touch_pdf(src / "a.pdf")
+    pdf2 = touch_pdf(src / "b.pdf")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    settings = {"parallel": 1, "dpi": 96, "keep_markdown": True, "jobs": 2}
+
+    import pdfs_to_epub.pipeline as pipeline
+
+    calls: list[Path] = []
+    barrier = threading.Barrier(2, timeout=10)
+
+    def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True, max_hours=3.0):
+        """Test helper: both OCR workers must be inside it at the same time."""
+        calls.append(pdf_path)
+        barrier.wait()  # BrokenBarrierError on timeout — the serial path fails both books
+        md = write_md(output_dir, pdf_path.stem, "# OCR\n")
+        return {"success": True, "path": str(md)}
+
+    monkeypatch.setattr(pipeline, "run_single_pdf", fake_run_single_pdf)
+    no_gui_epubs(gui, monkeypatch)
+    worker = gui.ConversionWorker([pdf1, pdf2], out_dir, settings)
+    logs: list[str] = []
+    worker.log.connect(logs.append)
+    overall: list[int] = []
+    worker.overall_progress.connect(lambda d, t: overall.append(d))
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+
+    worker.run()
+
+    assert finished == [(2, 0, 0)]              # both converted — the barrier was passed
+    assert sorted(p.name for p in calls) == ["a.pdf", "b.pdf"]
+    joined = "\n".join(logs)
+    assert "Cross-PDF parallelism: 2 books concurrently" in joined  # the pool size is surfaced
+    assert joined.index("[DONE] a.pdf") < joined.index("[DONE] b.pdf")  # drain = dispatch order
+    assert overall == [1, 2]                    # monotonic, complete
+
+
+def test_worker_pause_stops_dispatch_inflight_finishes(monkeypatch, tmp_path):
+    """Roadmap 118: pause stops dispatch — the in-flight book finishes first.
+
+    jobs=1: the first book's fake OCR pauses mid-flight and holds; the
+    second book does not dispatch while pause holds (the dispatch boundary
+    blocks); resume + release lets it convert — the between-files contract
+    at the dispatch level."""
+    app()
+    src = tmp_path / "src"
+    src.mkdir()
+    pdf1 = touch_pdf(src / "a.pdf")
+    pdf2 = touch_pdf(src / "b.pdf")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    settings = {"parallel": 1, "dpi": 96, "keep_markdown": True, "jobs": 1}
+
+    import pdfs_to_epub.pipeline as pipeline
+
+    calls: list[Path] = []
+    pause_seen = threading.Event()
+    release = threading.Event()
+    observations: dict[str, object] = {}
+
+    def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True, max_hours=3.0):
+        """Test helper: the first book pauses mid-flight and holds."""
+        calls.append(pdf_path)
+        if pdf_path.name == "a.pdf":
+            worker.pause()           # the user presses Pause while book 1 is in flight
+            pause_seen.set()
+            assert release.wait(10)  # the coordinator releases; bounded to avoid a CI hang
+        md = write_md(output_dir, pdf_path.stem, "# OCR\n")
+        return {"success": True, "path": str(md)}
+
+    monkeypatch.setattr(pipeline, "run_single_pdf", fake_run_single_pdf)
+    no_gui_epubs(gui, monkeypatch)
+    worker = gui.ConversionWorker([pdf1, pdf2], out_dir, settings)
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+
+    def coordinate():
+        """Observe the dispatch boundary under pause, then resume + release.
+
+        While book 1 is in flight and pause holds, book 2 must not have
+        dispatched (jobs=1 — the only slot is held by book 1); then clear
+        pause and release the hold so book 2 converts."""
+        assert pause_seen.wait(10)
+        observations["calls_during_pause"] = list(calls)
+        worker.resume()
+        release.set()
+
+    coord = threading.Thread(target=coordinate, daemon=True)
+    coord.start()
+    worker.run()
+    coord.join(20)
+
+    assert finished == [(2, 0, 0)]
+    assert calls == [pdf1, pdf2]
+    assert observations["calls_during_pause"] == [pdf1]  # book 2 waited at the boundary
+
+
+def test_worker_cancel_at_boundary_still_drains_inflight(monkeypatch, tmp_path):
+    """Roadmap 118: a cancel landing mid-flight breaks to the drain — the
+    in-flight book's result is still handled (the CLI's B83 spirit), and the
+    queued book never dispatches (it stays pending; a resume re-runs it)."""
+    app()
+    src = tmp_path / "src"
+    src.mkdir()
+    pdf1 = touch_pdf(src / "a.pdf")
+    pdf2 = touch_pdf(src / "b.pdf")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    settings = {"parallel": 1, "dpi": 96, "keep_markdown": True, "jobs": 1}
+
+    import pdfs_to_epub.pipeline as pipeline
+
+    calls: list[Path] = []
+
+    def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True, max_hours=3.0):
+        """Test helper: the first book cancels mid-flight."""
+        calls.append(pdf_path)
+        if pdf_path.name == "a.pdf":
+            worker.cancel()          # the user presses Cancel while book 1 is in flight
+        md = write_md(output_dir, pdf_path.stem, "# OCR\n")
+        return {"success": True, "path": str(md)}
+
+    monkeypatch.setattr(pipeline, "run_single_pdf", fake_run_single_pdf)
+    no_gui_epubs(gui, monkeypatch)
+    worker = gui.ConversionWorker([pdf1, pdf2], out_dir, settings)
+    logs: list[str] = []
+    worker.log.connect(logs.append)
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+
+    worker.run()
+
+    assert finished == [(1, 0, 0)]   # book 1 handled; book 2 never dispatched
+    assert calls == [pdf1]           # the dispatch boundary honoured the cancel
+    joined = "\n".join(logs)
+    assert "Cancellation requested — stopping." in joined
+    assert "[DONE] a.pdf" in joined  # the drain processed the in-flight book
 
 
 def test_worker_lm_correction_backend_absent_warns(monkeypatch, tmp_path):

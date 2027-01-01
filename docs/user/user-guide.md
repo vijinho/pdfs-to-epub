@@ -23,7 +23,7 @@ This converts every PDF (sorted, recursive): pages with a usable embedded text l
 pdfs-to-epub samples/ output/
 ```
 
-CLI: files are dispatched to a cross-PDF thread pool bounded by `--jobs` (default 1 = serial); `--parallel` stays the per-run inference-worker count. GUI: files are processed serially (OCR is GPU-bound; speed is traded for quality). On re-run, `.progress.json` in the output folder decides: `done` skipped, `failed`/`pending` retried, `deferred` retried for free (roadmap 98 — the inference server was unhealthy at dispatch; no retry consumed), untracked PDFs fall back to the Markdown check — non-empty Markdown counts as converted.
+CLI: files are dispatched to a cross-PDF thread pool bounded by `--jobs` (default 1 = serial); `--parallel` stays the per-run inference-worker count. GUI: the same pattern — the `jobs` setting (the **Parallel books** control in the settings dialog) bounds the cross-PDF pool (default 1 = serial; OCR is GPU-bound, speed is traded for quality). On re-run, `.progress.json` in the output folder decides: `done` skipped, `failed`/`pending` retried, `deferred` retried for free (roadmap 98 — the inference server was unhealthy at dispatch; no retry consumed), untracked PDFs fall back to the Markdown check — non-empty Markdown counts as converted.
 
 **Covers** are emitted as `cover-<stem>.png` next to the Markdown (namespaced per PDF). A stale `cover.png` left by a pre-rename run is ignored and never reused — delete old covers manually if you want them gone.
 
@@ -39,7 +39,7 @@ The full option reference is README.md §Usage (canonical). The most common:
 |--------|--------|
 | `-w, --window off` / `none` / `default` | no pause (default) / run only 00:00–07:00, then sleep until midnight |
 | `-p, --parallel N` / `-d, --dpi N` | override the auto-detected OCR inference workers / raster DPI |
-| `-j, --jobs N` | cross-PDF thread count (default 1 = serial) |
+| `-j, --jobs N` | cross-PDF thread count (default 1 = serial); without the flag the `jobs` settings key applies (roadmap 118) |
 | `-J, --json` | machine-readable summary to stdout |
 | `-D, --dry-run` | print planned actions, no changes |
 | `-e, --strict-epub` | fail the EPUB job if [epubcheck](https://github.com/w3c/epubcheck) reports ERROR/FATAL |
@@ -303,7 +303,7 @@ Tool            Status    Hint
 |---|---|---|
 | `-w, --window default` / `off` / `none` | run only 00:00–07:00 / no pause (default) | the banner shows `Window: default (00:00–07:00)`; outside the window the CLI prints `Outside processing window (00:00–07:00). Sleeping Xh Ym…` and waits |
 | `-p, --parallel N` | per-run OCR inference workers (1–64) | the banner's `Parallel:` value |
-| `-j, --jobs N` | cross-PDF thread count (default 1 = serial) | no output line — the dispatch order changes |
+| `-j, --jobs N` | cross-PDF thread count (default 1 = serial); without the flag the `jobs` settings key applies (roadmap 118) | no CLI output line — the dispatch order changes; the GUI worker logs `Cross-PDF parallelism: N books concurrently` |
 | `-d, --dpi N` | OCR raster DPI (50–1200) | the banner's `DPI:` value |
 | `-P, --pages 1-50,83` | 1-indexed inclusive page range (default: all pages) | the run summary shows `Pages: 1-50,83` |
 | `-f, --force-ocr` | OCR every page — skip the born-digital text-layer fast path | the per-file duration rises to the full OCR cost |
@@ -592,13 +592,14 @@ default` also works. The launcher merges the mappable CLI flags into
 `settings.yml` before the GUI launches (the GUI ignores argv, so settings.yml
 is the only channel that reaches it):
 
-- **Merged flags:** `--dpi`, `--parallel`, `--ocr-backend`/`--backend`,
+- **Merged flags:** `--dpi`, `--parallel`, `--jobs` (roadmap 118 — maps onto
+  the `jobs` settings key), `--ocr-backend`/`--backend`,
   `--lang`, `--calibre`, `--strict-epub`, `--window`, `--on-complete`, the cap flags
   `--max-hours`, `--min-pages`, `--max-pages`, `--max-size` (roadmap 96 —
   they map onto their settings keys), and an output-directory positional.
 - **The write is persistent:** the values also apply to later plain GUI
   launches.
-- **CLI-only flags warn once and are ignored:** `--jobs`, `--pages`,
+- **CLI-only flags warn once and are ignored:** `--pages`,
   `--force-ocr`, `--fresh`, `--files-from`, `--inbox`, `--inbox-wait`, `--reconvert`, `--reconvert-reason`, `--retries`, `--consensus`, `--layout`, `--lm-correct`,
   `--benchmark`,
   `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--pattern-apply`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--undo`, `--backup`, `--no-backup`, `--no-epubcheck`, `--json`, `--verbose`, `--version`,
@@ -616,12 +617,14 @@ Schema detail: [docs/user/settings.md](settings.md) §CLI-args → GUI bridge.
    lose the working set, but an in-session clear is not undoable).
 2. Press **Convert** — or **Ctrl+Return** — toggles ▶ Convert / Processing… /
    ▶ Resume. While a run is in flight, hovering the **Convert** button reveals
-   "Pause" under the pointer; clicking it pauses between files only (the
+   "Pause" under the pointer; clicking it pauses dispatch between files —
+   books already in flight finish first (with the default serial jobs, the
    current file finishes first). **Cancel** — red while a run is in flight, or
-   press **Escape** — stops the conversion at
-   the next file boundary and kills any outstanding EPUB jobs immediately.
+   press **Escape** — stops dispatching new books (the in-flight ones finish
+   and their results are still recorded) and kills any outstanding EPUB jobs
+   immediately.
    Clicking it flips the button to a yellow "Stopping…" state until the
-   current file finishes, and the status bar explains the wait.
+   in-flight books finish, and the status bar explains the wait.
    Closing the window mid-run asks before cancelling the conversion —
    declining keeps the window and the run alive.
    If the page band or file-size cap filters out every queued PDF, the run
@@ -742,6 +745,8 @@ Settings dialog — each row and its default:
 
 - run-during-hours toggle + Start/Stop hours;
 - parallel workers;
+- parallel books (default 1 = serial — the GUI counterpart of `--jobs`,
+  roadmap 118: how many books the queue converts concurrently);
 - DPI;
 - OCR backend (surya);
 - output folder;

@@ -193,6 +193,7 @@ DEFAULTS: dict[str, Any] = {
     "start_hour": 0,
     "stop_hour": 8,
     "parallel": 1,
+    "jobs": 1,  # cross-PDF parallelism (roadmap 118): static serial default = CLI parity; a hardware-derived default is the parked item 119's evaluation
     "dpi": None,  # hardware-derived; overridden in default_settings()
     "output_dir": "",
     "save_logs": False,
@@ -238,6 +239,11 @@ def validate_settings(raw: Any) -> dict[str, Any]:
         "start_hour": _parse_int(raw.get("start_hour"), 0, 23, defaults["start_hour"]),
         "stop_hour": _parse_int(raw.get("stop_hour"), 0, 23, defaults["stop_hour"]),
         "parallel": _parse_int(raw.get("parallel"), 1, 64, defaults["parallel"]),
+        # Roadmap 118: the cross-PDF jobs key — the same [1, 64] space
+        # check_parallel validates the CLI --jobs flag into. Static default
+        # (serial), not auto-derived: _strip_auto_derived leaves it alone, so
+        # the save/load round-trip is value-preserving.
+        "jobs": _parse_int(raw.get("jobs"), 1, 64, defaults["jobs"]),
         "dpi": _parse_int(raw.get("dpi"), 50, 1200, defaults["dpi"]),
         "output_dir": _parse_str(raw.get("output_dir"), ""),
         "save_logs": _parse_bool(raw.get("save_logs"), defaults["save_logs"]),

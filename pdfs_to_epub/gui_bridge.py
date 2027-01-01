@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -53,8 +54,9 @@ WINDOW_SETTINGS: dict[str, dict[str, int | bool]] = {
 # reported once on stderr and ignored. Kept as argparse dests. The cap flags
 # (max-hours, min/max-pages, max-size) left this list in roadmap 96 — they
 # now map onto their settings keys (max_hours, min_pages, max_pages, max_size).
+# Roadmap 118: --jobs joined them — the `jobs` settings key now exists.
 CLI_ONLY_FLAGS = (
-    "jobs", "pages", "force_ocr", "fresh", "files_from", "inbox", "inbox_wait",
+    "pages", "force_ocr", "fresh", "files_from", "inbox", "inbox_wait",
     "reconvert", "reconvert_reason",
     "retries",
     "consensus", "layout", "lm_correct",
@@ -163,8 +165,10 @@ def map_cli_args(argv: list[str]) -> tuple[dict[str, Any], str | None, list[str]
     # same ignored-message shape, same skip-own-key semantics as before.
     # Roadmap 96: the cap flags join the loop — they now have settings keys
     # (max_hours / min_pages / max_pages / max_size) instead of being
-    # CLI-only.
+    # CLI-only. Roadmap 118: --jobs joins too (the `jobs` key); partial
+    # keeps the shared one-argument call shape while naming the error "jobs".
     for key, checker in (("dpi", check_dpi), ("parallel", check_parallel),
+                         ("jobs", partial(check_parallel, name="jobs")),
                          ("lang", check_lang),
                          ("max_hours", check_max_hours),
                          ("min_pages", check_page_bound),

@@ -1115,7 +1115,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--info", "-N", action="store_true",
                         help="Print OS / arch / CPU / GPU detection table and exit")
     parser.add_argument("--jobs", "-j", type=int, default=None,
-                        help="Cross-PDF thread count (default: 1, serial)")
+                        help="Cross-PDF thread count (default: 1, serial); without the flag the "
+                             "`jobs` settings key applies")
     parser.add_argument("--json", "-J", action="store_true", help="Emit a machine-readable JSON summary to stdout")
     parser.add_argument("--lang", "-l", default=None, metavar="BCP47", help="EPUB language tag (default: en; settings lang key)")
     parser.add_argument("--layout", "-L", action="store_true",
@@ -1447,6 +1448,11 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError:
             # Ignore a malformed env var — warn and fall back to auto-detect.
             print(f"Warning: ignoring invalid SURYA_INFERENCE_PARALLEL={env_parallel!r} — using auto", file=sys.stderr)
+    if args.jobs is not None:
+        # Roadmap 118: the --jobs flag rides the settings `jobs` key (no env
+        # var — jobs has none). The flag beats settings.yml: RunConfig reads
+        # settings["jobs"] below, so the precedence is --jobs > settings > 1.
+        overrides["jobs"] = args.jobs
     env_dpi = os.environ.get("IMAGE_DPI_HIGHRES")
     if args.dpi is not None:
         overrides["dpi"] = args.dpi
@@ -1770,7 +1776,8 @@ def main(argv: list[str] | None = None) -> int:
         explicit_output=explicit_output, backend=backend, backend_name=backend_name,
         lang=lang, preserve_folders=preserve_folders, strict_epub=strict_epub,
         dry_run=args.dry_run, verbose=args.verbose, page_range=args.pages,
-        force_ocr=args.force_ocr, force=args.reconvert or args.fresh, jobs=args.jobs,
+        force_ocr=args.force_ocr, force=args.reconvert or args.fresh,
+        jobs=int(settings["jobs"]),  # roadmap 118: the settings key carries the --jobs override
         retries=args.retries, max_hours=max_hours,  # roadmap 96: flag or settings key
         window_end_hour=window_end_hour, settings_start=settings_start,
         emit=_emit, consensus=args.consensus, layout=args.layout,

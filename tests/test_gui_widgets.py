@@ -821,6 +821,31 @@ def test_settings_dialog_on_complete_roundtrip(gui, qtbot):
     assert dlg.values()["on_complete"] == "/tmp/hook.sh"
 
 
+def test_settings_dialog_jobs_spinbox(gui, qtbot):
+    """Roadmap 118: the Parallel books spinbox carries the `jobs` key —
+    range 1–64 (the CLI's --jobs bound, PARALLEL_MAX), value from settings,
+    and round-trips through values(). A settings dict without the key
+    (hermetic callers) falls back to the serial default."""
+    module, win = gui
+    settings = dict(win.settings)
+    settings["jobs"] = 4
+    dlg = module.SettingsDialog(settings, win)
+    qtbot.addWidget(dlg)
+    dlg.show()
+    assert dlg.jobs.minimum() == 1
+    assert dlg.jobs.maximum() == 64
+    assert dlg.jobs.value() == 4               # loaded from settings
+    assert dlg.values()["jobs"] == 4           # round-trips through the form
+    dlg.jobs.setValue(7)
+    assert dlg.values()["jobs"] == 7
+    # Hermetic caller without the key — the serial default (DEFAULTS["jobs"]).
+    from pdfs_to_epub.settings import DEFAULTS
+    bare = {k: v for k, v in win.settings.items() if k != "jobs"}
+    dlg2 = module.SettingsDialog(bare, win)
+    qtbot.addWidget(dlg2)
+    assert dlg2.jobs.value() == DEFAULTS["jobs"] == 1
+
+
 def test_settings_defaults_button_refills_form(gui):
     """The Defaults button refills every field from settings.default_settings()
     (2026-12-31) — the CLI's no-file defaults with machine-derived

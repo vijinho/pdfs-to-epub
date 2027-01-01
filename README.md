@@ -281,7 +281,7 @@ appear anywhere and the remaining args are forwarded verbatim. CLI flags passed
 alongside it are handled like this:
 
 - **Merged into `settings.yml` before the GUI launches** — `--dpi`,
-  `--parallel`, `--ocr-backend`, `--lang`, `--calibre`, `--on-complete`,
+  `--parallel`, `--jobs`, `--ocr-backend`, `--lang`, `--calibre`, `--on-complete`,
   `--strict-epub`, `--window`, output dir. The GUI ignores argv, so
   settings.yml is the only channel.
 - **CLI-only flags warn once and are ignored.**
@@ -290,7 +290,7 @@ Full detail: [docs/user/user-guide.md](docs/user/user-guide.md) §Desktop GUI.
 
 Drag & drop PDFs/folders onto the drop zone (or 📄 Add PDFs… / 📁 Add Folder…), press Convert, and watch progress bars and a log console (hidden by default — click "📜 Show Log"). The **Dry run** checkbox next to Convert previews a run without converting anything (plan-only pass). EPUBs are saved next to the source PDFs (explicit output folder: inside it).
 
-Settings (persisted to `settings.yml`): run-during-hours toggle + Start/Stop hours (unchecked by default), parallel workers, DPI, OCR backend, output folder, save logs (+Log file row), keep intermediary markdown (default on), on-complete script (item 41 hook), sans/mono font with preview, dark/light theme toggle.
+Settings (persisted to `settings.yml`): run-during-hours toggle + Start/Stop hours (unchecked by default), parallel workers, parallel books (cross-PDF concurrency, default 1 = serial — the GUI counterpart of `--jobs`), DPI, OCR backend, output folder, save logs (+Log file row), keep intermediary markdown (default on), on-complete script (item 41 hook), sans/mono font with preview, dark/light theme toggle.
 
 Full GUI walkthrough, including pause/resume, the Failed listing, crash-resume, and the inbox watcher pane: [docs/user/user-guide.md](docs/user/user-guide.md).
 
@@ -341,7 +341,7 @@ Schema: [docs/user/settings.md](docs/user/settings.md).
 |--------|-------------|---------|
 | `-w, --window <name>` | `off` (no pause), `default` (00:00–07:00) | `off` |
 | `-p, --parallel <n>` | `SURYA_INFERENCE_PARALLEL` | auto-detected (VRAM tiers: see Hardware requirements) |
-| `-j, --jobs <n>` | — (cross-PDF thread pool; also bounds the per-file repair pool of `--fix-epub`) | `1` (serial) |
+| `-j, --jobs <n>` | — (cross-PDF thread pool; without the flag the `jobs` settings key applies; also bounds the per-file repair pool of `--fix-epub`) | `1` (serial) |
 | `-d, --dpi <n>` | `IMAGE_DPI_HIGHRES` | auto-detected (96/192) |
 | `-s, --settings <path>` | Path to the settings.yml file to read defaults from | `~/.config/pdfs-to-epub/settings.yml` |
 | `-D, --dry-run` | Print what would be done without doing it | — |
