@@ -184,7 +184,9 @@ The OCR backend is chosen at runtime by surya. Failures fall into a few buckets:
   pass regardless — they don't verify VRAM.
 
 - **A killed/aborted conversion leaves `.run.lock` / `.progress.lock` in the output
-  dir.** Remove them or every rerun says "already running".
+  dir.** Read `.run.lock` — it carries `{"pid", "started_at"}`; `kill -0 <pid>`
+  alive means the signal was ignored (escalate to `kill -TERM`), dead means the
+  record is stale and a rerun works. Details: troubleshooting.md §killed-run.
 
 - **`results.json` not found / wrong path.** The CLI passes `--output_dir` to
   `surya_ocr`, which writes `<output_dir>/<stem>/results.json`. If you invoke

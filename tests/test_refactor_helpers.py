@@ -123,6 +123,62 @@ def test_acquire_run_lock_blocks_second_holder(tmp_path):
     lock2.release()
 
 
+def test_run_lock_identity_written_and_removed(tmp_path):
+    """Roadmap 131: acquiring writes the run identity (pid + started_at) into
+    the lock file; release REMOVES the file (clean exit) — and a re-acquire
+    writes a fresh record."""
+    import os
+
+    from pdfs_to_epub.run_lock import RUN_LOCK_FILE, acquire_run_lock, read_run_identity
+    lock = acquire_run_lock(tmp_path)
+    assert lock is not None
+    lock_file = tmp_path / RUN_LOCK_FILE
+    assert lock_file.exists()
+    identity = read_run_identity(tmp_path)
+    assert identity is not None
+    assert identity["pid"] == os.getpid()
+    assert identity["started_at"]                    # UTC ISO string, non-empty
+    lock.release()
+    assert not lock_file.exists()                    # removed on clean exit
+    assert read_run_identity(tmp_path) is None
+    lock2 = acquire_run_lock(tmp_path)
+    assert lock2 is not None
+    identity2 = read_run_identity(tmp_path)
+    assert identity2 is not None and identity2["pid"] == os.getpid()
+    lock2.release()
+
+
+def test_read_run_identity_absent_empty_and_malformed(tmp_path):
+    """Roadmap 131: read_run_identity is best-effort — absent, empty,
+    malformed, or pid-less records all read as None (a watchdog treats them
+    as 'no identifiable run')."""
+    from pdfs_to_epub.run_lock import RUN_LOCK_FILE, read_run_identity
+    assert read_run_identity(tmp_path) is None       # no file at all
+    lock_file = tmp_path / RUN_LOCK_FILE
+    lock_file.write_text("")
+    assert read_run_identity(tmp_path) is None       # empty (old/legacy lock)
+    lock_file.write_text("not json")
+    assert read_run_identity(tmp_path) is None       # malformed
+    lock_file.write_text('{"started_at": "2027-01-01T00:00:00Z"}')
+    assert read_run_identity(tmp_path) is None       # no pid — not a run record
+    lock_file.write_text('{"pid": 4242, "started_at": "2027-01-01T00:00:00Z"}')
+    stale = read_run_identity(tmp_path)
+    assert stale is not None and stale["pid"] == 4242  # a killed run's record
+
+
+def test_release_is_idempotent_and_never_removes_a_fresh_holder(tmp_path):
+    """Roadmap 131: a repeat release is a no-op (the held-guard), so it can
+    never remove a file a newer run has since re-created between releases."""
+    from pdfs_to_epub.run_lock import RUN_LOCK_FILE, acquire_run_lock
+    lock = acquire_run_lock(tmp_path)
+    lock.release()
+    lock.release()                                   # second release — no-op
+    lock3 = acquire_run_lock(tmp_path)               # a fresh run takes the folder
+    lock.release()                                   # stale release — must not unlink
+    assert (tmp_path / RUN_LOCK_FILE).exists()       # the fresh holder's file stands
+    lock3.release()
+
+
 # ── should_cleanup ────────────────────────────────────────────────────────────
 
 def test_should_cleanup_predicate():
