@@ -239,6 +239,7 @@ outside `tmp_path`. Fast and unconditional.
 | `test_check_latest_deps.py` | `scripts/check-latest-deps.py` — dependency survey tool (http monkeypatched) |
 | `test_init.py` | package `__init__` lazy-import surface |
 | `test_epub.py` | `epub.py` `sanitize_markdown` (pure file transform) |
+| `test_archive_paths.py` | `archive_paths.py` `resolve_in_archive` — shared archive-relative resolution (roadmap 113): exact/suffix match, fragment+query strip, percent-decode, empty→None |
 | `test_repair.py` | `repair.py` on-demand repair modes (roadmap 71/72 — hermetic; markdown + EPUB zip fixtures, monkeypatched epubcheck probe; CLI wiring + GUI-bridge ignore) |
 | `test_retry_policy.py` | Cross-resume retry cap (roadmap 88) — tier boundaries (<250 pp: 3 · 251–500: 2 · 501–1000: 1 · 1001+: 0; unmeasured → smallest-book cap), fixed-override resolution + clamp, terminal-failure recorder (counter increment, cap exhaustion → `retries-exhausted`, reason/timestamp persistence, fixed cap skips the page-count probe), manager-kill consumes nothing; hermetic via monkeypatched page-count probe + real tmp progress files |
 | `test_calibre.py` | `calibre.py` push — no-CLI path returns False, never raises |
