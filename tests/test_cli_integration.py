@@ -88,6 +88,49 @@ def test_oversubscription_warning_in_main(monkeypatch, fake_pdf, tmp_path, capsy
     assert "jobs×parallel" not in captured.err
 
 
+def test_allow_mount_output_cli_surface(monkeypatch, fake_pdf, tmp_path, capsys):
+    """Roadmap 133 end-to-end: an explicitly named /mnt output is refused
+    by default and accepted with the --allow-mount-output flag or the
+    allow_mount_output settings key (the flag rides the same key; standard
+    precedence). Dry-run touches nothing, so the /mnt path need not exist —
+    hermetic on any host."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    # Hermetic seam: init_resume's lock mkdirs the output dir, and /mnt is
+    # root-owned on most hosts — the opt-in path itself is what the test pins,
+    # not the lock. A nullcontext lock keeps every read path real (a missing
+    # output dir reads empty everywhere) while skipping the mkdir/write.
+    import contextlib
+
+    import pdfs_to_epub.progress as progress_mod
+    monkeypatch.setattr(progress_mod, "_locked_progress",
+                        lambda d: contextlib.nullcontext(None))
+    fake_pdf("a.pdf")
+    src = tmp_path / "src"
+    # One minimal settings file for all three calls — the ambient default
+    # settings file must not leak into the precedence assertions.
+    sfile = mk_settings_file(tmp_path, "parallel: 1\ndpi: 96\nkeep_markdown: true\n")
+    # No opt-in: refused (rc 1 — the output-refusal contract), run not started.
+    rc = main(["--dry-run", "--settings", str(sfile), str(src), "/mnt/gui-test-out"])
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert "refusing output directory inside system path" in captured.err
+    assert "[RUN-START]" not in captured.out
+    # With the flag: accepted (rc 0) and the run starts.
+    rc = main(["--dry-run", "--allow-mount-output", "--settings", str(sfile),
+               str(src), "/mnt/gui-test-out"])
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert "[RUN-START]" in captured.out
+    # The settings key carries the same opt-in — no flag needed.
+    mk_settings_file(tmp_path, "parallel: 1\ndpi: 96\nkeep_markdown: true\n"
+                    "allow_mount_output: true\n")
+    rc = main(["--dry-run", "--settings", str(sfile), str(src), "/mnt/gui-test-out"])
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert "[RUN-START]" in captured.out
+
+
 def test_converted_path_writes_progress_and_json(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
     """Tests converted path writes progress and json."""
     no_conda(monkeypatch)

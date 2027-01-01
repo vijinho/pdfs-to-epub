@@ -65,7 +65,8 @@ def fake_process(result_factory):
     def fake(pdf, source_dir, output_dir, parallel, dpi, cpu_cores,
              explicit_output, dry_run=False, verbose=False, backend=None,
              lang="en", page_range=None, preserve_folders=True, force_ocr=False,
-             consensus=False, layout=False, force=False, max_hours=3.0):
+             consensus=False, layout=False, force=False, max_hours=3.0,
+             allow_mount=False):
         """Test helper: fake — record and return the factory's result."""
         calls.append(Path(pdf))
         return result_factory(Path(pdf))
@@ -564,7 +565,8 @@ def test_bounded_drain_abandons_worker_on_stop(tmp_path):
     def blocking_process(pdf, source_dir, output_dir, parallel, dpi, cpu_cores,
                          explicit_output, dry_run=False, verbose=False, backend=None,
                          lang="en", page_range=None, preserve_folders=True, force_ocr=False,
-                         consensus=False, layout=False, force=False, max_hours=3.0):
+                         consensus=False, layout=False, force=False, max_hours=3.0,
+                         allow_mount=False):
         """Test helper: blocking_process — set the stop flag on entry, then
         block until released (bounded: the daemon worker outlives no test)."""
         stop["v"] = True

@@ -82,6 +82,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("source_dir", nargs="?", default=None)
     parser.add_argument("output_dir", nargs="?", default=None)
     parser.add_argument("--gui", action="store_true")
+    # No short alias — mirrors cli.py (the single-character space is
+    # exhausted; see the --fresh comment there).
+    parser.add_argument("--allow-mount-output", action="store_true")
     parser.add_argument("--backup", "-k", nargs="?", const="", default=None)
     parser.add_argument("--benchmark", "-b", nargs="?", const="", default=None)
     parser.add_argument("--bench-report", "-B", nargs="?", const="", default=None)
@@ -199,6 +202,9 @@ def map_cli_args(argv: list[str]) -> tuple[dict[str, Any], str | None, list[str]
         overrides["calibre"] = True
     if ns.strict_epub:
         overrides["strict_epub"] = True
+    if ns.allow_mount_output:
+        # Roadmap 133: the /mnt output opt-in rides its settings key.
+        overrides["allow_mount_output"] = True
 
     # Positionals follow the CLI grammar: [options] <source_dir> [output_dir].
     # The source folder has no settings key (the GUI picks it in the app);

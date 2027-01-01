@@ -113,6 +113,22 @@ def test_jobs_key_serial_default_bounds_and_round_trip(tmp_path):
     assert load_settings(f)["jobs"] == 3                      # round-trip
 
 
+def test_allow_mount_output_key_default_bool_and_round_trip(tmp_path):
+    """Roadmap 133: the `allow_mount_output` key defaults to False (the
+    system-path refusal unchanged without it), parses as a bool (truthy/
+    falsy tokens; unparseable falls back), and round-trips through
+    save/load. Static default: _strip_auto_derived never touches it, so
+    the value is persisted verbatim."""
+    assert DEFAULTS["allow_mount_output"] is False
+    assert validate_settings({"allow_mount_output": True})["allow_mount_output"] is True
+    assert validate_settings({"allow_mount_output": "true"})["allow_mount_output"] is True
+    assert validate_settings({"allow_mount_output": "false"})["allow_mount_output"] is False
+    assert validate_settings({"allow_mount_output": "bogus"})["allow_mount_output"] is False
+    f = tmp_path / "settings.yml"
+    save_settings({"allow_mount_output": True}, settings_file=f)
+    assert load_settings(f)["allow_mount_output"] is True      # round-trip
+
+
 def test_cli_settings_json_omits_invalid(tmp_path):
     """Tests cli settings json omits invalid."""
     f = tmp_path / "s.yaml"

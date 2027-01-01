@@ -367,6 +367,7 @@ Schema: [docs/user/settings.md](docs/user/settings.md).
 | `-c, --calibre` | Push finished EPUBs into the Calibre library (also via `calibre` in settings.yml) | off |
 | `-o, --on-complete SCRIPT` | Run a user script after each EPUB build completes — receives the EPUB/Markdown/source paths as arguments (also via `on_complete` in settings.yml; warn-only) | empty (disabled) |
 | `-e, --strict-epub` | Fail the EPUB job if epubcheck reports ERROR/FATAL (also via `strict_epub` in settings.yml) | off |
+| `--allow-mount-output` | Accept an explicitly named output directory under `/mnt` — the system-path check refuses any `/mnt` output by default (external storage); the opt-in accepts a named mount/NAS output (also via `allow_mount_output` in settings.yml). The resolved path must stay inside `/mnt` (a symlink escape is still refused), other system directories still refuse, and the default `<source>/output` branch is unchanged | off |
 | `-W, --watch <output_dir>` | Live-tail `.progress.json` (Ctrl-C to exit); positional arg = output dir | — |
 | `--help` | Show help and exit | — |
 

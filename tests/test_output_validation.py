@@ -172,3 +172,63 @@ def test_mnt_storage_refused_even_under_src():
     assert pipeline._is_system(Path("/mnt/data/pdfs-to-epub/output")) is True
     assert pipeline._is_system(Path("/mnt/src/pdfs-to-epub/output")) is True
     assert pipeline._is_system(Path("/mnt/output")) is True
+
+
+# ── resolve_output_dir: /mnt opt-in (roadmap 133) ─────────────────────────────
+
+def test_mount_output_refused_without_opt_in(tmp_path):
+    """Default refusal unchanged: an explicit /mnt output is refused when
+    the opt-in is off — the refusal the opt-in relaxes is the pre-existing
+    system-path check."""
+    with pytest.raises(ValueError, match="system path"):
+        resolve_output_dir("/mnt/nas/books-out", tmp_path, explicit=True)
+
+
+def test_mount_output_accepted_with_opt_in():
+    """The opt-in accepts an explicitly named /mnt output — the resolved
+    path is returned unchanged (no mkdir, no existence requirement; the
+    path need not exist at resolve time). /mnt itself is the mount root
+    and is accepted as a named output too."""
+    out = resolve_output_dir("/mnt/nas/books-out", Path.cwd(), explicit=True,
+                             allow_mount=True)
+    assert out == Path("/mnt/nas/books-out")
+    assert resolve_output_dir("/mnt", Path.cwd(), explicit=True,
+                              allow_mount=True) == Path("/mnt")
+
+
+def test_opt_in_does_not_widen_beyond_mnt(tmp_path):
+    """The opt-in accepts only the /mnt tree — other system directories
+    and root keep refusing even with allow_mount set (the refusal is
+    narrowed to the mount, never lifted project-wide)."""
+    for raw in ("/etc/pdfs-out", "/usr/local/out", "/var/log/out", "/"):
+        with pytest.raises(ValueError, match="system path"):
+            resolve_output_dir(raw, tmp_path, explicit=True, allow_mount=True)
+
+
+def test_opt_in_requires_the_resolved_path_to_stay_inside_mnt(tmp_path, monkeypatch):
+    """A /mnt path whose resolution escapes the mount (a symlink pointing
+    into a system directory) is still refused — the opt-in validates the
+    RESOLVED path stays inside /mnt, so a link cannot smuggle the output
+    into a system directory."""
+    monkeypatch.setattr(pipeline, "_resolve_real", lambda p: Path("/usr/share/out"))
+    with pytest.raises(ValueError, match="system path"):
+        resolve_output_dir("/mnt/link/out", tmp_path, explicit=True, allow_mount=True)
+
+
+def test_opt_in_does_not_touch_the_default_branch(tmp_path):
+    """The default <source>/output branch keeps its unconditional refusal —
+    a source under /mnt still refuses even with allow_mount set (the opt-in
+    covers explicitly named outputs only; the CUDA-box workaround names the
+    output itself)."""
+    with pytest.raises(ValueError, match="system path"):
+        resolve_output_dir(None, Path("/mnt/src"), explicit=False, allow_mount=True)
+
+
+def test_is_mount_path_boundary():
+    """_is_mount_path: /mnt itself and anything nested under it; /mntx is
+    a prefix lookalike, not inside the mount (directory boundary, not
+    string prefix)."""
+    assert pipeline._is_mount_path(Path("/mnt")) is True
+    assert pipeline._is_mount_path(Path("/mnt/nas/books")) is True
+    assert pipeline._is_mount_path(Path("/mntx")) is False
+    assert pipeline._is_mount_path(Path("/usr/share")) is False

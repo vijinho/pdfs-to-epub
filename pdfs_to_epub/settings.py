@@ -196,6 +196,11 @@ DEFAULTS: dict[str, Any] = {
     "jobs": 1,  # cross-PDF parallelism (roadmap 118): static serial default = CLI parity; a hardware-derived default is the parked item 119's evaluation
     "dpi": None,  # hardware-derived; overridden in default_settings()
     "output_dir": "",
+    # Roadmap 133: the /mnt output opt-in — an explicitly named output under
+    # /mnt is accepted instead of refused by the system-path check. The
+    # default refusal is unchanged when off; the CLI --allow-mount-output
+    # flag overrides this key for one run (settings precedence chain).
+    "allow_mount_output": False,
     "save_logs": False,
     "log_file": "",
     "keep_markdown": True,
@@ -255,6 +260,8 @@ def validate_settings(raw: Any) -> dict[str, Any]:
         "jobs": _parse_int(raw.get("jobs"), 1, 64, defaults["jobs"]),
         "dpi": _parse_int(raw.get("dpi"), 50, 1200, defaults["dpi"]),
         "output_dir": _parse_str(raw.get("output_dir"), ""),
+        "allow_mount_output": _parse_bool(raw.get("allow_mount_output"),
+                                          defaults["allow_mount_output"]),
         "save_logs": _parse_bool(raw.get("save_logs"), defaults["save_logs"]),
         "log_file": _parse_str(raw.get("log_file"), ""),
         "keep_markdown": _parse_bool(raw.get("keep_markdown"), True),
@@ -462,7 +469,11 @@ def resolve_context(source_dir: Path, output_dir: str | Path | None = None, *,
         raw = settings_dir
     explicit = explicit_output if explicit_output is not None else bool(raw)
 
-    out = resolve_output_dir(raw, Path(source_dir), explicit=explicit)
+    out = resolve_output_dir(raw, Path(source_dir), explicit=explicit,
+                             # Roadmap 133: the settings key carries the /mnt
+                             # opt-in (the CLI --allow-mount-output flag rides
+                             # the same key through overrides above).
+                             allow_mount=bool(settings.get("allow_mount_output")))
 
     return {
         "settings": settings,

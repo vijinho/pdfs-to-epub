@@ -84,8 +84,8 @@ def _help_strings(rel: str) -> list[tuple[str, str]]:
 # exhausted: 51 flags hold a-z/A-Z, and the built-in -h help surface holds the
 # last free letter. Evicting -h would regress `pdfs-to-epub -h`, so these ride
 # long-form instead: --fresh/--no-resume (roadmap 122), --pattern-apply
-# (roadmap 102), and --undo (roadmap 103).
-NO_SHORT = {"--fresh", "--pattern-apply", "--undo"}
+# (roadmap 102), --undo (roadmap 103), and --allow-mount-output (roadmap 133).
+NO_SHORT = {"--fresh", "--pattern-apply", "--undo", "--allow-mount-output"}
 
 
 def test_every_cli_flag_has_a_unique_short():

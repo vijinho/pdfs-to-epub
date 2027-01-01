@@ -26,8 +26,8 @@ def test_map_all_mappable_flags(tmp_path):
     """Every mappable flag lands on its settings key; fonts/theme survive."""
     overrides, settings_file, ignored = map_cli_args(
         ["--dpi", "300", "--parallel", "4", "--ocr-backend", "llamacpp",
-         "--lang", "fr", "--calibre", "--strict-epub", "--window", "default",
-         "src", "out"])
+         "--lang", "fr", "--calibre", "--strict-epub", "--allow-mount-output",
+         "--window", "default", "src", "out"])
     assert settings_file is None
     # The only ignored item is the source positional (no settings key).
     assert len(ignored) == 1 and "src" in ignored[0]
@@ -37,6 +37,7 @@ def test_map_all_mappable_flags(tmp_path):
     assert overrides["lang"] == "fr"
     assert overrides["calibre"] is True
     assert overrides["strict_epub"] is True
+    assert overrides["allow_mount_output"] is True  # roadmap 133: /mnt opt-in rides its key
     assert overrides["running_hours_enabled"] is True
     assert overrides["start_hour"] == 0
     assert overrides["stop_hour"] == 7

@@ -1055,6 +1055,9 @@ def main(argv: list[str] | None = None) -> int:
     # "CLI help surface"): first letter of the flag, lowercase then
     # uppercase, else the next free letter alphabetically — keep them
     # unique. Pinned by tests/test_cli_help.py.
+    parser.add_argument("--allow-mount-output", action="store_true",
+                        help="Accept an explicitly named output directory under /mnt "
+                             "(also via allow_mount_output in settings.yml)")
     parser.add_argument("--backup", "-k", nargs="?", const="", default=None, metavar="EXT",
                         help="With --fix-markdown/--fix-epub: override the pre-repair backup "
                               "extension (default .bak — book.md backs up to book.bak, book.epub "
@@ -1495,6 +1498,10 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError:
             # Ignore a malformed env var — warn and fall back to auto-detect.
             print(f"Warning: ignoring invalid SURYA_INFERENCE_PARALLEL={env_parallel!r} — using auto", file=sys.stderr)
+    if args.allow_mount_output:
+        # Roadmap 133: the flag rides the settings allow_mount_output key
+        # (no env var); the flag beats settings.yml — standard precedence.
+        overrides["allow_mount_output"] = True
     if args.jobs is not None:
         # Roadmap 118: the --jobs flag rides the settings `jobs` key (no env
         # var — jobs has none). The flag beats settings.yml: RunConfig reads
@@ -1880,6 +1887,7 @@ def main(argv: list[str] | None = None) -> int:
             retries=args.retries, max_hours=max_hours,  # roadmap 96: flag or settings key
             window_end_hour=window_end_hour, settings_start=settings_start,
             emit=_emit, consensus=args.consensus, layout=args.layout,
+            allow_mount=bool(settings["allow_mount_output"]),  # roadmap 133
             bench_file=bench_file))
         # Window-sleep tracking for the energy figure (item 43): when the
         # sampler is active, record how long each window pause slept so the

@@ -19,6 +19,7 @@ next save erases them from the file. The CLI names them in a startup warning
 | `jobs` | int 1–64 | `1` | Cross-PDF parallelism — the `--jobs` counterpart (roadmap 118); how many books the queue converts concurrently. The GUI worker and the CLI-without-flag read it. The product `jobs` × `parallel` is the real GPU pressure (concurrent OCR streams): a soft run-start warning surfaces when it exceeds twice the hardware's tier budget — guidance, never a cap (roadmap 140) |
 | `dpi` | int 50–1200 | hardware-derived (`96`/`192`) | Raster DPI |
 | `output_dir` | string | `""` (unset) | Explicit output root; unset → `<source>/output` |
+| `allow_mount_output` | bool | `false` | Accept an explicitly named output under `/mnt` — the system-path check refuses any `/mnt` output by default; with the key (or the CLI `--allow-mount-output` flag, which overrides it) a named mount/NAS output is accepted. The resolved path must stay inside `/mnt`; other system paths and the default `<source>/output` branch are unchanged |
 | `save_logs` | bool | `false` | GUI: keep timestamped log file |
 | `log_file` | string | `""` | GUI: log file path |
 | `keep_markdown` | bool | `true` | Keep intermediate [Markdown](https://daringfireball.net/projects/markdown/) after EPUB build |

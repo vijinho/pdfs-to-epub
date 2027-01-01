@@ -578,12 +578,21 @@ def _resolve_real(path: Path) -> Path:
     return real
 
 
-def resolve_output_dir(raw: str | Path | None, source_dir: Path, *, explicit: bool = False) -> Path:
+def resolve_output_dir(raw: str | Path | None, source_dir: Path, *,
+                       explicit: bool = False, allow_mount: bool = False) -> Path:
     """Resolve the output directory, refusing system/root-owned paths.
 
     raw is the configured/given output path (None/empty → default
     <resolved source>/output). The returned path is always absolute and
     resolved. Raises ValueError on refusal (log the message, exit).
+
+    allow_mount (roadmap 133) opts an explicitly named output out of the
+    /mnt refusal: a resolved output under /mnt is accepted only when
+    allow_mount is set (the default refusal is unchanged), and only when
+    the resolved path still sits inside /mnt — a symlink inside /mnt that
+    escapes to a system directory is still refused. The opt-in covers the
+    explicit branch only; the default <source>/output branch keeps its
+    unconditional refusal.
     """
     source_dir = Path(source_dir)
     if raw is None or str(raw).strip() == "":
@@ -601,9 +610,28 @@ def resolve_output_dir(raw: str | Path | None, source_dir: Path, *, explicit: bo
 
     out = _resolve_real(Path(raw))
     if _is_system(out):
+        # Roadmap 133: the explicit opt-in accepts a named mount/NAS output.
+        # _resolve_real already resolved symlinks, so an escape out of /mnt
+        # (e.g. /mnt/link -> /usr/share) fails the stays-inside check and is
+        # still refused; only the /mnt tree is accepted, never other system
+        # directories.
+        if allow_mount and _is_mount_path(out):
+            logger.info("mount output accepted (allow_mount_output): %s", out)
+            return out
         raise ValueError(f"refusing output directory inside system path: {out}")
     logger.info("output directory: %s", out)
     return out
+
+
+def _is_mount_path(path: Path) -> bool:
+    """True when the path is /mnt itself or nests inside it (roadmap 133).
+
+    The named-mount boundary for the allow_mount_output opt-in — /mnt is
+    where external drives/NAS shares mount on the fleet hosts, so it is
+    the only system tree the opt-in accepts. Callers pass the already-
+    resolved path, so no symlink resolution happens here.
+    """
+    return path == Path("/mnt") or path.is_relative_to(Path("/mnt"))
 
 
 def _is_system(path: Path) -> bool:
@@ -650,6 +678,7 @@ def process_pdf(
     layout: bool = False,
     force: bool = False,
     max_hours: float = DEFAULT_MAX_HOURS,
+    allow_mount: bool = False,
 ) -> dict[str, Any]:
     """Run the per-PDF orchestration: skip check, OCR, metadata injection.
 
@@ -662,6 +691,11 @@ def process_pdf(
     carries status "abandoned" (an abandonment, not a failure — the caller
     records it through the owner with no retry event).
 
+    ``allow_mount`` (roadmap 133) forwards the /mnt output opt-in to the
+    output-dir resolution below, so the per-PDF re-resolution accepts the
+    same named mount the caller already accepted (the default refusal is
+    unchanged when it is off).
+
     Composes the shared stage chain (OcrStage + MetadataStage) instead of
     re-implementing the OCR/metadata sequence inline — the same stages the
     run_single_pdf / run_full_pipeline paths run. No EpubStage: the CLI and
@@ -673,7 +707,8 @@ def process_pdf(
     """
     pdf = Path(pdf)
     source_dir = Path(source_dir)
-    output_dir = resolve_output_dir(str(output_dir), source_dir, explicit=explicit_output)
+    output_dir = resolve_output_dir(str(output_dir), source_dir, explicit=explicit_output,
+                                    allow_mount=allow_mount)
     rel_path = pdf.relative_to(source_dir)
     stem = pdf.stem
 
@@ -784,10 +819,11 @@ def cli_main(argv: list[str] | None = None) -> int:
 
     Modes:
         --detect                          Print hardware JSON and exit
-        --list --source DIR [--output DIR] Print PDF list JSON and exit
+        --list --source DIR [--output DIR] [--allow-mount-output]
+            Print PDF list JSON and exit
         --pdf PDF --source DIR --output DIR [--parallel N] [--dpi N]
-            [--cpu-cores N] [--explicit-output] [--dry-run] [--verbose]
-            [--force-ocr]
+            [--cpu-cores N] [--explicit-output] [--allow-mount-output]
+            [--dry-run] [--verbose] [--force-ocr]
             Print per-PDF JSON and exit
     """
     import argparse
@@ -803,6 +839,8 @@ def cli_main(argv: list[str] | None = None) -> int:
     add_ocr_args(parser, dpi_default=None)
     parser.add_argument("--cpu-cores", type=int, default=0, help="CPU cores (0 = auto)")
     parser.add_argument("--explicit-output", action="store_true", help="Output folder was explicitly given")
+    parser.add_argument("--allow-mount-output", action="store_true",
+                        help="Accept an explicitly named /mnt output directory")
     parser.add_argument("--dry-run", action="store_true", help="Print planned actions without doing them")
     parser.add_argument("--verbose", action="store_true", help="Print extra debug output")
     args = parser.parse_args(argv)
@@ -835,7 +873,8 @@ def cli_main(argv: list[str] | None = None) -> int:
             print(f"Error: source directory '{args.source}' does not exist.", file=sys.stderr)
             return 2
         try:
-            output = resolve_output_dir(args.output, source, explicit=bool(args.output))
+            output = resolve_output_dir(args.output, source, explicit=bool(args.output),
+                                        allow_mount=bool(args.allow_mount_output))
         except ValueError as e:
             print(f"Error: {e}", file=sys.stderr)
             return 2
@@ -860,7 +899,8 @@ def cli_main(argv: list[str] | None = None) -> int:
             print(f"Error: source directory '{args.source}' does not exist.", file=sys.stderr)
             return 2
         try:
-            output = resolve_output_dir(args.output, source, explicit=bool(args.explicit_output))
+            output = resolve_output_dir(args.output, source, explicit=bool(args.explicit_output),
+                                        allow_mount=bool(args.allow_mount_output))
         except ValueError as e:
             print(f"Error: {e}", file=sys.stderr)
             return 2

@@ -117,6 +117,9 @@ class RunConfig:
     force: bool = False        # roadmap 85 --reconvert: ignore done marks + existing Markdown
     consensus: bool = False    # opt-in cross-engine consensus gate (roadmap 37)
     layout: bool = False       # opt-in layout-aware structure pass (roadmap 35)
+    allow_mount: bool = False  # /mnt output opt-in (roadmap 133): forwarded to
+    # process_pdf so its per-PDF output re-resolution accepts the same named
+    # mount the caller resolved (default refusal unchanged when off).
     bench_file: Callable[[Path, str, float], None] | None = None
     # Per-file benchmark row recorder (roadmap 63): called as
     # (pdf, rel_path, seconds) after each converted file completes — by the
@@ -246,6 +249,7 @@ class RunState:
                     preserve_folders=cfg.preserve_folders,
                     force_ocr=cfg.force_ocr, consensus=cfg.consensus, layout=cfg.layout,
                     force=cfg.force, max_hours=cfg.max_hours,
+                    allow_mount=cfg.allow_mount,
                 )
             except Exception as e:
                 self._results[key] = {"status": "failed",
