@@ -70,11 +70,31 @@ def test_done_mark_writers_fsync_the_commit_points(tmp_path, monkeypatch):
 
 def test_all_valid_statuses_accepted(tmp_path):
     """Tests all valid statuses accepted."""
-    assert VALID_STATUSES == {"pending", "done", "failed", "retries-exhausted",
-                              "abandoned", "deferred"}
+    assert VALID_STATUSES == {"pending", "converted", "done", "failed",
+                              "retries-exhausted", "abandoned", "deferred"}
     for i, status in enumerate(VALID_STATUSES):
         set_status(tmp_path, f"/p{i}.pdf", status)
     assert set(load_progress(tmp_path).values()) == VALID_STATUSES
+
+
+def test_converted_status_round_trips(tmp_path):
+    """Roadmap 124: the live mid-run status is a valid status — set_status
+    records it, load_progress retains it, and the timestamp carries
+    converted_at (the OCR-completion stamp) with NO finished_at (the attempt
+    has not ended — the drain's 'done' still stamps that)."""
+    from pdfs_to_epub.progress import load_timestamps
+    set_status(tmp_path, "A/Book (1).pdf", "converted")
+    assert load_progress(tmp_path) == {"A/Book (1).pdf": "converted"}
+    ts = load_timestamps(tmp_path)
+    assert "converted_at" in ts["A/Book (1).pdf"]
+    assert "finished_at" not in ts["A/Book (1).pdf"]
+    # The drain's done write keeps the converted_at record and adds the
+    # terminal stamp (both timestamps coexist — the OCR-completion time is
+    # never lost).
+    set_status(tmp_path, "A/Book (1).pdf", "done")
+    ts = load_timestamps(tmp_path)
+    assert "converted_at" in ts["A/Book (1).pdf"]
+    assert "finished_at" in ts["A/Book (1).pdf"]
 
 
 def test_deferred_status_round_trips(tmp_path):
@@ -350,11 +370,11 @@ def test_normalize_legacy_keys_rewrites_retry_attempts(tmp_path):
 
 
 def test_resume_existence_demotes_truncated_deliverables(tmp_path):
-    """Roadmap 123: for the done-candidate statuses ("done" and None) a
-    non-empty-but-truncated deliverable reads as missing — the truncated
-    Markdown demotes md_exists (the book re-converts) and the truncated EPUB
-    demotes epub_ok (the EPUB rebuilds). Other statuses keep the existence-only
-    flags: 123 covers done-skips, not every status."""
+    """Roadmap 123 + 124: for the done-candidate statuses ("converted",
+    "done" and None) a non-empty-but-truncated deliverable reads as missing —
+    the truncated Markdown demotes md_exists (the book re-converts) and the
+    truncated EPUB demotes epub_ok (the EPUB rebuilds). Other statuses keep
+    the existence-only flags: 123 covers done-skips, not every status."""
     from pdfs_to_epub.progress import resume_existence
 
     md = tmp_path / "a.md"
@@ -377,10 +397,52 @@ def test_resume_existence_demotes_truncated_deliverables(tmp_path):
     assert resume_existence(md_trunc, epub_trunc, "done") == (False, False)
     # None (untracked) is a done-candidate status too — same demotion
     assert resume_existence(md_trunc, epub_ok_src, None) == (False, True)
+    # converted (roadmap 124 — the live mid-run signal) is a done-candidate
+    # too: a truncated md under it demotes to missing (the book re-converts)
+    assert resume_existence(md_trunc, epub_ok_src, "converted") == (False, True)
     # failed: existence-only — truncated files still read as present
     assert resume_existence(md_trunc, epub_trunc, "failed") == (True, True)
     # intact deliverables are untouched
     assert resume_existence(md_ok, epub_ok_src, "done") == (True, True)
+
+
+def test_converted_status_rebuilds_not_skips(tmp_path):
+    """Roadmap 124: 'converted' is a monitoring-only status — the resume-skip
+    stays keyed off 'done' + deliverables (converted + both deliverables
+    present does NOT done-skip), and a crash between the live write and the
+    drain (converted + md present + EPUB missing) takes the rebuild branch
+    (EPUB only, no re-OCR) instead of a full re-convert."""
+    from pdfs_to_epub.progress import epub_rebuild_due, resolve_resume
+
+    # Pure predicate: md + missing EPUB + converted -> rebuild due
+    assert epub_rebuild_due(True, False, None, "converted") is True
+    assert epub_rebuild_due(True, False, False, "converted") is True
+    # Both deliverables present + converted -> not rebuild-due, and (via
+    # resolve_resume's done gate) never done-skip — the skip stays keyed off
+    # "done" only.
+    assert epub_rebuild_due(True, True, True, "converted") is False
+
+    src = tmp_path / "src"
+    src.mkdir()
+    pdf = src / "book.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    out = tmp_path / "out"
+    out.mkdir()
+    from pdfs_to_epub.paths import epub_path_for, md_path_for
+    md = md_path_for(out, src, pdf, True)
+    epub = epub_path_for(pdf, src, out, False, True)
+    md.parent.mkdir(parents=True, exist_ok=True)
+    md.write_text("# converted book\n", encoding="utf-8")
+    # Crash between the live write and the drain: converted + md, no EPUB.
+    res = resolve_resume(out, src, pdf, status="converted", epub_done=None)
+    assert res["done_skip"] is False   # the skip stays keyed off "done"
+    assert res["rebuild"] is True      # EPUB-only rebuild, no re-OCR
+    # Both deliverables present + converted: no skip, no rebuild — the caller
+    # falls through to process_pdf, whose already_converted path rebuilds.
+    build_epub(epub)
+    res = resolve_resume(out, src, pdf, status="converted", epub_done=True)
+    assert res["done_skip"] is False
+    assert res["rebuild"] is False
 
 
 def test_resolve_resume_demotes_truncated_epub_to_rebuild(tmp_path):

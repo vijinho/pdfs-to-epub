@@ -1,9 +1,13 @@
 """Per-run progress tracking for crash-resume.
 
 A `.progress.json` file in the output folder records each PDF's status
-(pending/done/failed/retries-exhausted/abandoned) plus a short failure
-reason per failed PDF. On a resume, PDFs marked "done" are skipped; PDFs
-marked "pending" or "failed" are retried; PDFs marked "retries-exhausted"
+(pending/converted/done/failed/retries-exhausted/abandoned/deferred) plus a
+short failure reason per failed PDF. On a resume, PDFs marked "done" are
+skipped; PDFs marked "pending" or "failed" are retried; PDFs marked
+"converted" (the roadmap-124 live mid-run signal — the OCR finished, the
+drain has not built the EPUB yet) take the rebuild branch (EPUB only, no
+re-OCR) instead of a full re-convert; PDFs marked
+"retries-exhausted"
 (the roadmap 88 cross-resume retry cap) are skipped for good; PDFs marked
 "abandoned" (the roadmap 89 wall-time cap) are deferred unless the current
 cap is strictly higher than the one recorded in `abandon_caps`. PDFs with no
@@ -18,9 +22,9 @@ or corrupt status.
 
 On-disk layout (`<output_dir>/.progress.json`)::
 
-    {"pdfs": {"<source-relative key>": "pending"|"done"|"failed"|"retries-exhausted"|"abandoned", ...},
+    {"pdfs": {"<source-relative key>": "pending"|"converted"|"done"|"failed"|"retries-exhausted"|"abandoned"|"deferred", ...},
      "failures": {"<key>": "<short reason>", ...},
-     "timestamps": {"<key>": {"created_at": "<iso>", "finished_at": "<iso>"}, ...},
+     "timestamps": {"<key>": {"created_at": "<iso>", "converted_at": "<iso>", "finished_at": "<iso>"}, ...},
      "epub_done": {"<key>": true, ...},   # key present => EPUB build succeeded
      "page_counts": {"<key>": <int>, ...},  # page-count cache for --order pages
      "retry_attempts": {"<key>": <int>, ...},  # terminal-failure counter (roadmap 88)
@@ -105,8 +109,13 @@ def progress_corrupt(output_dir: Path) -> bool:
     except Exception:
         return True  # unreadable/invalid JSON
     return not (isinstance(data, dict) and isinstance(data.get("pdfs"), dict))
-VALID_STATUSES = {"pending", "done", "failed", "retries-exhausted", "abandoned",
-                  "deferred"}  # the only statuses accepted
+VALID_STATUSES = {"pending", "converted", "done", "failed", "retries-exhausted",
+                  "abandoned", "deferred"}  # the only statuses accepted
+# "converted" (roadmap 124) is the LIVE mid-run signal: the book's OCR
+# finished (the worker writes it at dispatch completion) but the drain has
+# not built the EPUB yet — monitoring-only, never a resume-skip status (the
+# skip stays keyed off "done" + deliverables). The drain's handle() flips it
+# to "done" when the EPUB lands.
 
 
 @contextmanager
@@ -211,9 +220,11 @@ def save_progress(output_dir: Path, pdfs: dict[str, str]) -> None:
 
 
 def _apply_timestamps(ts: dict[str, str], status: str, now: str) -> None:
-    """Apply the pending/done/failed/terminal timestamp semantics to one key's ts dict."""
+    """Apply the pending/converted/done/failed/terminal timestamp semantics to one key's ts dict."""
     if status == "pending" and "created_at" not in ts:
         ts["created_at"] = now  # first attempt stamp
+    if status == "converted":
+        ts["converted_at"] = now  # live OCR-completion stamp (roadmap 124)
     if status in ("done", "failed", "retries-exhausted", "abandoned"):
         ts["finished_at"] = now  # terminal stamp (abandoned ends this attempt — roadmap 89)
     if status == "pending":
@@ -247,7 +258,7 @@ def set_status(output_dir: Path, key: str, status: str, reason: str | None = Non
 
 
 def load_timestamps(output_dir: Path) -> dict[str, dict[str, str]]:
-    """Load per-file {created_at, finished_at} timestamps ({key: {...}})."""
+    """Load per-file {created_at, converted_at, finished_at} timestamps ({key: {...}})."""
     # _read_all kept only dict values; the cast records that invariant.
     return cast(dict[str, dict[str, str]], _read_all(output_dir)["timestamps"])
 
@@ -498,13 +509,17 @@ def fresh_deliverables(md_exists: bool, epub_ok: bool, epub_done: bool | None) -
 
 def epub_rebuild_due(md_exists: bool, epub_ok: bool,
                      epub_done: bool | None, status: str | None) -> bool:
-    """True when Markdown exists but the EPUB is missing/stale and the file is done/untracked.
+    """True when Markdown exists but the EPUB is missing/stale and the file is done/untracked/live-converted.
 
-    status None = untracked but md exists. Shared by resolve_resume and the
-    GUI worker's resume branches — the condition used to be inlined at every
-    site (cohesion pass step 2).
+    status None = untracked but md exists. "converted" (roadmap 124) is a
+    done-candidate here: a book whose OCR finished but whose drain has not
+    built the EPUB yet (a crash between the live write and the drain) rebuilds
+    the EPUB only — it must not full re-convert. Shared by resolve_resume and
+    the GUI worker's resume branches — the condition used to be inlined at
+    every site (cohesion pass step 2).
     """
-    return md_exists and (not epub_ok or epub_done is False) and status in ("done", None)
+    return (md_exists and (not epub_ok or epub_done is False)
+            and status in ("converted", "done", None))
 
 
 def resume_existence(md_file: Path, epub_file: Path,
@@ -512,18 +527,19 @@ def resume_existence(md_file: Path, epub_file: Path,
     """(md_exists, epub_ok) with the roadmap-123 integrity demotion.
 
     Non-empty-but-truncated deliverables must not silently skip: for the
-    done-candidate statuses ("done" and None — the only ones that can
-    done-skip or rebuild), a truncated Markdown demotes md_exists to False
-    (the book re-converts) and a truncated EPUB demotes epub_ok to False
-    (the EPUB rebuilds from the Markdown). Other statuses keep the pure
-    existence flags — their paths never consult the deliverables for a
-    skip. Single owner shared by resolve_resume (CLI + run_state) and the
-    GUI worker's inline resume check — one implementation, no drift.
+    done-candidate statuses ("converted", "done" and None — the only ones
+    that can done-skip, rebuild, or carry a live-converted md), a truncated
+    Markdown demotes md_exists to False (the book re-converts) and a
+    truncated EPUB demotes epub_ok to False (the EPUB rebuilds from the
+    Markdown). Other statuses keep the pure existence flags — their paths
+    never consult the deliverables for a skip. Single owner shared by
+    resolve_resume (CLI + run_state) and the GUI worker's inline resume check
+    — one implementation, no drift.
     """
     from .paths import epub_exists_nonempty, epub_intact, md_exists_nonempty, md_intact
     md_exists = md_exists_nonempty(md_file)
     epub_ok = epub_exists_nonempty(epub_file)
-    if status in ("done", None):
+    if status in ("converted", "done", None):
         if md_exists and not md_intact(md_file):
             logger.debug("truncated markdown demoted (roadmap 123): %s", md_file)
             md_exists = False
@@ -542,8 +558,10 @@ def resolve_resume(output_dir: Path, source_dir: Path, pdf: Path,
     Returns a plain dict with md_file / epub_file / md_exists / epub_ok, plus the
     derived booleans:
       done_skip — PDFs marked done AND both deliverables present (skip).
-      rebuild   — Markdown exists but EPUB missing, status in ("done", None)
-                  (rebuild the EPUB only, no OCR).
+      rebuild   — Markdown exists but EPUB missing, status in ("converted",
+                  "done", None) (rebuild the EPUB only, no OCR — "converted"
+                  is the roadmap-124 live mid-run signal: the OCR finished,
+                  the drain has not built the EPUB yet).
 
     md_exists / epub_ok carry the roadmap-123 integrity demotion: for the
     done-candidate statuses a truncated deliverable reads as missing

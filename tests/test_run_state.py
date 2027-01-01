@@ -227,6 +227,116 @@ def test_liveness_disabled_by_zero_interval(tmp_path):
     assert not any(line.startswith("[LIVENESS] ") for line in emit_lines)
 
 
+def test_live_converted_status_written_and_drain_flips_to_done(tmp_path, monkeypatch):
+    """Roadmap 124: a converted book gets the live 'converted' status when
+    its OCR finishes (mid-run, in the worker — before the drain), and the
+    drain's handle() still flips it to 'done' when the EPUB lands. The
+    resume-skip stays keyed off 'done': the converted write is recorded
+    strictly before the done write and the final file shows 'done'. The
+    recording wrapper runs the real set_status (the filesystem stays real —
+    the only seam is the recording)."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    epub = epub_path_for(pdf, source, output, False, True)
+
+    from pdfs_to_epub import run_state as run_state_module
+    real_set = run_state_module.set_status
+    writes: list[tuple[str, str]] = []
+
+    def recording_set(output_dir, key, status, reason=None):
+        """Test helper: record the write, then run the real set_status."""
+        writes.append((key, status))
+        return real_set(output_dir, key, status, reason)
+
+    monkeypatch.setattr(run_state_module, "set_status", recording_set)
+
+    converted_process, _ = fake_process(
+        lambda p: {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                   "md_file": str(md), "epub_file": str(epub),
+                   "already_converted": False})
+    make_calls: list = []
+    wait_calls: list = []
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=converted_process, make_epub_bg=fake_make(make_calls),
+                   wait_for_window=fake_wait(wait_calls))
+    assert ("book.pdf", "converted") in writes   # the live mid-run write
+    assert ("book.pdf", "done") in writes        # the drain's flip
+    assert ([s for (_, s) in writes].index("converted")
+            < [s for (_, s) in writes].index("done"))
+    assert load_progress(output) == {"book.pdf": "done"}  # the skip stays keyed off done
+
+
+def test_no_converted_status_for_failed_result(tmp_path, monkeypatch):
+    """Roadmap 124: the live write fires only for converted results — a
+    failed book records its terminal failure through the retry-cap owner,
+    never the live 'converted' status."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    epub = epub_path_for(pdf, source, output, False, True)
+
+    from pdfs_to_epub import run_state as run_state_module
+    real_set = run_state_module.set_status
+    writes: list[tuple[str, str]] = []
+
+    def recording_set(output_dir, key, status, reason=None):
+        """Test helper: record the write, then run the real set_status."""
+        writes.append((key, status))
+        return real_set(output_dir, key, status, reason)
+
+    monkeypatch.setattr(run_state_module, "set_status", recording_set)
+
+    failed_process, _ = fake_process(
+        lambda p: {"status": "failed", "rel_path": p.name, "stem": p.stem,
+                   "md_file": str(md), "epub_file": str(epub),
+                   "already_converted": False, "error": "OCR boom"})
+    make_calls: list = []
+    wait_calls: list = []
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=failed_process, make_epub_bg=fake_make(make_calls),
+                   wait_for_window=fake_wait(wait_calls))
+    assert not any(s == "converted" for (_, s) in writes)
+    assert load_progress(output)["book.pdf"] in ("failed", "retries-exhausted")
+
+
+def test_live_converted_write_is_best_effort(tmp_path, monkeypatch):
+    """Roadmap 124: the live write is best-effort — a raising set_status on
+    the 'converted' status never kills the worker or the run (the drain's
+    done write still lands through the real path)."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    epub = epub_path_for(pdf, source, output, False, True)
+
+    from pdfs_to_epub import run_state as run_state_module
+    real_set = run_state_module.set_status
+
+    def flaky_set(output_dir, key, status, reason=None):
+        """Test helper: raise on the live status, pass through everything else."""
+        if status == "converted":
+            raise RuntimeError("boom")
+        return real_set(output_dir, key, status, reason)
+
+    monkeypatch.setattr(run_state_module, "set_status", flaky_set)
+
+    converted_process, calls = fake_process(
+        lambda p: {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                   "md_file": str(md), "epub_file": str(epub),
+                   "already_converted": False})
+    make_calls: list = []
+    wait_calls: list = []
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=converted_process, make_epub_bg=fake_make(make_calls),
+                   wait_for_window=fake_wait(wait_calls))
+    assert len(calls) == 1                    # the worker ran (not killed)
+    assert len(make_calls) == 1               # the drain processed the result
+    assert load_progress(output) == {"book.pdf": "done"}  # the done write landed
+
+
 def test_bench_file_fires_on_converted_only(tmp_path):
     """Roadmap 63: the per-file benchmark recorder fires as (pdf, rel_path,
     seconds) after each converted file; failed files record nothing (the
@@ -338,8 +448,9 @@ def test_bench_row_recorded_by_worker_without_drain(tmp_path):
     assert [r for _, r, _ in calls] == ["book.pdf"]
     p, rel, secs = calls[0]
     assert p == pdf and rel == "book.pdf" and isinstance(secs, float)
-    # No done mark — the drain (handle) never ran here.
-    assert load_progress(output).get("book.pdf") is None
+    # Roadmap 124: the worker also wrote the LIVE "converted" status here —
+    # but the drain never ran, so there is no done mark yet.
+    assert load_progress(output).get("book.pdf") == "converted"
 
 
 def test_bench_rows_recorded_for_concurrent_workers(tmp_path):
