@@ -655,7 +655,7 @@ The full option reference (every flag, default, and example) is README.md §Usag
 | `-p, --parallel <n>` | `SURYA_INFERENCE_PARALLEL` |
 | `-d, --dpi <n>` | `IMAGE_DPI_HIGHRES` |
 
-`--parallel` defaults to 0 = auto (the hardware table above); `--jobs` bounds the cross-PDF thread pool (default 1, serial) — the `jobs` settings key is its persistent counterpart (roadmap 118): the CLI without the flag reads the key, and the GUI settings panel exposes the same knob ("Parallel books").
+`--parallel` defaults to 0 = auto (the hardware table above); `--jobs` bounds the cross-PDF thread pool (default 1, serial) — the `jobs` settings key is its persistent counterpart (roadmap 118): the CLI without the flag reads the key, and the GUI settings panel exposes the same knob ("Parallel books"). A/B on a GPU-shared machine (roadmap 119 — 6 books ~277 pp: jobs=1 1281.3 s / jobs=2 988.7 s / jobs=4 768.3 s, 5/6 converted) confirms the win is CPU/GPU stage overlap, not OCR throughput — per-file durations stretch under parallelism (GPU-bound), so the serial default stays (accuracy-outranks-speed); `--jobs 2` is the documented tuning for multi-book runs (rows in benchmarks/history.jsonl).
 
 **Option parsing rules:**
 - Both `--opt value` and `--opt=value` are accepted.
