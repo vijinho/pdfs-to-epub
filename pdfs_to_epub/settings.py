@@ -332,6 +332,19 @@ def explicit_parallel(settings_file=None) -> int | None:
     return pin if 1 <= pin <= 64 else None
 
 
+def unknown_keys(settings_file=None) -> list[str]:
+    """Names of settings.yml keys the schema (DEFAULTS) doesn't recognize.
+
+    validate_settings silently drops unknown keys and the next save erases
+    them, so a typo'd key (e.g. 'parallelism' for 'parallel') does nothing
+    with no feedback. This surfaces them so callers can nudge before the
+    erase (cli._unknown_keys_warning — report-only, never blocks; roadmap
+    114). Best-effort: missing/unreadable/corrupt file -> empty list.
+    """
+    raw = _read_raw(_resolve_settings_path(settings_file))
+    return sorted(k for k in raw if k not in DEFAULTS)
+
+
 def parse_settings(settings_file=None, overrides=None) -> dict:
     """Parsed, validated settings: defaults <- settings.yml <- CLI/GUI overrides.
 

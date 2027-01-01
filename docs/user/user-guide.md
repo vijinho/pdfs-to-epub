@@ -755,6 +755,9 @@ resume, EPUB & output, performance — plus a short FAQ:
 - **Calibre enabled but EPUBs don't push** → the CLI and the GUI now warn at
   startup when calibredb is missing or the library folder is absent (roadmap
   110); the conversion still runs, and each push warns again at completion.
+- **A settings key seems ignored** → the CLI warns at startup naming the
+  unrecognized keys (roadmap 114); fix the typo or remove the key — unknown
+  keys are dropped on load and erased on the next save.
 - **Crashed mid-run** → re-run the same command; `.progress.json` resumes.
 
 ## Logs

@@ -1,14 +1,19 @@
-"""Tests for the stale-parallel-pin nudge (settings.yml explicit override vs hardware).
+"""Tests for the report-only settings.yml nudges (stale parallel pin + unknown keys).
 
 settings.yml wins over auto-detection; an explicit parallel pin is deliberate
 intent (auto-derived values are stripped on save — settings._strip_auto_derived),
 but it can go stale after a hardware change. cli._stale_parallel_warning nudges
 when the hardware suggests at least twice the pinned value (report-only, never
 blocks). settings.explicit_parallel reads only the file's own key.
+
+Unknown keys are dropped on load and erased on the next save;
+settings.unknown_keys names them and cli._unknown_keys_warning nudges before
+any work starts (roadmap 114 — report-only, never blocks).
 """
 
 import pdfs_to_epub.hardware as hw_mod
-from pdfs_to_epub.cli import _stale_parallel_warning, main
+from pdfs_to_epub.cli import _stale_parallel_warning, _unknown_keys_warning, main
+from pdfs_to_epub.settings import unknown_keys
 
 
 def _write(tmp_path, content):
@@ -107,3 +112,52 @@ def test_stale_pin_silent_when_run_overrides_parallel(monkeypatch, capsys, tmp_p
     captured = capsys.readouterr()
     assert rc == 0
     assert "settings.yml pins parallel" not in captured.err
+
+
+# --- unknown-keys nudge (roadmap 114) -------------------------------------
+
+
+def test_unknown_keys_names_only_unrecognized_sorted(tmp_path):
+    """Keys outside DEFAULTS are named (sorted); known keys are not."""
+    f = _write(tmp_path, "parallelism: 2\nparallel: 2\nbogus_key: true\n")
+    assert unknown_keys(f) == ["bogus_key", "parallelism"]
+
+
+def test_unknown_keys_empty_on_missing_or_non_dict(tmp_path):
+    """Missing file / list content -> empty list (best-effort, never raises)."""
+    assert unknown_keys(tmp_path / "missing.yml") == []
+    assert unknown_keys(_write(tmp_path, "- a\n- b\n")) == []
+
+
+def test_unknown_keys_warning_names_keys_and_fix(tmp_path):
+    """The nudge names every unrecognized key and points at the fix."""
+    f = _write(tmp_path, "parallelism: 2\nbogus_key: true\n")
+    warn = _unknown_keys_warning(f)
+    assert warn is not None
+    assert "parallelism" in warn and "bogus_key" in warn
+    assert "docs/user/settings.md" in warn
+
+
+def test_unknown_keys_warning_silent_when_clean(tmp_path):
+    """All-known keys -> left alone."""
+    f = _write(tmp_path, "parallel: 2\nkeep_markdown: true\ndpi: 96\n")
+    assert _unknown_keys_warning(f) is None
+
+
+def test_unknown_keys_warning_silent_when_file_missing(tmp_path):
+    """No settings file -> nothing to nudge about."""
+    assert _unknown_keys_warning(tmp_path / "missing.yml") is None
+
+
+def test_unknown_key_printed_to_stderr_in_main(monkeypatch, capsys, tmp_path):
+    """main() prints the nudge on --dry-run, never blocks the run."""
+    _patch_main(monkeypatch)
+    from helpers import layout, no_conda, settings_file
+
+    src, out, _pdfs = layout(tmp_path, ["a.pdf"])
+    sfile = settings_file(tmp_path, "parallelism: 2\nkeep_markdown: true\n")
+    no_conda(monkeypatch)
+    rc = main(["--dry-run", "--settings", str(sfile), str(src), str(out)])
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert "unrecognized key(s): parallelism" in captured.err

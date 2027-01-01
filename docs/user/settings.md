@@ -5,6 +5,11 @@ Single YAML file consumed by both the CLI and the GUI (source of truth:
 schema (drops unknown keys, fills defaults, stamps `_version`); call it after
 any manual edit.
 
+Unknown keys are ignored: `validate_settings()` drops them on load and the
+next save erases them from the file. The CLI names them in a startup warning
+(one stderr line, warn-only — roadmap 114), so a typo'd key (e.g.
+`parallelism` for `parallel`) is visible instead of silently doing nothing.
+
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `running_hours_enabled` | bool | `false` | Gate conversion to the daily window |

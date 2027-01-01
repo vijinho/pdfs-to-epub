@@ -157,6 +157,11 @@ silently hold back a hardware upgrade. The CLI prints
 remove the `parallel` key (or pass `--parallel`) to track hardware automatically.
 Auto-derived values are never written to the file unless you override them.
 
+**A settings key seems ignored — an unrecognized key in settings.yml** — a
+typo'd key does nothing: unknown keys are dropped on load and erased on the
+next save. The CLI prints `NOTE: settings.yml carries unrecognized key(s): …`
+at startup — fix the typo or remove the key ([settings.md](settings.md)).
+
 Throughput tuning and measured curves: [surya.md](surya.md) ·
 [benchmarking.md](benchmarking.md).
 
