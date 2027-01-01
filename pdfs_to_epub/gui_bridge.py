@@ -60,7 +60,7 @@ CLI_ONLY_FLAGS = (
     "consensus", "layout", "lm_correct",
     "benchmark", "bench_report", "order",
     "corpus_verify", "pattern_review", "pattern_apply", "fix_markdown", "fix_epub", "rebuild",
-    "backup", "no_backup", "no_epubcheck",
+    "undo", "backup", "no_backup", "no_epubcheck",
     "json", "verbose", "version", "dry_run", "setup", "info", "list_backends",
     "watch", "check", "cleanup", "cleanup_dry_run", "snapshot", "verify",
     "verify_restore", "lock", "gui",
@@ -131,6 +131,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--setup", "-S", action="store_true")
     parser.add_argument("--snapshot", "-T", action="store_true")
     parser.add_argument("--strict-epub", "-e", action="store_true")
+    # No short alias — mirrors cli.py (the single-character space is
+    # exhausted; see the --fresh comment there).
+    parser.add_argument("--undo", nargs="?", const="", default=None)
     parser.add_argument("--verbose", "-v", action="store_true")
     parser.add_argument("--verify", "-X", action="store_true")
     parser.add_argument("--verify-restore", "-Y", action="store_true")

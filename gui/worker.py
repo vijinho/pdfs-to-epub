@@ -775,9 +775,10 @@ class RepairWorker(QThread):
     """Run one repair mode off the GUI thread (roadmap 84).
 
     The GUI surface for the CLI repair modes: the same runners
-    (repair.run_fix_markdown / repair.run_fix_epub) with this worker's log
-    signal as the emit seam — the per-file table and summary stream into the
-    GUI log exactly as they print on the CLI. The worker never raises: a
+    (repair.run_fix_markdown / repair.run_fix_epub / repair.run_undo) with
+    this worker's log signal as the emit seam — the per-file table and
+    summary stream into the GUI log exactly as they print on the CLI. The
+    worker never raises: a
     usage error (ValueError — bad path, wrong file type, nothing found) or
     an IO failure (OSError) is logged and the finished signal carries an
     empty summary (the CLI maps these to its usage exit code; the GUI
@@ -796,7 +797,7 @@ class RepairWorker(QThread):
                  parent: QWidget | None = None) -> None:
         """Record the pass's options; nothing runs until start()."""
         super().__init__(parent)
-        self.mode = mode              # "markdown" | "epub" — the runner dispatch
+        self.mode = mode              # "markdown" | "epub" | "undo" — the runner dispatch
         self.path = path              # repair target (file or directory)
         self.backup_ext = backup_ext  # None = no backup; extension otherwise
         self.dry_run = dry_run        # plan-only pass — writes nothing
@@ -815,6 +816,13 @@ class RepairWorker(QThread):
                     dry_run=self.dry_run, emit=self.log.emit,
                     rebuild=self.rebuild, jobs=self.jobs,
                     epubcheck=self.epubcheck)
+            elif self.mode == "undo":
+                # Undo a completed repair pass (roadmap 103) — the same
+                # runner the CLI's --undo calls; the backup extension and
+                # dry-run carry over (the other modifiers are EPUB-only).
+                summary = repair.run_undo(
+                    self.path, backup_ext=self.backup_ext,
+                    dry_run=self.dry_run, emit=self.log.emit)
             else:
                 summary = repair.run_fix_markdown(
                     self.path, backup_ext=self.backup_ext,

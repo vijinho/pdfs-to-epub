@@ -447,10 +447,12 @@ pdfs-to-epub --fix-epub --dry-run ./books       # preview EPUB repairs + epubche
 pdfs-to-epub --fix-epub ./books                 # repair in place (.bak backups)
 pdfs-to-epub --fix-epub --rebuild ./books       # rebuild from the source Markdown
 pdfs-to-epub --fix-epub --no-epubcheck --jobs 8 ./books  # skip the epubcheck wait, 8 at a time
+pdfs-to-epub --undo --dry-run ./books           # preview what the undo would restore
+pdfs-to-epub --undo ./books                     # restore the backups, undoing the passes
 ```
 
-The two repair modes are mutually exclusive — passing both `--fix-markdown`
-and `--fix-epub` in one invocation exits 2; run one mode per invocation.
+The three repair modes are mutually exclusive — passing two of `--fix-markdown`,
+`--fix-epub`, and `--undo` in one invocation exits 2; run one mode per invocation.
 
 `--fix-markdown [PATH]` repairs OCR-derived Markdown in place — PATH is a
 single `.md` file or a folder walked for `*.md` (default: the working
@@ -510,6 +512,18 @@ stays silent, and under `--rebuild` the build-time check is suppressed
 too, so a repair pays only the pandoc build. `--no-epubcheck` is a
 modifier on `--fix-epub` only — without it, exit 2. `--fix-markdown` has
 no probes and stays serial under any `--jobs`.
+
+`--undo [PATH]` undoes completed repair passes — PATH is a folder walked
+for backups (default: the working directory). Every backup of the chosen
+extension (`--backup` selects it) is copied back onto its original — the
+original is located by sniffing the backup's bytes (a zip-magic backup
+restores its `.epub` sibling, anything else its `.md` sibling) — and the
+backup is then removed, so the tree returns to its pre-pass state. Because
+a backup is written only for a repaired file and the true original wins,
+this undoes every completed pass exactly; the limitation is that backups
+carry no pass identity, so a per-pass partial undo is impossible.
+`--dry-run` reports what would restore without touching. Exit 0 clean /
+1 failed restores / 2 error.
 
 Both repair modes also feed the reprocessing queue: every
 needs-reconversion verdict appends one record (reason `repair-triage`) to
@@ -573,7 +587,7 @@ is the only channel that reaches it):
 - **CLI-only flags warn once and are ignored:** `--jobs`, `--pages`,
   `--force-ocr`, `--fresh`, `--files-from`, `--inbox`, `--inbox-wait`, `--reconvert`, `--reconvert-reason`, `--retries`, `--consensus`, `--layout`, `--lm-correct`,
   `--benchmark`,
-  `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--pattern-apply`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--backup`, `--no-backup`, `--no-epubcheck`, `--json`, `--verbose`, `--version`,
+  `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--pattern-apply`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--undo`, `--backup`, `--no-backup`, `--no-epubcheck`, `--json`, `--verbose`, `--version`,
   `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,
   `--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`,
   `--verify-restore`, `--lock`, `--gui`.
@@ -647,12 +661,15 @@ per run — no settings.yml key):
   typed into the field (Browse picks a folder). With PDFs queued the field
   prefills with the run's output folder — the repair target is usually the
   conversion output. An empty or nonexistent path warns and starts nothing.
-- **Mode** — Markdown repair or EPUB repair (the CLI's `--fix-markdown` /
-  `--fix-epub`): repairs apply in place through the same engines, with the
-  per-file repairs table, triage verdicts, and the reprocessing queue
-  identical to the CLI run.
-- **EPUB-mode modifiers** (disabled under Markdown mode, where the CLI
-  ignores them) — *Rebuild from source Markdown* (the CLI's `--rebuild`),
+- **Mode** — Markdown repair, EPUB repair, or Undo repairs (the CLI's
+  `--fix-markdown` / `--fix-epub` / `--undo`): repairs apply in place
+  through the same engines, with the per-file repairs table, triage
+  verdicts, and the reprocessing queue identical to the CLI run; Undo
+  restores a completed pass's backups onto their originals and removes
+  them (the tree returns to its pre-pass state — the undo carries the
+  backup-extension and dry-run options only).
+- **EPUB-mode modifiers** (disabled under the Markdown and Undo modes,
+  where the CLI ignores them) — *Rebuild from source Markdown* (the CLI's `--rebuild`),
   *Skip epubcheck probes* (the CLI's `--no-epubcheck` — faster, but no
   before/after counts and no worse-than-before guard), and *Parallel
   workers* (the CLI's `--jobs` — EPUB repair only; Markdown repair stays

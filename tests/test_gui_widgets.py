@@ -1248,6 +1248,13 @@ def test_repair_dialog_defaults_and_mode_toggle(gui):
     assert dlg.chk_rebuild.isEnabled()
     assert dlg.chk_skip_epubcheck.isEnabled()
     assert dlg.spn_jobs.isEnabled()
+    # Undo mode (roadmap 103): restores backups — the EPUB-only modifiers
+    # disable like in Markdown mode (undo uses backup_ext + dry_run only).
+    dlg.cmb_mode.setCurrentIndex(2)
+    assert dlg.mode() == "undo"
+    assert not dlg.chk_rebuild.isEnabled()
+    assert not dlg.chk_skip_epubcheck.isEnabled()
+    assert not dlg.spn_jobs.isEnabled()
     dlg.edt_backup_ext.setText(".orig")
     assert dlg.backup_ext() == "orig"
     dlg.chk_backup.setChecked(False)

@@ -926,6 +926,26 @@ def test_repair_worker_markdown_mode_end_to_end(tmp_path):
     assert (tmp_path / "book.bak").exists()                 # the CLI's backup rule
 
 
+def test_repair_worker_undo_mode_end_to_end(tmp_path):
+    """Roadmap 103: the worker runs the real undo runner — the backup is
+    restored onto its original and removed, the emit seam streams the table
+    into the log signal, and the finished signal carries the runner's
+    summary (the CLI's --undo behaviour through the GUI's seam)."""
+    (tmp_path / "book.bak").write_text("# original\n")
+    worker = gui.RepairWorker("undo", tmp_path, backup_ext="bak")
+    logs: list[str] = []
+    out: list[dict] = []
+    worker.log.connect(logs.append)
+    worker.finished.connect(out.append)
+    worker.run()
+
+    assert len(out) == 1 and out[0]["restored"] == 1
+    assert out[0]["failed"] == 0
+    assert (tmp_path / "book.md").read_text() == "# original\n"
+    assert not (tmp_path / "book.bak").exists()      # the spent backup is removed
+    assert any("Undo repairs" in line for line in logs)
+
+
 def test_repair_worker_usage_error_reports_empty_summary(tmp_path):
     """A bad target (the resolver's ValueError) logs the error and finishes
     with an empty summary — the GUI surfaces it as a failure, never a raise

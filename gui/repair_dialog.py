@@ -1,15 +1,15 @@
 """RepairDialog: the options dialog for the GUI repair surface (roadmap 84).
 
-The GUI counterpart of the CLI repair modes (--fix-markdown / --fix-epub):
-a path picker, a mode selector, and the backup/dry-run/rebuild options the
-CLI carries. Transient per-run state following the item-42/62 precedent —
-NOT a settings.yml key: a fresh dialog with defaults each open, values read
-once at worker construction (app.py's _start_repair).
+The GUI counterpart of the CLI repair modes (--fix-markdown / --fix-epub /
+--undo): a path picker, a mode selector, and the backup/dry-run/rebuild
+options the CLI carries. Transient per-run state following the item-42/62
+precedent — NOT a settings.yml key: a fresh dialog with defaults each open,
+values read once at worker construction (app.py's _start_repair).
 
 The dialog never touches the filesystem beyond the Browse picker — target
-resolution belongs to the runners (repair.run_fix_markdown / run_fix_epub
-raise ValueError on a bad target; the worker logs it), and the app validates
-the path before launching.
+resolution belongs to the runners (repair.run_fix_markdown / run_fix_epub /
+run_undo raise ValueError on a bad target; the worker logs it), and the app
+validates the path before launching.
 """
 
 from __future__ import annotations
@@ -34,7 +34,8 @@ class RepairDialog(QDialog):
     """Options dialog for one repair pass (roadmap 84).
 
     Controls: a path field + Browse (folder picker — the runners also accept
-    a single file, which typing works for), a Markdown/EPUB mode selector,
+    a single file, which typing works for), a Markdown/EPUB/undo mode
+    selector,
     the EPUB-mode modifiers (rebuild from source Markdown, skip the
     epubcheck probes, per-file parallelism — the CLI's --rebuild /
     --no-epubcheck / --jobs), backup options (write backups with an
@@ -47,7 +48,10 @@ class RepairDialog(QDialog):
     """
 
     # Combo index -> internal mode name (the worker dispatches on it).
-    MODES = ("markdown", "epub")
+    # "undo" (roadmap 103) restores backups instead of repairing — it uses
+    # the backup extension + dry-run options only (the EPUB modifiers
+    # disable with the other non-EPUB modes via _on_mode_changed).
+    MODES = ("markdown", "epub", "undo")
 
     def __init__(self, parent=None, default_path: str = "") -> None:
         """Build the dialog; ``default_path`` prefills the path field (the
@@ -75,15 +79,16 @@ class RepairDialog(QDialog):
         path_row.addWidget(self.btn_browse)
         root.addLayout(path_row)
 
-        # Mode row — the CLI's --fix-markdown / --fix-epub selector.
+        # Mode row — the CLI's --fix-markdown / --fix-epub / --undo selector.
         mode_row = QHBoxLayout()
         mode_row.addWidget(QLabel("Mode:"))
         self.cmb_mode = QComboBox()
         self.cmb_mode.setObjectName("repairModeCombo")
-        self.cmb_mode.addItems(["Markdown repair", "EPUB repair"])
+        self.cmb_mode.addItems(["Markdown repair", "EPUB repair", "Undo repairs"])
         self.cmb_mode.setToolTip(
-            "What to repair — Markdown files or built EPUBs "
-            "(the CLI's --fix-markdown / --fix-epub)")
+            "What to repair — Markdown files, built EPUBs, or undo a completed "
+            "repair pass by restoring its backups "
+            "(the CLI's --fix-markdown / --fix-epub / --undo)")
         mode_row.addWidget(self.cmb_mode)
         mode_row.addStretch()
         root.addLayout(mode_row)
@@ -168,7 +173,7 @@ class RepairDialog(QDialog):
     # ── Accessors (read once at worker construction — app.py) ──
 
     def mode(self) -> str:
-        """The selected repair mode — "markdown" or "epub"."""
+        """The selected repair mode — "markdown", "epub", or "undo"."""
         return self.MODES[self.cmb_mode.currentIndex()]
 
     def path(self) -> str:
