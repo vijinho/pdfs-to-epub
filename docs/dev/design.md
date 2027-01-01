@@ -514,9 +514,10 @@ ones and reads the results back off the state object. A progress heartbeat
 `[HEARTBEAT]` line per `HEARTBEAT_INTERVAL_SECONDS` (600 s;
 `heartbeat_interval` <= 0 disables) through the emit seam, stopped in the
 run's finally — reporting converted/in-flight/queued/EPUBs-built/failures +
-ETA, because done marks land at drain only and the loop blocks on the jobs
-semaphore while huge books convert, so healthy multi-day runs otherwise read
-as stalls. The chunk-boundary progress hook (roadmap 100) is wired to the
+ETA (the converted counter includes the live-converted books the workers
+track in memory — roadmap 125), because done marks land at drain only and
+the loop blocks on the jobs semaphore while huge books convert, so healthy
+multi-day runs otherwise read as stalls. The chunk-boundary progress hook (roadmap 100) is wired to the
 same emit seam for the run and cleared in the same finally: every completed
 OCR chunk of a chunked book emits one `[HEARTBEAT] in flight: <book> — N/M
 pages OCR'd` line through it, so a long book stays judgeable from the log
@@ -623,7 +624,7 @@ after the loop:
 
 **Two-phase execution — why the CLI's EPUBs lag its Markdown** (`run_conversion`): the CLI splits each book's work between the dispatch loop — the phase the CLI banners `=== Phase 1: Converting PDFs to Markdown (OCR) ===` (no "Phase 2" banner follows) — and the drain. Phase 1 runs the resume checks and dispatches one OCR worker per book: `process_pdf` composes OcrStage + MetadataStage (Markdown + front matter) with **no EpubStage**, and queues the result (`_handle_jobs`). Every EPUB build for a freshly converted book launches at the drain: after the loop, `handle()` runs once per queued result — done mark, counters, the `[CONVERT]` line, and the background EPUB job (`make_epub_bg`). The drain is unconditional — a Ctrl-C during the loop breaks into it rather than out of the run (B83), and `.progress.json` is flushed in a `finally` — crash-resume must be exact: every OCR'd book gets its done mark and EPUB exactly once, and a mid-run kill loses only the in-flight book (accuracy outranks speed — the standing principle, §Overview).
 
-Observable consequence: the heartbeat's `converted` and `EPUBs built` counters advance only through `handle()` (plus the in-loop EPUB-REBUILD branch), so both legitimately sit at 0 through the OCR phase of a long run — not a stall (the startup "Already converted" count is a Markdown-existence count, not an EPUB count).
+Observable consequence: the heartbeat's `converted` counter advances through the OCR phase — the drain count (`handle()` + the in-loop EPUB-REBUILD branch) PLUS the live-converted books the workers track in memory (roadmap 125 — the item-124 signal: a book counted live is moved into the drain count exactly once at its flip, never double-counted) — so it no longer sits at 0 mid-run. `EPUBs built` still advances only through `handle()` (plus the in-loop EPUB-REBUILD branch), so it legitimately sits at 0 through the OCR phase of a long run — not a stall (the startup "Already converted" count is a Markdown-existence count, not an EPUB count).
 
 Two boundaries:
 

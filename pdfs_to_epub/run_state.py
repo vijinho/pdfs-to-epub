@@ -167,6 +167,14 @@ class RunState:
         self.deferred = 0
         self.window_count = 0
         self.total_converted = 0
+        # Roadmap 125: in-memory set of rel_paths whose live "converted"
+        # status was written by a worker (the item-124 signal). The
+        # heartbeat counts these alongside total_converted so the converted
+        # counter advances mid-run instead of reading the drain-only count;
+        # handle()'s converted flip discards each path (the book is then
+        # counted in total_converted — no double count). set.add/discard and
+        # len are atomic under the GIL, so concurrent workers need no lock.
+        self.live_converted: set[str] = set()
         # Collectors consumed by the downstream summary/EPUB/Calibre stages
         self.per_pdf: list[dict[str, Any]] = []
         self.failures: list[dict[str, str]] = []
@@ -245,6 +253,12 @@ class RunState:
                 # release: a raising status write never stalls the pool or
                 # kills the worker (the bench recorder's contract above).
                 if res is not None and res.get("status") == "converted":
+                    # Roadmap 125: track the live conversion in memory FIRST —
+                    # the heartbeat reads this set, and adding before the
+                    # status write keeps the count truthful even if the file
+                    # write raises below (the bench row above is the durable
+                    # tally; this set is the in-process live mirror).
+                    self.live_converted.add(res["rel_path"])
                     try:
                         set_status(cfg.output, res["rel_path"], "converted")
                     except Exception:
@@ -391,6 +405,10 @@ class RunState:
         self.count += 1
         self.window_count += 1
         self.total_converted += 1
+        # Roadmap 125: the flip is counted in total_converted from here on —
+        # drop the live-tracking entry so the heartbeat's
+        # total_converted + len(live_converted) counts the book exactly once.
+        self.live_converted.discard(rel_path)
         set_status(cfg.output, rel_path, "done")  # portable key (roadmap 64)
         entry = {"pdf": rel_path, "status": "converted"}
         # Per-file duration (item 20) — feeds --json, the human summary,
@@ -476,9 +494,13 @@ class _Heartbeat(threading.Thread):
         # wall-time cap and moved on), AND deferred (roadmap 98: the server
         # verdict moved it on without an attempt), AND both resume-skip
         # families (B103 — they are instant, so counting them zeroes the ETA,
-        # which is truthful: nothing is left that will consume wall time).
+        # which is truthful: nothing is left that will consume wall time),
+        # AND the live-converted books (roadmap 125 — their OCR finished and
+        # moved on; only the EPUB build is deferred to the drain, so they
+        # count as completed here exactly as total_converted does at the flip).
         completed = (st.skipped + st.retries_exhausted + st.abandoned_deferred
-                     + st.total_converted + st.abandoned + st.deferred
+                     + st.total_converted + len(st.live_converted)
+                     + st.abandoned + st.deferred
                      + len(st.failures))
         if completed >= self._total:
             eta = "ETA 0.0h"
@@ -487,7 +509,15 @@ class _Heartbeat(threading.Thread):
         else:
             eta = "ETA —"
         st.cfg.emit(
-            f"[HEARTBEAT] converted {st.total_converted}/{self._total} · "
+            # Roadmap 125: the converted counter is the drain count PLUS the
+            # live-converted books (the item-124 in-memory signal) — it
+            # advances through the OCR phase instead of reading 0 until the
+            # drain. No lasting double count: handle()'s flip moves a book
+            # from the live set into total_converted — a beat landing between
+            # the two updates may count it twice for that one beat,
+            # self-correcting on the next (observability, never gating).
+            f"[HEARTBEAT] converted "
+            f"{st.total_converted + len(st.live_converted)}/{self._total} · "
             f"in flight {in_flight} · queued {queued} · "
             f"EPUBs built {epubs} · failures {len(st.failures)} · {eta}"
         )

@@ -337,6 +337,106 @@ def test_live_converted_write_is_best_effort(tmp_path, monkeypatch):
     assert load_progress(output) == {"book.pdf": "done"}  # the done write landed
 
 
+def test_worker_tracks_live_converted_at_the_status_write(tmp_path, monkeypatch):
+    """Roadmap 125: the worker adds the rel_path to live_converted at the
+    live status-write site, BEFORE set_status runs — the heartbeat's
+    in-memory mirror is populated by the time the 'converted' write lands,
+    and the drain's flip discards it (the set is empty after the run)."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    epub = epub_path_for(pdf, source, output, False, True)
+
+    from pdfs_to_epub import run_state as run_state_module
+    real_set = run_state_module.set_status
+    holder: dict = {}
+    memberships: list[bool] = []
+
+    def recording_set(output_dir, key, status, reason=None):
+        """Test helper: record whether live_converted already holds the key
+        at the moment of a 'converted' write, then run the real set_status."""
+        st = holder.get("state")
+        if st is not None and status == "converted":
+            memberships.append(key in st.live_converted)
+        return real_set(output_dir, key, status, reason)
+
+    monkeypatch.setattr(run_state_module, "set_status", recording_set)
+
+    converted_process, _ = fake_process(
+        lambda p: {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                   "md_file": str(md), "epub_file": str(epub),
+                   "already_converted": False})
+    state = RunState(cfg)
+    holder["state"] = state
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=converted_process, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([]))
+    assert memberships == [True]              # tracked before the write landed
+    assert state.live_converted == set()      # the drain's flip discarded it
+
+
+def test_live_tracking_survives_a_raising_status_write(tmp_path, monkeypatch):
+    """Roadmap 125: the live_converted add happens before set_status — a
+    raising 'converted' write (the best-effort contract of roadmap 124)
+    never loses the in-memory count the heartbeat reads."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    epub = epub_path_for(pdf, source, output, False, True)
+
+    from pdfs_to_epub import run_state as run_state_module
+    real_set = run_state_module.set_status
+    holder: dict = {}
+    seen_at_raise: list[bool] = []
+
+    def flaky_set(output_dir, key, status, reason=None):
+        """Test helper: record the live_converted membership, then raise on
+        the live 'converted' write (everything else passes through)."""
+        if status == "converted":
+            st = holder.get("state")
+            seen_at_raise.append(st is not None and key in st.live_converted)
+            raise RuntimeError("boom")
+        return real_set(output_dir, key, status, reason)
+
+    monkeypatch.setattr(run_state_module, "set_status", flaky_set)
+
+    converted_process, calls = fake_process(
+        lambda p: {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                   "md_file": str(md), "epub_file": str(epub),
+                   "already_converted": False})
+    state = RunState(cfg)
+    holder["state"] = state
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=converted_process, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([]))
+    assert seen_at_raise == [True]            # counted despite the raising write
+    assert len(calls) == 1                    # the worker survived
+
+
+def test_handle_converted_flip_moves_live_count_to_drained(tmp_path):
+    """Roadmap 125: handle()'s converted branch discards the live-tracking
+    entry as it flips the book to done — the heartbeat's
+    total_converted + len(live_converted) counts the book exactly once
+    across the flip (no double count)."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    epub = epub_path_for(pdf, source, output, False, True)
+
+    state = RunState(cfg)
+    state.live_converted.add("book.pdf")
+    key = "book.pdf"
+    state._results[key] = {"status": "converted", "rel_path": "book.pdf",
+                           "stem": "book", "md_file": str(md),
+                           "epub_file": str(epub), "already_converted": False}
+    make_calls: list = []
+    state.handle(pdf, key, fake_make(make_calls))
+    assert state.live_converted == set()      # the live entry is dropped
+    assert state.total_converted == 1         # counted by the drain now
+    assert load_progress(output) == {"book.pdf": "done"}
+    assert len(make_calls) == 1               # the EPUB build launched once
+
+
 def test_bench_file_fires_on_converted_only(tmp_path):
     """Roadmap 63: the per-file benchmark recorder fires as (pdf, rel_path,
     seconds) after each converted file; failed files record nothing (the
@@ -535,6 +635,24 @@ def test_heartbeat_emits_progress_lines(tmp_path):
                    process_pdf=fake2, make_epub_bg=fake_make([]),
                    wait_for_window=fake_wait([]))
     assert not [ln for ln in emit2 if "[HEARTBEAT]" in ln]
+
+
+def test_heartbeat_converted_count_includes_live_books(tmp_path):
+    """Roadmap 125: the heartbeat's converted counter is the drain count
+    PLUS the live-converted books (the item-124 in-memory signal) — it
+    advances through the OCR phase instead of reading 0 until the drain
+    (observed on the Mac mini: "converted 0/4936 … ETA —" while work was
+    plainly progressing). Deterministic: one direct _emit_line call over
+    pinned counters — no thread timing."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    state = RunState(cfg)
+    state.total_converted = 2                    # drained conversions
+    state.live_converted = {"a.pdf", "b.pdf"}    # live-converted, mid-run
+    hb = _Heartbeat(state, 10, 0)                # total=10; interval unused
+    hb._emit_line()
+    line = emit_lines[-1]
+    assert "converted 4/10" in line              # 2 drained + 2 live, once each
+    assert "ETA ~" in line                       # completed=4 > 0 → a real ETA
 
 
 def test_failed_path_records_failure_with_seconds(tmp_path):
