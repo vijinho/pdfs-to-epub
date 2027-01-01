@@ -92,6 +92,14 @@ python3 bench.py --source samples --runs 3 --output /tmp/bench-out
 
 Rows land in the repo-root `benchmarks/history.jsonl` (same file `--benchmark` auto-resolves to in a checkout). Use it when you want repeated runs of the identical workload; use `--benchmark` for opportunistic collection alongside real conversions.
 
+**Jobs sweep — `--jobs-sweep` (roadmap 141):** sweeps the cross-PDF jobs bound over a fixed source (e.g. `1,2,4`) — one CLI pass per variant with an isolated settings file (the `jobs` key only — no leftover values, the roadmap-119 spike lesson) and a per-variant output dir (`<output>/jobs-<N>`), the CLI seam writing the bench rows: each variant's run-end row carries that variant's `jobs` value (roadmap 137) and run id (roadmap 126), so variants are filterable inside the shared history:
+
+```bash
+python3 bench.py --source samples --jobs-sweep 1,2,4 --output /tmp/bench-out
+```
+
+Manual/opt-in trigger — never automated in CI (A/B bench runs are manual tests; the rule at the top of this file governs). A failing variant is reported and the sweep continues (non-zero exit if any variant failed). `--jobs-sweep` replaces `--runs` — pass one or the other. Re-measurement after the roadmap-119 spike (~6 h, contention-dominated) is cheap once the contention clears.
+
 ## 6. Compare
 
 | Metric | Where | Watch out |
