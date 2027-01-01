@@ -303,6 +303,26 @@ def _stale_parallel_warning(settings_file=None) -> str | None:
             "automatically (docs/user/settings.md).")
 
 
+def _calibre_warning(settings: dict) -> str | None:
+    """Report-only nudge when calibre is enabled but the target is unusable.
+
+    The push is fire-and-forget at completion (a failure warns, never aborts —
+    by design), so an unusable target (calibredb missing from PATH, library
+    folder missing) would otherwise surface only after a long conversion, when
+    every push fails. This checks once before any work starts (roadmap 110) —
+    warn-only, never blocks; one stderr line (mirrors _stale_parallel_warning).
+    """
+    if not settings.get("calibre"):
+        return None
+    from .calibre import calibre_available
+    if calibre_available():
+        return None
+    return ("WARNING: calibre is enabled but the target is unusable — "
+            "calibredb not found in PATH, or the library folder is missing. "
+            "EPUB pushes will warn at completion; install calibre or turn the "
+            "calibre setting off.")
+
+
 def _run_summary(source: Path, single_pdf: Path | None, pages_raw: str | None,
                  total: int, converted: int, skipped: int, failures: list[dict],
                  epub_failures: int, window_count: int, wall_seconds: float,
@@ -1367,6 +1387,10 @@ def main(argv: list[str] | None = None) -> int:
     strict_epub = ctx["strict_epub"]
     lang = ctx.get("lang") or "en"
     calibre = bool(ctx.get("calibre"))
+    if warn := _calibre_warning(ctx):
+        # calibre enabled but calibredb/library unusable — nudge before any
+        # work starts (warn, never block; roadmap 110).
+        print(warn, file=sys.stderr)
     output = ctx["output_dir"]
     explicit_output = ctx["explicit_output"]
 

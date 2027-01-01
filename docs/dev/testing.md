@@ -278,7 +278,7 @@ filesystem, real progress file. `tmp_path` everywhere.
 | `test_text_quality.py` | Text-layer quality gate (roadmap 45) — page metrics (U+FFFD ratio, dictionary hit rate decidable/undecidable/no-vocab, short/long token shares, alphabetic ratio), verdict gates (garbled + lexical implausibility demote; suspect U+FFFD + artifacts flag; clean passes), TextLayerRule protocol conformance + per-page score recording + book-level Finding + empty pages, bundled vocabulary load + missing-file fallback, run_surya_single integration (damaged layer demoted to OCR + quality.json rules/text_scores; clean layer passes and skips OCR); hermetic via make_pdf + injected vocabulary |
 | `test_walltime_policy.py` | Per-book wall-time cap (roadmap 89 — `--max-hours`) — walltime_policy units (DEFAULT_MAX_HOURS 3, make_deadline 0 disables, abandon_retry_due truth table, WallTimeAbandoned type), progress abandon storage (record_abandonment round-trip, abandon_caps section survives other writers + numeric-only validation, legacy-key normalization, no retry event — manager-kill semantics), surya enforcement (effective timeout = min(per-call, remaining wall time); wall-bound timeout raises WallTimeAbandoned, per-call timeout stays a normal failure, spent cap raises before the call), pipeline abandonment (process_pdf status "abandoned", run_single_pdf re-raise, run_full_pipeline abandoned flag); hermetic via fake_backend run_error + fake OCR subprocess |
 
-**3. GUI widget tests (pytest-qt, the `gui` marker)** — `test_gui_widgets.py` (53
+**3. GUI widget tests (pytest-qt, the `gui` marker)** — `test_gui_widgets.py` (55
 tests). Drives the real `MainWindow`/`SettingsDialog` offscreen via the
 `qtbot` fixture and `QTest` clicks; widgets are located by `objectName`. The
 offscreen platform is pinned process-wide at `tests/conftest.py` module
@@ -377,6 +377,7 @@ outside the repo in `~/fleet/tests/` (roadmap 99).
 | `test_release.py` | `scripts/release.sh` — release automation (roadmap 83): preflight checks (on main, clean tracked tree — untracked pass, non-empty Unreleased, tag absent), semver bump arithmetic, dry-run no-mutation, full-run version bump + Unreleased rename + commit + tag push; stubbed gh/curl + fixture git repo with a bare origin; the 6582418 SIGPIPE regression pin on a >64 KB section |
 | `test_security.py` | docs/dev/security.md mechanical rules |
 | `test_settings_warning.py` | stale `parallel` pin nudge — settings.yml vs hardware |
+| `test_calibre_warning.py` | calibre startup nudge — enabled + unusable target warns once before work (roadmap 110) |
 | `test_skills.py` | Agent Skills frontmatter pin (roadmap 101) — every `skills/<name>/SKILL.md` matches the spec (agentskills.io/specification): the name grammar + directory-name match, description length, body under 500 lines |
 | `test_static_assets.py` | GUI/docker static assets exist |
 | `test_summary.py` | run-summary format |

@@ -752,6 +752,9 @@ resume, EPUB & output, performance — plus a short FAQ:
 - **"GPU … detected but not enabled"** → the ggml backend lib is missing;
   inference falls back to CPU (warn, never blocks). `--info` shows the table.
 - **No EPUB produced** → check [pandoc](https://pandoc.org); transient pandoc failures are retried up to 3 attempts inside the build, and a failed EPUB job is re-queued once with a 10 s backoff.
+- **Calibre enabled but EPUBs don't push** → the CLI and the GUI now warn at
+  startup when calibredb is missing or the library folder is absent (roadmap
+  110); the conversion still runs, and each push warns again at completion.
 - **Crashed mid-run** → re-run the same command; `.progress.json` resumes.
 
 ## Logs
