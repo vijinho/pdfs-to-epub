@@ -8,6 +8,7 @@ from pdfs_to_epub.progress import (
     VALID_STATUSES,
     load_failures,
     load_progress,
+    page_count_for_path,
     save_progress,
     set_epub_done,
     set_status,
@@ -360,6 +361,41 @@ def test_page_counts_for_corrupt_file_tolerated(monkeypatch, tmp_path):
     assert counts == {a: 99}                      # probed despite the corrupt file
     assert load_page_counts(tmp_path / "out")["a.pdf"]["pages"] == 99  # cache rebuilt
     assert load_progress(tmp_path / "out") == {}  # pdfs section rebuilt empty
+
+
+def test_page_count_for_path_single_owner(tmp_path):
+    """Roadmap 144: page_count_for_path is the one lookup owner the GUI
+    annotation consumes — absolute keys (legacy int + roadmap-127 dict),
+    the relative name key (the PDF's parent as source root), the posix-
+    suffix fallback for deeper source-relative keys, and the rel-first
+    convention when both forms are present. Malformed entries and a missing
+    cache read as None — never raises (the display contract)."""
+    out = tmp_path / "output"
+    out.mkdir()
+    pdf = tmp_path / "book.pdf"
+    pdf2 = tmp_path / "book2.pdf"
+    pdf3 = tmp_path / "book3.pdf"
+    pdf4 = tmp_path / "deep" / "sub" / "book4.pdf"
+    pdf4.parent.mkdir(parents=True)
+    json_utils.save_json(out / ".progress.json", {"page_counts": {
+        str(pdf): 42,                                     # legacy int — absolute key
+        str(pdf2): {"pages": 7, "size": 1, "mtime": 2},   # roadmap 127 dict
+        "book3.pdf": 9,                                   # relative name key
+        "deep/sub/book4.pdf": 11,                         # deeper relative — suffix hit
+    }})
+    assert page_count_for_path(out, pdf) == 42
+    assert page_count_for_path(out, pdf2) == 7
+    assert page_count_for_path(out, pdf3) == 9
+    assert page_count_for_path(out, pdf4) == 11
+    # Rel-first when both forms are present (the map_get convention).
+    json_utils.save_json(out / ".progress.json",
+                         {"page_counts": {"book.pdf": 5, str(pdf): 6}})
+    assert page_count_for_path(out, pdf) == 5
+    # Malformed entry (no pages) and missing cache — None, never raises.
+    json_utils.save_json(out / ".progress.json",
+                         {"page_counts": {"book5.pdf": {"size": 1}}})
+    assert page_count_for_path(out, tmp_path / "book5.pdf") is None
+    assert page_count_for_path(tmp_path / "missing", pdf) is None
 
 
 def test_record_retry_failure_exhausts_at_cap(tmp_path):

@@ -527,6 +527,37 @@ def page_counts_for(output_dir: Path, source: Path, pdfs: list[Path]) -> dict[Pa
     return counts
 
 
+def page_count_for_path(output_dir: Path, path: Path) -> int | None:
+    """The cached page count for `path` under `output_dir` — the single lookup owner (roadmap 144).
+
+    The GUI's queue annotation re-implemented the cache lookup (exact key +
+    posix-suffix endswith) and read the raw .progress.json instead of this
+    module's owner, so roadmap 127's shape change ({pages, size, mtime})
+    needed a separate GUI-side fix — one shape change touched two surfaces.
+    This is the one owner of the lookup: ``load_page_counts`` (the cache
+    reader), the ``map_get`` rel/abs key convention with the PDF's parent as
+    the source root (a PDF directly under it keys as its filename; legacy
+    absolute keys still match), the posix-suffix fallback for deeper
+    source-relative keys (the run's source root is the queue's common
+    ancestor — unknown per item — so a key that is a path suffix still
+    matches; the annotation's historical reach), and ``page_count_value``
+    for the entry shape (the roadmap-127 owner). Display-only: no 127
+    size/mtime verification — a changed file still annotates with its
+    cached count until the next run upgrades the entry. Never raises: a
+    missing or malformed cache reads empty and the count is None — callers
+    leave the entry unannotated (best-effort display contract).
+    """
+    cache = load_page_counts(output_dir)
+    hit = map_get(cache, path, path.parent)
+    if hit is None:
+        posix = path.as_posix()
+        for key, value in cache.items():
+            if posix.endswith(key):
+                hit = value
+                break
+    return page_count_value(hit)
+
+
 def load_resume_progress(output_dir: Path) -> tuple[dict[str, str], list[str]]:
     """Load the resume map: done/pending/failed + drop stale done-keys.
 

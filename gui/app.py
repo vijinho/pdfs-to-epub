@@ -577,37 +577,19 @@ class MainWindow(QMainWindow):
 
         The item-70 progress cache (.progress.json) records page counts per
         PDF; entries whose count is cached gain " · N pp" so large libraries
-        can be triaged at a glance (2026-12-31). One read per distinct
-        progress file; the lookup never raises into the UI — a missing or
-        malformed cache simply leaves the entry unannotated. Keys are matched
-        exactly or as a path-suffix (source-relative cache keys).
+        can be triaged at a glance (2026-12-31). The lookup is the single
+        owner — ``progress.page_count_for_path`` (roadmap 144: this used to
+        re-implement it and read the raw file, so roadmap 127's shape change
+        needed a separate GUI-side fix). The owner never raises into the UI —
+        a missing or malformed cache simply leaves the entry unannotated.
         """
-        from pdfs_to_epub.json_utils import load_json
-        from pdfs_to_epub.progress import page_count_value  # roadmap 127 shape owner
-        cache: dict[str, dict] = {}
+        from pdfs_to_epub.progress import page_count_for_path
         for i in range(self.file_list.count()):
             item = self.file_list.item(i)
             if " pp" in item.text():
                 continue  # already annotated (re-adds are idempotent)
             path = Path(self._item_path(item))
-            progress_file = path.parent / "output" / ".progress.json"
-            key = str(progress_file)
-            if key not in cache:
-                try:
-                    counts = load_json(progress_file) or {}
-                    cache[key] = counts.get("page_counts") or {}
-                except Exception:
-                    cache[key] = {}
-            counts = cache[key]
-            # Roadmap 127: entries are legacy ints or {"pages", ...} dicts —
-            # extract the usable count so the annotation never prints a dict.
-            count = page_count_value(counts.get(str(path)))
-            if count is None:
-                posix = path.as_posix()
-                for cache_key, value in counts.items():
-                    if posix.endswith(cache_key):
-                        count = page_count_value(value)
-                        break
+            count = page_count_for_path(path.parent / "output", path)
             if count is not None:
                 item.setText(f"{item.text()} · {count} pp")
 
