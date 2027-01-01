@@ -21,6 +21,44 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- feat: GUI repair surface (roadmap 84) — the repair wave gets its GUI
+  counterpart: the 🔧 Repair… button opens a RepairDialog
+  (gui/repair_dialog.py — path picker prefilled with the resolved output
+  folder, Markdown/EPUB mode selector, EPUB-only modifiers — rebuild, skip
+  epubcheck, parallel workers — backup options mirroring the CLI's
+  --backup/--no-backup pair, and a dry-run checkbox; transient per the
+  item-42/62 precedent, no settings.yml key) and the pass runs through a
+  RepairWorker (gui/worker.py — the same runners the CLI calls,
+  repair.run_fix_markdown / run_fix_epub, with the worker's log signal as
+  the emit seam so the per-file table streams into the GUI log). The app
+  validates the path before launching (empty/nonexistent warns, nothing
+  starts — no cwd guess), keeps the single-worker state machine (Convert
+  and Repair disable while either runs; queue edits route through the same
+  guard), and the finished verdict re-enables the controls with the status
+  bar carrying the triage verdict single-sourced through
+  repair.exit_code_for plus the reprocessing-queue count. The worker never
+  raises: usage errors (ValueError/OSError) log and report an empty
+  summary (the CLI's usage-exit mapping). Launch-time repair flags still
+  warn-and-ignore through the GUI bridge — the surface is in-window, not an
+  argv channel. Decision re-recorded (a) keep open until the corpus settles
+  → (b) implement now (user, interactive prompt — the B87–B90 hardening
+  rationale is resolved, 0 open bugs, and the item-77 landing finalized the
+  CLI contract; the corpus pass can proceed in parallel as a fleet
+  operation). Test hygiene (B81 class, found on this pass):
+  test_gui_widgets.py pins QT_QPA_PLATFORM=offscreen at module import —
+  pytest-qt's session fixture creates the app from the ambient environment,
+  so the file alone picked wayland/xcb where QTest.keyClick is not delivered
+  to window-scoped shortcuts (test_keyboard_shortcuts failed standalone);
+  the file now passes standalone, in any order, with or without the
+  variable. README (project structure), docs/dev/design.md (GUI section:
+  repair surface + the repair-mode entries' CLI-only notes),
+  docs/user/user-guide.md (Desktop GUI: the 🔧 Repair surface),
+  docs/dev/testing.md, and docs/roadmap.md (item removed; implementation-
+  order note + Last landed pointer) updated in the same commit; pinned by
+  tests/test_gui_widgets.py (dialog defaults + mode toggle, button opens the
+  dialog with the prefilled path, launch/finish verdicts, path validation,
+  the Help bullet) and tests/test_gui_worker.py (markdown mode end-to-end on
+  a fixture tree, usage-error empty summary, EPUB-mode modifier dispatch).
 - feat: remote LM backend for lm_correction (roadmap 67) — the correction
   pass gains a second backend behind the same `generate` seam: setting
   `PDFS_EPUB_LM_BASE_URL` to an OpenAI-compatible endpoint (llama.cpp, vLLM,

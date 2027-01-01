@@ -22,8 +22,8 @@ Outputs:
 Pipeline position:
   Thin entry point. All conversion logic lives in the pdfs_to_epub package
   (pipeline/ocr/metadata/epub_jobs/etc.); the GUI lives in the gui/ package
-  (app/worker/themes/fonts/settings_panel/widgets) — this file imports the
-  public names from gui/ and launches the QApplication.
+  (app/worker/repair_dialog/themes/fonts/settings_panel/widgets) — this file
+  imports the public names from gui/ and launches the QApplication.
 
 Conversion is delegated to the shared pipeline:
   OCR → Markdown → Metadata → EPUB3.
@@ -51,6 +51,8 @@ from gui import (
     ConversionWorker,
     DroppableFrame,
     MainWindow,
+    RepairDialog,
+    RepairWorker,
     SettingsDialog,
     _FileListWidget,
     available_families,
@@ -70,6 +72,8 @@ __all__ = [
     "DroppableFrame",
     "MainWindow",
     "QMessageBox",
+    "RepairDialog",
+    "RepairWorker",
     "SettingsDialog",
     "_FileListWidget",
     "available_families",

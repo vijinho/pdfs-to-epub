@@ -1,9 +1,16 @@
-"""End-to-end tests for the GUI's ConversionWorker — without OCR.
+"""End-to-end tests for the GUI's workers — without OCR.
 
-The worker is a QThread that calls run_single_pdf (which invokes surya_ocr
-via subprocess); monkeypatching that one function exercises the worker's full
-loop: progress-file resume, skip/done/failed bookkeeping, signals, and the
-keep_markdown flow — everything except the actual OCR subprocess.
+The ConversionWorker is a QThread that calls run_single_pdf (which invokes
+surya_ocr via subprocess); monkeypatching that one function exercises the
+worker's full loop: progress-file resume, skip/done/failed bookkeeping,
+signals, and the keep_markdown flow — everything except the actual OCR
+subprocess.
+
+The RepairWorker (roadmap 84 — the GUI surface for the CLI repair modes)
+runs the real repair runners through its log signal as the emit seam: the
+markdown mode is exercised end-to-end on a fixture tree, and the EPUB
+mode's dispatch is pinned by capturing the runner call (the modifiers —
+rebuild/jobs/epubcheck/backup_ext/dry_run — must reach it unchanged).
 """
 
 from pathlib import Path
@@ -872,3 +879,72 @@ def test_worker_max_size_filter(monkeypatch, tmp_path):
     assert calls == ["small"]  # 2 MB > 1 MB cap — filtered out
     assert any("File-size cap (<= 1 MB, fixed): 1/2 PDF(s) selected." in ln
                for ln in logs)
+
+
+# ── RepairWorker (roadmap 84 — the GUI surface for the CLI repair modes) ────
+
+def test_repair_worker_markdown_mode_end_to_end(tmp_path):
+    """Roadmap 84: the worker runs the real markdown repair runner — the
+    emit seam streams the per-file table into the log signal, the finished
+    signal carries the runner's summary, and the backup lands beside the
+    file (the CLI's behaviour through the GUI's seam)."""
+    md = tmp_path / "book.md"
+    md.write_text("# Title\n\nSome  *badly*   fused  text here.\n\n<b>unclosed tag\n")
+    worker = gui.RepairWorker("markdown", tmp_path, backup_ext="bak")
+    logs: list[str] = []
+    out: list[dict] = []
+    worker.log.connect(logs.append)
+    worker.finished.connect(out.append)
+    worker.run()
+
+    assert len(out) == 1 and out[0]["files"] == 1
+    assert out[0]["repaired"] == 1 and out[0]["backups_written"] == 1
+    assert any("Markdown repair" in line for line in logs)  # the table streamed
+    assert (tmp_path / "book.bak").exists()                 # the CLI's backup rule
+
+
+def test_repair_worker_usage_error_reports_empty_summary(tmp_path):
+    """A bad target (the resolver's ValueError) logs the error and finishes
+    with an empty summary — the GUI surfaces it as a failure, never a raise
+    (the CLI's usage-exit mapping through the worker)."""
+    worker = gui.RepairWorker("markdown", tmp_path / "missing", backup_ext=None)
+    logs: list[str] = []
+    out: list[dict] = []
+    worker.log.connect(logs.append)
+    worker.finished.connect(out.append)
+    worker.run()
+
+    assert out == [{}]
+    assert any(line.startswith("Error:") for line in logs)
+
+
+def test_repair_worker_epub_mode_passes_modifiers(monkeypatch, tmp_path):
+    """Roadmap 84: the EPUB mode dispatches run_fix_epub with the dialog's
+    choices — rebuild/jobs/epubcheck/backup_ext/dry_run reach the runner
+    unchanged (the CLI's --rebuild / --jobs / --no-epubcheck / --backup /
+    --dry-run contract through the GUI)."""
+    import pdfs_to_epub.repair as repair_mod
+
+    captured: dict = {}
+
+    def fake_run(path, **kw):
+        """Test helper: fake_run — record the dispatch and return a fixed summary."""
+        captured["path"] = path
+        captured.update(kw)
+        return {"files": 0, "findings_total": 0, "queued": 0}
+
+    monkeypatch.setattr(repair_mod, "run_fix_epub", fake_run)
+    worker = gui.RepairWorker("epub", tmp_path, backup_ext="orig",
+                              dry_run=True, rebuild=True, jobs=4,
+                              epubcheck=False)
+    out: list[dict] = []
+    worker.finished.connect(out.append)
+    worker.run()
+
+    assert captured["path"] == tmp_path
+    assert captured["backup_ext"] == "orig"
+    assert captured["dry_run"] is True
+    assert captured["rebuild"] is True
+    assert captured["jobs"] == 4
+    assert captured["epubcheck"] is False
+    assert out == [{"files": 0, "findings_total": 0, "queued": 0}]

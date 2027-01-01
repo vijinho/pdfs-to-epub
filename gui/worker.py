@@ -761,3 +761,60 @@ class ConversionWorker(QThread):
             kill_on_cancel=self._cancel.is_set(),
         )
         return outcomes
+
+
+class RepairWorker(QThread):
+    """Run one repair mode off the GUI thread (roadmap 84).
+
+    The GUI surface for the CLI repair modes: the same runners
+    (repair.run_fix_markdown / repair.run_fix_epub) with this worker's log
+    signal as the emit seam — the per-file table and summary stream into the
+    GUI log exactly as they print on the CLI. The worker never raises: a
+    usage error (ValueError — bad path, wrong file type, nothing found) or
+    an IO failure (OSError) is logged and the finished signal carries an
+    empty summary (the CLI maps these to its usage exit code; the GUI
+    surfaces them in the log and the status bar). Otherwise the finished
+    signal carries the runner's summary dict. The caller (RepairDialog via
+    app.py) enforces the option ranges — jobs within [1, PARALLEL_MAX]
+    through the spinbox, as the CLI validates --jobs.
+    """
+
+    log = Signal(str)
+    finished = Signal(dict)  # the runner's summary; {} on a usage error
+
+    def __init__(self, mode: str, path: Path, *, backup_ext: str | None,
+                 dry_run: bool = False, rebuild: bool = False,
+                 jobs: int = 1, epubcheck: bool = True,
+                 parent: QWidget | None = None) -> None:
+        """Record the pass's options; nothing runs until start()."""
+        super().__init__(parent)
+        self.mode = mode              # "markdown" | "epub" — the runner dispatch
+        self.path = path              # repair target (file or directory)
+        self.backup_ext = backup_ext  # None = no backup; extension otherwise
+        self.dry_run = dry_run        # plan-only pass — writes nothing
+        self.rebuild = rebuild        # EPUB mode: rebuild from source Markdown
+        self.jobs = jobs              # EPUB mode: per-file thread pool bound
+        self.epubcheck = epubcheck    # EPUB mode: run the epubcheck probes
+
+    def run(self) -> None:
+        """Run the selected repair mode; log the table, report the summary."""
+        from pdfs_to_epub import repair
+
+        try:
+            if self.mode == "epub":
+                summary = repair.run_fix_epub(
+                    self.path, backup_ext=self.backup_ext,
+                    dry_run=self.dry_run, emit=self.log.emit,
+                    rebuild=self.rebuild, jobs=self.jobs,
+                    epubcheck=self.epubcheck)
+            else:
+                summary = repair.run_fix_markdown(
+                    self.path, backup_ext=self.backup_ext,
+                    dry_run=self.dry_run, emit=self.log.emit)
+        except (ValueError, OSError) as e:
+            # The CLI's usage-error mapping (exit 2) — the GUI surfaces it in
+            # the log; an empty summary tells the app nothing ran.
+            self.log.emit(f"Error: {e}")
+            self.finished.emit({})
+            return
+        self.finished.emit(summary)

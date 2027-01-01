@@ -43,10 +43,11 @@ from pdfs_to_epub.version import version
 from pdfs_to_epub.window_hours import in_window, settings_bounds
 
 from .fonts import default_mono, default_sans, resolve_font
+from .repair_dialog import RepairDialog
 from .settings_panel import SettingsDialog
 from .themes import build_qss, theme_colors
 from .widgets import DroppableFrame, _FileListWidget
-from .worker import ConversionWorker
+from .worker import ConversionWorker, RepairWorker
 
 
 class HoverButton(QPushButton):
@@ -99,6 +100,10 @@ class MainWindow(QMainWindow):
         self.pdfs: list[Path] = []
         self.settings = load_settings()  # persisted user settings (DPI/parallel/fonts/theme/...)
         self.worker: ConversionWorker | None = None  # None between runs
+        # Repair worker (roadmap 84): None between repairs. The single-worker
+        # state machine — a repair and a conversion never overlap (a repair
+        # may touch the same tree the converter writes into).
+        self._repair_worker: RepairWorker | None = None
         self.theme = self.settings.get("theme", "dark")
         self._theme_widgets: list[tuple] = []  # (widget, style_fn) for theme re-apply
         self._durations: list[float] = []  # per-file elapsed seconds, drives ETA
@@ -360,6 +365,19 @@ class MainWindow(QMainWindow):
         self.btn_open_output.setEnabled(False)
         self.btn_open_output.clicked.connect(self._open_output_folder)
         btn_row.addWidget(self.btn_open_output)
+        # Repair button (roadmap 84 — the GUI surface for the CLI repair
+        # modes): opens the repair options dialog (path picker + mode
+        # selector + backup options) and runs the same repair runners
+        # through a RepairWorker on the same log console. Disabled while a
+        # conversion or a repair is in flight — the single-worker state
+        # machine (a repair may touch the tree the converter writes into).
+        self.btn_repair = QPushButton("🔧 Repair…")
+        self.btn_repair.setObjectName("repairButton")
+        self.btn_repair.setToolTip(
+            "Repair Markdown or EPUB trees in place — the CLI repair modes "
+            "(path picker, backup options, dry run, rebuild)")
+        self.btn_repair.clicked.connect(self._open_repair_dialog)
+        btn_row.addWidget(self.btn_repair)
         root.addLayout(btn_row)
 
         # File list + per-file progress
@@ -711,6 +729,10 @@ class MainWindow(QMainWindow):
         # While running, Convert keeps its label/enabled state (pause/resume controls it)
         if self.worker and self.worker.isRunning():
             return
+        if self._repair_worker is not None and self._repair_worker.isRunning():
+            # A repair is in flight (roadmap 84) — Convert stays disabled; the
+            # single-worker state machine outlives queue edits mid-repair.
+            return
         self.btn_convert.setText("▶ Convert")
         self.btn_convert.setEnabled(bool(self.pdfs))
         # Pre-run ETA refresh (roadmap 39): every file-list change routes
@@ -771,7 +793,7 @@ class MainWindow(QMainWindow):
         settings detail lives in docs/user/user-guide.md (one canonical home
         per fact), so the dialog carries the identity block (name + version via
         the canonical version() derivation, project page link, MIT license,
-        author) and four usage bullets. Rich text so the project link is
+        author) and five usage bullets. Rich text so the project link is
         clickable — QMessageBox opens external links on click.
         """
         dlg = QMessageBox(self)
@@ -789,6 +811,8 @@ class MainWindow(QMainWindow):
             "• Add PDFs or folders (drag &amp; drop, or the buttons), then press Convert<br>"
             "• Dry run: plan-only pass — nothing is written; LM post-correction repairs "
             "flagged books after conversion<br>"
+            "• 🔧 Repair: run the CLI repair modes (Markdown/EPUB) over a folder — "
+            "backup options, dry run, rebuild<br>"
             "• EPUBs are saved next to the source PDF (or into an output folder)<br>"
             "• 📥 Inbox: choose a folder, Refresh checks arrivals, Convert drains it<br><br>"
             "Full guide: docs/user/user-guide.md"
@@ -1051,6 +1075,10 @@ class MainWindow(QMainWindow):
         if self.worker and self.worker.isRunning():
             # A conversion is already in flight (should be handled by the toggle, but guard anyway)
             return
+        if self._repair_worker is not None and self._repair_worker.isRunning():
+            # A repair is in flight (roadmap 84) — the single-worker state
+            # machine: refuse until it finishes (the button is disabled; guard).
+            return
 
         # Enforce running-hours window — the bounds come from the shared
         # owner (window_hours.settings_bounds, cohesion pass step 11) and
@@ -1108,6 +1136,7 @@ class MainWindow(QMainWindow):
         self.btn_add_files.setEnabled(False)
         self.btn_add_folder.setEnabled(False)
         self.btn_clear.setEnabled(False)
+        self.btn_repair.setEnabled(False)  # a repair would race the worker (roadmap 84)
         # Inbox folder/refresh are disabled too — a mid-run scan would race the worker
         self.btn_inbox_folder.setEnabled(False)
         self.btn_inbox_refresh.setEnabled(False)
@@ -1145,6 +1174,103 @@ class MainWindow(QMainWindow):
         self.worker.epub_outcome.connect(self._on_epub_outcome)
         self.worker.finished.connect(self._on_finished)
         self.worker.start()
+
+    # ── Repair surface (roadmap 84 — the GUI counterpart of the CLI
+    # repair modes: --fix-markdown / --fix-epub and their modifiers) ──
+
+    def _open_repair_dialog(self) -> None:
+        """Open the repair options dialog and run the chosen repair (roadmap 84).
+
+        The path field prefills with the run's output folder when one
+        resolves from the queue — the same resolution the Convert button
+        uses (the repair target is usually the conversion output) — else it
+        starts empty. Transient per the item-42/62 precedent: no settings.yml
+        persistence, a fresh dialog with defaults each open. A run in flight
+        leaves the button disabled; the guard here is belt and braces.
+        """
+        if self.worker is not None and self.worker.isRunning():
+            return
+        if self._repair_worker is not None and self._repair_worker.isRunning():
+            return
+        default_path = ""
+        if self.pdfs:
+            try:
+                from pdfs_to_epub.pipeline import common_ancestor
+                from pdfs_to_epub.settings import resolve_context
+                ctx = resolve_context(common_ancestor(self.pdfs), None,
+                                      settings=self.settings)
+                default_path = str(ctx["output_dir"])
+            except Exception:
+                default_path = ""  # unresolvable output — the user picks the path
+        dlg = RepairDialog(self, default_path=default_path)
+        if dlg.exec() == QDialog.Accepted:
+            self._start_repair(dlg)
+
+    def _start_repair(self, dlg: RepairDialog) -> None:
+        """Launch the repair worker from the dialog's choices (roadmap 84).
+
+        Validates the path (empty or nonexistent → a warning, nothing
+        launched — the GUI never guesses a cwd target the way the CLI's
+        bare flag does), then runs the selected mode through a
+        RepairWorker: the same runner the CLI calls, the worker's log signal
+        as the emit seam, so the per-file table and summary stream into the
+        GUI log. The log console opens (the table is the feedback) and
+        Convert/Repair disable until the pass finishes — the single-worker
+        state machine.
+        """
+        path_text = dlg.path()
+        if not path_text:
+            QMessageBox.warning(self, "Repair", "Choose a repair path first.")
+            return
+        target = Path(path_text).expanduser()
+        if not target.exists():
+            QMessageBox.warning(self, "Repair",
+                                f"Repair path does not exist:\n{target}")
+            return
+        if self.worker is not None and self.worker.isRunning():
+            return  # a conversion is in flight — refuse (button disabled; guard)
+
+        self._repair_worker = RepairWorker(
+            dlg.mode(), target, backup_ext=dlg.backup_ext(),
+            dry_run=dlg.dry_run(), rebuild=dlg.rebuild(),
+            jobs=dlg.jobs(), epubcheck=dlg.epubcheck(), parent=self)
+        self._repair_worker.log.connect(self._log)
+        self._repair_worker.finished.connect(self._on_repair_finished)
+
+        # Button state — the run is in flight (mirrors the conversion launch).
+        self.btn_convert.setEnabled(False)
+        self.btn_repair.setEnabled(False)
+        self.status.showMessage("Repairing…")
+        self._log(f"Repair pass started — {dlg.mode()} repair of {target}"
+                  + (" (dry run)" if dlg.dry_run() else ""))
+        if not self.log_view_visible:
+            self._toggle_log()  # the per-file table is the feedback
+        self._repair_worker.start()
+
+    def _on_repair_finished(self, summary: dict) -> None:
+        """Re-enable the run controls and surface the repair verdict (roadmap 84).
+
+        An empty summary is the usage-error case (bad path, wrong file type,
+        nothing found — the worker logged the error). Otherwise the status
+        bar carries a compact verdict single-sourced through the CLI's triage
+        mapping (repair.exit_code_for — findings versus clean), with the
+        reprocessing-queue count when needs-reconversion records were
+        queued. The full per-file table is in the log.
+        """
+        self._repair_worker = None
+        self.btn_convert.setEnabled(bool(self.pdfs))
+        self.btn_repair.setEnabled(True)
+        if not summary:
+            self.status.showMessage("Repair failed — see the log")
+            return
+        from pdfs_to_epub.repair import exit_code_for
+        verdict = "clean" if exit_code_for(summary) == 0 else "findings"
+        msg = (f"Repair done — {summary.get('files', 0)} file(s), "
+               f"{verdict}, {summary.get('findings_total', 0)} finding(s)")
+        queued = summary.get("queued", 0)
+        if queued:
+            msg += f" — {queued} queued for reprocessing (.reprocess.jsonl)"
+        self.status.showMessage(msg)
 
     def _repopulate_failed(self, out: Path) -> None:
         """Re-populate the Failed list from the prior run's progress file.
@@ -1377,6 +1503,7 @@ class MainWindow(QMainWindow):
         self.btn_add_files.setEnabled(True)
         self.btn_add_folder.setEnabled(True)
         self.btn_clear.setEnabled(True)
+        self.btn_repair.setEnabled(True)  # the repair button outlives the run (roadmap 84)
         self.btn_inbox_folder.setEnabled(True)
         self.btn_inbox_refresh.setEnabled(True)
         self._refresh_failed_ui(force=True)
@@ -1449,7 +1576,7 @@ class MainWindow(QMainWindow):
     # ── Logging ──
 
     def closeEvent(self, event) -> None:
-        """Save settings, cancel the worker, then close."""
+        """Save settings, cancel the workers, then close."""
         # Confirm before killing an in-flight run (2026-12-31) — a stray close
         # must not silently cancel a long conversion. Declining keeps the
         # window (and the run) alive.
@@ -1458,6 +1585,19 @@ class MainWindow(QMainWindow):
                 self, "Conversion in flight",
                 "A conversion is in flight — cancel it and close?\n"
                 "The current file finishes first, then the run stops.")
+            if answer != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
+        # Confirm before closing on an in-flight repair pass (roadmap 84) —
+        # the runner is synchronous with no cancel seam; declining keeps the
+        # window and the repair alive.
+        rw = self._repair_worker
+        if rw is not None and rw.isRunning():
+            answer = QMessageBox.question(
+                self, "Repair in flight",
+                "A repair pass is in flight — close anyway?\n"
+                "The repair batch finishes in the background; its log lines "
+                "may stop when the window closes.")
             if answer != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
@@ -1489,6 +1629,12 @@ class MainWindow(QMainWindow):
                 self.worker._epub_jobs.kill_all()
             except Exception:
                 pass
+        if rw is not None and rw.isRunning():
+            # Roadmap 84: a short grace period, then detach — never destroy a
+            # running QThread (the confirmation above covers the user's choice).
+            rw.wait(2000)
+            if rw.isRunning():
+                rw.setParent(None)
         super().closeEvent(event)
 
     def _log(self, msg: str) -> None:

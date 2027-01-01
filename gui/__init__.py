@@ -12,10 +12,11 @@ from .fonts import (
     load_bundled_fonts,
     resolve_font,
 )
+from .repair_dialog import RepairDialog
 from .settings_panel import SettingsDialog
 from .themes import THEMES, build_qss, theme_colors
 from .widgets import DroppableFrame, _FileListWidget
-from .worker import ConversionWorker
+from .worker import ConversionWorker, RepairWorker
 
 __all__ = [
     "BUNDLED_MONO",
@@ -25,6 +26,8 @@ __all__ = [
     "ConversionWorker",
     "DroppableFrame",
     "MainWindow",
+    "RepairDialog",
+    "RepairWorker",
     "SettingsDialog",
     "_FileListWidget",
     "_loaded_font_paths",
