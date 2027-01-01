@@ -47,7 +47,7 @@ Start
   → requirements check (yes/no per dependency)
   → resolve source + output folder
   → for each PDF, in sorted order:
-      if non-empty Markdown exists: skip OCR (CLI still rebuilds the EPUB; GUI skips entirely)
+      if non-empty, intact Markdown exists: skip OCR (CLI still rebuilds the EPUB; GUI skips entirely)
       else: OCR → Markdown → inject metadata → build EPUB
   → print summary
 ```
@@ -365,10 +365,13 @@ compute epub_file = <folder of the PDF> / base.epub
 
 # CLI / GUI layouts are identical — see [Output layout](#output-layout)
 
-if non-empty Markdown file exists and EPUB missing/failed:
+if non-empty, intact Markdown file exists and EPUB missing/failed:
   # OCR skipped — re-run just the EPUB stage (CLI and GUI)
-elif non-empty Markdown file exists:
+elif non-empty, intact Markdown file exists:
   skip count += 1
+  # integrity (roadmap 123): the Markdown must decode as UTF-8 and the EPUB
+  # zip must open with a readable OPF — a truncated deliverable reads as
+  # missing (progress.resume_existence); see the resume logic below.
 else:
   run OCR (surya_ocr) on the PDF — per-page born-digital decision first
   (see [Born-digital fast path](#born-digital-fast-path)), output to the output folder
@@ -552,6 +555,19 @@ for each PDF (sorted, recursive):
   resolve_resume (progress.resolve_resume — the single owner shared by CLI and GUI;
   the epub_done marker (v3) records the EPUB outcome: False = recorded failure,
   never skip; None = pre-v3 writer, fall back to the existence check):
+    # Roadmap 123 — integrity demotion: both existence checks run through
+    # progress.resume_existence (the shared owner used by resolve_resume and
+    # the GUI worker's inline resume check). For the done-candidate statuses
+    # ("done" and untracked), a non-empty-but-truncated deliverable reads as
+    # missing: the Markdown must decode as UTF-8 (paths.md_intact — a cut
+    # mid-multibyte fails) and the EPUB zip must open with a readable OPF
+    # (paths.epub_intact — container.xml full-path, falling back to any
+    # *.opf entry; a truncated zip loses its central directory → BadZipFile).
+    # A truncated Markdown re-converts; a truncated EPUB rebuilds from the
+    # Markdown. Other statuses keep the existence-only contract (123 covers
+    # done-skips). process_pdf's already_converted check carries the same md
+    # integrity test, so layer 2 never re-skips what the demotion caught.
+    # Measured resume-time cost: ~0.4 ms per book on real deliverables.
     # force (--reconvert, or --fresh/--no-resume — the clean restart, roadmap
     # 122) bypasses both shortcuts below: every book full re-runs and its
     # deliverables overwrite in place. --fresh takes every discovered book

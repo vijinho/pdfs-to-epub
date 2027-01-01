@@ -133,6 +133,35 @@ def test_process_pdf_zero_byte_md_reruns_ocr(tmp_path):
         _BACKENDS.pop("fake", None)
 
 
+def test_process_pdf_truncated_md_not_already_converted(tmp_path):
+    """Roadmap 123: the already_converted check integrity-tests the Markdown
+    (md_intact on top of md_exists_nonempty) — a non-empty-but-truncated md
+    is not "already converted", so layer 2 re-OCRs instead of silently
+    re-skipping what the resume demotion caught (same shape as B31's
+    zero-byte rule, one level up)."""
+    from pdfs_to_epub.pipeline import process_pdf
+
+    register_backend(fake_backend())
+    try:
+        src = tmp_path / "src"
+        src.mkdir()
+        pdf = _touch(src / "doc.pdf")
+        out = tmp_path / "out"
+        out.mkdir()
+        # Crash mid-write: the md exists, non-empty, but cut mid-multibyte.
+        md = out / "doc" / "doc.md"
+        md.parent.mkdir(parents=True)
+        raw = "# café\n".encode()
+        md.write_bytes(raw[: raw.index(b"\xc3\xa9") + 1])  # keep the lead byte only
+        result = process_pdf(
+            pdf, src, out, 1, 96, 2, True, False, False, backend="fake",
+        )
+        assert result["already_converted"] is False
+        assert result["status"] == "converted"  # re-OCRed, not skipped
+    finally:
+        _BACKENDS.pop("fake", None)
+
+
 def test_validate_settings_marker_falls_back_to_surya():
     """Legacy "marker" name is not registered; falls back to the default backend."""
     from pdfs_to_epub.settings import validate_settings

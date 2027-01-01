@@ -263,6 +263,12 @@ class RunState:
             return
 
         if status == "skipped":
+            # Roadmap 123 note: the done-candidate statuses (done/None) never
+            # reach "skipped" from dispatch — a truncated deliverable diverts
+            # to the rebuild branch or a full re-convert upstream (resolve_resume
+            # + process_single_pdf's already_converted integrity check). This
+            # branch serves the existence-only statuses (failed, retries-
+            # exhausted): their md skips OCR by design; 123 covers done-skips.
             epub_file_path = Path(epub_file)
             md_ok_skip = md_exists_nonempty(md_path_for(cfg.output, cfg.source, pdf, cfg.preserve_folders))
             epub_ok_skip = epub_exists_nonempty(epub_file_path) and md_ok_skip

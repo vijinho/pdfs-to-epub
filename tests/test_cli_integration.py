@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 import pytest
-from helpers import FakeProc, fake_hw, no_conda, no_epubs, touch_pdf
+from helpers import FakeProc, build_epub, fake_hw, no_conda, no_epubs, touch_pdf
 from helpers import settings_file as mk_settings_file
 
 import pdfs_to_epub.cli as cli
@@ -567,7 +567,7 @@ def test_skip_path_does_not_call_process(monkeypatch, fake_pdf, settings_file, t
     md.parent.mkdir(parents=True)
     md.write_text("# done\n")
     epub = out_dir / "done" / "done.epub"   # explicit output: EPUB in the output folder
-    epub.write_bytes(b"epub")
+    build_epub(epub)  # real zip — the roadmap-123 integrity check passes
     from pdfs_to_epub.progress import set_status
     set_status(out_dir, str(tmp_path / "src" / "done.pdf"), "done")
 

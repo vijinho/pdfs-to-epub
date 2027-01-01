@@ -62,7 +62,7 @@ def test_cli_pages_done_book_not_validated(monkeypatch, tmp_path, capsys, settin
     against the book that will be processed."""
     import json
 
-    from helpers import fake_hw, no_conda, no_epubs, touch_pdf
+    from helpers import build_epub, fake_hw, no_conda, no_epubs, touch_pdf
 
     import pdfs_to_epub.pdfinfo as pdfinfo
     import pdfs_to_epub.pipeline as pipeline
@@ -83,7 +83,7 @@ def test_cli_pages_done_book_not_validated(monkeypatch, tmp_path, capsys, settin
     # md and epub under out/done/).
     (out / "done").mkdir(parents=True)
     (out / "done" / "done.md").write_text("# Done\n")
-    touch_pdf(out / "done" / "done.epub")
+    build_epub(out / "done" / "done.epub")  # real zip — integrity check passes (roadmap 123)
     (out / ".progress.json").write_text(json.dumps(
         {"pdfs": {"done.pdf": "done"}, "failures": {},
          "timestamps": {"done.pdf": {"created_at": "2026-12-30T00:00:00",

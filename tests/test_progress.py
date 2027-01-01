@@ -1,5 +1,7 @@
 """Real tests for pdfs_to_epub.progress (crash-resume status tracking)."""
 
+from helpers import build_epub
+
 import pdfs_to_epub.json_utils as json_utils
 from pdfs_to_epub.progress import (
     PROGRESS_FILE,
@@ -187,7 +189,7 @@ def test_init_resume_cross_host_resume(tmp_path):
     pdf_b.write_bytes(b"x")
     epub_b = epub_path_for(pdf_b, src_b, tmp_path / "out", False, True)
     epub_b.parent.mkdir(parents=True, exist_ok=True)
-    epub_b.write_bytes(b"epub")  # default layout: EPUB beside the source PDF
+    build_epub(epub_b)  # real zip — the roadmap-123 integrity check passes
     out = tmp_path / "out"
     out.mkdir()
     md_b = md_path_for(out, src_b, pdf_b, True)
@@ -345,3 +347,66 @@ def test_normalize_legacy_keys_rewrites_retry_attempts(tmp_path):
             "page_counts": {}, "retry_attempts": {"/abs/a.pdf": 2}}
     assert _normalize_legacy_keys(data, Path("/abs")) is True
     assert data["retry_attempts"] == {"a.pdf": 2}
+
+
+def test_resume_existence_demotes_truncated_deliverables(tmp_path):
+    """Roadmap 123: for the done-candidate statuses ("done" and None) a
+    non-empty-but-truncated deliverable reads as missing — the truncated
+    Markdown demotes md_exists (the book re-converts) and the truncated EPUB
+    demotes epub_ok (the EPUB rebuilds). Other statuses keep the existence-only
+    flags: 123 covers done-skips, not every status."""
+    from pdfs_to_epub.progress import resume_existence
+
+    md = tmp_path / "a.md"
+    md.write_text("# café\n", encoding="utf-8")
+    raw = md.read_bytes()
+    md_trunc = tmp_path / "b.md"
+    md_trunc.write_bytes(raw[: raw.index(b"\xc3\xa9") + 1])  # mid-multibyte cut
+
+    epub_trunc = tmp_path / "c.epub"
+    build_epub(epub_trunc)
+    data = epub_trunc.read_bytes()
+    epub_trunc.write_bytes(data[: len(data) // 2])           # zip tail cut
+
+    md_ok = tmp_path / "d.md"
+    md_ok.write_text("# ok\n")
+    epub_ok_src = tmp_path / "e.epub"
+    build_epub(epub_ok_src)
+
+    # done status: both truncations demote to missing
+    assert resume_existence(md_trunc, epub_trunc, "done") == (False, False)
+    # None (untracked) is a done-candidate status too — same demotion
+    assert resume_existence(md_trunc, epub_ok_src, None) == (False, True)
+    # failed: existence-only — truncated files still read as present
+    assert resume_existence(md_trunc, epub_trunc, "failed") == (True, True)
+    # intact deliverables are untouched
+    assert resume_existence(md_ok, epub_ok_src, "done") == (True, True)
+
+
+def test_resolve_resume_demotes_truncated_epub_to_rebuild(tmp_path):
+    """Roadmap 123: done + intact Markdown + truncated EPUB → done_skip False
+    and rebuild True — the EPUB rebuilds from the Markdown instead of the
+    truncated file silently skipping (the demotion flows through
+    resolve_resume's shared predicate)."""
+    from pdfs_to_epub.paths import epub_path_for, md_path_for
+    from pdfs_to_epub.progress import resolve_resume
+
+    src = tmp_path / "src"
+    src.mkdir()
+    pdf = src / "book.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    out = tmp_path / "out"
+    out.mkdir()
+    md = md_path_for(out, src, pdf, True)
+    md.parent.mkdir(parents=True)
+    md.write_text("# done\n")
+    epub = epub_path_for(pdf, src, out, False, True)   # default layout: beside the PDF
+    build_epub(epub)
+    data = epub.read_bytes()
+    epub.write_bytes(data[: len(data) // 2])           # truncated — non-empty, not a zip
+
+    r = resolve_resume(out, src, pdf, False, "done", True, True)
+    assert r["md_exists"] is True
+    assert r["epub_ok"] is False        # demoted — the zip tail is gone
+    assert r["done_skip"] is False
+    assert r["rebuild"] is True
