@@ -86,7 +86,7 @@ jobs:
         run: |
           pip install -r requirements-lock.txt
           pip install -e . --no-deps
-          # Dev tools (ruff/pytest/pytest-cov) live in the `dev` extra only.
+          # Dev tools (ruff/pytest/pytest-cov/pytest-xdist) live in the `dev` extra only.
           pip install -e '.[dev]' 
       # PySide6 imports Qt GUI libs at module load; headless runners need the
       # runtime deps (libEGL etc.) present or the GUI test module fails to import.
@@ -108,7 +108,12 @@ jobs:
         # measured-minus-margin (85 keeps a 1-point safety margin; the old
         # 75 floor followed the 75.8% CI-vs-local measurement of 2026-12-28).
         # Re-measure and ratchet up whenever the suite gains covered code.
-        run: pytest --cov=pdfs_to_epub --cov-fail-under=85
+        # -n auto (roadmap 115, pytest-xdist dev extra): parallel workers cut
+        # each leg's wall time; every worker gets its own QApplication and the
+        # offscreen pin in tests/conftest.py (roadmap 111) keeps GUI legs
+        # headless; pytest-cov aggregates worker coverage. Serial fallback for
+        # debugging: drop -n (or pass -n 0).
+        run: pytest --cov=pdfs_to_epub --cov-fail-under=85 -n auto
 
   setup-contract:
     # Roadmap 29: the docs-sync test pins the install-command *text* in
