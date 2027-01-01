@@ -6,8 +6,8 @@ behaviour is unchanged — this module is the former loop body, verbatim in
 intent: the jobs-semaphore dispatch, the per-result handling (dry-run /
 skipped / epub-rebuild / failed / converted), the window wait with the live
 window count, the resume checks, and the drain that always joins and
-processes dispatched work even on Ctrl-C. A progress heartbeat (roadmap 65)
-runs alongside: a timer thread emitting one [HEARTBEAT] progress line per
+processes dispatched work even on a stop request (bounded under one — B106).
+A progress heartbeat (roadmap 65) runs alongside: a timer thread emitting one [HEARTBEAT] progress line per
 interval through the emit seam, stopped in the run's finally — the loop can
 block on the jobs semaphore for hours while a huge book converts, so an
 in-loop check cannot fire.
@@ -74,6 +74,20 @@ logger = logging.getLogger(__name__)
 # progress line instead of inferring health from log silence.
 HEARTBEAT_INTERVAL_SECONDS = 600.0
 
+# B106: bounded-drain grace — seconds an in-flight worker gets to finish after
+# a stop request (SIGINT/SIGTERM) before the drain abandons it (its book stays
+# "pending" and resumes from its checkpoint — no retry event, the manager-kill
+# semantics). The CLI keeps this default; tests inject a short period via
+# RunConfig.interrupt_drain_grace. A stopped run exits on its own instead of
+# waiting out a huge book — the fleet watchdog's TERM escalation becomes a
+# rare backstop.
+INTERRUPT_DRAIN_GRACE_SECONDS = 300.0
+
+# Stop-flag poll slice in seconds (B106) — the dispatch semaphore wait and the
+# drain join both poll in this slice so the run-wide SIGINT/SIGTERM handler's
+# flag is observed promptly at every blocking point.
+_STOP_POLL_S = 0.5
+
 
 @dataclass
 class RunConfig:
@@ -131,6 +145,12 @@ class RunConfig:
     # abandoned book records no retry event (the manager-kill semantics) and is
     # deferred on resume unless the current cap is strictly higher. 0 disables.
     # The CLI --max-hours flag overrides; the GUI worker uses the default.
+    interrupt_drain_grace: float = INTERRUPT_DRAIN_GRACE_SECONDS
+    # B106: bounded-drain grace in seconds — how long in-flight workers get
+    # to finish after a stop request before the drain abandons them (their
+    # books stay "pending" and resume from the checkpoint). The CLI keeps the
+    # default; tests inject a short period (the heartbeat precedent). 0
+    # abandons immediately.
 
 
 class RunState:
@@ -191,9 +211,15 @@ class RunState:
         # (roadmap 69 option (a): the worker records its row at completion, so
         # with --jobs > 1 several workers can reach the recorder together).
         self._bench_lock = threading.Lock()
+        # B106: the stop probe the dispatch/drain blocking points poll —
+        # run_conversion assigns the caller's is_stopped injectable at run
+        # start (single source of truth: the CLI's _stop_requested flag, set
+        # by the run-wide SIGINT/SIGTERM handlers). The default never stops —
+        # a direct dispatch/handle caller keeps the unconditional behaviour.
+        self.stop_probe: Callable[[], bool] = lambda: False
 
     def dispatch(self, pdf: Path, key: str,
-                 process_pdf: Callable[..., dict[str, Any]]) -> None:
+                 process_pdf: Callable[..., dict[str, Any]]) -> bool:
         """Spawn one OCR worker bounded by the jobs semaphore.
 
         Exact behaviour of the former _dispatch closure: the per-file wall time
@@ -201,6 +227,10 @@ class RunState:
         runs are timed too; a worker exception is recorded as a failed result
         so the drain always has something to process; the semaphore release
         runs even if an except handler raised.
+
+        B106: returns False when the stop request landed before a slot was
+        taken — the caller breaks to the drain without dispatching; the pdf
+        stays "pending" and resumes for free. True when the worker spawned.
         """
         cfg = self.cfg
 
@@ -265,10 +295,23 @@ class RunState:
                         logger.debug("live converted status write failed",
                                      exc_info=True)
 
-        self._sem.acquire()  # block here until a worker slot is free
+        # B106: stop-aware acquire — poll in short slices so the stop flag
+        # (the run-wide SIGINT/SIGTERM handler) is observed promptly while a
+        # huge book holds the slot. The handler means no KeyboardInterrupt
+        # arises on this wait; the caller's except-KeyboardInterrupt backstop
+        # stays for any raw KI path.
+        while True:
+            if self.stop_probe():
+                return False  # stop requested — leave the slot, break to drain
+            if self._sem.acquire(timeout=_STOP_POLL_S):
+                if self.stop_probe():
+                    self._sem.release()  # stop landed while waiting — don't take the slot
+                    return False
+                break
         t = threading.Thread(target=_work, daemon=True, name=f"ocr-{pdf.stem}")
         t.start()
         self._threads.append(t)
+        return True
 
     def handle(self, pdf: Path, key: str, make_epub_bg: Callable[..., Any]) -> None:
         """Process one dispatched result — exact behaviour of the former
@@ -523,6 +566,30 @@ class _Heartbeat(threading.Thread):
         )
 
 
+def _join_stopped(t: threading.Thread, grace: float,
+                  stop_probe: Callable[[], bool]) -> None:
+    """Join a worker thread, stop-aware (B106).
+
+    Without a stop request the join is unconditional — the worker runs to
+    completion (the B83 drain contract). With one the wait is bounded: the
+    worker gets `grace` seconds to finish, then the caller abandons it (the
+    thread is a daemon — it dies with the process; its book resumes from its
+    checkpoint). Polling in short slices keeps the flag observable even when
+    the stop request lands mid-join.
+    """
+    grace_end: float | None = None
+    while t.is_alive():
+        if not stop_probe():
+            t.join(timeout=_STOP_POLL_S)  # unconditional drain — re-check each slice
+            continue
+        if grace_end is None:
+            grace_end = time.monotonic() + grace
+        remaining = grace_end - time.monotonic()
+        if remaining <= 0:
+            return  # grace expired — abandon the worker
+        t.join(timeout=min(remaining, _STOP_POLL_S))
+
+
 def run_conversion(state: RunState, pdfs: list[Path], progress: dict[str, str],
                    epub_done: dict[str, bool],
                    *, is_stopped: Callable[[], bool],
@@ -537,9 +604,15 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict[str, str],
     rest, then drains: always joins the in-flight workers and processes every
     dispatched result (crash-resume must be exact), flushing progress in a
     finally so an exception still leaves a consistent .progress.json behind.
-    A Ctrl-C landing on the dispatch semaphore — the common case during a huge
-    book, since the signal handlers only cover the window sleep — breaks to
-    the same drain instead of propagating raw (B83).
+    A stop request (the run-wide SIGINT/SIGTERM handler's flag, B106) breaks
+    the dispatch loop at any blocking point into the same drain: the semaphore
+    wait returns False stop-aware, and a raw KeyboardInterrupt on the semaphore
+    stays caught as a backstop (B83). The drain is unconditional without a stop
+    request (in-flight workers join to completion); with one it is bounded
+    (interrupt_drain_grace) — a worker still running at the deadline is
+    abandoned (its book stays "pending" and resumes from its checkpoint, no
+    retry event — the manager-kill semantics), so a stopped run exits on its
+    own instead of waiting out a huge book.
 
     A progress-heartbeat thread (roadmap 65) runs alongside the loop — one
     [HEARTBEAT] line per `heartbeat_interval` seconds (default 600; <= 0
@@ -562,6 +635,11 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict[str, str],
     callables in production (cli.main() passes them), fakes in tests.
     """
     cfg = state.cfg
+    # B106: the blocking points (the dispatch semaphore wait, the drain join)
+    # poll the caller's stop probe — assign it here so the loop, dispatch, and
+    # drain share one source of truth (the CLI's _stop_requested flag, set by
+    # the run-wide SIGINT/SIGTERM handlers).
+    state.stop_probe = is_stopped
     total = len(pdfs)
     # Abandonment cap hours (roadmap 89): loaded once at run start (the same
     # read point as the progress/epub_done maps the caller passes in) so the
@@ -700,28 +778,46 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict[str, str],
             if not cfg.dry_run:
                 set_status(cfg.output, rel_key(pdf, cfg.source), "pending")  # portable key (roadmap 64)
             try:
-                state.dispatch(pdf, key, process_pdf)
+                dispatched = state.dispatch(pdf, key, process_pdf)
             except KeyboardInterrupt:
-                # B83: Ctrl-C while blocked on the jobs semaphore (the common
-                # case during a huge book — the SIGINT/SIGTERM handlers only
-                # cover the --window sleep, by design per refactor-findings
-                # D4) used to propagate raw and skip the drain below: daemon
-                # workers died unjoined, completed-but-unhandled jobs lost
-                # their done marks/bench rows until resume, and the progress
-                # flush was skipped. Break to the drain instead — in-flight
-                # workers are joined and every dispatched result is handled.
-                # The pdf above stays "pending" (its worker never started) —
-                # resume re-runs it from scratch.
+                # B83 backstop: a raw KeyboardInterrupt landing on the jobs
+                # semaphore used to propagate raw and skip the drain below:
+                # daemon workers died unjoined, completed-but-unhandled jobs
+                # lost their done marks/bench rows until resume, and the
+                # progress flush was skipped. Break to the drain instead.
+                # (B106: the run-wide SIGINT/SIGTERM handlers now set the stop
+                # flag instead, so dispatch returns False on this path — this
+                # catch stays for any raw KI path.) The pdf above stays
+                # "pending" (its worker never started) — resume re-runs it.
+                break
+            if not dispatched:
+                # B106: the stop request landed at the semaphore wait — the
+                # pdf stays "pending" (its worker never started); break to the
+                # drain, which bounds its join under the stop request and the
+                # run exits via the CLI's stop path (exit 130).
                 break
             state._handle_jobs.append((pdf, key))
 
         # ── Drain: always join in-flight workers and process results, even on Ctrl-C
         #    (crash-resume must be exact). Flush progress in finally so an exception
         #    still leaves a consistent .progress.json behind.
+        #    B106: the join is stop-aware — without a stop request each worker
+        #    joins to completion (the B83 contract); with one the wait is
+        #    bounded (interrupt_drain_grace) and a worker still running at the
+        #    deadline is abandoned.
         try:
             for t in state._threads:
-                t.join()
+                _join_stopped(t, cfg.interrupt_drain_grace, state.stop_probe)
             for pdf, key in state._handle_jobs:
+                if key not in state._results and state.stop_probe():
+                    # Abandoned at the bounded drain — the worker never stored
+                    # a result. handle()'s "worker died" branch would record a
+                    # failure (a retry event); skip it instead — the book stays
+                    # "pending" and resumes free (the manager-kill semantics,
+                    # roadmap 88/89).
+                    cfg.emit(f"  [INTERRUPTED] {pdf.relative_to(cfg.source)} "
+                             f"(in flight at interrupt — resumes next run)")
+                    continue
                 state.handle(pdf, key, make_epub_bg)
         finally:
             try:

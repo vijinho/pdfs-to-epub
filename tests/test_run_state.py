@@ -9,6 +9,7 @@ integration tests pin the same behaviour end-to-end through main().
 """
 
 import json
+import threading
 import time
 from pathlib import Path
 
@@ -499,13 +500,13 @@ def test_keyboard_interrupt_during_dispatch_still_drains(tmp_path):
     dispatch_n = {"n": 0}
 
     def dispatch(pdf, key, fn):
-        """Test helper: dispatch — delegates the first call, then raises
-        KeyboardInterrupt on the second (simulating Ctrl-C on the semaphore
-        wait while the first book is in flight)."""
+        """Test helper: dispatch — honours the bool contract (B106): delegates
+        the first call, then raises KeyboardInterrupt on the second (simulating
+        Ctrl-C on the semaphore wait while the first book is in flight)."""
         dispatch_n["n"] += 1
         if dispatch_n["n"] == 2:
             raise KeyboardInterrupt
-        real_dispatch(pdf, key, fn)
+        return real_dispatch(pdf, key, fn)
 
     state.dispatch = dispatch
     run_conversion(state, [a, b], {}, {}, is_stopped=lambda: False,
@@ -519,6 +520,74 @@ def test_keyboard_interrupt_during_dispatch_still_drains(tmp_path):
     assert any("[CONVERT] a.pdf" in line for line in emit_lines)
     # b.pdf was marked pending before its dispatch and never ran.
     assert load_progress(output).get("b.pdf") == "pending"
+
+
+def test_dispatch_returns_false_when_stop_precedes(tmp_path):
+    """B106: a stop request already set when dispatch runs returns False
+    without taking a worker slot — the loop breaks to the drain and the pdf
+    stays "pending" (resume re-runs it). The slot is demonstrably untaken:
+    the very next dispatch (stop cleared) still acquires it."""
+    cfg, source, output, _emit = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    epub = epub_path_for(pdf, source, output, False, True)
+
+    def result_factory(p):
+        """Test helper: result_factory — a converted result."""
+        return {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                "md_file": str(md), "epub_file": str(epub), "already_converted": False}
+
+    fake, calls = fake_process(result_factory)
+    state = RunState(cfg)
+    state.stop_probe = lambda: True
+    assert state.dispatch(pdf, str(pdf), fake) is False
+    assert calls == [] and state._threads == []  # no worker spawned, no slot taken
+    state.stop_probe = lambda: False
+    assert state.dispatch(pdf, str(pdf), fake) is True  # the slot was still free
+    for t in state._threads:
+        t.join()
+    assert calls == [pdf]
+
+
+def test_bounded_drain_abandons_worker_on_stop(tmp_path):
+    """B106: under a stop request the drain join is bounded — the in-flight
+    worker gets interrupt_drain_grace to finish, then the drain abandons it:
+    handle() is skipped (no done mark, no retry event, no EPUB launch), the
+    book stays "pending" and resumes for free (the manager-kill semantics),
+    and an [INTERRUPTED] line is emitted. The worker sets the stop flag on
+    entry (the handler analogue) and then blocks past the deadline."""
+    cfg, source, output, emit_lines = make_env(tmp_path, interrupt_drain_grace=0.2)
+    a = touch_pdf(source / "a.pdf")
+    stop = {"v": False}
+    release = threading.Event()
+
+    def blocking_process(pdf, source_dir, output_dir, parallel, dpi, cpu_cores,
+                         explicit_output, dry_run=False, verbose=False, backend=None,
+                         lang="en", page_range=None, preserve_folders=True, force_ocr=False,
+                         consensus=False, layout=False, force=False, max_hours=3.0):
+        """Test helper: blocking_process — set the stop flag on entry, then
+        block until released (bounded: the daemon worker outlives no test)."""
+        stop["v"] = True
+        release.wait(2)
+        return {"status": "converted", "rel_path": Path(pdf).name, "stem": Path(pdf).stem,
+                "md_file": str(md_path_for(output, source, Path(pdf), True)),
+                "epub_file": str(epub_path_for(Path(pdf), source, output, False, True)),
+                "already_converted": False}
+
+    make_calls: list = []
+    state = RunState(cfg)
+    run_conversion(state, [a], {}, {}, is_stopped=lambda: stop["v"],
+                   process_pdf=blocking_process, make_epub_bg=fake_make(make_calls),
+                   wait_for_window=fake_wait([]))
+    release.set()
+    # Abandoned at the bounded drain — no result was stored, so handle() was
+    # skipped: no done mark, no retry event, no EPUB launch; the book stays
+    # "pending" and the [INTERRUPTED] line tells the operator why.
+    assert load_progress(output).get("a.pdf") == "pending"
+    assert state.per_pdf == []
+    assert make_calls == []
+    assert load_retry_attempts(output) == {}
+    assert any("[INTERRUPTED] a.pdf" in line for line in emit_lines)
 
 
 def test_bench_row_recorded_by_worker_without_drain(tmp_path):

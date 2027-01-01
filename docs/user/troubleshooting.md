@@ -104,8 +104,10 @@ warns — adjust running-hours in the GUI settings or pass `--window`.
 
 **A killed run leaves `.run.lock` / `.progress.lock`** — read `.run.lock`
 first: it carries the run's identity (`{"pid", "started_at"}`). `kill -0 <pid>`
-succeeding means the run is still alive — the kill signal may have been
-ignored (some hosts ignore SIGINT; escalate to `kill -TERM <pid>`). A failing
+succeeding means the run is still alive — current builds handle SIGINT/SIGTERM
+explicitly for the whole run (a stop request drains at any blocking point,
+B106); on older builds some launch contexts inherit SIGINT as ignored —
+escalate to `kill -TERM <pid>`. A failing
 `kill -0` means the process is gone and the file is a stale record — the flock
 is already released, so a rerun works and the file is overwritten by the next
 run. Remove `.progress.lock` only if a rerun still says "already running".

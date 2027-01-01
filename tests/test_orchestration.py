@@ -197,6 +197,24 @@ def test_tracker_timeout_marks_rc_minus_one_and_kills():
     proc.wait.assert_called()
 
 
+def test_tracker_wait_all_stops_kills_and_reaps_remainder():
+    """B106: wait_all with is_stopped aborts on a stop request — the
+    still-running job is killed+reaped and reported -1 (the kill_all
+    semantics, nothing orphaned); a job that already finished keeps its
+    outcome."""
+    done = MagicMock()
+    done.poll = MagicMock(return_value=0)
+    running = MagicMock()
+    running.poll = MagicMock(return_value=None)
+
+    tracker = epub_jobs.EpubJobTracker()
+    tracker.add(done, "a")
+    tracker.add(running, "b")
+    assert tracker.wait_all(is_stopped=lambda: True) == [("a", 0), ("b", -1)]
+    running.kill.assert_called_once()
+    running.wait.assert_called()
+
+
 def test_tracker_wait_all_survives_wait_exception_not_timeout():
     """Tests tracker wait all survives wait exception not timeout."""
     proc = MagicMock()

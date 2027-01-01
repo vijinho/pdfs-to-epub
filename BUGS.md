@@ -56,7 +56,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## C. Medium
 
-- [ ] B106. (3/10) CLI ignores SIGINT during a conversion run — the graceful-drain interrupt does not fire consistently on SIGINT; the run continues until it is killed with TERM. Repro: send SIGINT to a running conversion CLI (observed twice 2026-12-31 on the CUDA box); the run does not stop. Expected vs actual: SIGINT triggers the graceful drain (INT→bounded-drain→TERM, the documented B83 behaviour); actual: SIGINT is ignored and the run continues until TERM. Decision (2027-01-01): fix — make SIGINT trigger the graceful drain consistently across hosts (INT→bounded-drain→TERM matching the documented behaviour); the SIGINT/SIGTERM handlers currently cover only the --window sleep (cli.py `_interruptible_sleep`, by design per refactor-findings D4) and the KeyboardInterrupt catch covers only the dispatch/semaphore boundary (run_state.py, B83) — widen coverage so any blocking point drains on SIGINT.
+(empty)
 
 ## D. Low
 

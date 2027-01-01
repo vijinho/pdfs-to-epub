@@ -494,6 +494,35 @@ def _interruptible_sleep(wait_secs: int) -> None:
         signal.signal(signal.SIGTERM, old_term)
 
 
+def _install_run_handlers() -> tuple[Any, Any]:
+    """Install run-wide SIGINT/SIGTERM handlers; return the previous pair.
+
+    B106: the stop handlers existed only during the --window sleep, so a
+    SIGINT during conversion fell through to the default disposition — which
+    a background launch (non-job-control shell) inherits as SIG_IGN, making
+    `kill -INT` a no-op on those hosts while a foreground launch drains.
+    Installing an explicit handler for the whole run makes the stop request
+    host-independent; every blocking point polls the flag (run_state
+    dispatch/drain + the EPUB wait), so a stop request drains instead of
+    being ignored. Same install/restore shape as _interruptible_sleep, which
+    nests inside it during the window pause.
+    """
+    def _handler(sig: int, frame: Any) -> None:
+        """Flag the stop request — every blocking point of the run polls it."""
+        global _stop_requested
+        _stop_requested = True
+
+    old_int = signal.signal(signal.SIGINT, _handler)
+    old_term = signal.signal(signal.SIGTERM, _handler)
+    return old_int, old_term
+
+
+def _restore_run_handlers(previous: tuple[Any, Any]) -> None:
+    """Restore the handler pair saved by _install_run_handlers."""
+    signal.signal(signal.SIGINT, previous[0])
+    signal.signal(signal.SIGTERM, previous[1])
+
+
 def _make_epub_bg(md_file: Path, epub_file: Path, strict_epub: bool = False,
                   cover: Path | None = None, force: bool = False) -> subprocess.Popen[bytes] | None:
     """Launch a background EPUB job (non-blocking) — shared epub_jobs (D3).
@@ -1572,6 +1601,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"       (lock file: {output / '.run.lock'})", file=sys.stderr)
             return 1
 
+    # B106: run-wide stop handlers — _install_run_handlers. Installed after
+    # the early-exit report modes (they returned above and keep their own
+    # KeyboardInterrupt boundaries) and before the run-lock try block; the
+    # finally below restores them alongside the lock release.
+    _old_handlers = _install_run_handlers()
+
     try:
         # Thread counts — respect existing env vars, otherwise use all cores
         for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
@@ -1880,7 +1915,11 @@ def main(argv: list[str] | None = None) -> int:
             _emit("Dry run — no EPUB generation.")
         else:
             _emit("Waiting for EPUB generation (up to 3 hours)…")
-            epub_tracker_results = wait_with_progress(epub_tracker)
+            # B106: stop-aware wait — a stop request aborts it (the remainder
+            # is killed+reaped, the kill_all semantics) instead of waiting out
+            # the 3 h deadline; the stop path records the outcomes below.
+            epub_tracker_results = wait_with_progress(epub_tracker,
+                                                     is_stopped=lambda: _stop_requested)
             for rel, rc in epub_tracker_results:
                 # wait_with_progress types the tracker key as str | Path
                 # conservatively (non-CLI callers key by Path); the CLI tracks
@@ -1894,10 +1933,13 @@ def main(argv: list[str] | None = None) -> int:
                     epub_status[rel] = "failed"
 
             # B7: requeue failed EPUB jobs with exponential backoff instead of leaving
-            # them unbuilt. Bounded (3 attempts, 10s/20s/40s) and best-effort.
-            # Item 25: the retry loop itself lives in epub_jobs.retry_failed_epubs —
+            # them unbuilt. Bounded (1 retry, 10s backoff — roadmap 92 cooldown) and
+            # best-effort. Item 25: the retry loop itself lives in epub_jobs.retry_failed_epubs —
             # the same owner the GUI worker's drain path now uses.
-            if epub_failure_msgs:
+            # B106: a stopped run skips the retry pass — a stop-killed EPUB job
+            # records no retry event (the manager-kill semantics); the book's EPUB
+            # rebuilds on resume (done-mark + missing-EPUB branch).
+            if epub_failure_msgs and not _stop_requested:
                 retryable: list[tuple[str, Path, Path]] = []
                 retry_pdfs: dict[str, Path] = {}  # rel → source PDF for the relaunch covers
                 for rel in list(epub_failure_msgs):
@@ -2168,6 +2210,9 @@ def main(argv: list[str] | None = None) -> int:
         # must not read a failure-laden run as success.
         return 1 if (failures or epub_failures) else 0
     finally:
+        # B106: restore the handlers installed for the run (the run lock is
+        # released either way below).
+        _restore_run_handlers(_old_handlers)
         # Roadmap 131: every return from main() releases the
         # lock — the held-guard makes this idempotent, and the
         # unlink takes the run identity with it.

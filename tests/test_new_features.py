@@ -97,3 +97,37 @@ def test_interruptible_sleep_exits_on_sigterm():
     assert cli._stop_requested is True
     assert time.time() - t0 < 5
     cli._stop_requested = False
+
+
+def test_run_handlers_override_inherited_sigign():
+    """B106: a background launch from a non-job-control shell inherits
+    SIGINT/SIGTERM as SIG_IGN — the kernel drops the signal before Python
+    sees it, so `kill -INT` is a no-op. The run-wide handler install
+    overrides the inherited disposition: a raised signal now runs the
+    handler and sets the stop flag instead. Restore puts the inherited
+    pair back (cli.main's finally does the same around the run)."""
+    import signal
+
+    import pdfs_to_epub.cli as cli
+
+    old_int = signal.getsignal(signal.SIGINT)
+    old_term = signal.getsignal(signal.SIGTERM)
+    try:
+        # The inherited background-launch disposition (SIG_IGN on both).
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        cli._stop_requested = False
+        previous = cli._install_run_handlers()
+        # Under SIG_IGN the raise would be a kernel-level no-op; with the
+        # handler installed the flag is set — every blocking point sees it.
+        signal.raise_signal(signal.SIGINT)
+        assert cli._stop_requested is True
+        signal.raise_signal(signal.SIGTERM)
+        assert cli._stop_requested is True
+        cli._restore_run_handlers(previous)
+        assert signal.getsignal(signal.SIGINT) is signal.SIG_IGN
+        assert signal.getsignal(signal.SIGTERM) is signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGINT, old_int)
+        signal.signal(signal.SIGTERM, old_term)
+        cli._stop_requested = False

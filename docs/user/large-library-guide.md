@@ -335,8 +335,9 @@ interruption restarts from scratch. `screen` is not required — detachment
 comes from `nohup` + `disown`, monitoring from the log, the progress file,
 and the overnight check below. Stopping is `kill -INT`: during a window
 pause the run exits at once; during conversion it drains first — the
-in-flight book finishes and its done mark lands before the run exits
-(B83).
+in-flight book gets a bounded grace (5 minutes) and its done mark lands if
+it finishes in time; otherwise the run abandons it and exits on its own,
+the book resumes from its checkpoint (B106).
 
 **Monitoring — the reliable way.** Do not judge job health by a single glance
 at the log; it can sit quiet for minutes on a huge book. Check instead:
@@ -406,9 +407,11 @@ progress file + logs, never from log silence:
    file >45 min without progress, or a deferral line. Drift findings are the
    freshness sync's concern, not violations.
 3. **Act — bounded, at most one restart per tick** — `kill -INT` the CLI,
-   wait a bounded drain for the in-flight book (≤12 min; the book's own
-   wall-time cap is the hard bound), `kill -TERM` if still running, relaunch
-   via the host's launcher. A further violation waits for the next tick.
+   wait a bounded drain for the in-flight book (the CLI's own drain grace
+   is 5 min; keep the host-side bound at ≤12 min — the book's own
+   wall-time cap is the hard bound), `kill -TERM` if still running (a rare
+   backstop since B106 — INT now drains on every host), relaunch via the
+   host's launcher. A further violation waits for the next tick.
 4. **Record + escalate** — append every violation + action to a durable
    handoff log. On recurrence of the same host + violation, do NOT restart
    again — escalate to the user and hold automatic restarts until cleared.

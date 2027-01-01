@@ -130,12 +130,16 @@ class EpubJobTracker:
             outcomes.append((key, rc))
         return outcomes
 
-    def wait_all(self, timeout: float = 3 * 3600) -> list[tuple[str | Path, int]]:
+    def wait_all(self, timeout: float = 3 * 3600,
+                 is_stopped: Callable[[], bool] | None = None) -> list[tuple[str | Path, int]]:
         """Wait for every tracked job (concurrent); return [(key, returncode)] in insertion order.
 
         Polls every tracked job so a finished job returns immediately instead of
         blocking on a still-running earlier job; jobs exceeding the shared timeout
         are reported as -1 (and killed and reaped, never left running).
+        B106: is_stopped given (the CLI's stop probe) — a stop request aborts
+        the wait; the remainder is killed+reaped and reported -1 (the kill_all
+        semantics), so nothing is orphaned when the run stops.
         """
         if not self._jobs:
             return []  # nothing tracked — fast path, no deadline/sleep needed
@@ -170,6 +174,17 @@ class EpubJobTracker:
                         pass
                     outcomes[id(proc)] = (key, -1)
                 break
+            if is_stopped is not None and is_stopped():
+                # B106: stop requested — abort the wait; kill+reap every
+                # still-running job (the kill_all semantics: rc=-1).
+                for proc, key in list(remaining.values()):
+                    _kill_proc(proc)
+                    try:
+                        proc.wait(timeout=5)  # best-effort reap
+                    except Exception:
+                        pass
+                    outcomes[id(proc)] = (key, -1)
+                break
             time.sleep(0.1)  # poll cadence — avoids busy-spin while jobs run
         # Re-emit outcomes in the caller's original insertion order (dict order
         # would reflect completion order, which callers don't want).
@@ -178,14 +193,17 @@ class EpubJobTracker:
 
 def wait_with_progress(tracker: EpubJobTracker,
                        on_done: Callable[[str | Path, int], None] | None = None,
-                       kill_on_cancel: bool = False) -> list[tuple[str | Path, int]]:
+                       kill_on_cancel: bool = False,
+                       is_stopped: Callable[[], bool] | None = None) -> list[tuple[str | Path, int]]:
     """Wait for all tracked jobs; report per-job outcomes to on_done(key, rc).
 
     kill_on_cancel=True: kill+reap immediately (GUI Cancel path) instead of
-    waiting out the shared deadline. on_done is optional and called for every
+    waiting out the shared deadline. is_stopped given (CLI, B106): the wait
+    aborts on a stop request — the remainder is killed+reaped (the kill_all
+    semantics) so nothing is orphaned. on_done is optional and called for every
     outcome in completion order. Return value is the full [(key, rc), ...] list.
     """
-    outcomes = tracker.kill_all() if kill_on_cancel else tracker.wait_all()
+    outcomes = tracker.kill_all() if kill_on_cancel else tracker.wait_all(is_stopped=is_stopped)
     for key, rc in outcomes:
         if on_done is not None:
             on_done(key, rc)

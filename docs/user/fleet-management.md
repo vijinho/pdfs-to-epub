@@ -183,11 +183,13 @@ finished units are skipped via the progress file; the unit in flight at
 interruption restarts from scratch.
 
 **Stopping is `kill -INT`:** during a pause window the run exits at once;
-during processing it drains first — the in-flight unit finishes and its
-done mark lands before the run exits (B83). Never `kill -9` a running
-converter: you lose the in-flight unit's done mark, not its work-in-progress
-(the resume logic restarts it from scratch either way, but a clean drain
-also closes the log and the progress file consistently).
+during processing it drains first — the in-flight unit gets a bounded grace
+(5 minutes) to finish and its done mark lands if it does; otherwise the run
+abandons it and exits on its own, the book resumes from its checkpoint (B106 —
+the watchdog's TERM escalation stays a rare backstop). Never `kill -9` a
+running converter: you lose the in-flight unit's done mark, not its
+work-in-progress (the resume logic restarts it from scratch either way, but a
+clean drain also closes the log and the progress file consistently).
 
 **Checkpoint:** the run survives a dropped SSH session (check the log grows
 after reconnecting); `kill -INT` drains cleanly on the next stop.
@@ -244,10 +246,11 @@ ff-only, and never restarts anything. Canonical detail:
 [large-library-guide.md](large-library-guide.md) §7.
 
 **Record per-host quirks in the handoff inventory.** Quirks are expected
-behaviour worth carrying between sessions — a CLI that ignores SIGINT
-needs TERM for restarts; a sleeping spare reporting UNREACHABLE is
-expected noise, not an alarm. Write them to the handoff file (§3) so
-every watchdog session inherits them instead of rediscovering them.
+behaviour worth carrying between sessions — a run launched before the B106
+handler fix can ignore SIGINT (launch-context inheritance) and needs TERM
+for restarts; a sleeping spare reporting UNREACHABLE is expected noise, not
+an alarm. Write them to the handoff file (§3) so every watchdog session
+inherits them instead of rediscovering them.
 
 **Concurrent sessions.** If more than one session (human or agent) touches
 the fleet's repo, isolate: concurrent sessions work in their own git
