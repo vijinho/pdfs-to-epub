@@ -249,6 +249,7 @@ above are recorded so future tuning has data.
 3. **Drop DPI from 192 to 96** to cut per-page memory and GPU compute if you need to fit more other workloads.
 4. **Start high, step down** if other GPU tasks stutter. You won't lose much total throughput — the bottleneck is GPU compute during prefill, not the number of pages queued.
 5. **6 GB is the floor** for comfortable Surya 2.5 operation regardless of machine.
+6. **Chunk size is not a resource knob.** The OCR checkpoint chunk size (`CHECKPOINT_CHUNK_PAGES` = 25, a hardcoded constant — no settings key, flag, or env var) does not cut peak memory: the server's memory is dominated by model weights plus the parallel-worker count, the client accumulates every page's results into a whole-book dict regardless of chunk size, and the 1-hour timeout floor dominates any chunk ≤ 240 pages. The real tuning knobs on a resource-limited machine are `ocr_backend`, `parallel`, `--jobs`, `--max-hours`, and model quantization. Chunking exists for durability/observability (mid-book checkpointing), and 25 is the right default — decision 2027-01-01.
 
 ---
 
