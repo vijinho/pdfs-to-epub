@@ -8,8 +8,8 @@ make_batches (batch sizing + hard-case flagging), find_markdown (flat, nested,
 glob-hostile stems, missing), record_decision (JSONL append), apply_accepted
 (accepted patterns applied to rejected books + backup + spot-check), and
 run_pattern_review's queue consumer (corrected books reviewed, missing pairs
-skipped, malformed lines, no report). Plus the CLI wiring (--pattern-review)
-and the GUI-bridge ignore.
+skipped, malformed lines, no report). Plus the CLI wiring (--pattern-review,
+--pattern-apply) and the GUI-bridge ignore.
 """
 
 import json
@@ -255,6 +255,54 @@ def test_cli_pattern_review_bad_dir(tmp_path, capsys):
     assert "not a directory" in capsys.readouterr().err
 
 
+def test_cli_pattern_apply(tmp_path, capsys):
+    """--pattern-apply applies the accepted patterns to the rejected books
+    and exits 0 before conversion work (roadmap 102 — the consumer half of
+    the light-editing loop, same root resolution as --pattern-review)."""
+    out = tmp_path / "out"
+    out.mkdir()
+    md = out / "badbook" / "badbook.md"
+    md.parent.mkdir(parents=True)
+    md.write_text("a scan onhandmade paper", encoding="utf-8")
+    (out / ".lm-correction.jsonl").write_text(
+        json.dumps({"stem": "badbook", "source": "/bad.pdf",
+                    "verdict": "rejected"}) + "\n", encoding="utf-8")
+    (out / ".pattern-decisions.jsonl").write_text(
+        json.dumps({"verdict": "accepted", "before": "onhandmade",
+                    "after": "on handmade"}) + "\n", encoding="utf-8")
+    assert main(["--pattern-apply", str(out)]) == 0
+    assert "[APPLIED] badbook" in capsys.readouterr().out
+    assert md.read_text(encoding="utf-8") == "a scan on handmade paper"
+    assert (md.parent / "badbook.lm-original.md").exists()   # backup preserved
+
+
+def test_cli_pattern_apply_json(tmp_path, capsys):
+    """--pattern-apply honours --json: the apply summary is machine-readable."""
+    out = tmp_path / "out"
+    out.mkdir()
+    md = out / "badbook" / "badbook.md"
+    md.parent.mkdir(parents=True)
+    md.write_text("a scan onhandmade paper", encoding="utf-8")
+    (out / ".lm-correction.jsonl").write_text(
+        json.dumps({"stem": "badbook", "source": "/bad.pdf",
+                    "verdict": "rejected"}) + "\n", encoding="utf-8")
+    (out / ".pattern-decisions.jsonl").write_text(
+        json.dumps({"verdict": "accepted", "before": "onhandmade",
+                    "after": "on handmade"}) + "\n", encoding="utf-8")
+    assert main(["--pattern-apply", str(out), "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["accepted_patterns"] == 1
+    assert data["books"] == 1
+    assert data["applications"] == 1
+    assert data["spot_check"] is True
+
+
+def test_cli_pattern_apply_bad_dir(tmp_path, capsys):
+    """A non-directory root is a usage error (exit 2), never a silent 0."""
+    assert main(["--pattern-apply", str(tmp_path / "missing")]) == 2
+    assert "not a directory" in capsys.readouterr().err
+
+
 # ── GUI bridge: CLI-only flag ──────────────────────────────────────────────
 
 def test_gui_bridge_pattern_review_ignored(tmp_path, capsys):
@@ -265,3 +313,13 @@ def test_gui_bridge_pattern_review_ignored(tmp_path, capsys):
     bridge(["--pattern-review", str(tmp_path)], settings_file=str(cfg))
     assert yaml.safe_load(cfg.read_text()) == {"dpi": 300}      # settings untouched
     assert "--pattern-review" in capsys.readouterr().err
+
+
+def test_gui_bridge_pattern_apply_ignored(tmp_path, capsys):
+    """Roadmap 102: --pattern-apply is CLI-only — the bridge reports it
+    ignored and writes nothing (the GUI has no apply surface)."""
+    cfg = tmp_path / "settings.yml"
+    cfg.write_text("dpi: 300\n")
+    bridge(["--pattern-apply", str(tmp_path)], settings_file=str(cfg))
+    assert yaml.safe_load(cfg.read_text()) == {"dpi": 300}      # settings untouched
+    assert "--pattern-apply" in capsys.readouterr().err

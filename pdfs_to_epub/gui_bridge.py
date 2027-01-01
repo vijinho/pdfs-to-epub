@@ -58,7 +58,7 @@ CLI_ONLY_FLAGS = (
     "retries",
     "consensus", "layout", "lm_correct",
     "benchmark", "bench_report", "order",
-    "corpus_verify", "pattern_review", "fix_markdown", "fix_epub", "rebuild",
+    "corpus_verify", "pattern_review", "pattern_apply", "fix_markdown", "fix_epub", "rebuild",
     "backup", "no_backup", "no_epubcheck",
     "json", "verbose", "version", "dry_run", "setup", "info", "list_backends",
     "watch", "check", "cleanup", "cleanup_dry_run", "snapshot", "verify",
@@ -118,6 +118,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--order", "-G", default=None)
     parser.add_argument("--pages", "-P", default=None)
     parser.add_argument("--parallel", "-p", default=None)
+    # No short alias — mirrors cli.py (the single-character space is
+    # exhausted; see the --fresh comment there).
+    parser.add_argument("--pattern-apply", nargs="?", const="", default=None)
     parser.add_argument("--pattern-review", "-t", nargs="?", const="", default=None)
     parser.add_argument("--rebuild", "-R", action="store_true")
     parser.add_argument("--reconvert", "-K", action="store_true")

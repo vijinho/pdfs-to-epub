@@ -82,8 +82,9 @@ When a commit addresses a roadmap item, **tick its box (`- [x]`) and remove the 
   short alias — first letter of the flag, lowercase then uppercase, else
   the next free letter alphabetically; keep them all unique (the `-v`/`-V`
   precedent stays). The single-character space is exhausted (the built-in
-  `-h` help holds the last free letter), so `--fresh`/`--no-resume` rides
-  long-form — `NO_SHORT` in `tests/test_cli_help.py` pins the exception.
+  `-h` help holds the last free letter), so long-form-only flags ride
+  long-form — `--fresh`/`--no-resume`, `--pattern-apply` — `NO_SHORT` in
+  `tests/test_cli_help.py` pins the exceptions.
   Options are registered alphabetically
   (hyphen-insensitive) so `--help` lists them sorted; help strings
   describe behaviour only — no internal item references (roadmap items,

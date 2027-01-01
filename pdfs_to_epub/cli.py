@@ -537,6 +537,31 @@ def _backup_ext(args: argparse.Namespace) -> str | None:
     return (args.backup or "").strip().lstrip(".") or BACKUP_EXT_DEFAULT
 
 
+def _early_exit_root(args: argparse.Namespace, flag: str) -> Path | None:
+    """Resolve an early-exit mode's root directory; None + error when invalid.
+
+    Shared by --pattern-review and --pattern-apply (roadmap 102): an explicit
+    DIR value wins, else the output dir, else the source dir (a single PDF
+    file resolves to its parent), else the working directory. Returns None
+    (after printing the error) when the resolved path is not a directory.
+    """
+    explicit = getattr(args, flag.lstrip("-").replace("-", "_"))
+    if explicit:
+        root = Path(explicit)
+    elif args.output_dir is not None:
+        root = Path(args.output_dir)
+    elif args.source_dir is not None:
+        root = Path(args.source_dir)
+        if root.is_file():
+            root = root.parent
+    else:
+        root = Path.cwd()
+    if not root.is_dir():
+        print(f"Error: {flag} '{root}' is not a directory.", file=sys.stderr)
+        return None
+    return root
+
+
 def _run_repair_mode(args: argparse.Namespace, value: str | None,
                      run: Callable[..., dict], **extra) -> int:
     """Run one early-exit repair mode (--fix-markdown / --fix-epub).
@@ -683,21 +708,31 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
         # else the output dir, else the source dir, else the working directory.
         from .pattern_review import run_pattern_review
 
-        if args.pattern_review:
-            root = Path(args.pattern_review)
-        elif args.output_dir is not None:
-            root = Path(args.output_dir)
-        elif args.source_dir is not None:
-            root = Path(args.source_dir)
-            if root.is_file():
-                root = root.parent
-        else:
-            root = Path.cwd()
-        if not root.is_dir():
-            print(f"Error: --pattern-review '{root}' is not a directory.",
-                  file=sys.stderr)
+        root = _early_exit_root(args, "--pattern-review")
+        if root is None:
             return 2
-        summary = run_pattern_review(root, emit=print)
+        # Under --json the human-readable lines are silenced so stdout stays
+        # pure JSON (same contract as the repair modes).
+        summary = run_pattern_review(root, emit=None if args.json else print)
+        if args.json:
+            from .json_utils import emit_json
+            emit_json(summary)
+        return 0
+
+    if args.pattern_apply is not None:
+        # Apply the accepted patterns (roadmap 102) — the consumer half of the
+        # light-editing loop: reads .pattern-decisions.jsonl and applies the
+        # accepted verdicts in place to the books the LM did not repair. Same
+        # root resolution and exit-code mapping as --pattern-review; exits
+        # before any conversion work.
+        from .pattern_review import apply_accepted
+
+        root = _early_exit_root(args, "--pattern-apply")
+        if root is None:
+            return 2
+        # Under --json the human-readable lines are silenced so stdout stays
+        # pure JSON (same contract as the repair modes).
+        summary = apply_accepted(root, emit=None if args.json else print)
         if args.json:
             from .json_utils import emit_json
             emit_json(summary)
@@ -1119,6 +1154,15 @@ def main(argv: list[str] | None = None) -> int:
                         help="1-indexed inclusive page range to OCR (e.g. 1-50,83)")
     parser.add_argument("--parallel", "-p", type=int, default=None,
                         help="SURYA_INFERENCE_PARALLEL (default: auto-detected)")
+    # No short alias: the single-character space is exhausted (see the
+    # --fresh comment above) — rides long-form (tests/test_cli_help.py pins
+    # the exception in NO_SHORT).
+    parser.add_argument("--pattern-apply", nargs="?", const="", default=None, metavar="DIR",
+                        help="Apply the accepted patterns recorded in DIR's .pattern-decisions.jsonl "
+                             "(default: the output dir, else the source dir, else the working "
+                             "directory) to the books the LM did not repair — the pre-application "
+                             "Markdown is preserved as <stem>.lm-original.md when absent, with a "
+                             "spot-check re-read; exits before conversion work")
     parser.add_argument("--pattern-review", "-t", nargs="?", const="", default=None, metavar="DIR",
                         help="Build the batched pattern review queue under DIR (default: the "
                              "output dir, else the source dir, else the working directory): diff "
