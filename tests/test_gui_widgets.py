@@ -115,7 +115,7 @@ def test_object_names_findable(gui):
     module, win = gui
     for name in ("themeButton", "settingsButton", "helpButton", "yamlButton", "dropZone",
                  "addFilesButton", "addFolderButton", "removeButton", "clearButton",
-                 "convertButton", "cancelButton", "toggleLogButton", "requeueButton",
+                 "convertButton", "cancelButton", "toggleLogButton", "saveLogButton", "requeueButton",
                  "openOutputButton", "repairButton",
                  "fileList", "overallBar", "etaLabel", "currentFileLabel", "currentBar",
                  "failedGroup", "failedList", "logConsole", "statusBar",
@@ -608,6 +608,66 @@ def test_toggle_log_hides_shows(gui):
     assert win.log_group.isVisible() is True
     QTest.mouseClick(win.btn_toggle_log, Qt.LeftButton)
     assert win.log_group.isVisible() is False
+
+
+def test_save_log_writes_console_contents(gui, tmp_path, monkeypatch):
+    """The Save Log button writes the console's current text to the chosen file."""
+    module, win = gui
+    win._log("line one")
+    win._log("line two")
+    target = tmp_path / "exported.txt"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName",
+                        staticmethod(lambda *a, **k: (str(target), "")))
+    before = win.log_view.toPlainText()
+    QTest.mouseClick(win.btn_save_log, Qt.LeftButton)
+    assert target.read_text(encoding="utf-8") == before
+    assert "Log saved to" in win.log_view.toPlainText()
+
+
+def test_save_log_cancel_writes_nothing(gui, tmp_path, monkeypatch):
+    """A cancelled save dialog does nothing and adds no warning."""
+    module, win = gui
+    win._log("only line")
+    monkeypatch.setattr(QFileDialog, "getSaveFileName",
+                        staticmethod(lambda *a, **k: ("", "")))
+    before = win.log_view.toPlainText()
+    QTest.mouseClick(win.btn_save_log, Qt.LeftButton)
+    assert list(tmp_path.iterdir()) == []
+    assert win.log_view.toPlainText() == before
+
+
+def test_save_log_failure_warns(gui, tmp_path, monkeypatch):
+    """A write failure warns in the console without raising."""
+    module, win = gui
+    win._log("content")
+    # Parent folders absent → write_text raises FileNotFoundError (an OSError).
+    bad = tmp_path / "missing" / "nested" / "log.txt"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName",
+                        staticmethod(lambda *a, **k: (str(bad), "")))
+    QTest.mouseClick(win.btn_save_log, Qt.LeftButton)
+    assert "WARNING: log save failed" in win.log_view.toPlainText()
+
+
+def test_log_console_context_menu_offers_copy_all(gui):
+    """The console routes right-click to a custom menu leading with Copy all."""
+    module, win = gui
+    assert win.log_view.contextMenuPolicy() == Qt.CustomContextMenu
+    menu = win._build_log_context_menu()
+    actions = [a.text() for a in menu.actions()]
+    assert "Copy all" in actions
+    assert actions[0] == "Copy all"  # leads the standard actions
+    menu.deleteLater()
+
+
+def test_log_copy_all_copies_console_to_clipboard(gui):
+    """Copy all puts the whole console on the clipboard and reports it."""
+    module, win = gui
+    win._log("first")
+    win._log("second")
+    before = win.log_view.toPlainText()
+    win._log_copy_all()
+    assert QApplication.clipboard().text() == before
+    assert "Log copied to clipboard" in win.log_view.toPlainText()
 
 
 def test_settings_dialog_toggles_running_hours(gui, qtbot):

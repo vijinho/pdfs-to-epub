@@ -754,5 +754,10 @@ resume, EPUB & output, performance — plus a short FAQ:
 The GUI can save a timestamped log file per run — by default
 `<first-pdf-folder>/pdfs-to-epub-<YYYY-MM-DD-HHMMSS>.log` (the folder of the
 first queued PDF); a custom log path gets the timestamp inserted before its
-extension. The CLI prints progress/warnings to stderr (stdout stays
+extension. On demand, the GUI console has two export surfaces: the 💾 Save Log
+button writes the console's current contents to a file you choose (the save
+dialog suggests a timestamped name so saves don't clobber each other), and
+right-clicking the console offers Copy all, putting the whole log on the
+clipboard in one click. Both work whether or not the automatic per-run log
+file is enabled. The CLI prints progress/warnings to stderr (stdout stays
 clean for `jq` with `--json`).

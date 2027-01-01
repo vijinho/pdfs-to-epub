@@ -21,6 +21,16 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- feat: GUI log export/copy (roadmap 105) — the log console gains two
+  on-demand surfaces: a 💾 Save Log button on the main row writes the
+  console's current contents to a user-chosen file (the save dialog
+  suggests a timestamped name so saves don't clobber; a cancelled dialog
+  does nothing; a write failure warns in the console without disturbing
+  the run), and a right-click context menu on the console leads with
+  Copy all, putting the whole log on the clipboard in one click. Both
+  complement the automatic per-run log file (save_logs setting).
+  user-guide.md + design.md + testing.md updated.
+
 - chore: tests — move the offscreen platform pin to conftest.py
   (roadmap 111) — the B81-class import-time pin (pytest-qt's session
   fixture creates the QApplication from the ambient environment before

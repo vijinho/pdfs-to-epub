@@ -675,13 +675,14 @@ App starts → MainWindow (gui/app.py):
     red=failed; entries show name + human-readable size with the full path in the
     tooltip, and cached page counts append " · N pp" from the item-70 progress
     cache; the list auto-scrolls to the active file when a run reaches it)
-  controls (📄 Add PDFs, 📁 Add Folder, - Remove, 🗑 Clear, Dry run, LM post-correction, ▶ Convert/Pause/Resume — hovering it while running reveals "Pause", Cancel (themed cancel icon, red background while a run is in flight), ⚠️ Re-queue Failed, Open Output, 🔧 Repair…, 📜 Show Log)
+  controls (📄 Add PDFs, 📁 Add Folder, - Remove, 🗑 Clear, Dry run, LM post-correction, ▶ Convert/Pause/Resume — hovering it while running reveals "Pause", Cancel (themed cancel icon, red background while a run is in flight), ⚠️ Re-queue Failed, Open Output, 🔧 Repair…, 📜 Show Log, 💾 Save Log)
   inbox watcher pane (hidden by default; 📥 Inbox header toggle — roadmap 40:
     folder picker + 🔄 Refresh + queue status + 🦠 Quarantine/🔁 Retry Failed actions)
   overall progress bar + ETA (rolling avg of last 5 durations × remaining; "ETA: —" with no timing yet)
   current-file label + per-file progress bar
   Failed listing (one entry per failed file + reason; Re-queue Failed resets to pending)
-  log console (hideable)
+  log console (hideable; right-click context menu leads with Copy all —
+    roadmap 105)
   → ConversionWorker (gui/worker.py, background thread):
       signal emissions (log, per-file progress, status)
       completes → waits for background EPUB jobs → summary line;
