@@ -567,3 +567,60 @@ def test_bench_py_one_row_per_iteration(monkeypatch, tmp_path):
     assert rows[0]["backend"] == "surya"  # resolved default via settings
     assert rows[0]["hw"] == {"os": "linux"}
     assert rows[0]["page_count"] is None  # stub PDF — pypdfium2 cannot open it
+
+
+def test_bench_py_jobs_sweep(monkeypatch, tmp_path, capsys):
+    """bench.py --jobs-sweep 1,2 runs one CLI pass per variant with an
+    isolated settings file (jobs key only) and a per-variant output dir;
+    each variant's run-end row carries that variant's jobs value and a
+    distinct run id (roadmap 141, riding 137/126)."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
+    bench = _load_bench_module()
+    src = tmp_path / "src"
+    src.mkdir()
+    touch_pdf(src / "a.pdf")
+    hist = tmp_path / "hist.jsonl"
+
+    def fake_process(pdf, source, output, *a, **k):
+        """Convert the one PDF."""
+        md = output / "a" / "a.md"
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# Hello\n")
+        return {"status": "converted", "rel_path": "a.pdf", "stem": "a",
+                "md_file": str(md), "epub_file": str(tmp_path / "a.epub"),
+                "already_converted": False}
+
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+    monkeypatch.setattr(bench, "HISTORY", hist)
+    monkeypatch.setattr(sys, "argv", ["bench.py", "--source", str(src),
+                                      "--output", str(tmp_path / "out"),
+                                      "--jobs-sweep", "1,2"])
+    assert bench.main() == 0
+    assert "jobs-sweep variant 1" in capsys.readouterr().out
+    rows = load_rows(hist)
+    run_rows = [r for r in rows if r.get("scope", "run") == "run"]
+    assert sorted(r["jobs"] for r in run_rows) == [1, 2]
+    assert len({r["run_id"] for r in run_rows}) == 2  # one id per variant
+    # per-variant output dirs carry the converted book
+    assert (tmp_path / "out" / "jobs-1" / "a" / "a.md").exists()
+    assert (tmp_path / "out" / "jobs-2" / "a" / "a.md").exists()
+    # isolated settings carry only the jobs key (no leftover values)
+    assert (tmp_path / "out" / "jobs-1.settings.yml").read_text().strip() == "jobs: 1"
+
+
+def test_bench_py_jobs_sweep_validation(monkeypatch, tmp_path):
+    """Roadmap 141: invalid values and --runs alongside --jobs-sweep are
+    usage errors (rc 2)."""
+    bench = _load_bench_module()
+    src = tmp_path / "src"
+    src.mkdir()
+    touch_pdf(src / "a.pdf")
+    monkeypatch.setattr(bench, "HISTORY", tmp_path / "hist.jsonl")
+    monkeypatch.setattr(sys, "argv", ["bench.py", "--source", str(src),
+                                      "--jobs-sweep", "1,abc"])
+    assert bench.main() == 2
+    monkeypatch.setattr(sys, "argv", ["bench.py", "--source", str(src),
+                                      "--runs", "3", "--jobs-sweep", "1,2"])
+    assert bench.main() == 2
