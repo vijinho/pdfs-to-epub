@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt, QUrl
+from PySide6.QtCore import QPoint, QSettings, Qt, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
@@ -349,6 +350,16 @@ class MainWindow(QMainWindow):
         self.btn_toggle_log.setFixedWidth(130)
         self.btn_toggle_log.clicked.connect(self._toggle_log)
         btn_row.addWidget(self.btn_toggle_log)
+        # Save Log button (roadmap 105): writes the console's current contents
+        # to a user-chosen file — long runs produce logs worth keeping (attaching
+        # a run log when reporting an issue, debugging a fleet run) without
+        # select-by-hand or re-running with output redirected. Complements the
+        # automatic per-run log file (save_logs setting).
+        self.btn_save_log = QPushButton("💾 Save Log")
+        self.btn_save_log.setObjectName("saveLogButton")
+        self.btn_save_log.setToolTip("Save the log console contents to a file")
+        self.btn_save_log.clicked.connect(self._save_log)
+        btn_row.addWidget(self.btn_save_log)
         self.btn_requeue = QPushButton("⚠️ Re-queue Failed")
         self.btn_requeue.setObjectName("requeueButton")
         self.btn_requeue.setEnabled(False)
@@ -445,6 +456,11 @@ class MainWindow(QMainWindow):
         self.log_view = QTextEdit()
         self.log_view.setObjectName("logConsole")
         self.log_view.setReadOnly(True)  # log output is append-only
+        # Right-click context menu (roadmap 105): the standard menu plus a
+        # Copy-all action — one click puts the whole log on the clipboard
+        # (attaching it to an issue report) without select-by-hand.
+        self.log_view.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.log_view.customContextMenuRequested.connect(self._log_context_menu)
         self.log_view.setFont(QFont("Monospace", 9))
         self._register_theme_widget(self.log_view, lambda: f"background: {theme_colors(self.theme)['log_bg']}; color: {theme_colors(self.theme)['log_text']};")
         log_layout.addWidget(self.log_view)
@@ -1665,3 +1681,45 @@ class MainWindow(QMainWindow):
                 f.write(line + "\n")
         except Exception as e:
             self.log_view.append(f"[{datetime.now().strftime('%H:%M:%S')}] [WARN] could not write log file: {e}")
+
+    def _save_log(self) -> None:
+        """Write the console contents to a user-chosen file (roadmap 105).
+
+        A timestamped default name avoids clobbering a previous save. A
+        cancelled dialog does nothing; a write failure warns in the console
+        without disturbing the run (the log stays on screen either way).
+        """
+        default = f"pdfs-to-epub-log-{datetime.now():%Y%m%d-%H%M%S}.txt"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save log", default, "Text files (*.txt);;All files (*)")
+        if not path:
+            return  # cancelled — nothing to write
+        try:
+            Path(path).write_text(self.log_view.toPlainText(), encoding="utf-8")
+        except OSError as e:
+            self._log(f"WARNING: log save failed: {e}")
+            return
+        self._log(f"Log saved to {path}")
+
+    def _log_context_menu(self, pos: QPoint) -> None:
+        """Show the log console's context menu at the cursor (roadmap 105)."""
+        menu = self._build_log_context_menu()
+        menu.exec(self.log_view.mapToGlobal(pos))
+
+    def _build_log_context_menu(self) -> QMenu:
+        """Build the console's context menu: standard actions plus Copy all.
+
+        Copy all leads the menu (insertAction moves it above the standard
+        actions) — one click copies the whole console to the clipboard.
+        """
+        menu = self.log_view.createStandardContextMenu()
+        copy_all = menu.addAction("Copy all")
+        menu.insertAction(menu.actions()[0], copy_all)
+        copy_all.triggered.connect(self._log_copy_all)
+        return menu
+
+    def _log_copy_all(self) -> None:
+        """Copy the entire console to the clipboard (roadmap 105)."""
+        text = self.log_view.toPlainText()
+        QApplication.clipboard().setText(text)
+        self._log(f"Log copied to clipboard ({len(text)} characters)")
