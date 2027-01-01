@@ -35,7 +35,7 @@ import threading  # reader thread draining subprocess stdout to avoid pipe-buffe
 import time  # wall-time deadline math for the per-book cap (roadmap 89)
 from collections.abc import Callable, Sequence  # chunk progress-hook type (roadmap 100)
 from pathlib import Path  # path handling for pdf/output_dir
-from typing import IO, Any, cast  # JSON payload typing + narrowed runtime values
+from typing import IO, TYPE_CHECKING, Any, cast  # JSON payload typing + type-only import guard
 
 from .agreement import AgreementRule  # sampled agreement cross-check (roadmap 46)
 from .book_quality import BookQualityRule, append_reprocess_queue  # book-level gate (roadmap 47)
@@ -76,6 +76,9 @@ from .validation import (  # 1-indexed pages -> 0-indexed surya --page_range
     pages_to_surya_string,
 )
 from .walltime_policy import WallTimeAbandoned  # per-book wall-time cap (roadmap 89)
+
+if TYPE_CHECKING:
+    from .liveness import LivenessTracker  # the seam's type (runtime-free import)
 
 logger = logging.getLogger(__name__)
 
@@ -485,6 +488,29 @@ def set_progress_hook(cb: Callable[[str], None] | None) -> None:
     """Install (or clear with None) the chunk-boundary progress emitter (roadmap 100)."""
     global _progress_hook
     _progress_hook = cb
+
+
+# ── Liveness tracker seam (roadmap 132) ──────────────────────────────────
+# The CLI run installs the tracker (run_conversion wires it); the OCR worker
+# then feeds it three event kinds: a book's in-flight anchor at the dispatch
+# point (before the chunk loop, after the item-98 health check — a deferred
+# book never anchors), one response event per completed chunk (after its
+# checkpoint lands), and the anchor's clear when the attempt ends (try/finally
+# around the chunk loop — every exit path covered). Unlike the progress hook,
+# the events fire for every book shape: single-dispatch books included (the
+# hook fires only above the chunk size), and a book wedged BEFORE its first
+# chunk boundary still anchors and reads frozen (the prototype's blind spot).
+# None (the default) keeps every other caller — the GUI worker, the
+# stage-chain entry points, tests without an install — silent. The seam
+# mirrors set_progress_hook; the tracker is best-effort (a raising tracker
+# never kills the book — same swallow-own-errors contract as the hook).
+_liveness_tracker: "LivenessTracker | None" = None
+
+
+def set_liveness_tracker(tracker: "LivenessTracker | None") -> None:
+    """Install (or clear with None) the liveness tracker (roadmap 132)."""
+    global _liveness_tracker
+    _liveness_tracker = tracker
 
 
 def _checkpoint_dir(mdc_dir: Path) -> Path:
@@ -1051,103 +1077,136 @@ def run_surya_single(
         # the attempt instead of failing it opaquely. One monitor spans the
         # book's chunks (roadmap 97) — the wedge verdict is per attempt.
         monitor = ServerMonitor()
-        for chunk in dispatch_chunks:
-            cmd = [ocr_path, str(pdf_path), "--output_dir", str(output_dir)]
-            if chunk is not None and _needs_range(chunk):
-                # surya_ocr takes a 0-indexed comma string; our pages are 1-indexed.
-                cmd += ["--page_range", pages_to_surya_string(chunk)]
-            if keep_alive:
-                cmd.append("--keep_server")  # leave OCR server running for batch efficiency
-
-            logger.info("Running surya_ocr: %s", " ".join(cmd))
-
-            # Per-chunk B45 budget: the chunk's page count; a None chunk
-            # (undecided plan) degrades to the book-level budget.
-            base_timeout = ocr_timeout_seconds(len(chunk) if chunk else n_ocr_pages)
-            # Per-book wall-time cap (roadmap 89): the effective timeout is the
-            # tighter of the per-call (B45/B99) budget and the remaining wall time,
-            # so one owner bounds the whole attempt exactly under --jobs > 1 with no
-            # cross-thread kill race. A wall-bound timeout is an abandonment
-            # (WallTimeAbandoned — no retry event); a per-call timeout stays a normal
-            # failure that consumes a retry. The check re-runs before every chunk —
-            # the cap can expire between chunks, and the checkpointed pages of
-            # the attempt survive either way (roadmap 97).
-            wall_remaining = (deadline - time.time()) if deadline is not None else None
-            if wall_remaining is not None and wall_remaining <= 0:
-                raise WallTimeAbandoned(f"{pdf_path.name}: wall-time cap spent before OCR")
-            timeout = min(base_timeout, wall_remaining) if wall_remaining is not None else base_timeout
-            wall_bound = wall_remaining is not None and wall_remaining < base_timeout
+        # Roadmap 132: anchor the book's in-flight time at the OCR dispatch
+        # point (after the item-98 health check above — a deferred book never
+        # anchors; the frozen predicate's subject). The anchor clears in the
+        # finally below when the attempt ends — every exit path (success,
+        # failure returns, wall-time abandonment) — so a completed or failed
+        # book never reads frozen, and a book wedged before its first chunk
+        # boundary still anchors and fires the predicate (the prototype's
+        # blind spot — the progress hook only fires above the chunk size).
+        if _liveness_tracker is not None:
             try:
-                # Any: the local is rebound to the unwrapped output text below
-                # (the tuple is dead after `output = output[0]`).
-                output: Any = _run_ocr_subprocess(cmd, env, pdf_path.name, timeout=timeout,
-                                                  health_probe=monitor.check)
-            except subprocess.TimeoutExpired:
-                # Wall-bound timeout -> abandon (roadmap 89, no retry event);
-                # per-call timeout -> normal failure (the B45/B99 budget expired).
-                if wall_bound:
-                    raise WallTimeAbandoned(
-                        f"{pdf_path.name}: wall-time cap exceeded during OCR") from None
-                return None
-            if output is None:
-                return None
-            if output[1] != 0:
-                logger.warning("surya_ocr exit code %d: %s", output[1], output[0].strip())
-                return None
-            logger.info("surya_ocr succeeded for %s", pdf_path.name)
-            output = output[0]
+                _liveness_tracker.note_book_start(pdf_path.name)
+            except Exception:
+                logger.debug("liveness book-start note failed", exc_info=True)
+        try:
+            for chunk in dispatch_chunks:
+                cmd = [ocr_path, str(pdf_path), "--output_dir", str(output_dir)]
+                if chunk is not None and _needs_range(chunk):
+                    # surya_ocr takes a 0-indexed comma string; our pages are 1-indexed.
+                    cmd += ["--page_range", pages_to_surya_string(chunk)]
+                if keep_alive:
+                    cmd.append("--keep_server")  # leave OCR server running for batch efficiency
 
-            # results.json lands at <output_dir>/<stem>/results.json — every
-            # chunk invocation overwrites it; read it before the next dispatch.
-            results_json = mdc_dir / "results.json"
-            if not results_json.exists():
-                logger.error("surya_ocr output not found: %s", results_json)
-                return None
+                logger.info("Running surya_ocr: %s", " ".join(cmd))
 
-            try:
-                with open(results_json, encoding="utf-8") as f:
-                    chunk_results = json.load(f)
-            except Exception as e:
-                logger.error("Failed to parse results.json for %s: %s", pdf_path.name, e)
-                return None
-
-            # surya_ocr renumbers results pages 1..N within the range; shift them back
-            # to original page numbers so images/quality/markdown reflect the source.
-            if chunk is not None and _needs_range(chunk):
-                # results pages are numbered 1..N in processed order; map them back to
-                # the original PDF page numbers (results list order == processed order).
-                _remap_page_numbers(chunk_results, stem, chunk)
-
-            chunk_pages = chunk_results.get(stem) or []
-            if merged is None:
-                merged = {stem: []}
-            merged[stem].extend(chunk_pages)
-            # Persist the completed chunk (roadmap 97 — B101): EVERY
-            # completed chunk persists its per-page results, not only the
-            # multi-chunk case. Under the old `len(dispatch_chunks) > 1`
-            # gate a single-chunk-remainder resume (e.g. 50/60 checkpointed,
-            # 10 left) completed that chunk without persisting it; a kill
-            # between chunk completion and the Markdown write (quality pass +
-            # image extraction + md write run after the loop) lost the
-            # chunk's work and the next resume redid those pages. The
-            # completion consumption (rmtree) still deletes the folder when
-            # the book finishes, so a fresh single-dispatch run ends exactly
-            # as before.
-            _save_checkpoint(ck_dir, chunk_pages, book_page_count)
-            # Roadmap 100: one in-flight progress line per completed chunk
-            # boundary — multi-chunk runs only (a single dispatch has no
-            # boundary to report) — through the installed hook (best-effort —
-            # a raising emitter never kills the book; same
-            # swallow-own-errors contract as the heartbeat thread).
-            if len(dispatch_chunks) > 1 and _progress_hook is not None:
-                done_pages += len(chunk) if chunk is not None else 0
+                # Per-chunk B45 budget: the chunk's page count; a None chunk
+                # (undecided plan) degrades to the book-level budget.
+                base_timeout = ocr_timeout_seconds(len(chunk) if chunk else n_ocr_pages)
+                # Per-book wall-time cap (roadmap 89): the effective timeout is the
+                # tighter of the per-call (B45/B99) budget and the remaining wall time,
+                # so one owner bounds the whole attempt exactly under --jobs > 1 with no
+                # cross-thread kill race. A wall-bound timeout is an abandonment
+                # (WallTimeAbandoned — no retry event); a per-call timeout stays a normal
+                # failure that consumes a retry. The check re-runs before every chunk —
+                # the cap can expire between chunks, and the checkpointed pages of
+                # the attempt survive either way (roadmap 97).
+                wall_remaining = (deadline - time.time()) if deadline is not None else None
+                if wall_remaining is not None and wall_remaining <= 0:
+                    raise WallTimeAbandoned(f"{pdf_path.name}: wall-time cap spent before OCR")
+                timeout = min(base_timeout, wall_remaining) if wall_remaining is not None else base_timeout
+                wall_bound = wall_remaining is not None and wall_remaining < base_timeout
                 try:
-                    _progress_hook(
-                        f"[HEARTBEAT] in flight: {pdf_path.name} — "
-                        f"{done_pages}/{total_pages} pages OCR'd")
+                    # Any: the local is rebound to the unwrapped output text below
+                    # (the tuple is dead after `output = output[0]`).
+                    output: Any = _run_ocr_subprocess(cmd, env, pdf_path.name, timeout=timeout,
+                                                      health_probe=monitor.check)
+                except subprocess.TimeoutExpired:
+                    # Wall-bound timeout -> abandon (roadmap 89, no retry event);
+                    # per-call timeout -> normal failure (the B45/B99 budget expired).
+                    if wall_bound:
+                        raise WallTimeAbandoned(
+                            f"{pdf_path.name}: wall-time cap exceeded during OCR") from None
+                    return None
+                if output is None:
+                    return None
+                if output[1] != 0:
+                    logger.warning("surya_ocr exit code %d: %s", output[1], output[0].strip())
+                    return None
+                logger.info("surya_ocr succeeded for %s", pdf_path.name)
+                output = output[0]
+
+                # results.json lands at <output_dir>/<stem>/results.json — every
+                # chunk invocation overwrites it; read it before the next dispatch.
+                results_json = mdc_dir / "results.json"
+                if not results_json.exists():
+                    logger.error("surya_ocr output not found: %s", results_json)
+                    return None
+
+                try:
+                    with open(results_json, encoding="utf-8") as f:
+                        chunk_results = json.load(f)
+                except Exception as e:
+                    logger.error("Failed to parse results.json for %s: %s", pdf_path.name, e)
+                    return None
+
+                # surya_ocr renumbers results pages 1..N within the range; shift them back
+                # to original page numbers so images/quality/markdown reflect the source.
+                if chunk is not None and _needs_range(chunk):
+                    # results pages are numbered 1..N in processed order; map them back to
+                    # the original PDF page numbers (results list order == processed order).
+                    _remap_page_numbers(chunk_results, stem, chunk)
+
+                chunk_pages = chunk_results.get(stem) or []
+                if merged is None:
+                    merged = {stem: []}
+                merged[stem].extend(chunk_pages)
+                # Persist the completed chunk (roadmap 97 — B101): EVERY
+                # completed chunk persists its per-page results, not only the
+                # multi-chunk case. Under the old `len(dispatch_chunks) > 1`
+                # gate a single-chunk-remainder resume (e.g. 50/60 checkpointed,
+                # 10 left) completed that chunk without persisting it; a kill
+                # between chunk completion and the Markdown write (quality pass +
+                # image extraction + md write run after the loop) lost the
+                # chunk's work and the next resume redid those pages. The
+                # completion consumption (rmtree) still deletes the folder when
+                # the book finishes, so a fresh single-dispatch run ends exactly
+                # as before.
+                _save_checkpoint(ck_dir, chunk_pages, book_page_count)
+                done_pages += len(chunk) if chunk is not None else 0
+                # Roadmap 132: one response event per completed chunk — every
+                # book shape, single-dispatch included (the progress hook below
+                # fires only above the chunk size; the liveness record covers
+                # both) — best-effort (a raising tracker never kills the book;
+                # same swallow-own-errors contract as the hook).
+                if _liveness_tracker is not None:
+                    try:
+                        _liveness_tracker.note_chunk(pdf_path.name, done_pages, total_pages)
+                    except Exception:
+                        logger.debug("liveness chunk note failed", exc_info=True)
+                # Roadmap 100: one in-flight progress line per completed chunk
+                # boundary — multi-chunk runs only (a single dispatch has no
+                # boundary to report) — through the installed hook (best-effort —
+                # a raising emitter never kills the book; same
+                # swallow-own-errors contract as the heartbeat thread).
+                if len(dispatch_chunks) > 1 and _progress_hook is not None:
+                    try:
+                        _progress_hook(
+                            f"[HEARTBEAT] in flight: {pdf_path.name} — "
+                            f"{done_pages}/{total_pages} pages OCR'd")
+                    except Exception:
+                        logger.debug("chunk progress emission failed",
+                                     exc_info=True)
+        finally:
+            # Roadmap 132: clear the in-flight anchor — the attempt ended
+            # (success or failure); the record must not keep reporting it as
+            # in flight (the next book anchors fresh at its own dispatch).
+            if _liveness_tracker is not None:
+                try:
+                    _liveness_tracker.note_book_done(pdf_path.name)
                 except Exception:
-                    logger.debug("chunk progress emission failed",
-                                 exc_info=True)
+                    logger.debug("liveness book-done note failed", exc_info=True)
         results = merged
 
     images = extract_block_images(results or {}, stem, pdf_path, mdc_dir, dpi) if results else {}

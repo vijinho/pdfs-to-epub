@@ -41,6 +41,12 @@ from pathlib import Path
 from typing import Any
 
 from .epub_jobs import EpubJobTracker
+from .liveness import (  # roadmap 132: liveness/throughput telemetry
+    LIVENESS_FILE_NAME,
+    LIVENESS_STATUS_INTERVAL_S,
+    LivenessEmitter,
+    LivenessTracker,
+)
 from .paths import epub_exists_nonempty, md_exists_nonempty, md_path_for
 from .pipeline import cover_for
 from .progress import (  # map_get/rel_key: portable keys (roadmap 64)
@@ -54,7 +60,10 @@ from .progress import (  # map_get/rel_key: portable keys (roadmap 64)
     set_status,
 )
 from .retry_policy import record_failure  # roadmap 88: the shared terminal-failure owner
-from .surya_worker import set_progress_hook  # roadmap 100: the chunk-boundary progress emitter
+from .surya_worker import (  # roadmap 100/132: the worker-side event seams
+    set_liveness_tracker,
+    set_progress_hook,
+)
 from .walltime_policy import DEFAULT_MAX_HOURS, abandon_retry_due  # roadmap 89: the wall-time cap
 
 logger = logging.getLogger(__name__)
@@ -103,6 +112,13 @@ class RunConfig:
     heartbeat_interval: float = HEARTBEAT_INTERVAL_SECONDS
     # Progress-heartbeat period in seconds (roadmap 65); <= 0 disables the
     # heartbeat thread. The CLI keeps the default; tests inject a short period.
+    liveness_interval: float = LIVENESS_STATUS_INTERVAL_S
+    # Liveness-record period in seconds (roadmap 132); <= 0 disables the
+    # telemetry thread. The CLI keeps the default; tests inject a short
+    # period. Records stream as [LIVENESS] lines through the emit seam and
+    # append to <output>/.liveness.jsonl (the watchdog surface) — the
+    # huge-book rule's trigger readable from the record instead of manual
+    # server-CPU sampling. The GUI worker leaves it unset (no wiring).
     retries: str | int = "auto"
     # Cross-resume retry cap (roadmap 88): "auto" = the size-tiered default
     # (<250 pp: 3 · 251–500: 2 · 501–1000: 1 · 1001+: 0 retries); an int is
@@ -489,7 +505,13 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict[str, str],
     (roadmap 100) is wired to the same emit seam for the run and cleared in
     the same finally: every completed OCR chunk of a chunked book emits one
     [HEARTBEAT] in-flight line, so a long book stays judgeable from the log
-    alone without worker probing mid-book.
+    alone without worker probing mid-book. A liveness-telemetry thread
+    (roadmap 132) runs alongside both (same lifecycle, `liveness_interval`
+    <= 0 disables): the tracker is installed through the worker seam for the
+    run and the OCR worker feeds it chunk events for every book shape; each
+    interval a JSON record (verdict included) goes through the emit seam and
+    appends to <output>/.liveness.jsonl — the huge-book rule's trigger
+    readable from the record instead of manual server-CPU sampling.
 
     The injectables are the extraction's test seam: is_stopped probes the CLI's
     Ctrl-C flag; process_pdf / make_epub_bg / wait_for_window are the real
@@ -511,6 +533,21 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict[str, str],
                  if total and cfg.heartbeat_interval > 0 else None)
     if heartbeat is not None:
         heartbeat.start()
+    # Liveness telemetry (roadmap 132): a tracker fed by the OCR worker's
+    # chunk events (installed below) plus a timer thread emitting one JSON
+    # record per interval through the emit seam AND the status file
+    # (<output>/.liveness.jsonl) — the huge-book rule's trigger readable
+    # from the record instead of manual server-CPU sampling. Same lifecycle
+    # as the heartbeat: started here, stopped in the finally below; the
+    # tracker seam carries the worker's events (every book shape, unlike
+    # the progress hook — see surya_worker.set_liveness_tracker).
+    tracker: LivenessTracker | None = None
+    liveness: LivenessEmitter | None = None
+    if total and cfg.liveness_interval > 0:
+        tracker = LivenessTracker()
+        liveness = LivenessEmitter(tracker, cfg.output / LIVENESS_FILE_NAME,
+                                   cfg.liveness_interval, cfg.emit)
+        liveness.start()
     # Roadmap 100: the chunk-boundary progress hook — the CLI run wires the
     # emit seam so every completed OCR chunk of a chunked book emits one
     # [HEARTBEAT] in-flight line, keeping long books judgeable from the log
@@ -518,6 +555,7 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict[str, str],
     # the finally below; every other caller (the GUI worker, the stage-chain
     # entry points) leaves it unset — silent.
     set_progress_hook(cfg.emit)
+    set_liveness_tracker(tracker)
     try:
         for pdf in pdfs:
             state.rel_to_pdf[str(pdf.relative_to(cfg.source))] = pdf
@@ -648,5 +686,8 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict[str, str],
                 logger.debug("progress flush failed", exc_info=True)
     finally:
         set_progress_hook(None)
+        set_liveness_tracker(None)
         if heartbeat is not None:
             heartbeat.stop()
+        if liveness is not None:
+            liveness.stop()

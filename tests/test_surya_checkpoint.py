@@ -16,6 +16,11 @@ fragment per page + a manifest). Pins:
   book emits one in-flight line through the installed hook; a resumed book
   reports its resumed position, not a zero-based count; a raising hook
   never kills the book,
+- liveness events (roadmap 132): the chunk loop feeds the installed
+  tracker — an anchor at dispatch, one response event per completed chunk
+  (every book shape, single-dispatch included), the anchor's clear at
+  completion/abandonment/zero-dispatch; a raising tracker never kills the
+  book,
 - resume: a seeded checkpoint dispatches only the remaining pages,
 - a single-chunk-remainder resume persists its completed chunk (B101 —
   the save is not gated on multi-chunk runs; fresh single-dispatch runs
@@ -106,6 +111,31 @@ def _text_page(i, prefix="page"):
     """A one-block text page entry (the fake's shape)."""
     return {"page": i, "blocks": [{"label": "text", "reading_order": 0,
                                    "confidence": 0.9, "html": f"{prefix} {i}"}]}
+
+
+class _RecordingTracker:
+    """Test helper: a liveness tracker recording every event (roadmap 132).
+
+    Shape-compatible with LivenessTracker (the seam is duck-typed); the
+    events list receives ("start"|"chunk"|"done", book[, done, total]) in
+    call order.
+    """
+
+    def __init__(self) -> None:
+        """Start with an empty event list."""
+        self.events: list = []
+
+    def note_book_start(self, book: str) -> None:
+        """Record the in-flight anchor event."""
+        self.events.append(("start", book))
+
+    def note_chunk(self, book: str, done: int, total: int) -> None:
+        """Record one chunk-response event."""
+        self.events.append(("chunk", book, done, total))
+
+    def note_book_done(self, book: str) -> None:
+        """Record the anchor-clear event."""
+        self.events.append(("done", book))
 
 
 # ── Unit: the checkpoint owner ───────────────────────────────────────────────
@@ -256,6 +286,136 @@ def test_chunk_progress_raising_hook_does_not_kill_book(tmp_path, monkeypatch):
         raise RuntimeError("boom")
 
     monkeypatch.setattr(surya_worker, "_progress_hook", raising_hook)
+    md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert md is not None
+    assert len(calls) == 3
+    assert "page 60 text" in md.read_text(encoding="utf-8")
+
+
+def test_liveness_tracker_receives_book_events(tmp_path, monkeypatch):
+    """Roadmap 132: the chunk loop feeds the installed tracker — one
+    note_book_start at dispatch, one note_chunk per completed chunk with
+    cumulative done counts (25 → 50 → 60 of 60), note_book_done when the
+    attempt ends. Unlike the progress hook (multi-chunk only), the liveness
+    events carry every completed chunk."""
+    out = tmp_path / "out"
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
+    monkeypatch.setattr(surya_worker, "_plan_pages", _plan_n(60))
+    fake, calls = _chunked_fake(out, "book")
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess", fake)
+    tracker = _RecordingTracker()
+    monkeypatch.setattr(surya_worker, "_liveness_tracker", tracker)
+    md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert md is not None
+    assert len(calls) == 3
+    assert tracker.events == [
+        ("start", "book.pdf"),
+        ("chunk", "book.pdf", 25, 60),
+        ("chunk", "book.pdf", 50, 60),
+        ("chunk", "book.pdf", 60, 60),
+        ("done", "book.pdf"),
+    ]
+
+
+def test_liveness_covers_single_dispatch_books(tmp_path, monkeypatch):
+    """Roadmap 132: a single-dispatch book (at or below the chunk size — no
+    chunk boundary, no progress-hook line) still feeds the tracker: one
+    anchor at dispatch, one response event at its completion, one clear.
+    The hook-parsing prototype could not see this book shape at all — the
+    worker-side seam covers it."""
+    out = tmp_path / "out"
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
+    monkeypatch.setattr(surya_worker, "_plan_pages", _plan_n(20))
+    fake, calls = _chunked_fake(out, "book")
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess", fake)
+    lines: list[str] = []
+    monkeypatch.setattr(surya_worker, "_progress_hook",
+                        lambda line: lines.append(line))
+    tracker = _RecordingTracker()
+    monkeypatch.setattr(surya_worker, "_liveness_tracker", tracker)
+    md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert md is not None
+    assert len(calls) == 1  # one dispatch — the single-dispatch shape
+    assert lines == []      # the hook stays silent (no chunk boundary)
+    assert tracker.events == [
+        ("start", "book.pdf"),
+        ("chunk", "book.pdf", 20, 20),
+        ("done", "book.pdf"),
+    ]
+
+
+def test_liveness_events_cover_abandonment(tmp_path, monkeypatch):
+    """Roadmap 132: a mid-book wall-time abandonment still clears the
+    anchor — the try/finally wraps every exit path, so the record stops
+    reporting the abandoned book as in flight (the next attempt anchors
+    fresh; its checkpointed pages are unaffected — roadmap 97 unchanged)."""
+    out = tmp_path / "out"
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
+    monkeypatch.setattr(surya_worker, "_plan_pages", _plan_n(60))
+    fake, calls = _chunked_fake(out, "book", fail=(3, WallTimeAbandoned("cap spent")))
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess", fake)
+    tracker = _RecordingTracker()
+    monkeypatch.setattr(surya_worker, "_liveness_tracker", tracker)
+    with pytest.raises(WallTimeAbandoned):
+        surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert tracker.events == [
+        ("start", "book.pdf"),
+        ("chunk", "book.pdf", 25, 60),
+        ("chunk", "book.pdf", 50, 60),
+        ("done", "book.pdf"),
+    ]
+
+
+def test_liveness_fully_checkpointed_book_anchors_and_clears(tmp_path, monkeypatch):
+    """Roadmap 132: a fully-checkpointed book (zero dispatches — B100) still
+    anchors at dispatch and clears at completion: the record never reports
+    it as in flight even though no chunk event ever fires."""
+    out = tmp_path / "out"
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
+    monkeypatch.setattr(surya_worker, "_pdf_page_count", lambda p: 60)
+    monkeypatch.setattr(surya_worker, "_plan_pages", _plan_n(60))
+    _seed_checkpoint(out, "book", [_text_page(i, "seeded") for i in range(1, 61)], 60)
+    fake, calls = _chunked_fake(out, "book")
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess", fake)
+    tracker = _RecordingTracker()
+    monkeypatch.setattr(surya_worker, "_liveness_tracker", tracker)
+    md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
+    assert md is not None
+    assert calls == []  # nothing dispatched
+    assert tracker.events == [("start", "book.pdf"), ("done", "book.pdf")]
+
+
+def test_liveness_raising_tracker_does_not_kill_book(tmp_path, monkeypatch):
+    """Roadmap 132: the events are best-effort — a raising tracker never
+    kills the book; the OCR completes and the Markdown lands (the progress
+    hook's contract, mirrored)."""
+    out = tmp_path / "out"
+    pdf = touch_pdf(tmp_path / "book.pdf")
+    monkeypatch.setattr(surya_worker, "surya_ocr_path", lambda: "/fake/surya_ocr")
+    monkeypatch.setattr(surya_worker, "_plan_pages", _plan_n(60))
+    fake, calls = _chunked_fake(out, "book")
+    monkeypatch.setattr(surya_worker, "_run_ocr_subprocess", fake)
+
+    class RaisingTracker:
+        """Test helper: a tracker that raises on every note."""
+
+        def note_book_start(self, book: str) -> None:
+            """Raise instead of recording."""
+            raise RuntimeError("boom")
+
+        def note_chunk(self, book: str, done: int, total: int) -> None:
+            """Raise instead of recording."""
+            raise RuntimeError("boom")
+
+        def note_book_done(self, book: str) -> None:
+            """Raise instead of recording."""
+            raise RuntimeError("boom")
+
+    monkeypatch.setattr(surya_worker, "_liveness_tracker", RaisingTracker())
     md = surya_worker.run_surya_single(pdf, out, 1, 96, 4)
     assert md is not None
     assert len(calls) == 3
