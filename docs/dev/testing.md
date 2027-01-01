@@ -62,7 +62,13 @@ one hardcoding a machine name).
   against the toolchain pinned in `environment.lock` — toolchain drift fails only
   in CI, never locally. `tests/test_docs_sync.py` pins the workflow's toolchain to
   the lockfile (B26 guard).
-- **`setup-contract` job (roadmap 29):** builds a fresh venv, installs via the
+- **`setup-contract` job (roadmap 29) — MANUAL-ONLY (decision 2027-01-01):**
+  lives in `.github/workflows/setup-contract.yml`, triggered by
+  `workflow_dispatch` only — it never runs on a push/PR (moved out of ci.yml
+  so every automatic run stays fast; the job was the 35–45 min pole). Run it
+  by hand (`gh workflow run setup-contract.yml` or the Actions tab) after
+  setup-surface changes (CONTRIBUTING.md, pyproject.toml, launchers,
+  environment.lock) or periodically. It builds a fresh venv, installs via the
   command documented in CONTRIBUTING.md (the extras are read from the docs at
   runtime — never hardcoded — the pattern matches the docs-sync pin), and runs
   the hermetic suite. It pins that the documented setup actually works: the

@@ -21,6 +21,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- ci: `setup-contract` is manual-only — moved out of ci.yml into `.github/workflows/setup-contract.yml` (`workflow_dispatch` trigger; decision 2027-01-01, same manual-only class as the A/B bench rule). Every automatic run (push to main, PRs) now stays fast — the job was the 35–45 min pole (fresh venv + full dependency install + serial suite); run it by hand after setup-surface changes (CONTRIBUTING.md, pyproject.toml, launchers, environment.lock) or periodically. The contract itself is unchanged (job body moved verbatim). docs/dev/testing.md + AGENTS.md updated in the same commit; the docs-sync CI pin is unaffected (it pins the epub-conformance toolchain, which stays in ci.yml).
+
 ## v3.14.0 — tagged v3.14.0 (main) (2027-01-01)
 
 - docs: A/B bench runs are manual tests — never automated in CI. Pinned in docs/user/benchmarking.md: the automated suite (hermetic pytest + CI jobs) proves the code works; a benchmark measures the machine and only a human invokes one — the roadmap-119 `--jobs` spike (three full multi-book conversions, ~50 min of wall time on a contended GPU machine) is the precedent; its rows land in benchmarks/history.jsonl via `--benchmark`. No CI job waits on a benchmark. Roadmap 141 amended to match: its jobs sweep stays a bench mode but runs on a manual/opt-in trigger only. Docs-only — no behaviour change.
