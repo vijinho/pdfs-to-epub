@@ -264,7 +264,7 @@ filesystem, real progress file. `tmp_path` everywhere.
 | `test_pattern_review.py` | Batched pattern review queue (roadmap 56) — extract_edits (space-repair instances + context, no-op/empty edges), classify_edit (every operation name), confidence_for tiers, group_patterns (identical-pair grouping + reasoning + count-descending order), make_batches (batch sizing + hard-case flagging), find_markdown (flat/nested/glob-hostile/missing), record_decision (JSONL append + swallow), run_pattern_review (corrected books reviewed, missing skipped, malformed lines, no report), apply_accepted (accepted patterns applied to rejected books + backup + spot-check, no-decisions no-op), CLI wiring (--pattern-review exit codes) + GUI-bridge ignore; hermetic via fixture diff pairs |
 | `test_corpus_verify.py` | Corpus verifier (roadmap 58) — clean-EPUB baseline + epubcheck-unavailable recording + ERROR/FATAL-line findings (warnings ignored), U+FFFD/literal-emphasis/page-span-leak/malformed-tag/missing-image findings with contrasts, corrupt-zip + directory-named-EPUB never-raise paths, date-match finding + matching-clean + undecidable-no-finding, audit_corpus summary + JSONL + missing-dir ValueError, exit_code_for, CLI `--corpus-verify` exit codes (0/1/2) + `--json` summary, GUI-bridge CLI-only ignore; hermetic via zipfile fixtures + monkeypatched epubcheck probe |
 | `test_epub_text.py` | EPUB paragraphisation heuristics (roadmap 52) — wrapped-line joining, paragraph boundaries at sentence end, line-end hyphen repair (lowercase joins / uppercase keeps the compound), drop-cap rejoin ("I" exempt), page-break merge after a clause, whitespace collapse, front-matter/code-fence/structural pass-through, make_epub scratch-copy wiring; hermetic, no pandoc |
-| `test_gui_worker.py` | GUI `ConversionWorker` — skip/done/failed loop, signals, resume + LM post-correction stage (roadmap 62): absent-backend warning, stage run with Calibre gating, dry-run skip; roadmap 89 — abandoned-book resume deferral (+ dry-run mirror), WallTimeAbandoned recorded as an abandonment (skipped, never failed; no retry event); roadmap 98 — ServerUnhealthy recorded as a deferral (skipped, never failed; `[DEFERRED]` logged); roadmap 96 — `max_hours` settings key threads into the abandon deferral + `run_single_pdf` + the abandonment record, page-band/size-cap settings apply the CLI's discovery filters to the picked list; empty run records `no_work_reason` naming the filters that emptied the list (the status bar surfaces it), a non-empty run leaves it empty |
+| `test_gui_worker.py` | GUI `ConversionWorker` — skip/done/failed loop, signals, resume + LM post-correction stage (roadmap 62): absent-backend warning, stage run with Calibre gating, dry-run skip; roadmap 89 — abandoned-book resume deferral (+ dry-run mirror), WallTimeAbandoned recorded as an abandonment (skipped, never failed; no retry event); roadmap 98 — ServerUnhealthy recorded as a deferral (skipped, never failed; `[DEFERRED]` logged); roadmap 96 — `max_hours` settings key threads into the abandon deferral + `run_single_pdf` + the abandonment record, page-band/size-cap settings apply the CLI's discovery filters to the picked list; empty run records `no_work_reason` naming the filters that emptied the list (the status bar surfaces it), a non-empty run leaves it empty; GUI `RepairWorker` (roadmap 84) — the markdown mode end-to-end through the real repair runner (emit seam streams the table into the log signal, summary + backup land), the usage-error empty summary (never a raise), the EPUB mode's modifier dispatch (rebuild/jobs/epubcheck/backup_ext/dry_run reach the runner unchanged) |
 | `test_helper_failure_modes.py` | Shared-fake failure modes (B48/B49/B50) — fake_backend `available=False` reaches the unavailable-backend warning (control: available returns None), raising `run` fails `run_single_pdf` (control: default succeeds), fake_ocr_writing_results `rc=1` makes `run_surya_single` return None with results.json still written, no_epubs `rc=1` records a CLI EPUB failure (epub_failures 1, rc 1), no_gui_epubs `rc=1` marks the worker's file failed after retry exhaustion; hermetic via the shared helpers + FakeProc |
 | `test_inbox.py` | Inbox watcher mode (roadmap 38) — size-stability guard, quarantine record + containment, re-drop policy, report shape, observation window ([watchdog](https://pypi.org/project/watchdog/) + polling fallback); CLI `--inbox` end-to-end (quarantine on failure, unchanged re-drop skip, validation exits, `--json` quarantined field) |
 | `test_layout.py` | Layout-aware structure pass over OCR'd pages (roadmap 35) — boilerplate stripping, heading-level preservation, list rendering, table/TOC pass-through, image parity, footnote/code role refinement via bbox coordinate conversion, annotation cache with fingerprint invalidation, run_surya_single integration (quality.json `layout` record + flag-off base path unchanged), CLI/GUI-bridge flag wiring; hermetic via injected `layout_fn` ([Docling](https://github.com/docling-project/docling) never required) |
@@ -278,10 +278,14 @@ filesystem, real progress file. `tmp_path` everywhere.
 | `test_text_quality.py` | Text-layer quality gate (roadmap 45) — page metrics (U+FFFD ratio, dictionary hit rate decidable/undecidable/no-vocab, short/long token shares, alphabetic ratio), verdict gates (garbled + lexical implausibility demote; suspect U+FFFD + artifacts flag; clean passes), TextLayerRule protocol conformance + per-page score recording + book-level Finding + empty pages, bundled vocabulary load + missing-file fallback, run_surya_single integration (damaged layer demoted to OCR + quality.json rules/text_scores; clean layer passes and skips OCR); hermetic via make_pdf + injected vocabulary |
 | `test_walltime_policy.py` | Per-book wall-time cap (roadmap 89 — `--max-hours`) — walltime_policy units (DEFAULT_MAX_HOURS 3, make_deadline 0 disables, abandon_retry_due truth table, WallTimeAbandoned type), progress abandon storage (record_abandonment round-trip, abandon_caps section survives other writers + numeric-only validation, legacy-key normalization, no retry event — manager-kill semantics), surya enforcement (effective timeout = min(per-call, remaining wall time); wall-bound timeout raises WallTimeAbandoned, per-call timeout stays a normal failure, spent cap raises before the call), pipeline abandonment (process_pdf status "abandoned", run_single_pdf re-raise, run_full_pipeline abandoned flag); hermetic via fake_backend run_error + fake OCR subprocess |
 
-**3. GUI widget tests (pytest-qt, the `gui` marker)** — `test_gui_widgets.py` (43
+**3. GUI widget tests (pytest-qt, the `gui` marker)** — `test_gui_widgets.py` (47
 tests). Drives the real `MainWindow`/`SettingsDialog` offscreen via the
-`qtbot` fixture and `QTest` clicks; widgets are located by `objectName`.
-Covers:
+`qtbot` fixture and `QTest` clicks; widgets are located by `objectName`. The
+module pins `QT_QPA_PLATFORM=offscreen` at import time (before any fixture —
+pytest-qt's session fixture creates the app from the ambient environment, so
+running the file alone without the variable picks wayland/xcb, where
+`QTest.keyClick` is not delivered to window-scoped shortcuts; B81 class —
+found on the roadmap 84 pass). Covers:
 
 - construction and objectName findability; the Help button's far-right header
   placement and the Help dialog's rich-text About panel (project link, MIT
@@ -315,7 +319,17 @@ Covers:
   scan populating the queue with the quarantine folder excluded, partial-file
   skip, dialog-driven folder pick, Quarantine Failed moving + fingerprint
   record + queue pruning, Retry Failed re-queue + drain start, action-button
-  gating).
+  gating);
+- the repair surface (roadmap 84 — the 🔧 Repair button opens the
+  RepairDialog: defaults + the mode selector disabling the EPUB-only
+  modifiers under Markdown mode + the backup mapping mirroring the CLI's
+  --backup rule; the button hands the dialog to `_start_repair` with the
+  path prefilled from the resolved output folder; `_start_repair` launches
+  the worker with the dialog's choices, disables Convert/Repair, opens the
+  log console, and the finished verdict re-enables the controls with the
+  status bar carrying the triage verdict — findings vs clean + the queued
+  count; an empty summary reports failure; empty/nonexistent paths warn and
+  launch nothing).
 
 Skips nothing; never starts OCR or pandoc.
 

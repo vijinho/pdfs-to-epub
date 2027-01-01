@@ -6,15 +6,27 @@ widgets by objectName, exactly what a user does. Heavy parts (OCR, pandoc)
 are never started here.
 """
 
+import os
 import sys
 import threading
+
+# Offscreen platform BEFORE any fixture runs (B81 class — pre-existing flake,
+# found on the roadmap 84 pass): pytest-qt's session fixture creates the
+# QApplication from the ambient environment before function-scoped fixtures
+# run, so running this file alone without QT_QPA_PLATFORM=offscreen picks
+# wayland/xcb, where QTest.keyClick is not delivered to window-scoped
+# shortcuts (test_keyboard_shortcuts fails). The module import happens at
+# collection time — before every fixture — so the platform is pinned here;
+# conftest's per-test guard (helpers.qt_env_guard) snapshots and restores it
+# like any other env write.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from helpers import count_driven_size, load_gui_module, touch_pdf
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt, Signal
 from PySide6.QtGui import QCloseEvent, QEnterEvent, QKeySequence, QMouseEvent, QShortcut
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QStyle, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox, QStyle, QWidget
 
 pytestmark = pytest.mark.gui
 
@@ -111,7 +123,7 @@ def test_object_names_findable(gui):
     for name in ("themeButton", "settingsButton", "helpButton", "yamlButton", "dropZone",
                  "addFilesButton", "addFolderButton", "removeButton", "clearButton",
                  "convertButton", "cancelButton", "toggleLogButton", "requeueButton",
-                 "openOutputButton",
+                 "openOutputButton", "repairButton",
                  "fileList", "overallBar", "etaLabel", "currentFileLabel", "currentBar",
                  "failedGroup", "failedList", "logConsole", "statusBar",
                  # Inbox watcher pane (roadmap 40)
@@ -155,7 +167,7 @@ def test_help_dialog_about_panel(gui, monkeypatch):
     for token in ("PDFs → EPUB Converter",
                   "https://github.com/vijinho/pdfs-to-epub/tree/main",
                   "MIT", "Vijay Mahrra", "vijay@yoyo.org",
-                  "user-guide.md", "Dry run", "Inbox"):
+                  "user-guide.md", "Dry run", "Inbox", "Repair"):
         assert token in text, f"help dialog is missing {token!r}"
 
 
@@ -942,3 +954,128 @@ def test_inbox_actions_disabled_without_folder_or_failures(gui, tmp_path, monkey
     win._on_failed(str(pdf), "boom")
     assert win.btn_inbox_quarantine.isEnabled() is True
     assert win.btn_inbox_retry.isEnabled() is True
+
+
+# ── Repair surface (roadmap 84 — the GUI counterpart of the CLI repair modes) ──
+
+def test_repair_dialog_defaults_and_mode_toggle(gui):
+    """The repair dialog's defaults and mode selector: Markdown mode
+    disables the EPUB-only modifiers (rebuild, skip-epubcheck, jobs); EPUB
+    mode enables them. The backup mapping mirrors the CLI's --backup rule
+    (off = None; empty = the shared default; a value = stripped of dots)."""
+    module, _win = gui
+    dlg = module.RepairDialog(default_path="/tmp/x")
+    assert dlg.path() == "/tmp/x"
+    assert dlg.mode() == "markdown"
+    assert dlg.backup_ext() == "bak"          # checked + empty field -> default
+    assert dlg.epubcheck() is True
+    assert dlg.jobs() == 1
+    assert dlg.dry_run() is False
+    # EPUB-only modifiers disabled in Markdown mode (the CLI ignores them there)
+    assert not dlg.chk_rebuild.isEnabled()
+    assert not dlg.chk_skip_epubcheck.isEnabled()
+    assert not dlg.spn_jobs.isEnabled()
+    dlg.cmb_mode.setCurrentIndex(1)
+    assert dlg.mode() == "epub"
+    assert dlg.chk_rebuild.isEnabled()
+    assert dlg.chk_skip_epubcheck.isEnabled()
+    assert dlg.spn_jobs.isEnabled()
+    dlg.edt_backup_ext.setText(".orig")
+    assert dlg.backup_ext() == "orig"
+    dlg.chk_backup.setChecked(False)
+    assert dlg.backup_ext() is None
+
+
+def test_repair_button_opens_dialog_prefilled(gui, monkeypatch, tmp_path):
+    """Roadmap 84: the Repair button opens the options dialog; with PDFs
+    queued the path field prefills with the resolved output folder (the
+    same resolution the Convert button uses), and Run hands the dialog to
+    _start_repair."""
+    module, win = gui
+    started = []
+    monkeypatch.setattr(win, "_start_repair", lambda dlg: started.append(dlg))
+    monkeypatch.setattr(module.RepairDialog, "exec",
+                        lambda self: QDialog.Accepted)
+    win._add_paths([touch_pdf(tmp_path / "a.pdf")])
+    win._open_repair_dialog()
+    assert len(started) == 1
+    dlg = started[0]
+    assert dlg.path() == str(tmp_path / "output")  # prefilled resolved output
+    assert dlg.mode() == "markdown"
+
+
+def test_start_repair_launches_and_reports(gui, monkeypatch, tmp_path):
+    """Roadmap 84: _start_repair launches the repair worker with the
+    dialog's choices, disables Convert/Repair, and opens the log console
+    (the table is the feedback); the finished verdict re-enables everything
+    and the status bar carries the triage verdict single-sourced through
+    the CLI's exit_code_for — findings vs clean, plus the queued count. An
+    empty summary (usage error) reports failure."""
+    module, win = gui
+    app_mod = sys.modules["gui.app"]
+
+    class FakeRepairWorker(QObject):
+        """RepairWorker stand-in: records the construction choices, stays
+        "running"; the test drives finished explicitly."""
+
+        log = Signal(str)
+        finished = Signal(dict)
+
+        def __init__(self, mode, path, **kw):
+            super().__init__()
+            self.kwargs = (mode, path, kw)
+            self.running = True
+
+        def start(self):
+            pass  # stay "running"; the test drives finished
+
+        def isRunning(self):
+            return self.running
+
+    monkeypatch.setattr(app_mod, "RepairWorker", FakeRepairWorker)
+    target = tmp_path / "tree"
+    target.mkdir()
+
+    dlg = module.RepairDialog()
+    dlg.edt_path.setText(str(target))
+    win._start_repair(dlg)
+    fw = win._repair_worker
+    assert isinstance(fw, FakeRepairWorker)
+    mode, path, kw = fw.kwargs
+    assert mode == "markdown" and path == target
+    assert kw["backup_ext"] == "bak" and kw["dry_run"] is False
+    assert win.status.currentMessage() == "Repairing…"
+    assert win.btn_convert.isEnabled() is False
+    assert win.btn_repair.isEnabled() is False
+    assert win.log_view_visible is True
+
+    fw.running = False
+    fw.finished.emit({"files": 2, "findings_total": 3, "queued": 1})
+    assert win.btn_repair.isEnabled() is True
+    status = win.status.currentMessage()
+    assert "findings" in status and "queued" in status
+
+    # usage error: empty summary -> failure verdict, controls re-enabled
+    dlg2 = module.RepairDialog()
+    dlg2.edt_path.setText(str(target))
+    win._start_repair(dlg2)
+    fw2 = win._repair_worker
+    fw2.running = False
+    fw2.finished.emit({})
+    assert "failed" in win.status.currentMessage().lower()
+    assert win.btn_repair.isEnabled() is True
+
+
+def test_start_repair_validates_path(gui, monkeypatch):
+    """An empty or nonexistent path warns and launches nothing — the GUI
+    never guesses a cwd target the way the CLI's bare flag does."""
+    module, win = gui
+    warned: list = []
+    monkeypatch.setattr(module.QMessageBox, "warning",
+                        lambda *a: warned.append(a))
+    dlg = module.RepairDialog()  # empty path
+    win._start_repair(dlg)
+    assert len(warned) == 1 and win._repair_worker is None
+    dlg.edt_path.setText("/definitely/missing/tree")
+    win._start_repair(dlg)
+    assert len(warned) == 2 and win._repair_worker is None

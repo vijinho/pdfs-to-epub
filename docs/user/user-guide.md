@@ -637,6 +637,38 @@ log warns and the queue stays untouched (never a failure). Transient state:
 the box starts unticked on every launch (it is not a settings.yml key). The
 CLI equivalent is `--lm-correct`.
 
+**🔧 Repair** (roadmap 84 — the GUI surface for the CLI repair modes) — press
+the **🔧 Repair…** button to open the repair options dialog and run the same
+repair runners the CLI exposes, over your own tree (the dialog is transient
+per run — no settings.yml key):
+
+- **Repair path** — a folder walked for the mode's files, or a single file
+  typed into the field (Browse picks a folder). With PDFs queued the field
+  prefills with the run's output folder — the repair target is usually the
+  conversion output. An empty or nonexistent path warns and starts nothing.
+- **Mode** — Markdown repair or EPUB repair (the CLI's `--fix-markdown` /
+  `--fix-epub`): repairs apply in place through the same engines, with the
+  per-file repairs table, triage verdicts, and the reprocessing queue
+  identical to the CLI run.
+- **EPUB-mode modifiers** (disabled under Markdown mode, where the CLI
+  ignores them) — *Rebuild from source Markdown* (the CLI's `--rebuild`),
+  *Skip epubcheck probes* (the CLI's `--no-epubcheck` — faster, but no
+  before/after counts and no worse-than-before guard), and *Parallel
+  workers* (the CLI's `--jobs` — EPUB repair only; Markdown repair stays
+  serial).
+- **Backup** — write a backup before repairing each file (default on,
+  extension field defaults to `.bak`; an existing backup always wins), or
+  turn the checkbox off for no backups (the CLI's `--backup` /
+  `--no-backup`).
+- **Dry run** — compute the repairs and write nothing (the CLI's
+  `--dry-run`): the table shows would-change/clean per file.
+
+The pass runs off the window thread (the log console opens with the table);
+Convert and Repair stay disabled until it finishes, and the status bar
+carries the verdict (file count, findings vs clean, and any queued
+needs-reconversion records). Launch-time repair flags still warn-and-ignore
+through the GUI bridge — the surface is in-window, not an argv channel.
+
 **Inbox watcher pane** — press the **📥 Inbox** header button to open the
 watched-folder pane (the GUI surface of the CLI's `--inbox` mode; drain-aligned,
 no resident process):

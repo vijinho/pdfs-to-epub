@@ -471,7 +471,8 @@ pdfs-to-epub.sh      Thin Bash shim — conda activation + console script;
 pdfs-to-epub-gui.py  Thin GUI entry — launches the gui/ package
 launch-gui.sh        Bash wrapper for the GUI (.command/.bat variants too)
 gui/                 PySide6 GUI package — app (MainWindow), worker (conversion
-                     thread), themes, fonts, settings_panel, widgets
+                     thread + repair thread), themes, fonts, settings_panel,
+                     repair_dialog, widgets
 pdfs_to_epub/        Installable package — pipeline (orchestration) + cli (main) +
                      surya_worker/epub (backends) + ocr (registry) + textlayer
                      (born-digital probe) + structure (structure-aware text-layer
