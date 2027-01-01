@@ -35,6 +35,7 @@ import socket
 import subprocess
 import sys
 import time
+import uuid
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -1393,6 +1394,15 @@ def main(argv: list[str] | None = None) -> int:
 
     _run_start = time.time()
 
+    # Roadmap 126: one run id per CLI invocation — every benchmark row this
+    # process writes carries it, and the RUN-START/RUN-END log delimiters
+    # name it, so monitoring and post-run reporting can scope to "this run"
+    # instead of "ever" (the bench jsonl accumulates across runs/restarts
+    # while .progress.json done is the current resume state — the two
+    # diverge without a shared id). Old rows read as run_id=None (no
+    # backfill).
+    run_id = uuid.uuid4().hex
+
     # Energy sampling for --benchmark runs (item 43): wraps the measured
     # window; window sleeps are subtracted at the wait_for_window call site
     # so the energy figure reflects conversion work, not idle pause time.
@@ -1578,6 +1588,10 @@ def main(argv: list[str] | None = None) -> int:
             _emit(f"Window:  {window_name} (00:00–{window_end_hour:02d}:00)")
         else:
             _emit(f"Window:  settings ({settings_start:02d}:00–{window_end_hour:02d}:00)")
+        _emit()
+        # Roadmap 126: run delimiter — the id every benchmark row this run
+        # writes carries; filter the history by it to scope to this run.
+        _emit(f"[RUN-START] {run_id}")
         _emit()
 
         # Bounded observation window (roadmap 38, --inbox-wait): watchdog-based
@@ -1769,7 +1783,8 @@ def main(argv: list[str] | None = None) -> int:
                     record_file_row(version=_version(), backend=backend_name,
                                     source=str(source), output_dir=output, pdf=pdf,
                                     rel=rel, seconds=secs, pages=_bench_pages,
-                                    hw=_bench_hw, explicit=args.benchmark or None)
+                                    hw=_bench_hw, explicit=args.benchmark or None,
+                                    run_id=run_id)
                 except Exception as exc:
                     _emit(f"WARNING: per-file benchmark row failed for {rel}: {exc}")
 
@@ -2058,7 +2073,9 @@ def main(argv: list[str] | None = None) -> int:
         # logged to stderr so a --json stdout stays clean. The collection flow
         # is the shared benchlog.record_history_row (cohesion pass step 13);
         # the CLI keeps its explicit-path and page-range semantics, and a
-        # failure here propagates as before.
+        # failure here propagates as before. _bench_hist tracks whether a row
+        # was written — the RUN-END delimiter below names the file when it was.
+        _bench_hist: str | None = None
         if args.benchmark is not None and not args.dry_run:
             from .benchlog import record_history_row
             hist = record_history_row(
@@ -2069,9 +2086,20 @@ def main(argv: list[str] | None = None) -> int:
                 wall_seconds=time.time() - _run_start,
                 total=total, converted=total_converted, skipped=skipped,
                 failed=len(failures), failures=failures, power=power_measurements,
-                explicit=args.benchmark or None,
+                explicit=args.benchmark or None, run_id=run_id,
             )
+            _bench_hist = str(hist)
             print(f"Benchmark: appended history row to {hist}", file=sys.stderr)
+
+        # Roadmap 126: run summary delimiter — the id names this invocation's
+        # rows; filter the history by run_id to scope reporting to this run
+        # ("this run" vs "ever"). Interrupts return earlier (above) and get no
+        # delimiter — matching the bench-row policy for interrupted runs.
+        _end_line = (f"[RUN-END] {run_id} converted {total_converted}/{total} "
+                     f"failed {len(failures)}")
+        if _bench_hist:
+            _end_line += f" · rows in {_bench_hist}"
+        _emit(_end_line)
 
         # Exit 1 when any OCR/EPUB step failed — callers (CI, piped consumers)
         # must not read a failure-laden run as success.

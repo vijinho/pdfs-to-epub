@@ -424,6 +424,7 @@ def test_worker_appends_benchmark_row(monkeypatch, tmp_path):
     assert "book.pdf" in row["durations"]  # rel-path key — the CLI's convention
     assert isinstance(row["wall_seconds"], (int, float))
     assert row["failures"] == []
+    assert row["run_id"]  # roadmap 126: the GUI run stamps one id per run
     assert any("Benchmark: appended history row" in m for m in logs)
 
 

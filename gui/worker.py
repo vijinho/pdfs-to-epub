@@ -756,11 +756,15 @@ class ConversionWorker(QThread):
         None when unmeasured — passed through to the row like the CLI.
         """
         try:
+            # Roadmap 126: one run id for this GUI run — the row carries it so
+            # monitoring/reporting can scope to this run (the worker writes one
+            # row per run, so generating here is one id per run).
+            import uuid
+
             from pdfs_to_epub.benchlog import record_history_row
             from pdfs_to_epub.version import (
                 version as _version,  # canonical version owner (moved out of cli)
             )
-
             hist = record_history_row(
                 version=_version(), backend=backend_name,
                 source=str(self._source_dir()), output_dir=self.output_dir,
@@ -768,7 +772,7 @@ class ConversionWorker(QThread):
                 pdfs=pdfs, durations=durations,
                 wall_seconds=time.time() - t_start,
                 total=total, converted=converted, skipped=skipped, failed=failed,
-                failures=failures, power=power,
+                failures=failures, power=power, run_id=uuid.uuid4().hex,
             )
             self.log.emit(f"  Benchmark: appended history row to {hist}")
         except Exception as e:
