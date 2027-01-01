@@ -432,7 +432,7 @@ pdfs-to-epub --parallel 4 --dpi 120 /path/to/pdfs
 
 - **Markdown** → `<output>/<rel_subfolders>/<base>/<base>.md` (images alongside; both CLI and GUI namespace by source parent).
 - **EPUB** → next to the source PDF by default; inside the explicit output folder when one is given.
-- **`.progress.json`** → `<output_dir>/.progress.json` — per-PDF status (`pending`/`done`/`failed`/`retries-exhausted`/`abandoned`) keyed by source-relative PDF path (portable across hosts; legacy absolute keys still match); shared by CLI and GUI. Resume skips `done`, retries `failed`/`pending`.
+- **`.progress.json`** → `<output_dir>/.progress.json` — per-PDF status (`pending`/`converted`/`done`/`failed`/`retries-exhausted`/`abandoned`/`deferred`) keyed by source-relative PDF path (portable across hosts; legacy absolute keys still match); shared by CLI and GUI. Resume skips `done`, rebuilds the EPUB for `converted` (a crash between the live OCR-completion write and the drain), retries `failed`/`pending`.
 - Already-converted PDFs (matching `.md`) are skipped; the CLI still rebuilds the EPUB on skip, the GUI skips entirely.
 - Intermediary Markdown created this run is deleted when `keep_markdown` is false.
 

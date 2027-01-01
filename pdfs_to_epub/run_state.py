@@ -236,6 +236,20 @@ class RunState:
                         and res.get("status") == "converted"):
                     with self._bench_lock:
                         cfg.bench_file(pdf, res["rel_path"], res["seconds"])
+                # Roadmap 124: the live per-book completion state — the OCR
+                # finished (a monitoring-only signal; the drain's handle()
+                # still flips it to "done" when the EPUB lands, so the
+                # resume-skip logic stays keyed off "done" + deliverables and
+                # a crash before the drain resumes at the rebuild branch, not
+                # a full re-convert). Best-effort and after the semaphore
+                # release: a raising status write never stalls the pool or
+                # kills the worker (the bench recorder's contract above).
+                if res is not None and res.get("status") == "converted":
+                    try:
+                        set_status(cfg.output, res["rel_path"], "converted")
+                    except Exception:
+                        logger.debug("live converted status write failed",
+                                     exc_info=True)
 
         self._sem.acquire()  # block here until a worker slot is free
         t = threading.Thread(target=_work, daemon=True, name=f"ocr-{pdf.stem}")
