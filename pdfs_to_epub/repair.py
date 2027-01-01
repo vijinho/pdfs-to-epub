@@ -113,6 +113,7 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 import zipfile
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -525,7 +526,8 @@ def _write_text_atomically(target: Path, text: str) -> None:
 
 def run_fix_markdown(path: Path, *, backup_ext: str | None,
                      dry_run: bool = False,
-                     emit: Callable[..., None] | None = None) -> dict[str, Any]:
+                     emit: Callable[..., None] | None = None,
+                     cancel: threading.Event | None = None) -> dict[str, Any]:
     """Run the --fix-markdown mode over PATH; return the summary.
 
     Resolves the targets (``resolve_markdown_targets`` — a ``ValueError``
@@ -535,14 +537,21 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
     silent, used with ``--json``), and returns::
 
         {"dry_run", "files", "repaired", "clean", "unreadable", "failed",
-         "findings_total", "backups_written", "backups_kept",
-         "triage", "records"}
+         "findings_total", "backups_written", "backups_kept", "cancelled",
+         "triage", "queued", "records"}
 
     A per-file failure (a write-path ``OSError``; the ``ValueError`` arm
     covers repair/triage edge cases — the md read replaces undecodable
     bytes, so a decode error cannot arise here) records status ``failed``
     (triage undecidable) and the batch continues — one bad file never kills
     the run (B89). ``failed`` counts as findings in ``exit_code_for``.
+
+    Cancel seam (roadmap 104): ``cancel`` is a ``threading.Event`` checked
+    between files — when set, the pass stops before the next file and the
+    summary reports what ran (``cancelled: True``). A ``KeyboardInterrupt``
+    (Ctrl-C) is caught at the same boundary — the CLI's interruptibility
+    mirrors the GUI's event (the B83 break-to-report convention, repair
+    side); the partial summary still reports the processed files.
 
     ``findings_total`` sums every repair count across every file; the CLI
     maps the summary to its exit code via ``exit_code_for``. ``triage``
@@ -562,18 +571,29 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
     # kills the run (the same shape the rebuild path documents: a failed
     # build records, never raises).
     records: list[dict[str, Any]] = []
-    for t in targets:
-        state: dict[str, str] = {}
-        try:
-            records.append(repair_markdown_file(t, backup_ext=backup_ext,
-                                                dry_run=dry_run, state=state))
-        except (OSError, ValueError):
-            logger.warning("markdown repair failed for %s", t, exc_info=True)
-            # B95: the record reports the backup state _prepare_backup
-            # computed before the failing write (observed through the
-            # state slot) — a backup that exists is never hidden.
-            records.append(_failed_record(t, epub=False,
-                                          backup=state.get("backup", "—")))
+    cancelled = False
+    try:
+        for t in targets:
+            # Cancel seam (roadmap 104): stop between files — the GUI sets
+            # the event from the cancel button; Ctrl-C arrives as the
+            # KeyboardInterrupt caught below (the partial summary still
+            # reports what ran).
+            if cancel is not None and cancel.is_set():
+                cancelled = True
+                break
+            state: dict[str, str] = {}
+            try:
+                records.append(repair_markdown_file(t, backup_ext=backup_ext,
+                                                    dry_run=dry_run, state=state))
+            except (OSError, ValueError):
+                logger.warning("markdown repair failed for %s", t, exc_info=True)
+                # B95: the record reports the backup state _prepare_backup
+                # computed before the failing write (observed through the
+                # state slot) — a backup that exists is never hidden.
+                records.append(_failed_record(t, epub=False,
+                                              backup=state.get("backup", "—")))
+    except KeyboardInterrupt:
+        cancelled = True
 
     triage_counts = _triage_counts(records)
 
@@ -593,6 +613,7 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
         "backups_kept": sum(1 for r in records if r["backup"] == "kept"),
         "triage": triage_counts,
         "queued": queued,
+        "cancelled": cancelled,
         "records": records,
     }
 
@@ -626,6 +647,10 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
         line += (f"; {queued} queued for reprocessing "
                  f"(.reprocess.jsonl)")
     say(line)
+    if cancelled:
+        # Cancelled runs report what ran (roadmap 104) — the unprocessed
+        # count is the honest remainder.
+        say(f"  Cancelled — {len(targets) - len(records)} file(s) not processed")
     return summary
 
 
@@ -1003,7 +1028,8 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
                  emit: Callable[..., None] | None = None,
                  rebuild: bool = False,
                  jobs: int = 1,
-                 epubcheck: bool = True) -> dict[str, Any]:
+                 epubcheck: bool = True,
+                 cancel: threading.Event | None = None) -> dict[str, Any]:
     """Run the --fix-epub mode over PATH; return the summary.
 
     Resolves the targets (``resolve_epub_targets`` — a ``ValueError``
@@ -1014,13 +1040,21 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
 
         {"dry_run", "files", "repaired", "restored", "clean", "unreadable",
          "failed", "findings_total", "backups_written", "backups_kept",
-         "epubcheck_residual", "triage", "rebuilt", "no_source",
-         "rebuild_failed", "records"}
+         "epubcheck_residual", "triage", "queued", "rebuilt", "no_source",
+         "rebuild_failed", "cancelled", "records"}
 
     A per-file failure (write-path ``OSError``, a non-UTF-8 source killing
     the rebuild's strict read) records status ``failed`` (triage
     undecidable) and the batch continues — one bad file never kills the
     run (B89). ``failed`` counts as findings in ``exit_code_for``.
+
+    Cancel seam (roadmap 104): ``cancel`` is a ``threading.Event`` checked
+    between files — when set, the pass stops dispatching further files and
+    the summary reports what ran (``cancelled: True``). Under ``jobs > 1``
+    the staged submit keeps the dispatch order (the determinism ``map()``
+    gave), and the pool's exit waits for the in-flight work — the current
+    files finish first. A ``KeyboardInterrupt`` (Ctrl-C) is caught at the
+    same boundary — the CLI's interruptibility mirrors the GUI's event.
 
     ``rebuild=True`` (the ``--rebuild`` modifier, roadmap 74) changes the
     per-file path: each EPUB whose source ``<stem>.md`` exists beside it
@@ -1107,16 +1141,47 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
 
     # Roadmap 77: jobs > 1 runs the per-file work on a thread pool — the
     # epubcheck/pandoc probes are subprocess waits that release the GIL,
-    # so the pool parallelises them; map() preserves target order, so the
-    # records (and the table) are deterministic regardless of jobs. The
-    # default (jobs 1) keeps today's serial path — no thread overhead.
+    # so the pool parallelises them; the staged submit + ordered result
+    # collection (roadmap 104) preserve target order, so the records (and
+    # the table) are deterministic regardless of jobs. The default (jobs 1)
+    # keeps the serial path — no thread overhead.
+    cancelled = False
+    records: list[dict[str, Any]] = []
     if jobs <= 1:
         # strict=True: use_rebuild is built from targets one-to-one.
-        records = [_repair_one(t, ur)
-                   for t, ur in zip(targets, use_rebuild, strict=True)]
+        # Cancel seam (roadmap 104): the event is checked between files;
+        # a KeyboardInterrupt (Ctrl-C) is caught at the same boundary —
+        # the partial summary still reports what ran.
+        try:
+            for t, ur in zip(targets, use_rebuild, strict=True):
+                if cancel is not None and cancel.is_set():
+                    cancelled = True
+                    break
+                records.append(_repair_one(t, ur))
+        except KeyboardInterrupt:
+            cancelled = True
     else:
+        # Roadmap 77: jobs > 1 runs the per-file work on a thread pool —
+        # the epubcheck/pandoc probes are subprocess waits that release the
+        # GIL, so the pool parallelises them. Roadmap 104 cancel seam:
+        # staged submit keeps the dispatch order (and the ordered result
+        # collection keeps the records deterministic, the guarantee map()
+        # gave), a set event stops further dispatch, and the with-block
+        # exit waits for the in-flight work — the current files finish
+        # first. A Ctrl-C mid-collection keeps the records collected so
+        # far.
         with ThreadPoolExecutor(max_workers=jobs) as pool:
-            records = list(pool.map(_repair_one, targets, use_rebuild))
+            futures = []
+            try:
+                for t, ur in zip(targets, use_rebuild, strict=True):
+                    if cancel is not None and cancel.is_set():
+                        cancelled = True
+                        break
+                    futures.append(pool.submit(_repair_one, t, ur))
+                for fut in futures:
+                    records.append(fut.result())
+            except KeyboardInterrupt:
+                cancelled = True
 
     triage_counts = _triage_counts(records)
 
@@ -1142,6 +1207,7 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
         "no_source": no_source,
         "rebuild_failed": sum(1 for r in records
                               if r["status"] == "rebuild-failed"),
+        "cancelled": cancelled,
         "records": records,
     }
 
@@ -1204,6 +1270,10 @@ def run_fix_epub(path: Path, *, backup_ext: str | None,
                  f"{summary['no_source']} without source, "
                  f"{summary['rebuild_failed']} failed")
     say(line)
+    if cancelled:
+        # Cancelled runs report what ran (roadmap 104) — the unprocessed
+        # count is the honest remainder.
+        say(f"  Cancelled — {len(targets) - len(records)} file(s) not processed")
     return summary
 
 
@@ -1225,7 +1295,8 @@ def _backup_original(backup: Path) -> Path:
 
 def run_undo(path: Path, *, backup_ext: str | None = None,
              dry_run: bool = False,
-             emit: Callable[..., None] | None = None) -> dict[str, Any]:
+             emit: Callable[..., None] | None = None,
+             cancel: threading.Event | None = None) -> dict[str, Any]:
     """Run the --undo mode over PATH; return the summary (roadmap 103).
 
     Walk-restore undo (approach (a) — stateless): every ``*.<ext>`` backup
@@ -1240,7 +1311,10 @@ def run_undo(path: Path, *, backup_ext: str | None = None,
     ``dry_run`` reports without touching. A ``ValueError`` (missing
     directory, no backups found) is the CLI's usage error (exit 2);
     per-file ``OSError`` failures record status "failed" and never stop
-    the batch (B89 convention).
+    the batch (B89 convention). Cancel seam (roadmap 104): ``cancel`` is a
+    ``threading.Event`` checked between backups; a ``KeyboardInterrupt``
+    (Ctrl-C) is caught at the same boundary — the summary reports what ran
+    (``cancelled: True``).
     """
     ext = (backup_ext or "").strip().lstrip(".") or BACKUP_EXT_DEFAULT
     root = Path(path)
@@ -1252,21 +1326,31 @@ def run_undo(path: Path, *, backup_ext: str | None = None,
 
     say = emit if emit is not None else (lambda *a, **k: None)
     records: list[dict[str, Any]] = []
-    for backup in backups:
-        record: dict[str, Any] = {"file": "", "backup": str(backup),
-                                  "status": "failed"}
-        try:
-            original = _backup_original(backup)
-            record["file"] = str(original)
-            if dry_run:
-                record["status"] = "would-restore"
-            else:
-                shutil.copy2(backup, original)
-                backup.unlink()   # the pass is undone — the backup is spent
-                record["status"] = "restored"
-        except OSError as e:
-            record["error"] = str(e)
-        records.append(record)
+    cancelled = False
+    try:
+        for backup in backups:
+            # Cancel seam (roadmap 104): stop between backups — the GUI sets
+            # the event from the cancel button; Ctrl-C arrives as the
+            # KeyboardInterrupt caught below.
+            if cancel is not None and cancel.is_set():
+                cancelled = True
+                break
+            record: dict[str, Any] = {"file": "", "backup": str(backup),
+                                      "status": "failed"}
+            try:
+                original = _backup_original(backup)
+                record["file"] = str(original)
+                if dry_run:
+                    record["status"] = "would-restore"
+                else:
+                    shutil.copy2(backup, original)
+                    backup.unlink()   # the pass is undone — the backup is spent
+                    record["status"] = "restored"
+            except OSError as e:
+                record["error"] = str(e)
+            records.append(record)
+    except KeyboardInterrupt:
+        cancelled = True
 
     restored = sum(1 for r in records if r["status"] == "restored")
     would = sum(1 for r in records if r["status"] == "would-restore")
@@ -1282,8 +1366,13 @@ def run_undo(path: Path, *, backup_ext: str | None = None,
     if not dry_run:
         line += "; backups removed"
     say(line)
+    if cancelled:
+        # Cancelled runs report what ran (roadmap 104) — the unprocessed
+        # count is the honest remainder.
+        say(f"  Cancelled — {len(backups) - len(records)} backup(s) not processed")
     return {"dry_run": dry_run, "files": len(records), "restored": restored,
-            "would_restore": would, "failed": failed, "records": records}
+            "would_restore": would, "failed": failed, "cancelled": cancelled,
+            "records": records}
 
 
 def _write_repaired_zip(target: Path,

@@ -454,6 +454,10 @@ pdfs-to-epub --undo ./books                     # restore the backups, undoing t
 The three repair modes are mutually exclusive — passing two of `--fix-markdown`,
 `--fix-epub`, and `--undo` in one invocation exits 2; run one mode per invocation.
 
+Ctrl-C stops a repair pass between files — the current file finishes first,
+then the pass stops and the summary reports what ran (`cancelled`). The GUI's
+Cancel button and the close confirmation do the same thing during a repair pass.
+
 `--fix-markdown [PATH]` repairs OCR-derived Markdown in place — PATH is a
 single `.md` file or a folder walked for `*.md` (default: the working
 directory). It applies the same repairs the EPUB build runs, backs up each
@@ -684,7 +688,10 @@ per run — no settings.yml key):
 The pass runs off the window thread (the log console opens with the table);
 Convert and Repair stay disabled until it finishes, and the status bar
 carries the verdict (file count, findings vs clean, and any queued
-needs-reconversion records). Launch-time repair flags still warn-and-ignore
+needs-reconversion records). The Cancel button works during a repair pass —
+the pass stops between files (the current file finishes first) and the status
+bar reports what ran; closing the window mid-pass offers cancel-then-close.
+Launch-time repair flags still warn-and-ignore
 through the GUI bridge — the surface is in-window, not an argv channel.
 
 **Inbox watcher pane** — press the **📥 Inbox** header button to open the

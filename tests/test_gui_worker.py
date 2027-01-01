@@ -16,7 +16,16 @@ rebuild/jobs/epubcheck/backup_ext/dry_run — must reach it unchanged).
 from pathlib import Path
 
 import pytest
-from helpers import FakeProc, build_epub, load_gui_module, no_gui_epubs, qapp, touch_pdf, write_md
+from helpers import (
+    DIRTY,
+    FakeProc,
+    build_epub,
+    load_gui_module,
+    no_gui_epubs,
+    qapp,
+    touch_pdf,
+    write_md,
+)
 
 gui = load_gui_module()
 
@@ -944,6 +953,22 @@ def test_repair_worker_undo_mode_end_to_end(tmp_path):
     assert (tmp_path / "book.md").read_text() == "# original\n"
     assert not (tmp_path / "book.bak").exists()      # the spent backup is removed
     assert any("Undo repairs" in line for line in logs)
+
+
+def test_repair_worker_cancel_stops_between_files(tmp_path):
+    """Roadmap 104: cancel() sets the event the runners check between files
+    — a cancel before the pass starts stops it with a cancelled summary and
+    zero records; the tree is untouched."""
+    (tmp_path / "book.md").write_text(DIRTY)
+    worker = gui.RepairWorker("markdown", tmp_path, backup_ext=None)
+    out: list[dict] = []
+    worker.finished.connect(out.append)
+    worker.cancel()          # the event is set before run() — the seam holds
+    worker.run()
+
+    assert len(out) == 1 and out[0]["cancelled"] is True
+    assert out[0]["files"] == 0
+    assert (tmp_path / "book.md").read_text() == DIRTY   # nothing ran
 
 
 def test_repair_worker_usage_error_reports_empty_summary(tmp_path):
