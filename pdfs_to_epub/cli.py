@@ -2120,6 +2120,7 @@ def main(argv: list[str] | None = None) -> int:
                 total=total, converted=total_converted, skipped=skipped,
                 failed=len(failures), failures=failures, power=power_measurements,
                 explicit=args.benchmark or None, run_id=run_id,
+                jobs=int(settings["jobs"]),  # roadmap 137: the resolved jobs value
             )
             _bench_hist = str(hist)
             print(f"Benchmark: appended history row to {hist}", file=sys.stderr)

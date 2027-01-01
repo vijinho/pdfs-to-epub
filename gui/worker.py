@@ -773,6 +773,9 @@ class ConversionWorker(QThread):
                 wall_seconds=time.time() - t_start,
                 total=total, converted=converted, skipped=skipped, failed=failed,
                 failures=failures, power=power, run_id=uuid.uuid4().hex,
+                # Roadmap 137: the resolved jobs bound — same resolution as
+                # the worker's thread-pool bound (settings key, floor 1).
+                jobs=max(1, int(self.settings.get("jobs", 1))),
             )
             self.log.emit(f"  Benchmark: appended history row to {hist}")
         except Exception as e:

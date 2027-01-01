@@ -407,7 +407,8 @@ def _benchmark_setup(monkeypatch, tmp_path, settings_extra=None, dry_run=False):
 
 def test_worker_appends_benchmark_row(monkeypatch, tmp_path):
     """Item 26: with the `benchmark` setting on, a completed run appends one row."""
-    worker, logs, hist = _benchmark_setup(monkeypatch, tmp_path, {"benchmark": True})
+    worker, logs, hist = _benchmark_setup(monkeypatch, tmp_path,
+                                          {"benchmark": True, "jobs": 3})
     finished = []
     worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
 
@@ -425,6 +426,7 @@ def test_worker_appends_benchmark_row(monkeypatch, tmp_path):
     assert isinstance(row["wall_seconds"], (int, float))
     assert row["failures"] == []
     assert row["run_id"]  # roadmap 126: the GUI run stamps one id per run
+    assert row["jobs"] == 3  # roadmap 137: the GUI stamps its resolved jobs bound
     assert any("Benchmark: appended history row" in m for m in logs)
 
 

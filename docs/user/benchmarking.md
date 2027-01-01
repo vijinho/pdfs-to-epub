@@ -80,6 +80,7 @@ Pure formatting over the JSONL (no re-running, no file writes): per machine — 
 | `power` | item 43 — CPU+GPU package-power measurements and derived energy: `{cpu_w, gpu_w, total_w, seconds, source, energy_wh, pages_per_kwh}`; None when the run measured no power (unmeasured or no readable probe). `seconds` is the net measurement window (window sleeps subtracted); `pages_per_kwh` only when `page_count` is known. §13 covers the methodology. |
 | `scope` | roadmap 63 — `"run"` (one row per run — the run-end row and every `bench.py` iteration) or `"file"` (one incremental row per completed file: `pdfs`/`total` = 1, the file's duration, no power). Rows predating the key read as `"run"`. |
 | `run_id` | roadmap 126 — one id per CLI invocation (uuid hex), stamped onto every row that invocation writes; filter by it to scope "this run" (§3; the id also rides in the log's `[RUN-START]`/`[RUN-END]` delimiters). `null` when the caller doesn't stamp one — rows predating the key (no backfill). The GUI stamps one per GUI run; `bench.py` one per harness invocation. |
+| `jobs` | roadmap 137 — the run's cross-PDF thread-pool bound: the resolved `--jobs` flag / `jobs` settings key the run used (roadmap 118). Stamped on the run-end row by the CLI and the GUI worker; `null` when the caller doesn't stamp one (the `bench.py` harness doesn't use the jobs pool) — rows predating the key (no backfill). Distinguishes jobs variants inside the history (the roadmap-119 spike recorded them by hand; the roadmap-141 sweep keys off this). |
 
 ## 5. Repeat runs — `bench.py`
 

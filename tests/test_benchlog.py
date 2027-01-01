@@ -58,7 +58,7 @@ def test_build_row_schema_and_rounding():
         "ts", "machine", "version", "backend", "source", "output", "pages",
         "page_count", "pdfs", "durations", "wall_seconds", "total", "converted",
         "skipped", "failed", "failures", "hw", "iteration", "power", "scope",
-        "run_id",
+        "run_id", "jobs",
     }
     assert row["machine"] == socket.gethostname()
     assert row["version"] == "9.9.9"
@@ -67,6 +67,13 @@ def test_build_row_schema_and_rounding():
     assert row["iteration"] is None  # CLI runs carry no iteration
     assert row["power"] is None  # unmeasured — the key stays present (stable schema)
     assert row["run_id"] is None  # roadmap 126: unstamped callers read as None (no backfill)
+    assert row["jobs"] is None  # roadmap 137: unstamped callers read as None (no backfill)
+
+
+def test_build_row_jobs():
+    """jobs defaults to None and an explicit value rides through (roadmap 137)."""
+    assert _sample_row()["jobs"] is None
+    assert _sample_row(jobs=4)["jobs"] == 4
 
 
 def test_build_row_power_section():
@@ -232,6 +239,7 @@ def test_record_file_row(tmp_path):
     row = rows[0]
     assert row["scope"] == "file"
     assert row["run_id"] == "rid-file"  # roadmap 126: the invocation's id stamps the row
+    assert row["jobs"] is None  # roadmap 137: per-file rows carry the key (unstamped)
     assert row["pdfs"] == 1 and row["total"] == 1 and row["converted"] == 1
     assert row["durations"] == {"book.pdf": 12.5}
     assert row["wall_seconds"] == 12.5
@@ -359,7 +367,8 @@ def test_cli_benchmark_appends_history_row(monkeypatch, bench_env, tmp_path, cap
     hist = tmp_path / "hist.jsonl"
     monkeypatch.setattr(pipeline, "process_pdf",
                         _slow_convert(tmp_path / "out" / "a" / "a.md", tmp_path))
-    rc = main(["--benchmark", str(hist), "--settings", str(sf), str(src), str(tmp_path / "out")])
+    rc = main(["--benchmark", str(hist), "--settings", str(sf), "--jobs", "4",
+               str(src), str(tmp_path / "out")])
     assert rc == 0
     captured = capsys.readouterr()
     err = captured.err
@@ -391,6 +400,10 @@ def test_cli_benchmark_appends_history_row(monkeypatch, bench_env, tmp_path, cap
     # RUN-START/RUN-END log delimiters name the same id — one id scopes
     # "this run" against the accumulated history ("ever").
     assert row["run_id"] and file_row["run_id"] == row["run_id"]
+    # Roadmap 137: the run-end row carries the resolved --jobs value; the
+    # per-file row carries the key unstamped (None — stable schema).
+    assert row["jobs"] == 4
+    assert file_row["jobs"] is None
     out = captured.out
     assert f"[RUN-START] {row['run_id']}" in out
     assert f"[RUN-END] {row['run_id']}" in out

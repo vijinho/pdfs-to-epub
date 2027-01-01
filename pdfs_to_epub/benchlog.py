@@ -76,7 +76,7 @@ def build_row(*, version: str, backend: str, source: str, output: str, pages: st
               failed: int, failures: list[dict[str, Any]], hw: dict[str, Any],
               iteration: int | None = None, machine: str | None = None,
               power: dict[str, Any] | None = None, scope: str = "run",
-              run_id: str | None = None) -> dict[str, Any]:
+              run_id: str | None = None, jobs: int | None = None) -> dict[str, Any]:
     """Assemble one benchmark history row (pure — easy to test).
 
     Args:
@@ -108,6 +108,12 @@ def build_row(*, version: str, backend: str, source: str, output: str, pages: st
             reporting can scope to "this run" instead of "ever". None for
             callers that don't supply one (the key is present either way for
             a stable schema; rows predating the key read as None).
+        jobs: roadmap 137 — the run's cross-PDF thread-pool bound (the
+            --jobs flag / `jobs` settings key value the run used; roadmap
+            118). None for callers that don't stamp one and for rows
+            predating the key (the key is present either way for a stable
+            schema; readers use .get) — the roadmap-119 spike recorded the
+            jobs variant by hand; this key makes the row self-describing.
 
     Returns:
         JSON-serializable dict — one line of the history JSONL.
@@ -134,6 +140,7 @@ def build_row(*, version: str, backend: str, source: str, output: str, pages: st
         "power": _power_section(power, page_count),
         "scope": scope,
         "run_id": run_id,
+        "jobs": jobs,
     }
 
 
@@ -221,7 +228,7 @@ def record_history_row(*, version: str, backend: str, source: str,
                        total: int, converted: int, skipped: int, failed: int,
                        failures: list[dict[str, Any]], power: dict[str, Any] | None = None,
                        explicit: str | Path | None = None,
-                       run_id: str | None = None) -> Path:
+                       run_id: str | None = None, jobs: int | None = None) -> Path:
     """Resolve the history path, build one row, append it; return the path.
 
     The shared collection flow (cohesion pass step 13): the CLI's
@@ -230,7 +237,8 @@ def record_history_row(*, version: str, backend: str, source: str,
     the path resolution, row build, and append are identical. Callers keep
     their own gate, their page-range semantics, and whether a failure
     propagates or is logged. run_id (roadmap 126) stamps the row with the
-    invocation's id. Raises whatever the underlying calls raise.
+    invocation's id; jobs (roadmap 137) records the run's cross-PDF
+    thread-pool bound. Raises whatever the underlying calls raise.
     """
     hist = resolve_history_path(explicit=explicit, output_dir=output_dir)
     row = build_row(
@@ -239,6 +247,7 @@ def record_history_row(*, version: str, backend: str, source: str,
         pdfs=len(pdfs), durations=durations, wall_seconds=wall_seconds,
         total=total, converted=converted, skipped=skipped, failed=failed,
         failures=failures, hw=fingerprint(), power=power, run_id=run_id,
+        jobs=jobs,
     )
     append_row(hist, row)
     return hist
