@@ -2,6 +2,7 @@
 
 
 from pdfs_to_epub.settings import (
+    DEFAULTS,
     cli_settings_json,
     default_settings,
     load_settings,
@@ -14,7 +15,7 @@ def test_default_settings_shape():
     """Tests default settings shape."""
     d = default_settings()
     for key in ("running_hours_enabled", "start_hour", "stop_hour", "parallel",
-                "dpi", "output_dir", "save_logs",
+                "jobs", "dpi", "output_dir", "save_logs",
                 "log_file", "keep_markdown", "theme", "font_sans", "font_mono",
                 "max_hours", "min_pages", "max_pages", "max_size"):
         assert key in d
@@ -26,6 +27,8 @@ def test_default_settings_shape():
     assert d["min_pages"] is None
     assert d["max_pages"] is None
     assert d["max_size"] is None
+    # Roadmap 118: the cross-PDF jobs default — serial (CLI parity).
+    assert d["jobs"] == 1
 
 
 def test_validate_settings_coerces_bool_strings():
@@ -73,6 +76,21 @@ def test_save_and_load_round_trip(tmp_path):
     assert loaded["keep_markdown"] is False
     assert loaded["theme"] == "light"
     assert loaded["font_sans"] == "Sora"
+
+
+def test_jobs_key_serial_default_bounds_and_round_trip(tmp_path):
+    """Roadmap 118: the `jobs` key defaults to 1 (serial, CLI parity),
+    bounds like parallel ([1, 64] — the check_parallel space), and
+    round-trips through save/load. Static default: _strip_auto_derived
+    never touches it, so the value is persisted verbatim."""
+    assert DEFAULTS["jobs"] == 1
+    assert validate_settings({"jobs": 4})["jobs"] == 4        # in-range kept
+    assert validate_settings({"jobs": 0})["jobs"] == 1        # out-of-range -> default
+    assert validate_settings({"jobs": 65})["jobs"] == 1
+    assert validate_settings({"jobs": "bogus"})["jobs"] == 1  # unparseable -> default
+    f = tmp_path / "settings.yml"
+    save_settings({"jobs": 3}, settings_file=f)
+    assert load_settings(f)["jobs"] == 3                      # round-trip
 
 
 def test_cli_settings_json_omits_invalid(tmp_path):

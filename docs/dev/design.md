@@ -52,7 +52,7 @@ Start
   → print summary
 ```
 
-PDFs are processed **serially** in the GUI and **in a bounded cross-PDF thread pool** in the CLI (semaphore-bound by `--jobs`, default 1; dispatch order preserved; results drained serially). The window cap (`_wait_for_window`) reads a live count (`window_count` + already-dispatched jobs) so it blocks mid-dispatch.
+Both front ends process PDFs **in a bounded cross-PDF thread pool**: the CLI is semaphore-bound by `--jobs` (default 1, serial); the GUI by the `jobs` settings key (default 1, serial — roadmap 118; the settings panel exposes it as "Parallel books"). Both preserve dispatch order and drain results serially — the GUI worker mirrors `run_conversion`'s dispatch/drain shape. The window cap (`_wait_for_window`) reads a live count (`window_count` + already-dispatched jobs) so it blocks mid-dispatch.
 
 **CLI vs GUI at a glance:**
 
@@ -90,7 +90,7 @@ CLI options — lives in [docs/dev/reimplementation.md](reimplementation.md)
 (split out 2026-12-29, docs refactor). The settings key list is mirrored
 below (canonical: docs/user/settings.md — update both in the same commit).
 
-**Full key list for `settings.yml`:** `running_hours_enabled` (bool, false), `start_hour`/`stop_hour` (0–23, 0/8), `parallel` (1–64, auto), `dpi` (50–1200, auto-detected 96/192), `output_dir` (string, empty = default), `save_logs` (bool, false), `log_file` (string, empty), `keep_markdown` (bool, true), `lang` (string, "en" — feeds the EPUB front-matter/language tag only; a curated `metadata.opf` `dc:language` outranks the default for library books (B83); the surya backend has no language flag and ignores it for OCR), `calibre` (bool, false), `on_complete` (string, empty = disabled — user script path run after each EPUB build completes; receives the EPUB/Markdown/source paths as arguments, argv-list no shell, warn-only; item 41), `strict_epub` (bool, false), `preserve_folders` (bool, true — preserve source-relative layout in the output tree; false = flat `<output>/<stem>/<stem>.{md,epub}`), `benchmark` (bool, false — GUI: append one benchmark history row when the run completes; the CLI's `--benchmark` flag additionally records per-file rows during the run — roadmap 63 — the GUI does not), `ocr_backend` (string, "surya"), `max_hours` (number ≥ 0, 3.0 — per-book wall-time cap in hours; 0 disables it; the counterpart of the CLI `--max-hours` flag — roadmap 89/96; the GUI worker and the CLI-without-flag read it), `min_pages`/`max_pages` (int ≥ 0, empty = no bound — the discovery page-count band; the counterparts of `--min-pages`/`--max-pages` — roadmap 90/96), `max_size` ("auto" or int ≥ 0 MB, empty = no cap — the discovery file-size skip; the counterpart of `--max-size` — roadmap 91/96), `theme` ("dark"/"light"), `font_sans`/`font_mono` (string, empty = default).
+**Full key list for `settings.yml`:** `running_hours_enabled` (bool, false), `start_hour`/`stop_hour` (0–23, 0/8), `parallel` (1–64, auto), `jobs` (1–64, 1 — cross-PDF parallelism: how many books the queue converts concurrently; the counterpart of the CLI `--jobs` flag — roadmap 118; the GUI worker dispatches through the semaphore-bound pool and the CLI-without-flag reads the key), `dpi` (50–1200, auto-detected 96/192), `output_dir` (string, empty = default), `save_logs` (bool, false), `log_file` (string, empty), `keep_markdown` (bool, true), `lang` (string, "en" — feeds the EPUB front-matter/language tag only; a curated `metadata.opf` `dc:language` outranks the default for library books (B83); the surya backend has no language flag and ignores it for OCR), `calibre` (bool, false), `on_complete` (string, empty = disabled — user script path run after each EPUB build completes; receives the EPUB/Markdown/source paths as arguments, argv-list no shell, warn-only; item 41), `strict_epub` (bool, false), `preserve_folders` (bool, true — preserve source-relative layout in the output tree; false = flat `<output>/<stem>/<stem>.{md,epub}`), `benchmark` (bool, false — GUI: append one benchmark history row when the run completes; the CLI's `--benchmark` flag additionally records per-file rows during the run — roadmap 63 — the GUI does not), `ocr_backend` (string, "surya"), `max_hours` (number ≥ 0, 3.0 — per-book wall-time cap in hours; 0 disables it; the counterpart of the CLI `--max-hours` flag — roadmap 89/96; the GUI worker and the CLI-without-flag read it), `min_pages`/`max_pages` (int ≥ 0, empty = no bound — the discovery page-count band; the counterparts of `--min-pages`/`--max-pages` — roadmap 90/96), `max_size` ("auto" or int ≥ 0 MB, empty = no cap — the discovery file-size skip; the counterpart of `--max-size` — roadmap 91/96), `theme` ("dark"/"light"), `font_sans`/`font_mono` (string, empty = default).
 
 ---
 
@@ -624,7 +624,7 @@ Observable consequence: the heartbeat's `converted` and `EPUBs built` counters a
 Two boundaries:
 
 1. A resume book with Markdown present and its EPUB missing or recorded-failed takes the EPUB-REBUILD branch instead — its EPUB job launches immediately in the loop, no re-OCR; this is how the md-only backlog of an earlier run killed before its drain self-heals.
-2. The deferral is the CLI orchestrator's only — the GUI's serial worker launches each book's EPUB job right after that book's OCR (`gui/worker.py`), overlapping the build with the next book's OCR.
+2. Both front ends share the deferral (roadmap 118): the GUI worker dispatches OCR through the semaphore-bound pool (`jobs` settings key) and launches each converted book's EPUB job at the drain — mirroring `run_conversion`; the former GUI serial overlap (EPUB build under the next book's OCR) is gone, and both front ends keep the in-loop EPUB-REBUILD branch of boundary 1.
 
 **Background EPUB jobs** (both CLI and GUI): each PDF that converted launches the EPUB build via `sys.executable -m pdfs_to_epub.epub <md> --output <epub>` as a subprocess (with `--strict-epub` when the strict setting/flag is on) via the shared `epub_jobs.launch_epub_job()` spawn (which skips the launch when the EPUB already exists non-empty). A resume-time EPUB-REBUILD (Markdown present, EPUB missing or recorded failed, status done/untracked) launches its job immediately inside the loop instead of after a fresh conversion — the same tracker, the same post-loop wait.
 
@@ -655,7 +655,7 @@ The full option reference (every flag, default, and example) is README.md §Usag
 | `-p, --parallel <n>` | `SURYA_INFERENCE_PARALLEL` |
 | `-d, --dpi <n>` | `IMAGE_DPI_HIGHRES` |
 
-`--parallel` defaults to 0 = auto (the hardware table above); `--jobs` bounds the cross-PDF thread pool (default 1, serial).
+`--parallel` defaults to 0 = auto (the hardware table above); `--jobs` bounds the cross-PDF thread pool (default 1, serial) — the `jobs` settings key is its persistent counterpart (roadmap 118): the CLI without the flag reads the key, and the GUI settings panel exposes the same knob ("Parallel books").
 
 **Option parsing rules:**
 - Both `--opt value` and `--opt=value` are accepted.
@@ -719,6 +719,9 @@ App starts → MainWindow (gui/app.py):
     roadmap 105)
   → ConversionWorker (gui/worker.py, background thread):
       signal emissions (log, per-file progress, status)
+      OCR dispatches through the semaphore-bound pool (`jobs` settings key —
+      default 1 serial; roadmap 118), results drained in dispatch order;
+      converted books' EPUB jobs launch at the drain (mirrors run_conversion)
       completes → waits for background EPUB jobs → summary line;
       intermediate Markdown deleted unless keep_markdown is set
 ```

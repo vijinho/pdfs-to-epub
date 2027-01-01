@@ -16,6 +16,7 @@ next save erases them from the file. The CLI names them in a startup warning
 | `start_hour` | int 0–23 | `0` | Window start (exclusive end handled by `stop_hour`) |
 | `stop_hour` | int 0–23 | `8` | Window end |
 | `parallel` | int 1–64 | hardware-derived | OCR inference workers |
+| `jobs` | int 1–64 | `1` | Cross-PDF parallelism — the `--jobs` counterpart (roadmap 118); how many books the queue converts concurrently. The GUI worker and the CLI-without-flag read it |
 | `dpi` | int 50–1200 | hardware-derived (`96`/`192`) | Raster DPI |
 | `output_dir` | string | `""` (unset) | Explicit output root; unset → `<source>/output` |
 | `save_logs` | bool | `false` | GUI: keep timestamped log file |
@@ -55,6 +56,7 @@ CLI arguments and merges them into this file via `pdfs_to_epub/gui_bridge.py`
 before the GUI launches. How it behaves:
 
 - **Mappable flags are written** — `--dpi`, `--parallel`,
+  `--jobs` (roadmap 118 — maps onto the `jobs` settings key),
   `--ocr-backend`/`--backend`, `--lang`, `--calibre`, `--on-complete`,
   `--strict-epub`, `--window` (→ the running-hours keys), the cap flags
   `--max-hours`, `--min-pages`, `--max-pages`, `--max-size` (roadmap 96 —
@@ -62,8 +64,8 @@ before the GUI launches. How it behaves:
   passed keys are written; fonts/theme and every other key survive.
 - **The write is persistent** — the values also apply to later plain GUI
   launches.
-- **Unmappable CLI-only flags warn once and are ignored** — `--jobs`,
-  `--pages`, `--force-ocr`, `--fresh`, `--files-from`, `--inbox`, `--inbox-wait`, `--reconvert`, `--reconvert-reason`, `--retries`, `--consensus`, `--layout`,
+- **Unmappable CLI-only flags warn once and are ignored** — `--pages`,
+  `--force-ocr`, `--fresh`, `--files-from`, `--inbox`, `--inbox-wait`, `--reconvert`, `--reconvert-reason`, `--retries`, `--consensus`, `--layout`,
   `--lm-correct`, `--benchmark`, `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--pattern-apply`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--undo`, `--backup`, `--no-backup`, `--no-epubcheck`, `--json`,
   `--verbose`,
   `--version`, `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`,

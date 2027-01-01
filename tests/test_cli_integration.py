@@ -769,6 +769,85 @@ def test_jobs_flag_rejects_out_of_range(monkeypatch, fake_pdf, settings_file, tm
     assert "jobs" in capsys.readouterr().err
 
 
+def _capture_runconfig(monkeypatch):
+    """Spy on RunConfig construction — returns the captured kwargs dict.
+
+    The CLI imports RunConfig from run_state inside main(), so patching the
+    module attribute intercepts it; the real dataclass still builds the
+    config (the run proceeds untouched)."""
+    import pdfs_to_epub.run_state as run_state_mod
+    captured: dict = {}
+    real_run_config = run_state_mod.RunConfig
+
+    def spy_config(**kw):
+        """Record the construction kwargs, then delegate to the real class."""
+        captured.update(kw)
+        return real_run_config(**kw)
+
+    monkeypatch.setattr(run_state_mod, "RunConfig", spy_config)
+    return captured
+
+
+def test_jobs_settings_key_bounds_the_pool(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
+    """Roadmap 118: without --jobs the `jobs` settings key bounds the
+    cross-PDF pool (the flag overrides the key when given — the precedence
+    rule the test_jobs_flag_overrides_the_settings_key pins)."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
+    fake_pdf("a.pdf")
+    fake_pdf("b.pdf")
+    out_dir = tmp_path / "out"
+    settings_file.write_text("jobs: 2\n")
+    captured = _capture_runconfig(monkeypatch)
+
+    def fake_process(pdf, source, output, *a, **k):
+        stem = pdf.stem
+        md = output / stem / f"{stem}.md"
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# done\n")
+        return {"status": "converted", "rel_path": f"{stem}.pdf", "stem": stem,
+                "md_file": str(md), "epub_file": str(output / stem / f"{stem}.epub"),
+                "already_converted": False}
+
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+    rc = main(["--json", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out_dir)])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert data["converted"] == 2
+    assert captured["jobs"] == 2               # the settings key was consumed
+
+
+def test_jobs_flag_overrides_the_settings_key(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
+    """Roadmap 118: --jobs beats the `jobs` settings key (CLI option >
+    settings.yml — the standing precedence)."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
+    fake_pdf("a.pdf")
+    out_dir = tmp_path / "out"
+    settings_file.write_text("jobs: 4\n")
+    captured = _capture_runconfig(monkeypatch)
+
+    def fake_process(pdf, source, output, *a, **k):
+        stem = pdf.stem
+        md = output / stem / f"{stem}.md"
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# done\n")
+        return {"status": "converted", "rel_path": f"{stem}.pdf", "stem": stem,
+                "md_file": str(md), "epub_file": str(output / stem / f"{stem}.epub"),
+                "already_converted": False}
+
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+    rc = main(["--jobs", "2", "--json", "--settings", str(settings_file),
+               str(tmp_path / "src"), str(out_dir)])
+    data = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert data["converted"] == 1
+    assert captured["jobs"] == 2               # the flag won over the key
+
+
 def test_window_cap_uses_live_count(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
     """B11: _wait_for_window is called with the live count (window_count + in-flight jobs)."""
     import pdfs_to_epub.cli as cli_mod

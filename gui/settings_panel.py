@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from pdfs_to_epub.settings import DEFAULTS, default_settings
+from pdfs_to_epub.validation import PARALLEL_MAX  # the CLI's --jobs bound the spinbox enforces
 
 from .fonts import available_families, default_mono, default_sans, resolve_font
 
@@ -65,6 +66,17 @@ class SettingsDialog(QDialog):
         self.parallel.setRange(1, 64)
         self.parallel.setValue(settings["parallel"])
         form.addRow("Parallel workers:", self.parallel)
+
+        # Roadmap 118: cross-PDF parallelism — how many books the queue
+        # converts concurrently (the CLI's --jobs vocabulary). 1 = serial.
+        # The bound is PARALLEL_MAX, the same [1, 64] space check_parallel
+        # validates the CLI flag into (the repair_dialog.py precedent);
+        # .get keeps hermetic callers without the key working.
+        self.jobs = QSpinBox()
+        self.jobs.setObjectName("jobsSpin")
+        self.jobs.setRange(1, PARALLEL_MAX)
+        self.jobs.setValue(int(settings.get("jobs", DEFAULTS["jobs"])))
+        form.addRow("Parallel books:", self.jobs)
 
         # Roadmap 96: the per-book wall-time cap (roadmap 89 — the GUI worker's
         # always-on cap, now a settings key). 0 disables the cap (mirrors the
@@ -354,6 +366,7 @@ class SettingsDialog(QDialog):
         self.start_hour_combo.setCurrentText(f"{d['start_hour']:02d}")
         self.stop_hour_combo.setCurrentText(f"{d['stop_hour']:02d}")
         self.parallel.setValue(int(d["parallel"]))
+        self.jobs.setValue(int(d["jobs"]))  # roadmap 118: cross-PDF jobs default (serial)
         self.max_hours.setValue(float(d["max_hours"]))
         # The page band carries None when off; the form shows 0 = off
         _min = d["min_pages"]
@@ -407,6 +420,7 @@ class SettingsDialog(QDialog):
             "start_hour": int(self.start_hour_combo.currentText()),
             "stop_hour": int(self.stop_hour_combo.currentText()),
             "parallel": self.parallel.value(),
+            "jobs": self.jobs.value(),  # roadmap 118: cross-PDF parallelism
             "dpi": int(self.dpi.currentText()),
             "output_dir": self.output_edit.text().strip(),
             "save_logs": self.save_logs.isChecked(),

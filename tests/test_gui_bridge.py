@@ -62,6 +62,32 @@ def test_backend_alias_flag(tmp_path):
     assert overrides["ocr_backend"] == "llamacpp"
 
 
+def test_jobs_flag_maps_to_settings_key(tmp_path):
+    """Roadmap 118: --jobs left CLI_ONLY_FLAGS — it maps onto the `jobs`
+    settings key (the same [1, 64] bound check_parallel validates into),
+    merge-written into settings.yml beside the untouched GUI-only keys."""
+    overrides, _, ignored = map_cli_args(["--jobs", "4"])
+    assert overrides["jobs"] == 4
+    assert not any("jobs" in item for item in ignored)
+
+    cfg = tmp_path / "settings.yml"
+    cfg.write_text(_BASE)
+    bridge(["--jobs", "4"], settings_file=str(cfg))
+    saved = _load(cfg)
+    assert saved["jobs"] == 4
+    assert saved["theme"] == "light"           # untouched keys survive
+
+
+def test_jobs_flag_invalid_value_warns_and_skips_own_key(tmp_path):
+    """An out-of-range --jobs warns once (the error names the key) and
+    skips only its own key — the remaining flags still bridge."""
+    overrides, _, ignored = map_cli_args(["--jobs", "99", "--dpi", "300"])
+    assert overrides["dpi"] == 300             # the other flag still maps
+    assert "jobs" not in overrides
+    jobs_note = next(item for item in ignored if "--jobs" in item)
+    assert "99" in jobs_note and "jobs" in jobs_note
+
+
 def test_window_off_disables_running_hours(tmp_path):
     """--window off writes running_hours_enabled false; start/stop untouched."""
     cfg = tmp_path / "settings.yml"
