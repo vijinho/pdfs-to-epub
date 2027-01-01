@@ -10,6 +10,12 @@ How the test suite is laid out, how to run it, and what the gate is.
 # full suite (uses the project .venv — a test-only venv, NOT the pdfs-to-epub env; see README.md "Installation")
 .venv/bin/python -m pytest tests/
 
+# parallel (roadmap 115) — the CI test job runs -n auto (pytest-xdist, a dev
+# extra). Every xdist worker gets its own QApplication and inherits the
+# offscreen pin from tests/conftest.py (roadmap 111); pytest-cov aggregates
+# worker coverage. Serial fallback for debugging: drop -n (or pass -n 0).
+.venv/bin/python -m pytest tests/ -n auto
+
 # with the coverage gate (CI floor: 85%)
 .venv/bin/python -m pytest tests/ -q --cov=pdfs_to_epub --cov-report=term --cov-fail-under=85
 
@@ -39,8 +45,10 @@ one hardcoding a machine name).
 
 ## The gate
 
-- **CI:** `[ruff](https://docs.astral.sh/ruff/) check .` then `pytest tests/` (with the coverage floor). The `test`
-  job runs the hermetic suite on a Python matrix — 3.10 (declared minimum,
+- **CI:** `[ruff](https://docs.astral.sh/ruff/) check .` then `pytest tests/ -n auto` (with the
+  coverage floor; pytest-xdist parallel workers — roadmap 115; every worker gets
+  its own QApplication and the offscreen conftest pin keeps GUI legs headless).
+  The `test` job runs the hermetic suite on a Python matrix — 3.10 (declared minimum,
   `requires-python >=3.10`), 3.12, 3.15 (newest stable) — so stdlib removals fail
   CI instead of a later audit (roadmap 28; the py3.12 `find_module`/`load_module`
   lesson). Dependency compatibility for every leg is re-checked when the matrix

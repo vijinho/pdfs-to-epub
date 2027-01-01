@@ -21,6 +21,14 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 
 ## Unreleased
 
+- feat: parallel CI test runs via pytest-xdist (roadmap 115) — the dev extra
+  gains pytest-xdist (floor 3.6: per-worker main-thread execution keeps the
+  PySide6 legs safe); the CI test job runs `-n auto` (verified locally: 1339
+  tests in ~20 s vs ~48 s serial, coverage aggregates to 85.96% ≥ the floor).
+  Every worker gets its own QApplication; the offscreen conftest pin
+  (roadmap 111) keeps GUI legs headless. Serial fallback documented in
+  testing.md (drop -n or pass -n 0).
+
 - feat: report-only unknown-key warning for settings.yml (roadmap 114) —
   `settings.unknown_keys()` names the keys the schema doesn't recognize;
   `cli._unknown_keys_warning` prints one stderr line before any work (mirrors
