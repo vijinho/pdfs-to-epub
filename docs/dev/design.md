@@ -744,6 +744,14 @@ semantics) and starts the drain immediately. GUI-side quarantine is a user actio
 the CLI `--inbox` mode quarantines automatically after the run (deliberate divergence:
 the GUI surfaces the decision, the CLI automates it). No resident watcher: each scan
 is a one-shot snapshot; the daemon on/off toggle stays deferred with item 38(a).
+The optional **Auto-scan** checkbox (roadmap 107) arms a `QTimer` that re-runs
+`_scan_inbox` every `INBOX_AUTO_SCAN_SECS` (10 s) while the checkbox is checked, the
+pane is visible, and an inbox folder is set (`_update_inbox_timer` gates all three;
+the tick additionally skips while a run/repair is in flight — `_auto_scan_tick`).
+The scan machinery is unchanged (apply_inbox_policy's size-stability guard skips
+partial files until they settle); the checkbox is session-only UI state, and the
+timer is a GUI-side convenience — not a resident process, so item 38(a)'s daemon
+toggle stays deferred.
 
 **Dry-run mode (roadmap 42):** a transient "Dry run" checkbox next to Convert
 (NOT a settings.yml key — a per-run action like rsync `-n`; a persisted toggle

@@ -681,9 +681,14 @@ no resident process):
 2. **🔄 Refresh** re-checks the folder — new arrivals are picked up; each scan is a
    one-shot snapshot (cron-style delivery tools like `rclone sync` into the
    folder between scans).
-3. **Convert** drains the inbox in one shot — the existing conversion path, no
+3. **Auto-scan** (opt-in checkbox) arms a timer that re-runs the same scan every
+   10 seconds while it is checked, the pane is open, and an inbox folder is set —
+   the pane then reflects arrivals without a manual click. Scans pause while a
+   conversion or repair is in flight; partial files are skipped until stable, then
+   picked up by the next scan. The checkbox is session-only state.
+4. **Convert** drains the inbox in one shot — the existing conversion path, no
    new machinery.
-4. After a run with failures, **🦠 Quarantine Failed** moves the failed files to
+5. After a run with failures, **🦠 Quarantine Failed** moves the failed files to
    `<inbox>/quarantine` (fingerprint recorded; a re-dropped name converts again
    only if its content changed) and **🔁 Retry Failed** re-queues them and starts
    the drain immediately. Selection semantics match Re-queue Failed: selected
