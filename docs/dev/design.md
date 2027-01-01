@@ -725,7 +725,11 @@ App starts → MainWindow (gui/app.py):
   controls (📄 Add PDFs, 📁 Add Folder, - Remove, 🗑 Clear, Dry run, LM post-correction, ▶ Convert/Pause/Resume — hovering it while running reveals "Pause", Cancel (themed cancel icon, red background while a run is in flight), ⚠️ Re-queue Failed, Open Output, 🔧 Repair…, 📜 Show Log, 💾 Save Log)
   inbox watcher pane (hidden by default; 📥 Inbox header toggle — roadmap 40:
     folder picker + 🔄 Refresh + queue status + 🦠 Quarantine/🔁 Retry Failed actions)
-  overall progress bar + ETA (rolling avg of last 5 durations × remaining; "ETA: —" with no timing yet)
+  overall progress bar + ETA (rolling avg of last 5 durations × remaining;
+  "ETA: —" with no timing yet; roadmap 138 — under jobs > 1 the ETA comes
+  from aggregate throughput, completed/elapsed from the run's launch time,
+  because books finish in bursts and per-file wall times include waiting on
+  peer books; jobs = 1 keeps the rolling-average path)
   current-file label + per-file progress bar
   Failed listing (one entry per failed file + reason; Re-queue Failed resets to pending)
   log console (hideable; right-click context menu leads with Copy all —
@@ -936,7 +940,7 @@ emit finished(converted, skipped, failed)
   console is hidden by default, so the reason would otherwise be invisible).
 
 **Progress tracking / ETA / failures:**
-- The worker records per-file elapsed seconds and emits `file_done(path, ok, elapsed, done_count)` — the done-count is carried through the signal so the ETA is computed from the live count, not the stale overall-bar value. The GUI keeps the last 5 durations and computes remaining time as `avg × remaining` via `pdfs_to_epub/eta.py` (`eta_seconds` / `format_eta`, unit-tested), shown in the ETA label next to the overall bar. With no completed file yet the label shows "ETA: —".
+- The worker records per-file elapsed seconds and emits `file_done(path, ok, elapsed, done_count)` — the done-count is carried through the signal so the ETA is computed from the live count, not the stale overall-bar value. The GUI keeps the last 5 durations and computes remaining time as `avg × remaining` via `pdfs_to_epub/eta.py` (`eta_seconds` / `format_eta`, unit-tested), shown in the ETA label next to the overall bar. With no completed file yet the label shows "ETA: —". Roadmap 138: under `jobs` > 1 the ETA comes from aggregate throughput instead — `eta.throughput_eta(completed, elapsed, remaining)` measures completed/elapsed from the run's launch time (`_run_start`/`_run_jobs` captured at launch and not re-based by mid-run settings changes, since the worker reads `jobs` once at dispatch) — because books finish in bursts and each per-file wall time includes waiting on peer books, so the rolling average over-estimates the tail; jobs = 1 keeps the rolling-average path unchanged.
 - **Pre-run ETA (roadmap 39):** while idle, the same label shows an estimate for the queued files — `eta.pre_run_seconds(n, rate)` with the machine's own benchmark history when available (`eta.history_seconds_per_file` over `benchlog` rows: wall_seconds/pdfs, filtered to this machine's hostname, rolling window) and the hardware-tier default otherwise (`eta.tier_seconds_per_file`: fleet-measured 40 s/file macOS, 16 ≥20 GB VRAM, 18 12–20 GB, 30 else). Best-effort: no history is not an error, the lookup never raises into the UI, and it never blocks Convert; file-list changes refresh it via `_refresh_convert_button`, and the in-run ETA takes over during a run.
 - Per-file progress: `run_surya_single` emits `file_progress(path, 1.0)` once `results.json` parses and the Markdown is written (surya_ocr has no per-page stdout stream; the GUI bar jumps to 100% at OCR completion).
 - Per-file items in the queue list are color-coded (queued muted, active amber, done green, failed red).

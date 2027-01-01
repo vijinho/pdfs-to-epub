@@ -13,6 +13,7 @@ carrying its own copy.
 
 import sys
 import threading
+import time
 
 import pytest
 from helpers import count_driven_size, load_gui_module, touch_pdf
@@ -523,11 +524,64 @@ def test_keyboard_shortcuts(gui, monkeypatch, tmp_path):
 
 def test_eta_tooltip_explains_the_basis(gui):
     """The ETA label's tooltip explains where the estimate comes from
-    (2026-12-31) — the number's provenance is visible on hover."""
+    (2026-12-31) — the number's provenance is visible on hover. Roadmap 138:
+    the parallel clause (aggregate rate under jobs > 1) is part of the
+    explanation."""
     module, win = gui
     tip = win.eta_label.toolTip()
     assert "benchmark history" in tip
     assert "rolling average" in tip
+    assert "aggregate rate" in tip
+
+
+def test_eta_throughput_under_parallel_jobs(gui):
+    """Roadmap 138: under jobs > 1 the overall ETA comes from aggregate
+    throughput (completed / elapsed), not the per-file rolling average —
+    two 100-s books done in 100 s with 4 remaining → ~3.3 min (200 s); the
+    rolling average would say ~6.7 min (400 s). The per-file suffix keeps
+    showing the wall time either way."""
+    module, win = gui
+    win.settings["jobs"] = 2
+    win._run_jobs = 2
+    win._run_start = time.monotonic() - 100.0
+    win._durations = [100.0, 100.0]
+    win._total = 6
+    win._update_eta(2, 6)
+    text = win.eta_label.text()
+    assert "3.3 min" in text
+    assert "~100s/file" in text  # the per-file suffix is unchanged
+
+
+def test_eta_serial_path_unchanged_under_jobs_one(gui):
+    """Roadmap 138: jobs = 1 keeps the rolling-average path — the elapsed
+    capture is not consulted (a deliberately stale _run_start is ignored):
+    2×100 s with 4 remaining → ~6.7 min (400 s)."""
+    module, win = gui
+    win.settings["jobs"] = 1
+    win._run_jobs = 1
+    win._run_start = time.monotonic() - 999.0  # stale — must not be used
+    win._durations = [100.0, 100.0]
+    win._total = 6
+    win._update_eta(2, 6)
+    assert "6.7 min" in win.eta_label.text()
+
+
+def test_launch_captures_run_start_and_jobs(gui, monkeypatch, tmp_path):
+    """Roadmap 138: the run's launch time and jobs bound are captured at
+    launch — the throughput ETA measures completed/elapsed from there, and
+    a mid-run settings change does not re-base the run (the worker reads
+    jobs once at dispatch)."""
+    module, win = gui
+    monkeypatch.setattr(sys.modules["gui.app"], "ConversionWorker", FakeRunningWorker)
+    win._add_paths([touch_pdf(tmp_path / "book.pdf")])
+    win.settings["running_hours_enabled"] = False  # hermetic: no hours gate
+    win.settings["jobs"] = 3
+    win._start_conversion()
+    assert win._run_jobs == 3
+    assert win._run_start is not None
+    win.settings["jobs"] = 8  # mid-run change must not re-base
+    assert win._run_jobs == 3
+    win.worker.finished.emit(1, 0, 0)
 
 
 def test_window_geometry_persists(qtbot, monkeypatch, tmp_path):

@@ -643,7 +643,10 @@ Schema detail: [docs/user/settings.md](settings.md) §CLI-args → GUI bridge.
    label shows an estimate for the queued files (from this machine's benchmark
    history, or hardware-tier defaults — best-effort, never blocks Convert;
    hover the label to see where its estimate comes from);
-   during the run it switches to the rolling average of the last 5 files. The
+   during the run it switches to the rolling average of the last 5 files —
+   or, when more than one book converts at once, to the aggregate rate of
+   completed books (books finish in bursts, so per-file wall times would
+   over-estimate the tail). The
    list auto-scrolls to the file being converted. The
    Failed listing shows each failure with its reason;
    **⚠️ Re-queue Failed** returns the selected (or all) failed files to the queue.

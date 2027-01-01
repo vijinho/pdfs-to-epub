@@ -23,6 +23,25 @@ def eta_seconds(durations: list[float], remaining: int, window: int = 5) -> floa
     return avg * remaining
 
 
+def throughput_eta(completed: int, elapsed_seconds: float, remaining: int) -> float | None:
+    """Estimated seconds remaining from aggregate throughput: remaining / rate.
+
+    Roadmap 138: under cross-PDF parallelism (jobs > 1) books finish in
+    bursts and each book's wall time includes waiting on peer books, so the
+    rolling-average math (eta_seconds) over-estimates the tail — it assumes
+    every remaining book costs its own wall time serially. The aggregate rate
+    (completed / elapsed) tracks the parallel reality instead. None when
+    there is no usable measurement yet (no completions, or zero elapsed) —
+    callers show "unknown", never an error (best-effort contract, same as
+    eta_seconds). remaining <= 0 returns 0.0, matching eta_seconds.
+    """
+    if remaining <= 0:
+        return 0.0
+    if completed <= 0 or elapsed_seconds <= 0:
+        return None
+    return remaining * elapsed_seconds / completed
+
+
 def format_eta(seconds: float | None) -> str:
     """Human label: ~Ns / ~N.N min / ~N.N h, or the em dash when unknown."""
     if seconds is None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -37,6 +38,7 @@ from pdfs_to_epub.eta import (
     history_seconds_per_file,
     pre_run_seconds,
     rolling_avg,
+    throughput_eta,
     tier_seconds_per_file,
 )
 from pdfs_to_epub.settings import SETTINGS_FILE, load_settings, save_settings
@@ -114,6 +116,12 @@ class MainWindow(QMainWindow):
         self.theme = self.settings.get("theme", "dark")
         self._theme_widgets: list[tuple] = []  # (widget, style_fn) for theme re-apply
         self._durations: list[float] = []  # per-file elapsed seconds, drives ETA
+        # Roadmap 138: throughput-based ETA under cross-PDF parallelism —
+        # the run's launch wall time and the jobs bound it dispatches with,
+        # both captured at launch (the worker reads `jobs` once at dispatch,
+        # so a mid-run settings change must not re-base the ETA).
+        self._run_start: float | None = None
+        self._run_jobs = 1
         self._active_path: str | None = None  # path of the file currently converting
         self._total = 0  # total files in the current run (ETA denominator)
         self._queue_out: Path | None = None  # output dir of the current run (for re-queue status)
@@ -441,7 +449,9 @@ class MainWindow(QMainWindow):
             "Before the first file completes: the hardware-tier default "
             "(~N s/file), refined by this machine's benchmark history when one "
             "exists. During a run: the rolling average of the last 5 completed "
-            "files × the files still to process.")
+            "files × the files still to process — or, when more than one book "
+            "converts at once, the aggregate rate of completed books (books "
+            "finish in bursts, so per-file wall times over-estimate the tail).")
         bar_row.addWidget(self.eta_label)
         root.addLayout(bar_row)
 
@@ -1285,6 +1295,12 @@ class MainWindow(QMainWindow):
 
         # Reset timing/failed tracking and re-populate Failed from prior progress
         self._durations = []
+        # Roadmap 138: capture the run's launch time and jobs bound — the
+        # throughput ETA (jobs > 1) measures completed/elapsed from here; the
+        # worker reads `jobs` once at dispatch, so this capture must happen
+        # before start() and stay fixed for the run.
+        self._run_start = time.monotonic()
+        self._run_jobs = max(1, int(self.settings.get("jobs", 1)))
         self._total = len(self.pdfs)
         self._queue_out = out
         self._update_output_button()  # the run's output folder now exists — enable Open Output
@@ -1576,9 +1592,20 @@ class MainWindow(QMainWindow):
                 item.setForeground(QColor(color))
 
     def _update_eta(self, done: int, total: int) -> None:
-        """Update the ETA label using the shared rolling-average math."""
+        """Update the ETA label using the shared eta math (roadmap 138).
+
+        jobs = 1: the rolling average of the last 5 per-file wall times ×
+        remaining (unchanged). jobs > 1: books finish in bursts and each
+        wall time includes waiting on peer books, so the rolling average
+        over-estimates the tail — the ETA comes from aggregate throughput
+        (completed / elapsed) instead. The per-file suffix keeps showing the
+        per-file wall time either way.
+        """
         remaining = max(0, total - done)  # files still to process
-        eta = eta_seconds(self._durations, remaining)
+        if self._run_jobs > 1 and self._run_start is not None:
+            eta = throughput_eta(done, time.monotonic() - self._run_start, remaining)
+        else:
+            eta = eta_seconds(self._durations, remaining)
         avg = rolling_avg(self._durations)
         if eta is None:
             # No timing data yet (first file) — keep the placeholder

@@ -7,6 +7,7 @@ from pdfs_to_epub.eta import (
     history_seconds_per_file,
     pre_run_seconds,
     rolling_avg,
+    throughput_eta,
     tier_seconds_per_file,
 )
 
@@ -35,6 +36,33 @@ def test_eta_seconds_unknown_without_data():
 def test_eta_seconds_scales_with_remaining():
     """Tests eta seconds scales with remaining."""
     assert eta_seconds([2.0] * 5, 3) == 6.0
+
+
+# --- Throughput ETA (roadmap 138) -----------------------------------------
+
+def test_throughput_eta_tracks_aggregate_rate():
+    """10 completed in 100 s → rate 0.1/s; 5 remaining → 50 s."""
+    assert throughput_eta(10, 100.0, 5) == 50.0
+
+
+def test_throughput_eta_beats_rolling_average_under_parallelism():
+    """Two 100-s books completing concurrently: the throughput ETA for 4
+    remaining is 200 s while the rolling average (per-file wall times) would
+    say 400 s — bursts finish faster than serial wall times imply (138)."""
+    assert throughput_eta(2, 100.0, 4) == 200.0
+    assert eta_seconds([100.0, 100.0], 4) == 400.0
+
+
+def test_throughput_eta_unknown_without_measurement():
+    """No completions or zero elapsed → None — best-effort contract, same
+    as eta_seconds (callers show "unknown", never an error)."""
+    assert throughput_eta(0, 100.0, 3) is None
+    assert throughput_eta(2, 0.0, 3) is None
+
+
+def test_throughput_eta_remaining_zero():
+    """remaining <= 0 → 0.0, matching eta_seconds."""
+    assert throughput_eta(3, 30.0, 0) == 0.0
 
 
 def test_format_eta():
