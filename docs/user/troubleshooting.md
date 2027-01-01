@@ -82,7 +82,10 @@ unaffected (`/tmp` is a real directory).
 
 **Crashed mid-run — resume?** Just re-run the same command. `.progress.json`
 in the output folder records `done`/`failed`/`pending` per PDF; `done` PDFs are
-skipped, `failed`/`pending` are retried.
+skipped, `failed`/`pending` are retried. For a forced clean restart — redo every
+book from scratch, ignoring all done-marks — pass `--fresh` (alias
+`--no-resume`): every discovered book reconverts and its deliverables overwrite
+in place. Cannot combine with `--reconvert`, which is queue-restricted.
 
 **A failed file stays "failed" forever** — re-queue it: GUI "⚠️ Re-queue Failed";
 CLI — delete the entry from `.progress.json` or re-run (failed files retry

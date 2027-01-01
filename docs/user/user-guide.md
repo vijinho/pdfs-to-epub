@@ -307,6 +307,7 @@ Tool            Status    Hint
 | `-d, --dpi N` | OCR raster DPI (50–1200) | the banner's `DPI:` value |
 | `-P, --pages 1-50,83` | 1-indexed inclusive page range (default: all pages) | the run summary shows `Pages: 1-50,83` |
 | `-f, --force-ocr` | OCR every page — skip the born-digital text-layer fast path | the per-file duration rises to the full OCR cost |
+| `--fresh` / `--no-resume` | clean restart — reconvert every discovered book, ignoring done marks and existing deliverables (they overwrite in place); mutually exclusive with `--reconvert` | the `Fresh run (--fresh)` line; every book re-OCRs |
 | `-K, --reconvert` | Re-run conversion for the sources named in the reprocessing queue (`.reprocess.jsonl` beside the output root); done marks and existing Markdown are bypassed, deliverables overwrite in place | a `Reconvert queue: N source(s) matched` line, then the queued books re-convert like any other run |
 | `-Q, --reconvert-reason REASON` | Repeatable — reconvert only the books whose recorded evidence matches REASON (roadmap 95): `ocr-failed`, `epub-failed`, `retries-exhausted`, `abandoned` or `quality-flagged`; requires `--reconvert` and replaces its queue restriction when given (a deferred book — roadmap 98, server health — records no reason: it resumes for free) | a `Reconvert reasons (…): X/Y PDF(s) selected.` line, then only the matching books re-convert |
 | `-m, --min-pages N` | Convert only PDFs with at least N pages (inclusive; roadmap 90) — combines with `--max-pages` (AND); undecidable page counts ride through with a warning; without the flag the `min_pages` settings key applies (roadmap 96) | a `Page-count band (>= N pages): X/Y PDF(s) selected.` line, then only the in-band books convert |
@@ -570,7 +571,7 @@ is the only channel that reaches it):
 - **The write is persistent:** the values also apply to later plain GUI
   launches.
 - **CLI-only flags warn once and are ignored:** `--jobs`, `--pages`,
-  `--force-ocr`, `--files-from`, `--inbox`, `--inbox-wait`, `--reconvert`, `--reconvert-reason`, `--retries`, `--consensus`, `--layout`, `--lm-correct`,
+  `--force-ocr`, `--fresh`, `--files-from`, `--inbox`, `--inbox-wait`, `--reconvert`, `--reconvert-reason`, `--retries`, `--consensus`, `--layout`, `--lm-correct`,
   `--benchmark`,
   `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--backup`, `--no-backup`, `--no-epubcheck`, `--json`, `--verbose`, `--version`,
   `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,
@@ -759,6 +760,9 @@ resume, EPUB & output, performance — plus a short FAQ:
   unrecognized keys (roadmap 114); fix the typo or remove the key — unknown
   keys are dropped on load and erased on the next save.
 - **Crashed mid-run** → re-run the same command; `.progress.json` resumes.
+  For a forced clean restart — redo every book from scratch, ignoring all
+  done-marks — pass `--fresh` (alias `--no-resume`): done marks are bypassed,
+  every discovered book reconverts, and deliverables overwrite in place.
 
 ## Logs
 

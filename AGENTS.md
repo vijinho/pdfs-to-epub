@@ -81,7 +81,10 @@ When a commit addresses a roadmap item, **tick its box (`- [x]`) and remove the 
 - **CLI help surface stays clean.** Every CLI flag carries a single-dash
   short alias — first letter of the flag, lowercase then uppercase, else
   the next free letter alphabetically; keep them all unique (the `-v`/`-V`
-  precedent stays). Options are registered alphabetically
+  precedent stays). The single-character space is exhausted (the built-in
+  `-h` help holds the last free letter), so `--fresh`/`--no-resume` rides
+  long-form — `NO_SHORT` in `tests/test_cli_help.py` pins the exception.
+  Options are registered alphabetically
   (hyphen-insensitive) so `--help` lists them sorted; help strings
   describe behaviour only — no internal item references (roadmap items,
   B-numbers). The `gui_bridge` mirror parser carries the identical

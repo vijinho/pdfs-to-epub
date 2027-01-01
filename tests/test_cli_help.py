@@ -10,7 +10,7 @@ Four drift classes, all mechanically pinned:
    (roadmap items, B-numbers).
 
 Mapping rule: first letter of the flag, lowercase then uppercase, else
-the next free letter alphabetically.
+the next free letter alphabetically. Exhaustion exception: NO_SHORT below.
 """
 
 import ast
@@ -80,14 +80,23 @@ def _help_strings(rel: str) -> list[tuple[str, str]]:
     return out
 
 
+# Flags allowed to carry no short alias. The single-character alias space is
+# exhausted: 51 flags hold a-z/A-Z, and the built-in -h help surface holds the
+# last free letter. Evicting -h would regress `pdfs-to-epub -h`, so
+# --fresh/--no-resume (roadmap 122) rides long-form instead.
+NO_SHORT = {"--fresh"}
+
+
 def test_every_cli_flag_has_a_unique_short():
     """Every long CLI flag carries exactly one short alias; all unique."""
     shorts = _flag_shorts("pdfs_to_epub/cli.py")
-    missing = sorted(f for f, s in shorts.items() if not s)
+    missing = sorted(f for f, s in shorts.items() if not s and f not in NO_SHORT)
     assert not missing, f"flags without a short alias: {missing}"
     seen: dict[str, str] = {}
     dupes: list[str] = []
     for flag, short in sorted(shorts.items()):
+        if not short:
+            continue  # documented exception (NO_SHORT) — no uniqueness claim
         if short in seen:
             dupes.append(f"{short} ({seen[short]} + {flag})")
         seen[short] = flag
