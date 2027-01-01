@@ -325,7 +325,7 @@ state and a log:
 # Detached launch — survives the ssh session, no terminal needed:
 nohup bash -lc "~/run-conversion.sh" </dev/null >/dev/null 2>&1 &
 disown
-nohup bash -lc "~/watch.sh" </dev/null >/dev/null 2>&1 &   # status loop (optional)
+# No resident status loop — monitoring is the tick procedure below.
 ```
 
 The launcher script sets the backend environment and runs the CLI with an
@@ -357,7 +357,9 @@ at the log; it can sit quiet for minutes on a huge book. Check instead:
    are the stall signal — silence on a huge book is not (the worker may be
    mid-book; check item 1).
 4. **Disk** — free space above your threshold (outputs grow; source is
-   untouched).
+   untouched). Below the floor, stop that host's CLI (kill -INT → bounded
+   drain → kill -TERM if it hangs) and do not relaunch — hold until the
+   user restarts it; a halted host is not a violation on later ticks.
 
 An overnight monitor checks these every ~30 minutes and fixes what it finds
 (see §10 for the prompt).
