@@ -37,7 +37,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
 
@@ -1645,6 +1645,10 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     _emit("WARNING: reprocessing queue matched no discovered PDFs — "
                           "nothing to reconvert.")
+        # Roadmap 129: books the discovery caps skip — recorded here (path +
+        # page count + the cap that skipped them) and reported at run end.
+        # Report only: no auto-relaunch of the follow-up high-cap pass.
+        _band_deferred: list[dict[str, Any]] = []
         if min_pages is not None or max_pages is not None:
             # Roadmap 90: page-count band — restrict the run to PDFs within the
             # inclusive band, AND-combined. Counts resolve through the item-70
@@ -1656,14 +1660,23 @@ def main(argv: list[str] | None = None) -> int:
             # (resolved above — flag wins).
             from .paths import filter_pdfs_by_page_count
             from .progress import page_counts_for
-            before = len(pdfs)
-            counts = page_counts_for(output, source, pdfs)
-            pdfs = filter_pdfs_by_page_count(pdfs, counts, min_pages, max_pages)
             bounds = []
             if min_pages is not None:
                 bounds.append(f">= {min_pages}")
             if max_pages is not None:
                 bounds.append(f"<= {max_pages}")
+            before = len(pdfs)
+            counts = page_counts_for(output, source, pdfs)
+            kept = filter_pdfs_by_page_count(pdfs, counts, min_pages, max_pages)
+            # Roadmap 129: record the out-of-band books for the run-end
+            # deferred-band report — discovery order preserved, the measured
+            # counts (already resolved cache-first above) ride in the record.
+            kept_set = set(kept)
+            _band_deferred.extend(
+                {"path": str(p), "pages": counts.get(p),
+                 "cap": f"page band ({' and '.join(bounds)} pages)"}
+                for p in pdfs if p not in kept_set)
+            pdfs = kept
             _emit(f"Page-count band ({' and '.join(bounds)} pages): "
                   f"{len(pdfs)}/{before} PDF(s) selected.")
         if max_size is not None:
@@ -1680,8 +1693,20 @@ def main(argv: list[str] | None = None) -> int:
             cap_mb = max_size_default_mb() if max_size == "auto" else max_size
             if cap_mb > 0:
                 before = len(pdfs)
+                pre_cap = pdfs
                 pdfs = filter_pdfs_by_size(pdfs, cap_mb * 1024 * 1024)
                 origin = "auto" if max_size == "auto" else "fixed"
+                # Roadmap 129: record the over-cap books for the run-end
+                # deferred-band report. Page counts resolve through the item-70
+                # owner (cache-first — books the band already probed cost
+                # nothing); undecidable counts report as None (best-effort).
+                from .progress import page_counts_for
+                kept_set = set(pdfs)
+                size_counts = page_counts_for(output, source, pre_cap)
+                _band_deferred.extend(
+                    {"path": str(p), "pages": size_counts.get(p),
+                     "cap": f"file-size cap (<= {cap_mb} MB)"}
+                    for p in pre_cap if p not in kept_set)
                 _emit(f"File-size cap (<= {cap_mb} MB, {origin}): "
                       f"{len(pdfs)}/{before} PDF(s) selected.")
         # Roadmap 68: processing order — applied after the subset restrictions so
@@ -2090,6 +2115,35 @@ def main(argv: list[str] | None = None) -> int:
             )
             _bench_hist = str(hist)
             print(f"Benchmark: appended history row to {hist}", file=sys.stderr)
+
+        # Roadmap 129: run-end deferred-band report — books the discovery caps
+        # (--max-pages / --max-size) left for a follow-up high-cap pass, listed
+        # with path + page count + the cap that skipped them. Report only: no
+        # auto-relaunch. Log lines + a report file beside the output root
+        # (overwritten per run; _emit keeps a --json stdout clean). Interrupted
+        # runs return earlier and write no report — matching the bench policy.
+        if _band_deferred:
+            _emit(f"Deferred band: {len(_band_deferred)} book(s) skipped by the "
+                  f"discovery caps — left for a follow-up high-cap pass.")
+            for _d in _band_deferred:
+                _pages = _d["pages"]
+                _emit(f"[BAND-DEFERRED] {_d['path']} — "
+                      f"{_pages if _pages is not None else '?'} pages — {_d['cap']}")
+            try:
+                report = output / "deferred-band.txt"
+                report.write_text(
+                    "\n".join(
+                        [f"deferred-band report — run {run_id}",
+                         f"generated {datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} (UTC)",
+                         "report-only: these books were skipped by the discovery caps — "
+                         "relaunch a high-cap pass over them manually.",
+                         *[f"{d['path']}\t{d['pages'] if d['pages'] is not None else ''}\t{d['cap']}"
+                           for d in _band_deferred],
+                        ]
+                    ) + "\n", encoding="utf-8")
+                _emit(f"Deferred-band report: {report}")
+            except OSError as exc:
+                _emit(f"WARNING: deferred-band report write failed: {exc}")
 
         # Roadmap 126: run summary delimiter — the id names this invocation's
         # rows; filter the history by run_id to scope reporting to this run

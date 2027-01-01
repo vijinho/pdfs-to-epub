@@ -79,6 +79,8 @@ def test_converted_path_writes_progress_and_json(monkeypatch, fake_pdf, settings
     assert data["converted"] == 1
     assert data["skipped"] == 0
     assert data["per_pdf"][0]["status"] == "converted"
+    # Roadmap 129: no discovery caps → no deferred-band report.
+    assert not (out_dir / "deferred-band.txt").exists()
     # progress file records done
     from pdfs_to_epub.progress import load_progress
     recorded = load_progress(out_dir)
@@ -494,6 +496,11 @@ def test_page_count_band_filters_conversion(monkeypatch, settings_file, tmp_path
     # The measured counts are cached for resume — the item-70 owner persists them.
     from pdfs_to_epub.progress import load_page_counts
     assert load_page_counts(out_dir) == {"small.pdf": 100, "mid.pdf": 400, "large.pdf": 900}
+    # Roadmap 129: the deferred-band report lists both out-of-band books with
+    # their measured page counts and the cap that skipped them.
+    text = (out_dir / "deferred-band.txt").read_text()
+    assert "small.pdf\t100\tpage band (>= 200 and <= 500 pages)" in text
+    assert "large.pdf\t900\tpage band (>= 200 and <= 500 pages)" in text
 
 
 def test_max_size_cap_filters_conversion(monkeypatch, settings_file, tmp_path, capsys):
@@ -529,6 +536,11 @@ def test_max_size_cap_filters_conversion(monkeypatch, settings_file, tmp_path, c
     assert data["converted"] == 1                    # only the in-cap PDF
     assert processed == ["small.pdf"]
     assert not (out_dir / "large" / "large.md").exists()   # over-cap untouched
+    # Roadmap 129: the deferred-band report lists the over-cap book (its page
+    # count is best-effort — the unparseable stub reads as None, empty field).
+    text = (out_dir / "deferred-band.txt").read_text()
+    assert "large.pdf" in text and "file-size cap (<= 2 MB)" in text
+    assert "small.pdf" not in text                   # in-cap book not reported
 
 
 def test_max_size_auto_resolves_hardware_ceiling(monkeypatch, settings_file, tmp_path, capsys):
@@ -564,6 +576,53 @@ def test_max_size_auto_resolves_hardware_ceiling(monkeypatch, settings_file, tmp
     assert rc == 0
     assert processed == ["small.pdf"]
     assert data["converted"] == 1
+
+
+def test_deferred_band_report_log_lines(monkeypatch, settings_file, tmp_path, capsys):
+    """Roadmap 129: out-of-band books are listed at run end in the log with
+    path + page count + the cap that skipped them, and written to
+    deferred-band.txt beside the output root — report only (no follow-up
+    pass is launched)."""
+    no_conda(monkeypatch)
+    monkeypatch.setattr(pipeline, "hardware_json", lambda: fake_hw())
+    no_epubs(monkeypatch)
+    src = tmp_path / "src"
+    src.mkdir()
+    touch_pdf(src / "small.pdf", data=b"%PDF-1.4")   # 100 pages — below the band
+    touch_pdf(src / "mid.pdf", data=b"%PDF-1.4")     # 400 pages — in-band
+    out_dir = tmp_path / "out"
+    pages = {"small.pdf": 100, "mid.pdf": 400}
+
+    def fake_probe(p):
+        """Return the injected page count per file name."""
+        return pages[Path(p).name]
+
+    from pdfs_to_epub import pdfinfo
+    monkeypatch.setattr(pdfinfo, "pdf_page_count", fake_probe)
+
+    def fake_process(pdf, source, output, *a, **k):
+        """Convert the in-band PDF."""
+        stem = Path(pdf).stem
+        md = output / stem / f"{stem}.md"
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# Hello\n")
+        return {"status": "converted", "rel_path": Path(pdf).name, "stem": stem,
+                "md_file": str(md), "epub_file": str(tmp_path / "book.epub"),
+                "already_converted": False}
+
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+    rc = main(["--settings", str(settings_file), "--min-pages", "200",
+               str(src), str(out_dir)])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "Deferred band: 1 book(s)" in out
+    assert out.count("[BAND-DEFERRED]") == 1          # only the out-of-band book
+    assert "[BAND-DEFERRED]" in out and "small.pdf" in out.split("[BAND-DEFERRED]")[1]
+    assert "100 pages" in out                          # the measured page count rides in
+    assert "page band (>= 200 pages)" in out           # the cap that skipped it
+    text = (out_dir / "deferred-band.txt").read_text()
+    assert text.startswith("deferred-band report — run ")  # the run id heads the report
+    assert "small.pdf\t100\tpage band (>= 200 pages)" in text
 
 
 def test_failed_path_records_failure(monkeypatch, fake_pdf, settings_file, tmp_path, capsys):
