@@ -307,6 +307,17 @@ alone). Split when you want it faster:
   entry, so re-run until every finished book is marked done. Mechanism:
   [../dev/design.md](../dev/design.md) §Copy-back.
 
+**Verified production merge procedure.** Merge a finished band in two
+phases: `--copy-back --dry-run` first (the plan — would-merge / skip /
+epub-only / unresolved counts, no writes), then the real `--copy-back` —
+the production run should match the dry-run plan exactly. Then spot-check
+one merged book byte-for-byte (size + sha256 against its source) and
+confirm the done-mark count delta matches the merged count. A production
+fleet merge ran this shape on 2027-01-02: the dry-run plan (116 merge /
+88 skip / 0 unresolved) matched the production run exactly, a byte-exact
+sha256 spot-check verified, and the done-mark count delta confirmed the
+merge (155 → 271).
+
 **Delegate:**
 
 > "Split the library across machines X and Y into disjoint author-folder
@@ -452,6 +463,14 @@ progress file + logs, never from log silence:
    handoff log. On recurrence of the same host + violation, do NOT restart
    again — escalate to the user and hold automatic restarts until cleared.
 
+**Holding a fix pending live validation.** When a host runs a mitigated
+configuration while a fix for the defect it addresses lands, keep the
+mitigation until a stated release condition is met — record the mitigation,
+the host's pid, the observed crash-free window, and the release condition
+in the handoff log. A fleet validation ran this shape on 2027-01-02: a host
+held inline-off (pid recorded, crash-free window watched) until the hold
+condition was met, then released.
+
 Re-probe before acting: any recorded fleet table is a snapshot, not the
 current state — pids and checkout heads drift between sessions. Re-probe
 each host (process probe + checkout head) before acting on it.
@@ -587,6 +606,14 @@ What the real project granted its assistant:
 - "The job is healthy" → check processes, the progress file, and disk
   yourself, at least until you trust the pattern.
 - "Recovery complete" → compare resume counts and spot-check one book.
+- **A fleet finding is a hypothesis, not a decision.** Findings routed from a
+  running session carry the reporter's mechanism guess and often a proposed
+  fix — re-verify against the code before deciding (B118 lesson — the
+  reporter located the right function but the mechanism was wrong: the entry
+  was dropped on read, not skipped at write; verification turned a proposed
+  shape-contract widening into a docs-only fix). The routing channel itself
+  works: B117 and B118 were both found by production fleet runs and landed
+  from the handoff log.
 
 **The human's irreplaceable jobs:** the readability judgment (sample books
 and read them), the trust decisions on quality flags, and the final accept.
