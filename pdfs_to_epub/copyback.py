@@ -541,9 +541,13 @@ def run_copy_back(*, source: Path, output: Path, library: Path,
 
     # Phase 2: the locked, atomic merge. Re-read under the lock so the write
     # sees the running CLI's latest state; set the done mark and a
-    # created_at marker (an existing marker is kept — the book's real
-    # history wins over the copy-back marker). fsync: a done mark is a
-    # durability write (the roadmap-121 discipline, shared with set_status).
+    # created_at marker. Shape contract (B118): _read_all keeps only dict
+    # timestamp entries — an existing dict entry's created_at wins over the
+    # marker, but a legacy plain-string entry is dropped on read, so its
+    # history is lost and the marker applies via a fresh dict. Informational
+    # only — the done-status gate decides skip/merge, not timestamps. fsync:
+    # a done mark is a durability write (the roadmap-121 discipline, shared
+    # with set_status).
     if merged and not dry_run:
         with _locked_progress(output):
             fresh = _read_all(output)

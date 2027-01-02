@@ -1172,8 +1172,9 @@ def main(argv: list[str] | None = None) -> int:
                              "(the legacy form on older remote hosts; source-relative keys need no mapping)")
     parser.add_argument("--copy-back-marker", metavar="TEXT", default=None,
                         help="With --copy-back: the created_at marker written for merged progress "
-                             "entries (an existing marker is kept — the book's real history wins; "
-                             "default: copy-back)")
+                             "entries (an existing dict timestamp entry's created_at wins; a legacy "
+                             "plain-string entry is dropped on read — the progress reader's shape "
+                             "contract — so the marker applies; default: copy-back)")
     parser.add_argument("--copy-back-matcher", metavar="PATH", default=None,
                         help="With --copy-back (match resolver): a matcher executable run with --json; "
                              "rows {stem, status, candidates[{path, score}]} — matched/probable rows "
