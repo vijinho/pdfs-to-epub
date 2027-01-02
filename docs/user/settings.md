@@ -34,6 +34,7 @@ next save erases them from the file. The CLI names them in a startup warning
 | `min_pages` | int ≥ 0 | unset = off | Discovery page-band lower bound — the `--min-pages` counterpart (roadmap 90/96); `0`/unset = off |
 | `max_pages` | int ≥ 0 | unset = off | Discovery page-band upper bound — the `--max-pages` counterpart (roadmap 90/96); `0`/unset = off |
 | `max_size` | `"auto"` or int ≥ 0 | unset = off | Discovery file-size cap in MB — the `--max-size` counterpart (roadmap 91/96); `"auto"` = the hardware-calibrated ceiling; `0`/unset = off |
+| `health_load_window_seconds` | number ≥ 0 | `300` | In-book health monitor's post-spawn load window in seconds — the B113 tolerance: health failures inside the window are tolerated while the sentinel is young (a cold start's model load); `0` disables the tolerance. Applied at run-context resolution — both frontends read it (roadmap 152) |
 | `theme` | enum | `"dark"` | GUI only: `"dark"` or `"light"` |
 | `font_sans` | string | `""` (default) | GUI only: sans-serif family |
 | `font_mono` | string | `""` (default) | GUI only: monospace family |

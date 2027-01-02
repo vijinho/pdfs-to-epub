@@ -94,6 +94,21 @@ def test_resolve_context_explicit_output(tmp_path, ctx_env):
     assert ctx["explicit_output"] is True
 
 
+def test_resolve_context_applies_load_window(ctx_env, monkeypatch):
+    """Roadmap 152: resolve_context applies the settings key's load window to
+    the health monitor — the single run-context owner both frontends pass
+    through, so one key covers CLI + GUI. An absent key carries the default
+    (validate_settings fills it)."""
+    from pdfs_to_epub import server_health
+    monkeypatch.setattr(server_health, "_load_window_override", None)
+    src, pre = ctx_env
+    resolve_context(src, None, settings={**pre, "health_load_window_seconds": 120.0})
+    assert server_health.load_window_seconds() == 120.0
+    # Absent key → validate_settings fills the default (LOAD_WINDOW_SECONDS).
+    resolve_context(src, None, settings=dict(pre))
+    assert server_health.load_window_seconds() == server_health.LOAD_WINDOW_SECONDS
+
+
 def test_resolve_context_refuses_system_path(ctx_env):
     """Tests resolve context refuses system path."""
     src, pre = ctx_env

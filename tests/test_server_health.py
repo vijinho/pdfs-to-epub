@@ -456,6 +456,55 @@ def test_monitor_load_window_external_url_not_tolerated(monkeypatch, tmp_path):
     assert verdict is not None and "server unhealthy" in verdict
 
 
+def test_load_window_override_default_and_clamp(monkeypatch):
+    """Roadmap 152: the effective window is the default when unset;
+    set_load_window coerces at the seam — a negative clamps to 0 (no
+    tolerance, the pre-B113 strict behaviour)."""
+    monkeypatch.setattr(server_health, "_load_window_override", None)
+    assert server_health.load_window_seconds() == server_health.LOAD_WINDOW_SECONDS
+    server_health.set_load_window(600)
+    assert server_health.load_window_seconds() == 600.0
+    server_health.set_load_window(-5)
+    assert server_health.load_window_seconds() == 0.0
+
+
+def test_monitor_load_window_zero_disables_tolerance(monkeypatch, tmp_path):
+    """Roadmap 152: a 0 window disables the B113 tolerance — even a fresh
+    sentinel condemns after the failure streak (the pre-B113 strict
+    behaviour the key makes reachable without a code change)."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    monkeypatch.setattr("pdfs_to_epub.hardware.detect_gpu_vendor", lambda: None)
+    monkeypatch.setattr(server_health, "_load_window_override", 0.0)
+    (tmp_path / "llamacpp_server.json").write_text(json.dumps({"port": 41203}))
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: (_ for _ in ()).throw(ConnectionRefusedError()))
+    monitor = ServerMonitor()
+    for _ in range(HEALTH_FAILURE_STREAK - 1):
+        assert monitor.check() is None
+    verdict = monitor.check()
+    assert verdict is not None and "server unhealthy" in verdict
+
+
+def test_monitor_load_window_override_widens(monkeypatch, tmp_path):
+    """Roadmap 152: a raised window tolerates a slow load past the default —
+    a 400 s-old sentinel (past the 300 s default, within a 600 s override)
+    is still tolerated for the whole widened window."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    monkeypatch.setattr("pdfs_to_epub.hardware.detect_gpu_vendor", lambda: None)
+    monkeypatch.setattr(server_health, "_load_window_override", 600.0)
+    path = tmp_path / "llamacpp_server.json"
+    path.write_text(json.dumps({"port": 41203}))
+    aged = time.time() - 400
+    os.utime(path, (aged, aged))   # spawned beyond the default window
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: (_ for _ in ()).throw(ConnectionRefusedError()))
+    monitor = ServerMonitor()
+    for _ in range(HEALTH_FAILURE_STREAK + 2):
+        assert monitor.check() is None
+
+
 def test_monitor_token_wedge(monkeypatch):
     """A token counter frozen across the wedge window is the fleet wedge
     rule's zero token progress → verdict; a progressing counter never is."""

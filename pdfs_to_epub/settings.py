@@ -185,6 +185,21 @@ def _parse_max_size(v: Any) -> int | str | None:
     return n if n >= 0 else None
 
 
+def _parse_load_window(v: Any, default: float) -> float:
+    """Coerce the health-monitor load window (roadmap 152); invalid -> default.
+
+    Any non-negative number is kept verbatim (0 disables the B113 tolerance
+    entirely — the pre-B113 strict behaviour); negative or unparseable values
+    fall back to the default (the schema convention: invalid -> default,
+    never clamped — same rule as _parse_max_hours).
+    """
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return default
+    return n if n >= 0 else default
+
+
 # Heterogeneous schema: values are bool/int/str/None per key — Any keeps the
 # dict honest for mypy (cohesion pass step 11); consumers coerce at the point
 # of use (settings_bounds does so for the running-hours defaults).
@@ -215,6 +230,12 @@ DEFAULTS: dict[str, Any] = {
     "min_pages": None,  # page-band lower bound (roadmap 90/96); None = off
     "max_pages": None,  # page-band upper bound (roadmap 90/96); None = off
     "max_size": None,  # file-size cap: None (off) / "auto" / whole-MB int (roadmap 91/96)
+    # Roadmap 152: the in-book health monitor's post-spawn load window in
+    # seconds (the B113 tolerance — a cold start's model-load time varies per
+    # machine; the fleet-measured docker window is ~2-5 min). 0 disables the
+    # tolerance (the pre-B113 strict behaviour). Applied at resolve_context —
+    # both frontends pass through it, so one key covers CLI + GUI.
+    "health_load_window_seconds": 300.0,
     "theme": "dark",
     "font_sans": "",
     "font_mono": "",
@@ -278,6 +299,10 @@ def validate_settings(raw: Any) -> dict[str, Any]:
         "min_pages": _parse_page_bound(raw.get("min_pages")),
         "max_pages": _parse_page_bound(raw.get("max_pages")),
         "max_size": _parse_max_size(raw.get("max_size")),
+        # Roadmap 152: the health-monitor load window — the same
+        # non-negative-number rule as max_hours (0 disables the tolerance).
+        "health_load_window_seconds": _parse_load_window(
+            raw.get("health_load_window_seconds"), defaults["health_load_window_seconds"]),
         # Theme is a closed choice — anything outside ("dark", "light") -> "dark".
         "theme": raw.get("theme") if raw.get("theme") in ("dark", "light") else "dark",
         "font_sans": _parse_str(raw.get("font_sans"), ""),
@@ -458,6 +483,15 @@ def resolve_context(source_dir: Path, output_dir: str | Path | None = None, *,
         # No pre-loaded settings: full parse from disk + overrides.
         settings = parse_settings(settings_file, overrides)
 
+    # Roadmap 152: apply the health-monitor load window from the settings key.
+    # resolve_context is the single run-context owner both frontends pass
+    # through (the CLI's main and the GUI's run start), so one key covers
+    # CLI + GUI; the window is a run-wide constant, set once here (the
+    # module-level override in server_health — same class as the liveness
+    # tracker / progress-hook globals).
+    from .server_health import set_load_window
+    set_load_window(float(settings.get("health_load_window_seconds", 300.0)))
+
     backend_name = resolve_backend_name(settings)
     backend = get_backend(backend_name)
 
@@ -524,7 +558,8 @@ def cli_settings_json(settings_file: str | Path | None = None) -> dict[str, Any]
     }
 
 
-SCHEMA_VERSION = 1  # bump when the settings schema changes; migrate_settings() converges older files
+SCHEMA_VERSION = 2  # bump when the settings schema changes; migrate_settings() converges older files
+# v2 (2027-01-02): added health_load_window_seconds (roadmap 152).
 
 
 def _resolve_settings_path(settings_file: str | Path | None = None) -> Path:
