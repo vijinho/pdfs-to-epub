@@ -185,6 +185,17 @@ def _parse_max_size(v: Any) -> int | str | None:
     return n if n >= 0 else None
 
 
+def _parse_copy_back_choice(v: Any, allowed: tuple[str, ...]) -> str:
+    """Coerce a copy-back choice key; invalid values fall back to "".
+
+    "" means unset — the CLI's built-in default ("path" for the resolver,
+    "foldered" for the layout) then applies. Same invalid -> default
+    convention as every other key (never raises).
+    """
+    s = v.strip() if isinstance(v, str) else ""
+    return s if s in allowed else ""
+
+
 def _parse_load_window(v: Any, default: float) -> float:
     """Coerce the health-monitor load window (roadmap 152); invalid -> default.
 
@@ -236,6 +247,16 @@ DEFAULTS: dict[str, Any] = {
     # tolerance (the pre-B113 strict behaviour). Applied at resolve_context —
     # both frontends pass through it, so one key covers CLI + GUI.
     "health_load_window_seconds": 300.0,
+    # Roadmap 159: the copy-back defaults — the stable deployment values a
+    # scheduled --copy-back invocation would otherwise repeat as flags (the
+    # production output root, the library root, the resolver, the layout).
+    # Empty string = unset (the CLI's built-in defaults then apply); the CLI
+    # flags still win (CLI > settings). The source/stage stay arguments —
+    # they are per-run, per-host values.
+    "copy_back_output": "",
+    "copy_back_library": "",
+    "copy_back_resolver": "",
+    "copy_back_layout": "",
     "theme": "dark",
     "font_sans": "",
     "font_mono": "",
@@ -303,6 +324,15 @@ def validate_settings(raw: Any) -> dict[str, Any]:
         # non-negative-number rule as max_hours (0 disables the tolerance).
         "health_load_window_seconds": _parse_load_window(
             raw.get("health_load_window_seconds"), defaults["health_load_window_seconds"]),
+        # Roadmap 159: the copy-back defaults — stripped strings for the roots
+        # (empty = unset) and closed choices for the resolver/layout (like
+        # theme; empty = unset → the CLI built-ins apply).
+        "copy_back_output": _parse_str(raw.get("copy_back_output"), ""),
+        "copy_back_library": _parse_str(raw.get("copy_back_library"), ""),
+        "copy_back_resolver": _parse_copy_back_choice(
+            raw.get("copy_back_resolver"), ("", "path", "match")),
+        "copy_back_layout": _parse_copy_back_choice(
+            raw.get("copy_back_layout"), ("", "flat", "foldered")),
         # Theme is a closed choice — anything outside ("dark", "light") -> "dark".
         "theme": raw.get("theme") if raw.get("theme") in ("dark", "light") else "dark",
         "font_sans": _parse_str(raw.get("font_sans"), ""),
@@ -558,8 +588,9 @@ def cli_settings_json(settings_file: str | Path | None = None) -> dict[str, Any]
     }
 
 
-SCHEMA_VERSION = 2  # bump when the settings schema changes; migrate_settings() converges older files
+SCHEMA_VERSION = 3  # bump when the settings schema changes; migrate_settings() converges older files
 # v2 (2027-01-02): added health_load_window_seconds (roadmap 152).
+# v3 (2027-01-02): added copy_back_output/copy_back_library/copy_back_resolver/copy_back_layout (roadmap 159).
 
 
 def _resolve_settings_path(settings_file: str | Path | None = None) -> Path:

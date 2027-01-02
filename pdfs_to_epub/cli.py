@@ -842,6 +842,19 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
         # repair modes).
         from .constants import EXIT_CLEAN, EXIT_ERROR
         from .copyback import parse_mappings, run_copy_back, stage_remote
+        from .settings import load_settings
+
+        # Roadmap 159: the stable deployment values (output root, library
+        # root, resolver, layout) may come from their copy_back settings keys,
+        # so a scheduled invocation carries only the per-run source/stage
+        # flags. Precedence unchanged — CLI flag > settings key (the
+        # copy-back flags carry no env vars, so the chain stops there); the
+        # source/stage stay arguments (per-run, per-host values).
+        settings = load_settings(settings_file=args.settings)
+        copy_back_output = args.copy_back_output or settings.get("copy_back_output") or ""
+        copy_back_library = args.copy_back_library or settings.get("copy_back_library") or ""
+        copy_back_resolver = args.copy_back_resolver or settings.get("copy_back_resolver") or ""
+        copy_back_layout = args.copy_back_layout or settings.get("copy_back_layout") or ""
 
         try:
             if args.copy_back_stage and args.copy_back_source:
@@ -850,9 +863,10 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
             if not args.copy_back_stage and not args.copy_back_source:
                 raise ValueError("--copy-back requires --copy-back-source PATH "
                                  "or --copy-back-stage HOST:REMOTE_DIR|PATH")
-            if not args.copy_back_output or not args.copy_back_library:
-                raise ValueError("--copy-back requires --copy-back-output PATH "
-                                 "and --copy-back-library PATH")
+            if not copy_back_output or not copy_back_library:
+                raise ValueError("--copy-back requires --copy-back-output PATH and "
+                                 "--copy-back-library PATH (flags, or the copy_back_output "
+                                 "and copy_back_library settings keys)")
             if args.copy_back_stage:
                 if not args.copy_back_staging:
                     raise ValueError("--copy-back-stage requires --copy-back-staging PATH")
@@ -862,12 +876,12 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
                 source = Path(args.copy_back_source)
             summary = run_copy_back(
                 source=source,
-                output=Path(args.copy_back_output),
-                library=Path(args.copy_back_library),
-                resolver=args.copy_back_resolver or "path",
+                output=Path(copy_back_output),
+                library=Path(copy_back_library),
+                resolver=copy_back_resolver or "path",
                 mappings=parse_mappings(args.copy_back_map),
                 matcher=Path(args.copy_back_matcher) if args.copy_back_matcher else None,
-                layout=args.copy_back_layout or "foldered",
+                layout=copy_back_layout or "foldered",
                 marker=args.copy_back_marker or "copy-back",
                 dry_run=args.dry_run,
                 emit=None if args.json else print)
@@ -1141,14 +1155,17 @@ def main(argv: list[str] | None = None) -> int:
                              "merge every done book from a staged output tree into the output root and "
                              "mark it done in .progress.json (idempotent — re-run until every merge "
                              "sticks). Requires --copy-back-source or --copy-back-stage, plus "
-                             "--copy-back-output and --copy-back-library")
+                             "--copy-back-output and --copy-back-library (flags, or their copy_back "
+                             "settings keys; the resolver and layout also default to copy_back "
+                             "settings keys)")
     parser.add_argument("--copy-back-layout", choices=("flat", "foldered"), default=None, metavar="LAYOUT",
                         help="With --copy-back (path resolver): the staged tree's layout — foldered "
                              "mirrors the library's relative layout, flat keys off the stem alone "
-                             "(default: foldered)")
+                             "(default: foldered; settings default: copy_back_layout)")
     parser.add_argument("--copy-back-library", metavar="PATH", default=None,
                         help="With --copy-back: the library root — merge keys are library-relative "
-                             "against it, and the skip checks read this tree's source layout")
+                             "against it, and the skip checks read this tree's source layout "
+                             "(default: the copy_back_library settings key)")
     parser.add_argument("--copy-back-map", metavar="PREFIX=LOCAL_PREFIX", action="append", default=None,
                         help="With --copy-back (path resolver), repeatable: map an absolute remote "
                              "progress key under PREFIX to the same relative path under LOCAL_PREFIX "
@@ -1164,12 +1181,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--copy-back-output", metavar="PATH", default=None,
                         help="With --copy-back: the production EPUB root to merge into (holds "
                              ".progress.json — the merged done marks are written there under the "
-                             "progress lock)")
+                             "progress lock; default: the copy_back_output settings key)")
     parser.add_argument("--copy-back-resolver", choices=("path", "match"), default=None, metavar="RESOLVER",
                         help="With --copy-back: how a done key maps to a library entry — path: a "
                              "prefix overlay (--copy-back-map; source-relative keys resolve "
                              "library-relative); match: an external matcher (--copy-back-matcher) "
-                             "(default: path)")
+                             "(default: path; settings default: copy_back_resolver)")
     parser.add_argument("--copy-back-source", metavar="PATH", default=None,
                         help="With --copy-back: the staged remote output tree to merge from (holds "
                              ".progress.json — its done keys are the merge input). Mutually "

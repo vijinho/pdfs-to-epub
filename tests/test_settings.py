@@ -25,7 +25,9 @@ def test_default_settings_shape():
                 "jobs", "dpi", "output_dir", "save_logs",
                 "log_file", "keep_markdown", "theme", "font_sans", "font_mono",
                 "max_hours", "min_pages", "max_pages", "max_size",
-                "health_load_window_seconds"):
+                "health_load_window_seconds",
+                "copy_back_output", "copy_back_library",
+                "copy_back_resolver", "copy_back_layout"):
         assert key in d
     assert d["theme"] == "dark"
     assert d["keep_markdown"] is True
@@ -40,6 +42,39 @@ def test_default_settings_shape():
     # Roadmap 152: the health load window defaults to the B113 window.
     from pdfs_to_epub.server_health import LOAD_WINDOW_SECONDS
     assert d["health_load_window_seconds"] == LOAD_WINDOW_SECONDS
+    # Roadmap 159: the copy-back defaults — empty strings (unset); the CLI
+    # built-ins ("path" / "foldered") apply when unset.
+    assert d["copy_back_output"] == ""
+    assert d["copy_back_library"] == ""
+    assert d["copy_back_resolver"] == ""
+    assert d["copy_back_layout"] == ""
+
+
+def test_copy_back_settings_choices_and_round_trip(tmp_path):
+    """Roadmap 159: the copy-back keys — the resolver/layout are closed
+    choices (invalid -> unset ""), the roots are stripped strings
+    (non-strings -> unset ""), and valid values round-trip through
+    save/load."""
+    # Closed choices kept verbatim.
+    assert validate_settings({"copy_back_resolver": "match"})["copy_back_resolver"] == "match"
+    assert validate_settings({"copy_back_layout": "flat"})["copy_back_layout"] == "flat"
+    # Invalid choices fall back to unset (the CLI built-ins then apply).
+    assert validate_settings({"copy_back_resolver": "bogus"})["copy_back_resolver"] == ""
+    assert validate_settings({"copy_back_layout": 42})["copy_back_layout"] == ""
+    assert validate_settings({"copy_back_resolver": None})["copy_back_resolver"] == ""
+    # Roots: stripped strings; non-strings fall back to unset.
+    assert validate_settings({"copy_back_output": "  /srv/out  "})["copy_back_output"] == "/srv/out"
+    assert validate_settings({"copy_back_library": 7})["copy_back_library"] == ""
+    # Round-trip through save/load.
+    f = tmp_path / "settings.yml"
+    save_settings({"copy_back_output": "/srv/out", "copy_back_library": "/srv/lib",
+                   "copy_back_resolver": "match", "copy_back_layout": "flat"},
+                  settings_file=f)
+    loaded = load_settings(f)
+    assert loaded["copy_back_output"] == "/srv/out"
+    assert loaded["copy_back_library"] == "/srv/lib"
+    assert loaded["copy_back_resolver"] == "match"
+    assert loaded["copy_back_layout"] == "flat"
 
 
 def test_validate_settings_coerces_bool_strings():
