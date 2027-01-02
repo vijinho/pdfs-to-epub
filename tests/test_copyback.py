@@ -3,9 +3,11 @@
 No rsync, no real matcher, no OCR — the staged trees are written directly
 into tmp_path, the matcher is a generated executable printing fixed JSON,
 and the rsync call is monkeypatched (the same convention as the other
-mode tests). Covers: norm_stem / parse_mappings / resolve_path_key (the
+mode tests; the real rsync surface is pinned end-to-end in
+test_copyback_integration.py, roadmap 151). Covers: norm_stem / parse_mappings / resolve_path_key (the
 path-overlay resolver — relative keys, legacy absolute keys, prefix-boundary
-safety), stage_remote (argv shape, exclusions, mkdir, bad specs),
+safety), stage_remote (argv shape for both the ssh and bare local directory
+forms, exclusions, mkdir, bad specs),
 load_matches (the matcher --json contract — status/candidate filtering,
 whitespace-normalised keys, non-list payload), copy_book (overlay + stem
 rename), run_copy_back under both resolvers (foldered/flat layouts, skip
@@ -131,14 +133,41 @@ def test_stage_remote_argv_shape(tmp_path, monkeypatch):
     assert call["check"] is True
 
 
+def test_stage_remote_local_dir_spec(tmp_path, monkeypatch):
+    """A bare local directory spec (no colon) rsyncs locally with the same
+    exclusions, trailing-slash form, and timeout (roadmap 151) — the argv
+    shape pinned at the subprocess seam."""
+    src = tmp_path / "worker-out"
+    src.mkdir()
+    calls: list[dict] = []
+
+    def fake_run(argv, **kwargs):
+        calls.append({"argv": argv, **kwargs})
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(cb.subprocess, "run", fake_run)
+    staging = tmp_path / "staging"  # does not exist yet — stage_remote creates it
+    stage_remote(str(src), staging)
+    assert staging.is_dir()
+    call = calls[0]
+    assert call["argv"] == ["rsync", "-a", "--exclude", "*.lock", "--exclude",
+                            ".checkpoint", str(src) + "/", str(staging) + "/"]
+    assert call["timeout"] == cb.RSYNC_TIMEOUT_S
+    assert call["check"] is True
+
+
 def test_stage_remote_bad_specs(tmp_path):
-    """A missing ':', host, or remote path is a usage error (ValueError)."""
+    """A malformed colon form, an empty spec, or a missing local directory is
+    a usage error (ValueError) — the local form is validated at the boundary
+    (a clear message beats an opaque rsync failure)."""
     with pytest.raises(ValueError, match="HOST:REMOTE_DIR"):
-        stage_remote("worker-no-colon", tmp_path / "s")
+        stage_remote("", tmp_path / "s")
     with pytest.raises(ValueError, match="HOST:REMOTE_DIR"):
         stage_remote(":remote", tmp_path / "s")
     with pytest.raises(ValueError, match="HOST:REMOTE_DIR"):
         stage_remote("host:", tmp_path / "s")
+    with pytest.raises(ValueError, match="does not exist"):
+        stage_remote(str(tmp_path / "nope"), tmp_path / "s")
 
 
 # ── load_matches ───────────────────────────────────────────────────────────

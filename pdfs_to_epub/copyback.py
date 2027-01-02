@@ -132,22 +132,38 @@ def stage_remote(spec: str, staging: Path, *, timeout: int = RSYNC_TIMEOUT_S) ->
     """rsync a remote output tree into the local staging directory.
 
     ``spec`` is ``HOST:REMOTE_DIR`` (the ssh alias form the fleet uses — the
-    host is user-varying, so it is an argument, never hardcoded). The remote
-    path is normalised to a trailing slash so rsync copies the tree's contents
-    into ``staging`` (created when missing); ``*.lock`` and ``.checkpoint``
-    entries are excluded — lock files are per-host and the checkpoint state is
-    not part of the deliverable. argv list, explicit timeout (security.md): a
-    non-zero rsync exit raises (CalledProcessError), a wedged connection raises
-    TimeoutExpired — both reach the CLI's exit-2 path.
+    host is user-varying, so it is an argument, never hardcoded) or a bare
+    local directory path (roadmap 151 — no colon: rsync copies locally with
+    the same exclusions; enables single-machine use and pins the real-rsync
+    surface in the integration test). The path is normalised to a trailing
+    slash so rsync copies the tree's contents into ``staging`` (created when
+    missing); ``*.lock`` and ``.checkpoint`` entries are excluded — lock
+    files are per-host and the checkpoint state is not part of the
+    deliverable. argv list, explicit timeout (security.md): a non-zero rsync
+    exit raises (CalledProcessError), a wedged connection raises
+    TimeoutExpired — both reach the CLI's exit-2 path. The local form is
+    validated at the boundary (the directory must exist — a clear ValueError
+    beats an opaque rsync failure).
     """
     host, sep, remote = spec.partition(":")
-    if not sep or not host.strip() or not remote.strip():
-        raise ValueError(f"--copy-back-stage must be HOST:REMOTE_DIR, got '{spec}'")
+    if not sep:
+        # Bare local directory (roadmap 151) — rsync copies locally.
+        if not spec.strip():
+            raise ValueError("--copy-back-stage must be HOST:REMOTE_DIR or a "
+                             f"local directory, got '{spec}'")
+        src_path = Path(spec)
+        if not src_path.is_dir():
+            raise ValueError(f"--copy-back-stage local directory does not exist: '{spec}'")
+        src = str(src_path).rstrip("/") + "/"
+    else:
+        if not host.strip() or not remote.strip():
+            raise ValueError(f"--copy-back-stage must be HOST:REMOTE_DIR, got '{spec}'")
+        src = f"{host}:{remote.strip('/')}/"
     staging = Path(staging)
     staging.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         ["rsync", "-a", "--exclude", "*.lock", "--exclude", ".checkpoint",
-         f"{host}:{remote.strip('/')}/", str(staging) + "/"],
+         src, str(staging) + "/"],
         check=True, timeout=timeout,
     )
 

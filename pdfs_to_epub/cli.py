@@ -833,7 +833,8 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
         # Copy-back (roadmap 128) — fold a remote worker's finished EPUBs into
         # the production tree + resume state and exit. Early-exit mode: pure
         # file work (rsync + copy + progress merge), no conversion, no conda
-        # env. Optional staging phase (--copy-back-stage) rsyncs the remote
+        # env. Optional staging phase (--copy-back-stage: HOST:REMOTE_DIR ssh
+        # form or a bare local directory path, roadmap 151) rsyncs the output
         # tree into --copy-back-staging first; the merge then reads the staged
         # tree. The structural validation (source vs stage, required roots,
         # resolver requirements, bad mappings) lives in copyback — ValueError
@@ -848,7 +849,7 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
                                  "are mutually exclusive — run one per invocation")
             if not args.copy_back_stage and not args.copy_back_source:
                 raise ValueError("--copy-back requires --copy-back-source PATH "
-                                 "or --copy-back-stage HOST:REMOTE_DIR")
+                                 "or --copy-back-stage HOST:REMOTE_DIR|PATH")
             if not args.copy_back_output or not args.copy_back_library:
                 raise ValueError("--copy-back requires --copy-back-output PATH "
                                  "and --copy-back-library PATH")
@@ -1173,10 +1174,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="With --copy-back: the staged remote output tree to merge from (holds "
                              ".progress.json — its done keys are the merge input). Mutually "
                              "exclusive with --copy-back-stage")
-    parser.add_argument("--copy-back-stage", metavar="HOST:REMOTE_DIR", default=None,
-                        help="With --copy-back: rsync HOST:REMOTE_DIR into --copy-back-staging first, "
-                             "then merge from it (ssh alias form; the remote tree's contents, "
-                             "excluding *.lock and .checkpoint)")
+    parser.add_argument("--copy-back-stage", metavar="HOST:REMOTE_DIR|PATH", default=None,
+                        help="With --copy-back: rsync the output tree into --copy-back-staging "
+                             "first, then merge from it — HOST:REMOTE_DIR (ssh alias form) or a "
+                             "bare local directory path; the tree's contents, excluding "
+                             "*.lock and .checkpoint")
     parser.add_argument("--copy-back-staging", metavar="PATH", default=None,
                         help="With --copy-back --copy-back-stage: the local staging directory "
                              "(created when missing)")
