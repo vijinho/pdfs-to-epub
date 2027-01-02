@@ -532,10 +532,12 @@ start
       overlay the output dir into the production tree (idempotent, in place)
       verify the copy byte-for-byte — size + streamed sha256 of every
       artifact, mirroring the overlay's placement (renames + subdirs;
-      roadmap 153). A mismatch keeps the book UNMERGED (no done mark — the
-      resume must not honour a copy the flaky mount corrupted), reports the
-      mismatched files, and counts verify_failed; the re-run is the fix path
-      (the overlay overwrites in place)
+      roadmap 153). A mismatch triggers one bounded in-run re-copy and
+      re-verify (roadmap 157 — transient mount failures usually clear on a
+      second pass); a second failure keeps the book UNMERGED (no done mark —
+      the resume must not honour a copy the flaky mount corrupted), reports
+      the mismatched files, and counts verify_failed; the re-run is the fix
+      path (the overlay overwrites in place)
       record the merge key
   → merge the done marks under the progress lock: re-read, set each key
     "done" + a created_at marker (an existing marker is kept), atomic write
