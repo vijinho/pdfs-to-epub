@@ -289,8 +289,18 @@ def test_epub_inline_stop_at_acquire_defers_to_drain(tmp_path):
     record: list[str] = []
 
     def quick_process(pdf, *a, **k):
-        """Test helper: quick_process — every book converts immediately."""
+        """Test helper: quick_process — every book converts immediately; book
+        c's conversion first waits until b's handoff has taken its EPUB slot
+        (make-b recorded), so c's handoff always finds both slots occupied and
+        the stop-at-acquire deferral is deterministic (B115: without the gate,
+        c's worker can race b's handoff for the second slot, or the dispatch
+        loop's stop probe can break before c is dispatched at all)."""
         p = Path(pdf)
+        if p.stem == "c":
+            deadline = time.time() + 5
+            while time.time() < deadline and "make-b" not in record:
+                time.sleep(0.01)
+            record.append("conv-c")
         return _converted_result(p, md_path_for(output, source, p, True),
                                  epub_path_for(p, source, output, False, True))
 
@@ -314,11 +324,18 @@ def test_epub_inline_stop_at_acquire_defers_to_drain(tmp_path):
 
     t = threading.Thread(target=run, daemon=True)
     t.start()
-    # Wait until both EPUB slots are occupied (a and b launched, both blocked).
+    # Wait until both EPUB slots are occupied (a and b launched, both blocked)
+    # AND book c has passed the dispatch loop's stop probe (conv-c — recorded
+    # after b's handoff holds its slot, B115). The stop may then land without
+    # racing the loop-level probe (run_state.py's `if is_stopped(): break`) or
+    # the EPUB-slot ordering — c's handoff always finds both slots occupied
+    # and observes the stop at the bounded acquire → "drain".
     deadline = time.time() + 5
-    while time.time() < deadline and not ("make-a" in record and "make-b" in record):
+    while time.time() < deadline and not ("make-a" in record and "make-b" in record
+                                          and "conv-c" in record):
         time.sleep(0.01)
     assert "make-a" in record and "make-b" in record
+    assert "conv-c" in record
     # Stop lands; release the two blocking launches — the third handoff
     # acquires a free slot and observes the stop → "drain".
     stop["v"] = True
