@@ -56,7 +56,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## C. Medium
 
-(empty)
+- [ ] B117. (2/10) `--copy-back-stage` absolute remote path loses its leading slash — `stage_remote` in `copyback.py` builds the rsync source as `f"{host}:{remote.strip('/')}/"`; `strip('/')` removes leading slashes too, so the documented `HOST:/abs/path` form (e.g. `alias:/home/user/share`) mangles to a home-relative rsync source (`alias:home/user/share/`, resolved under the remote user's home → `/home/user/home/user/share`). The home-relative form (`alias:share`) resolves correctly (strip is a no-op). Failure is loud (rsync exits non-zero on the missing directory → exit 2), never a silent wrong copy unless the mangled relative path happens to exist. Repro: `--copy-back-stage alias:/home/user/share` → rsync error on the mangled path; `--copy-back-stage alias:share` → works. Expected vs actual: both forms stage the same directory — instead the absolute form fails. Found by the fleet session's copy-back run (2027-01-02, handoff log — routed to dev); verified against the code (`stage_remote`, copyback.py). Decision (2027-01-02): fix now — preserve the leading slash when present (rstrip-only + empty-remote validation) + a test pinning both forms; the fleet's production copy-back run is pending on the documented absolute form.
 
 ## D. Low
 
