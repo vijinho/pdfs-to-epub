@@ -27,6 +27,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from helpers import settings_file
 
 import pdfs_to_epub.copyback as cb
 from pdfs_to_epub.cli import main
@@ -718,6 +719,63 @@ def test_cli_copy_back_dry_run(tmp_path, capsys):
     assert "dry run" in capsys.readouterr().out
 
 
+def test_cli_copy_back_settings_defaults(tmp_path, capsys):
+    """Roadmap 159: the copy_back settings keys supply the merge roots —
+    the invocation carries only the per-run source flag; the roots, the
+    resolver and the layout all come from settings (flags unset)."""
+    library = tmp_path / "library"
+    _write(library, "book.pdf", "pdf")
+    staging = tmp_path / "staging"
+    _remote_progress(staging, {"book.pdf": "done"})
+    _book_out(staging, "", "book")
+    output = tmp_path / "output"
+    output.mkdir()
+    sf = settings_file(tmp_path, content=(
+        f"copy_back_output: {output}\n"
+        f"copy_back_library: {library}\n"
+        f"copy_back_resolver: path\n"
+        f"copy_back_layout: flat\n"))
+    rc = main(["--copy-back", "--copy-back-source", str(staging),
+               "--settings", str(sf)])
+    assert rc == 0
+    assert (output / "book/book.epub").exists()
+    assert load_progress(output) == {"book.pdf": "done"}
+
+
+def test_cli_copy_back_match_resolver_via_settings(tmp_path, capsys):
+    """Roadmap 159: the resolver key is honoured from settings — the match
+    resolver runs the matcher (still a flag) and renames to the stem, with
+    --copy-back-resolver unset."""
+    library, staging, output, matcher = _match_setup(tmp_path)
+    sf = settings_file(tmp_path, content=(
+        f"copy_back_output: {output}\n"
+        f"copy_back_library: {library}\n"
+        f"copy_back_resolver: match\n"))
+    rc = main(["--copy-back", "--copy-back-source", str(staging),
+               "--copy-back-matcher", str(matcher), "--settings", str(sf)])
+    assert rc == 0
+    assert (output / "Author/Title (5)/trunc/trunc.epub").exists()
+    assert load_progress(output) == {"Author/Title (5)/trunc.pdf": "done"}
+
+
+def test_cli_copy_back_flags_beat_settings(tmp_path, capsys):
+    """Roadmap 159: CLI flags win over the settings keys (precedence
+    unchanged) — the settings point at decoy roots, the flags at the real
+    ones; the merge lands under the flag roots and the decoys stay
+    untouched."""
+    library, staging, output = _path_setup(tmp_path)
+    sf = settings_file(tmp_path, content=(
+        f"copy_back_output: {tmp_path / 'decoy-out'}\n"
+        f"copy_back_library: {tmp_path / 'decoy-lib'}\n"))
+    rc = main(["--copy-back", "--copy-back-source", str(staging),
+               "--copy-back-output", str(output), "--copy-back-library", str(library),
+               "--settings", str(sf)])
+    assert rc == 0
+    assert load_progress(output) == {"Author/Book (1)/book.pdf": "done"}
+    assert not (tmp_path / "decoy-out").exists()
+    assert not (tmp_path / "decoy-lib").exists()
+
+
 def test_cli_copy_back_validation_conflicts(tmp_path, capsys):
     """Every structural conflict exits 2 with a clear message."""
     library, staging, output = _path_setup(tmp_path)
@@ -732,9 +790,14 @@ def test_cli_copy_back_validation_conflicts(tmp_path, capsys):
     # Neither source nor stage.
     rc = main(["--copy-back", *base])
     assert rc == 2 and "requires --copy-back-source" in capsys.readouterr().err
-    # Missing output/library.
-    rc = main(["--copy-back", "--copy-back-source", str(staging)])
-    assert rc == 2 and "requires --copy-back-output" in capsys.readouterr().err
+    # Missing output/library — the error names the settings keys as the
+    # alternative source. --settings points at a minimal file so the case
+    # stays hermetic regardless of the machine's own settings file.
+    rc = main(["--copy-back", "--copy-back-source", str(staging),
+               "--settings", str(settings_file(tmp_path, content="parallel: 1\n"))])
+    err = capsys.readouterr().err
+    assert rc == 2 and "requires --copy-back-output" in err
+    assert "copy_back_output" in err
     # Stage without a staging dir.
     rc = main(["--copy-back", "--copy-back-stage", "worker:x", *base])
     assert rc == 2 and "requires --copy-back-staging" in capsys.readouterr().err
