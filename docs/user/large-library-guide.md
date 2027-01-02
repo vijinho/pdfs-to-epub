@@ -395,6 +395,11 @@ progress file + logs, never from log silence:
   `deferred=` progress count mean the inference server was unhealthy at
   dispatch — restart it per the huge-book rule (the CLI guard probes the
   server but never kills it).
+  Cold-start calibration (case-study fleet, measured 2027-01-02): the
+  inference-server model-load window after a cold start ran **~2–5 minutes**
+  on the docker host — deferrals inside that window are the B113 load-window
+  race the in-book health monitor now tolerates (sentinel-age check against
+  `LOAD_WINDOW_SECONDS`); keeping the server warm avoids the window entirely.
 - **Expected noise (never a violation):** quality/agreement advisories,
   occasional `tesseract exit 1 on page N` (sustained 100% is a regression),
   zero EPUBs mid-run, low done counts mid-run (done marks land at drain),

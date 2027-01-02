@@ -56,7 +56,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## C. Medium
 
-(empty)
+- [ ] B114 (2/10). Bounded-drain test flaky under parallel load — `tests/test_run_state.py:553` (`test_bounded_drain_abandons_worker_on_stop`) failed once in a full `-n auto` run on 2027-01-02, then passed in isolation and on a full re-run; the test races the 0.2 s `interrupt_drain_grace` deadline against worker-thread scheduling (the worker must enter and set the stop flag inside the grace window) — timing-sensitive by construction; root cause not yet pinned (the failure output was truncated at observation). Repro: run the full suite under `-n auto` load — intermittent failure. Expected vs actual: deterministic pass vs an occasional timing-dependent failure. Decision (2027-01-02): fix now — suite-wide-infrastructure urgency (a flaky gate failure destabilises every commit gate); own `fix/B114-…` branch: reproduce under load to capture the exact failure mode, then make the test deterministic (explicit worker-entry synchronization instead of racing the grace deadline); re-run the full suite under `-n auto` to confirm baseline.
 
 ## D. Low
 
