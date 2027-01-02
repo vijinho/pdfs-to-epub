@@ -518,9 +518,10 @@ a matcher-driven publisher-wave copy-back).
 
 ```
 start
-  → (optional) rsync the remote output tree into a local staging dir
-      (--copy-back-stage HOST:REMOTE_DIR → --copy-back-staging;
-       argv list, 1 h timeout; *.lock and .checkpoint excluded)
+  → (optional) rsync the output tree into a local staging dir
+      (--copy-back-stage HOST:REMOTE_DIR or a bare local directory path →
+       --copy-back-staging; argv list, 1 h timeout; *.lock and .checkpoint
+       excluded)
   → read the staged tree's .progress.json — the done keys are the merge input
       (a missing file means the remote run has not written its resume state
        yet: every count is zero, not an error)

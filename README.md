@@ -421,7 +421,7 @@ Schema: [docs/user/settings.md](docs/user/settings.md).
 | `--copy-back-output PATH` | With `--copy-back`: the production EPUB root to merge into (holds `.progress.json` — the merged done marks are written there under the progress lock) | — |
 | `--copy-back-resolver [path\|match]` | With `--copy-back`: how a done key maps to a library entry — `path`: a prefix overlay (`--copy-back-map`; source-relative keys resolve library-relative); `match`: an external matcher executable (`--copy-back-matcher`) | `path` |
 | `--copy-back-source PATH` | With `--copy-back`: the staged remote output tree to merge from (holds `.progress.json` — its done keys are the merge input). Mutually exclusive with `--copy-back-stage` | — |
-| `--copy-back-stage HOST:REMOTE_DIR` | With `--copy-back`: rsync `HOST:REMOTE_DIR` into `--copy-back-staging` first, then merge from it (ssh alias form; the remote tree's contents, excluding `*.lock` and `.checkpoint`) | — |
+| `--copy-back-stage HOST:REMOTE_DIR\|PATH` | With `--copy-back`: rsync the output tree into `--copy-back-staging` first, then merge from it — `HOST:REMOTE_DIR` (ssh alias form) or a bare local directory path; the tree's contents, excluding `*.lock` and `.checkpoint` | — |
 | `--copy-back-staging PATH` | With `--copy-back --copy-back-stage`: the local staging directory (created when missing) | — |
 
 **Inbox watcher**
