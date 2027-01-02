@@ -519,6 +519,24 @@ def test_run_copy_back_keeps_existing_marker(tmp_path):
     assert prog["timestamps"]["Author/Book (1)/book.pdf"]["created_at"] == "original-marker"
 
 
+def test_run_copy_back_legacy_string_timestamp_replaced_by_marker(tmp_path):
+    """A legacy plain-string timestamp entry is dropped on read — the progress
+    reader's dict-only shape contract (B118) — so the copy-back marker applies
+    via a fresh dict and the string history is lost. Informational only: the
+    done-status gate decides skip/merge, not timestamps."""
+    library, staging, output = _path_setup(tmp_path)
+    _write(output, ".progress.json", json.dumps({
+        "pdfs": {"Author/Book (1)/book.pdf": "failed"},
+        "timestamps": {"Author/Book (1)/book.pdf": "2026-01-01T00:00:00Z"}}))
+    summary = run_copy_back(source=staging, output=output, library=library)
+    assert summary["merged"] == 1
+    prog = json.loads((output / ".progress.json").read_text(encoding="utf-8"))
+    assert prog["pdfs"]["Author/Book (1)/book.pdf"] == "done"
+    # The documented contract (B118): the string entry is replaced by the
+    # marker dict — not silently kept, and not a silent skip either.
+    assert prog["timestamps"]["Author/Book (1)/book.pdf"] == {"created_at": "copy-back"}
+
+
 def test_run_copy_back_custom_marker(tmp_path):
     """--copy-back-marker writes the given created_at marker."""
     library, staging, output = _path_setup(tmp_path)
