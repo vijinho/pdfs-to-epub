@@ -809,40 +809,28 @@ def test_detect_gpu_vendor_cli_precedence(monkeypatch):
         hw.detect_gpu_vendor.cache_clear()
 
 
-def test_detect_gpu_vendor_driver_file_fallback(monkeypatch):
-    """detect_gpu_vendor last resort: the NVIDIA driver device file marks the
-    vendor; an unreadable file degrades to "unknown". NOTE: the fallback
-    returns the file content verbatim — B112 records the defect (the vendor
-    should be "nvidia"); the pin matches behaviour until the fix lands."""
-    import io as _io
-
+def test_detect_gpu_vendor_driver_file_fallback(monkeypatch, tmp_path):
+    """detect_gpu_vendor last resort (B112): the NVIDIA driver's version
+    file marks the vendor "nvidia" — the raw device-file content is not the
+    vendor string; an absent file degrades to "unknown"."""
     import pdfs_to_epub.hardware as hw
 
-    real_open = open
     monkeypatch.setattr(hw.shutil, "which", lambda name: None)
     monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")
 
+    # Driver present — the version file exists → "nvidia" (the vendor string
+    # every downstream comparison consumes; the name stays unprobeable —
+    # detect_gpu_vendor_and_name reports "NVIDIA GPU" for this case).
     hw.detect_gpu_vendor.cache_clear()
     try:
-        def fake_open(path, *a, **k):
-            """Fake open: the driver file carries a device line."""
-            if str(path) == "/proc/driver/nvidia/gpu":
-                return _io.StringIO("NVIDIA GeForce RTX 5060 Ti\n")
-            return real_open(path, *a, **k)
+        version_file = tmp_path / "nvidia_version"
+        version_file.write_text("NVIDIA SM 6100.0\n")
+        monkeypatch.setattr(hw, "_NVIDIA_DRIVER_VERSION_FILE", version_file)
+        assert hw.detect_gpu_vendor() == "nvidia"
 
-        monkeypatch.setattr("builtins.open", fake_open)
-        assert hw.detect_gpu_vendor() == "NVIDIA GeForce RTX 5060 Ti"
-
-        # Unreadable file — the except path degrades to "unknown".
+        # No driver file anywhere — "unknown" (the last resort found nothing).
         hw.detect_gpu_vendor.cache_clear()
-
-        def fake_open_missing(path, *a, **k):
-            """Fake open: the driver file is unreadable."""
-            if str(path) == "/proc/driver/nvidia/gpu":
-                raise OSError("no driver file")
-            return real_open(path, *a, **k)
-
-        monkeypatch.setattr("builtins.open", fake_open_missing)
+        monkeypatch.setattr(hw, "_NVIDIA_DRIVER_VERSION_FILE", tmp_path / "absent")
         assert hw.detect_gpu_vendor() == "unknown"
     finally:
         hw.detect_gpu_vendor.cache_clear()

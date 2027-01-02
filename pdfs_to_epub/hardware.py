@@ -331,6 +331,12 @@ def detect_cpu_model() -> str:
     return "unknown"
 
 
+# Test-overridable driver-file root (same pattern as _ACPI_DEVICE_ROOT —
+# tests point the probe at a tmp path). The NVIDIA kernel driver writes it;
+# presence marks the vendor (B112 — the vendor string, not the file content).
+_NVIDIA_DRIVER_VERSION_FILE = Path("/proc/driver/nvidia/version")
+
+
 @cache
 def detect_gpu_vendor() -> str:
     """Detect GPU vendor.
@@ -357,13 +363,15 @@ def detect_gpu_vendor() -> str:
             return "apple"
         return "unknown"
 
-    try:
-        # Last resort: NVIDIA kernel driver exposes a device list file
-        with open("/proc/driver/nvidia/gpu") as f:
-            return f.read().strip()
-    except Exception:
-        logger.debug('ignored exception', exc_info=True)
-        pass
+    # Last resort: the NVIDIA kernel driver's presence (B112). env.sh's GPU
+    # check mirrors this — /proc/driver/nvidia/version existence
+    # (scripts/lib/env.sh lines 52/244). The vendor string is what every
+    # downstream comparison consumes; the model name stays unprobeable
+    # without the CLI — detect_gpu_vendor_and_name reports "NVIDIA GPU" for
+    # exactly this vendor-known/no-tool case. (The raw device-file content
+    # used to ride out instead, so `vendor == "nvidia"` never matched.)
+    if _NVIDIA_DRIVER_VERSION_FILE.exists():
+        return "nvidia"
     return "unknown"
 
 
