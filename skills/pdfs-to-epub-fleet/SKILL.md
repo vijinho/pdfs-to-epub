@@ -49,8 +49,10 @@ needs to act.
   lines, and quiet logs mid-book are noise.
 - Long runs batch their EPUBs at the drain — a zero EPUB count mid-run is
   expected noise, not a stall. To deliver EPUBs progressively during a
-  run, run the EPUB prebuild companion loop alongside it (canonical:
-  large-library-guide §7). Reap companion processes by matching the
+  run, run the EPUB prebuild companion loop alongside it — or launch the
+  CLI with `--epub-inline` for the same delivery natively (the flag applies
+  at launch; a running CLI needs a relaunch). Canonical:
+  large-library-guide §7. Reap companion processes by matching the
   worker script name (`pkill -f epub-prebuild`), not just the loop
   wrapper — orphaned workers accumulate across relaunches. Judge
   deliverables by the non-empty EPUB count (fleet-status `EPUBS_NONEMPTY`)
