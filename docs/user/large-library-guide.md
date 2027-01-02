@@ -342,6 +342,23 @@ in-flight book gets a bounded grace (5 minutes) and its done mark lands if
 it finishes in time; otherwise the run abandons it and exits on its own,
 the book resumes from its checkpoint (B106).
 
+**Optional — incremental EPUB delivery.** The CLI builds every book's EPUB
+at the run's end (the drain), so a multi-day band shows no EPUBs until it
+finishes (see the Troubleshooting list below). For incremental delivery you
+can run a small companion loop alongside the run: it polls the progress
+file and, for each book whose status is `converted` (OCR complete, Markdown
+final) but whose EPUB is missing, builds that one EPUB with the EPUB module
+(`python -m pdfs_to_epub.epub`), then repeats on an interval. It reads the
+run's `preserve_folders` setting so its paths match the drain's exactly,
+and the drain skips any EPUB that already exists — so nothing is built
+twice and the run's own bookkeeping is untouched. EPUBs then appear
+progressively during the run instead of batching at its end. This is
+operational tuning, not a CLI flag: launch it detached like the run
+(`nohup bash ~/epub-prebuild-loop.sh <python-path> <source-dir>
+<output-dir> &`) and it exits when the run's CLI is gone. It builds every
+converted book; gate it on the per-book `quality.json` if you want only
+high-quality deliverables.
+
 **Monitoring — the reliable way.** Do not judge job health by a single glance
 at the log; it can sit quiet for minutes on a huge book. Check instead:
 
@@ -646,11 +663,14 @@ panicking over symptoms that are normal.
   OCR dispatches complete (the drain phase); already-Markdown-only books take
   the inline EPUB-rebuild path when the loop reaches them. Judge by the
   processes and the progress file, not the EPUB count. Planning consequence:
-  a multi-day band delivers its EPUBs in one batch at its end — if you need
-  incremental delivery, run smaller bands (each band's EPUBs land at that
-  band's end). The Markdown is the durable intermediate: an interrupted band
-  rebuilds its EPUBs on resume via the same inline path. Mechanism:
-  [design.md](../dev/design.md) §CLI-specific design — "Two-phase execution".
+  a multi-day band delivers its EPUBs in one batch at its end. For
+  incremental delivery you have two options — run smaller bands (each
+  band's EPUBs land at that band's end), or run the EPUB prebuild companion
+  loop alongside the run so EPUBs appear progressively as OCR completes (§7;
+  with it, the EPUB count is no longer zero mid-run). The Markdown is the
+  durable intermediate: an interrupted band rebuilds its EPUBs on resume via
+  the same inline path. Mechanism: [design.md](../dev/design.md)
+  §CLI-specific design — "Two-phase execution".
 - **A book shows as failed.** Not fatal: resume skips finished files and
   redoes the failed one on the next run (§9). The worst loss is one in-flight
   book.

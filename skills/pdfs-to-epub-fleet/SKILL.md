@@ -31,6 +31,9 @@ needs to act.
 - Workers convert on local disks; copy results back as a directory overlay
   (`preserve_folders` mirrors the relative layout); the merge is
   idempotent — re-run until every finished book is marked done.
+- Copy-back over a flaky mount: when mount writes fail or sizes look
+  padded (macfuse), move bytes over ssh (`ssh host "cat > dst" < src`) and
+  verify with sha256 computed over ssh — never trust mount stat().
 
 ## Launching and monitoring
 
@@ -44,6 +47,12 @@ needs to act.
   frozen AND the inference server idle > 45 min); no-double-restart;
   server-health deferrals are violations; quality-gate re-OCRs, retry
   lines, and quiet logs mid-book are noise.
+- Long runs batch their EPUBs at the drain — a zero EPUB count mid-run is
+  expected noise, not a stall. To deliver EPUBs progressively during a
+  run, run the EPUB prebuild companion loop alongside it (canonical:
+  large-library-guide §7). Reap companion processes by matching the
+  worker script name (`pkill -f epub-prebuild`), not just the loop
+  wrapper — orphaned workers accumulate across relaunches.
 
 ## Recovery
 
@@ -64,5 +73,5 @@ needs to act.
 - docs/user/fleet-management.md — the operational guide (roles, access,
   assignment, monitoring, recovery, scaling, delegation, troubleshooting).
 - docs/user/large-library-guide.md — the conversion case study (§4 SSH access,
-  §6 splitting, §7 monitoring, §9 recovery).
+  §6 splitting, §7 monitoring + incremental EPUB delivery, §9 recovery).
 - docs/user/power-cut.md — the recovery runbook.

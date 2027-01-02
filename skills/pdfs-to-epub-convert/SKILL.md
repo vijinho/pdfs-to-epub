@@ -41,6 +41,12 @@ pdfs-to-epub <source_dir>                # default: deliverables beside the sour
   {alpha,size,pages}`, and `--files-from` select which books run.
 - Settings precedence: CLI option > env var > settings.yml >
   auto-detection (docs/user/settings.md is the canonical schema).
+- Run shape: two phases — OCR dispatches go first, EPUB jobs launch after
+  all OCR dispatches complete (the drain). Zero EPUBs mid-run is expected;
+  a multi-day band delivers its EPUBs in one batch at its end (mechanism:
+  docs/dev/design.md §CLI-specific design — "Two-phase execution"). For
+  incremental delivery during a long run, run the EPUB prebuild companion
+  loop alongside it (canonical: large-library-guide §7).
 
 ## Resume and progress
 

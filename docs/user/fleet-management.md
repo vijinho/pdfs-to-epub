@@ -233,7 +233,9 @@ the progress file + logs, never from log silence:
   deferred count in the progress file mean the server was unhealthy at
   dispatch — restart it per the huge-unit rule.
 - **Expected noise (never a violation):** quality-gate re-OCRs, retry lines,
-  a quiet log mid-unit, a flat done count before drain.
+  a quiet log mid-unit, a flat done count before drain, a zero EPUB count
+  mid-run (EPUBs batch at drain; an EPUB prebuild companion can deliver them
+  progressively — large-library-guide §7).
 
 **The watchdog itself.** Run a periodic tick (every ~30 minutes is a
 proven interval) with standing authority to fix — relaunch, pull, restart —
