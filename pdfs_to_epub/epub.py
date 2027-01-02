@@ -410,7 +410,8 @@ def _math_fix(m: re.Match[str]) -> str:
     return inner
 
 
-def compute_markdown_repairs(original: str) -> tuple[str, dict[str, int]]:
+def compute_markdown_repairs(original: str, *,
+                             plain_markdown: bool = False) -> tuple[str, dict[str, int]]:
     """Apply the OCR-markdown repair passes; return (repaired text, findings).
 
     Pure function — no file I/O. ``sanitize_markdown`` is the in-place
@@ -419,7 +420,10 @@ def compute_markdown_repairs(original: str) -> tuple[str, dict[str, int]]:
     share one code path. ``findings`` maps every key of
     ``REPAIR_CATEGORIES`` to its repair count (zero when the pass found
     nothing); callers write the repaired text or report the findings from
-    a single result.
+    a single result. ``plain_markdown`` (roadmap 135, ``--plain-markdown``)
+    skips the emphasis-escape pass for hand-written trees — asterisk and
+    underscore runs stay raw; every other pass is unaffected and the OCR
+    default path (``plain_markdown=False``) is unchanged.
 
     Known-bad constructs (verified against a live OCR'd manual):
       - Empty page-anchor spans (`<span id="page-N-M"></span>` / self-closing):
@@ -513,8 +517,10 @@ def compute_markdown_repairs(original: str) -> tuple[str, dict[str, int]]:
     # destroys. A body with >= LEGACY_EMPHASIS_MIN_PAIRS balanced emphasis
     # pairs and no <b|i>**…** index entries (ch213 guard) keeps its
     # asterisks/underscores raw — pandoc's gfm reader parses them natively.
-    # See _is_legacy_emphasis.
-    if not _is_legacy_emphasis(body):
+    # See _is_legacy_emphasis. Roadmap 135 (--plain-markdown): a hand-written
+    # tree opts out of the pass entirely — both the gate and the escapes are
+    # skipped and every run stays raw; the OCR default path is unchanged.
+    if not plain_markdown and not _is_legacy_emphasis(body):
         # The (?<!\\) guard leaves an already-escaped asterisk raw — the
         # escape is idempotent across repeated repairs (see above).
         # Findings count repair sites, not characters: one per asterisk,

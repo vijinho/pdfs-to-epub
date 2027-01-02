@@ -67,7 +67,7 @@ before the GUI launches. How it behaves:
   launches.
 - **Unmappable CLI-only flags warn once and are ignored** — `--pages`,
   `--force-ocr`, `--fresh`, `--files-from`, `--inbox`, `--inbox-wait`, `--reconvert`, `--reconvert-reason`, `--retries`, `--consensus`, `--layout`,
-  `--lm-correct`, `--benchmark`, `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--pattern-apply`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--undo`, `--backup`, `--no-backup`, `--no-epubcheck`, `--json`,
+  `--lm-correct`, `--benchmark`, `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--pattern-apply`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--undo`, `--backup`, `--no-backup`, `--no-epubcheck`, `--plain-markdown`, `--json`,
   `--verbose`,
   `--version`, `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`,
   `--check`, `--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`,

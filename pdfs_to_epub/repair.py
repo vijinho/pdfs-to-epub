@@ -75,8 +75,8 @@ Markdown.
 Caveat: the Markdown repairs are designed for OCR-derived Markdown
 feeding pandoc — not a general-purpose formatter. Hand-written Markdown
 below the legacy-emphasis gate gets its asterisks/underscores escaped
-(deliberate — a feature, not a bug at this time; roadmap 135 tracks a
-`--plain-markdown` opt-out).
+(deliberate — a feature, not a bug at this time; ``--plain-markdown``
+(roadmap 135) opts out for hand-written trees).
 
 Corpus-scale performance (roadmap 77): the EPUB repair path is the
 expensive one — epubcheck spawns a JVM per probe (~1–3 s each), and
@@ -429,6 +429,7 @@ def _queue_reprocess(path: Path, records: list[dict[str, Any]]) -> int:
 
 def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
                          dry_run: bool = False,
+                         plain_markdown: bool = False,
                          state: dict[str, str] | None = None) -> dict[str, Any]:
     """Repair one Markdown file in place; return its per-file record.
 
@@ -463,11 +464,14 @@ def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
 
     ``dry_run`` computes the repairs through ``compute_markdown_repairs``
     and writes nothing — the shared code path with the real run (roadmap
-    71). The backup is written before the repair write, preserving the
-    original bytes exactly (``shutil.copy2``); a failed backup copy is
-    recorded but does not block the repair. The repair write itself is
-    atomic (``_write_text_atomically`` — roadmap 75): a crash mid-write
-    never leaves a half-written file.
+    71). ``plain_markdown`` (roadmap 135, ``--plain-markdown``) rides
+    through to the same computation and skips the emphasis-escape pass —
+    hand-written trees keep their asterisk/underscore runs raw. The backup
+    is written before the repair write, preserving the original bytes
+    exactly (``shutil.copy2``); a failed backup copy is recorded but does
+    not block the repair. The repair write itself is atomic
+    (``_write_text_atomically`` — roadmap 75): a crash mid-write never
+    leaves a half-written file.
     """
     record: dict[str, Any] = {"file": str(md_file), "findings": {},
                               "status": "clean", "backup": "—",
@@ -479,7 +483,8 @@ def repair_markdown_file(md_file: Path, *, backup_ext: str | None,
         record["triage"] = TRIAGE_UNDECIDABLE
         return record
 
-    text, findings = compute_markdown_repairs(original)
+    text, findings = compute_markdown_repairs(original,
+                                              plain_markdown=plain_markdown)
     record["findings"] = findings
     if not any(findings.values()):
         return record  # clean — no backup, no write
@@ -528,6 +533,7 @@ def _write_text_atomically(target: Path, text: str) -> None:
 
 def run_fix_markdown(path: Path, *, backup_ext: str | None,
                      dry_run: bool = False,
+                     plain_markdown: bool = False,
                      emit: Callable[..., None] | None = None,
                      cancel: threading.Event | None = None,
                      progress: Callable[[int, int, str], None] | None = None) -> dict[str, Any]:
@@ -535,7 +541,10 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
 
     Resolves the targets (``resolve_markdown_targets`` — a ``ValueError``
     there is the CLI's usage error, exit 2), repairs each Markdown file
-    (or computes the repairs under ``dry_run``), prints the per-file table
+    (or computes the repairs under ``dry_run``) — ``plain_markdown``
+    (roadmap 135, ``--plain-markdown``) skips the emphasis-escape pass so
+    a hand-written tree keeps its asterisk/underscore runs raw — and
+    prints the per-file table
     through ``emit`` (the ``run_pattern_review`` seam convention — None is
     silent, used with ``--json``), and returns::
 
@@ -598,7 +607,9 @@ def run_fix_markdown(path: Path, *, backup_ext: str | None,
             state: dict[str, str] = {}
             try:
                 records.append(repair_markdown_file(t, backup_ext=backup_ext,
-                                                    dry_run=dry_run, state=state))
+                                                    dry_run=dry_run,
+                                                    plain_markdown=plain_markdown,
+                                                    state=state))
             except (OSError, ValueError):
                 logger.warning("markdown repair failed for %s", t, exc_info=True)
                 # B95: the record reports the backup state _prepare_backup

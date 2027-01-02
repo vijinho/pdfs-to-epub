@@ -63,6 +63,9 @@ CLI_ONLY_FLAGS = (
     "benchmark", "bench_report", "order",
     "corpus_verify", "pattern_review", "pattern_apply", "fix_markdown", "fix_epub", "rebuild",
     "undo", "backup", "no_backup", "no_epubcheck",
+    # Roadmap 135: the repair-mode modifier — the GUI repair dialog rides the
+    # default (no surface change), so a bridge launch reports it as ignored.
+    "plain_markdown",
     "json", "verbose", "version", "dry_run", "setup", "info", "list_backends",
     "watch", "check", "cleanup", "cleanup_dry_run", "snapshot", "verify",
     "verify_restore", "lock", "gui",
@@ -128,6 +131,9 @@ def _build_parser() -> argparse.ArgumentParser:
     # exhausted; see the --fresh comment there).
     parser.add_argument("--pattern-apply", nargs="?", const="", default=None)
     parser.add_argument("--pattern-review", "-t", nargs="?", const="", default=None)
+    # No short alias — mirrors cli.py (the single-character space is
+    # exhausted; see the --fresh comment there).
+    parser.add_argument("--plain-markdown", action="store_true")
     parser.add_argument("--rebuild", "-R", action="store_true")
     parser.add_argument("--reconvert", "-K", action="store_true")
     parser.add_argument("--reconvert-reason", "-Q", action="append", default=None)

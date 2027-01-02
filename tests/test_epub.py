@@ -9,6 +9,7 @@ from pdfs_to_epub.epub import (
     _ensure_mathml_props,
     _is_legacy_emphasis,
     _repair_crossed_inline_tags,
+    compute_markdown_repairs,
     sanitize_markdown,
 )
 
@@ -505,6 +506,27 @@ def test_sanitize_escapes_underscore_runs(tmp_path):
     assert "<sup>\\_\\_\\_</sup>" in text
     assert "\\hat{0}_{1,1,1}" in text  # single underscore untouched
     assert "title: a * b_c" in text  # front matter raw — no escapes
+
+
+def test_plain_markdown_keeps_emphasis_raw():
+    """Roadmap 135 (--plain-markdown): the emphasis-escape pass is skipped
+    entirely — hand-written markdown below the legacy-emphasis gate keeps its
+    **bold**, lone asterisks, and underscore runs raw. The default path
+    (plain_markdown=False, the OCR corpus shape) is unchanged: every run
+    escapes. Every other pass is unaffected by the flag."""
+    body = ("Some **bold** phrase and a lone * stray.\n"
+            "Fill-in ___ placeholder stays.\n")
+    text, findings = compute_markdown_repairs(body, plain_markdown=True)
+    assert findings["emphasis_escapes"] == 0
+    assert "**bold**" in text          # the pair stays raw
+    assert "* stray" in text           # the lone asterisk stays raw
+    assert "___ placeholder" in text   # the underscore run stays raw
+    # The gate still fails on this body (one balanced pair < the minimum),
+    # so the default path escapes every run — the flag is the only opt-out.
+    text2, findings2 = compute_markdown_repairs(body)
+    assert findings2["emphasis_escapes"] > 0
+    assert "\\*\\*bold\\*\\*" in text2
+    assert "\\_\\_\\_ placeholder" in text2
 
 
 def test_sanitize_repairs_malformed_img(tmp_path):

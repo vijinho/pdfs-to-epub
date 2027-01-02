@@ -451,6 +451,7 @@ Drop `--cleanup-dry-run` to remove them for real.
 ```bash
 pdfs-to-epub --fix-markdown --dry-run ./books   # preview Markdown repairs
 pdfs-to-epub --fix-markdown ./books             # repair in place (.bak backups)
+pdfs-to-epub --fix-markdown --plain-markdown ./books  # hand-written tree — emphasis stays raw
 pdfs-to-epub --fix-epub --dry-run ./books       # preview EPUB repairs + epubcheck counts
 pdfs-to-epub --fix-epub ./books                 # repair in place (.bak backups)
 pdfs-to-epub --fix-epub --rebuild ./books       # rebuild from the source Markdown
@@ -490,7 +491,10 @@ legacy-emphasis gate fires: a body with at least 3 balanced `*word*` /
 `**word**` pairs and no `<b|i>**…**` index entries keeps its asterisks.
 Hand-written files below that threshold (a CMS page with one or two bold
 pairs, say) get their `**` escaped — restore the original from the
-default `.bak` backup or with `--undo`.
+default `.bak` backup or with `--undo`. `--plain-markdown` (a modifier on
+`--fix-markdown` only — without it, exit 2) skips the emphasis-escape
+pass entirely: asterisk and underscore runs stay raw, so a hand-written
+tree keeps its real emphasis; every other repair still applies.
 
 `--fix-epub [PATH]` repairs built EPUBs in place — PATH is a single `.epub`
 file or a folder walked for `*.epub` (default: the working directory). It
@@ -610,7 +614,7 @@ is the only channel that reaches it):
 - **CLI-only flags warn once and are ignored:** `--pages`,
   `--force-ocr`, `--fresh`, `--files-from`, `--inbox`, `--inbox-wait`, `--reconvert`, `--reconvert-reason`, `--retries`, `--consensus`, `--layout`, `--lm-correct`,
   `--benchmark`,
-  `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--pattern-apply`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--undo`, `--backup`, `--no-backup`, `--no-epubcheck`, `--json`, `--verbose`, `--version`,
+  `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--pattern-apply`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--undo`, `--backup`, `--no-backup`, `--no-epubcheck`, `--plain-markdown`, `--json`, `--verbose`, `--version`,
   `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,
   `--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`,
   `--verify-restore`, `--lock`, `--gui`.

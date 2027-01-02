@@ -780,10 +780,12 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
         # output/source fallback chain: the repair target is the user's own
         # markdown tree, not the conversion output layout. --dry-run (the
         # global flag) computes the repairs and writes nothing — the same
-        # code path as the real run via repair.run_fix_markdown.
+        # code path as the real run via repair.run_fix_markdown. Roadmap 135:
+        # --plain-markdown rides through as the emphasis-escape opt-out.
         from .repair import run_fix_markdown
 
-        return _run_repair_mode(args, args.fix_markdown, run_fix_markdown)
+        return _run_repair_mode(args, args.fix_markdown, run_fix_markdown,
+                                plain_markdown=args.plain_markdown)
 
     if args.fix_epub is not None:
         # Post-hoc EPUB repair (roadmap 72) — early-exit mode. PATH is a
@@ -1242,6 +1244,14 @@ def main(argv: list[str] | None = None) -> int:
                              "Markdown, group identical edits into patterns, and write "
                              ".pattern-review.jsonl for the light-editing review prompts "
                              "(editor.md §Light-editing); exits before conversion work")
+    # No short alias: the single-character space is exhausted (see the
+    # --fresh comment above) — rides long-form (tests/test_cli_help.py pins
+    # the exception in NO_SHORT).
+    parser.add_argument("--plain-markdown", action="store_true",
+                        help="With --fix-markdown: treat the Markdown as hand-written — skip the "
+                             "emphasis-escape pass so asterisk and underscore runs stay raw (the "
+                             "default path escapes them unless the legacy-emphasis gate keeps "
+                             "real emphasis raw)")
     parser.add_argument("--rebuild", "-R", action="store_true",
                         help="With --fix-epub: re-derive each EPUB from the source <stem>.md "
                               "beside it through the pandoc build path (make_epub, force — the "
@@ -1362,6 +1372,13 @@ def main(argv: list[str] | None = None) -> int:
     # other mode (fail fast, exit 2, like every other option validation).
     if args.no_epubcheck and args.fix_epub is None:
         print("Error: --no-epubcheck requires --fix-epub.", file=sys.stderr)
+        return 2
+
+    # --plain-markdown (roadmap 135) is a modifier on --fix-markdown only —
+    # the emphasis-escape opt-out has no work in any other mode (fail fast,
+    # exit 2, like every other option validation).
+    if args.plain_markdown and args.fix_markdown is None:
+        print("Error: --plain-markdown requires --fix-markdown.", file=sys.stderr)
         return 2
 
     # --reconvert-reason (roadmap 95) is a modifier on --reconvert only.

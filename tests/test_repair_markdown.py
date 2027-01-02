@@ -434,6 +434,34 @@ def test_cli_backup_flag_validation(tmp_path, capsys):
     assert "conflicts" in capsys.readouterr().err
 
 
+def test_cli_plain_markdown_requires_fix_markdown(tmp_path, capsys):
+    """Roadmap 135: --plain-markdown is a modifier on --fix-markdown only —
+    passing it with any other mode (or bare) fails fast with exit 2, like
+    every other modifier validation."""
+    assert main(["--plain-markdown"]) == 2
+    assert "--plain-markdown requires --fix-markdown" in capsys.readouterr().err
+    assert main(["--plain-markdown", "--fix-epub", str(tmp_path)]) == 2
+    assert "--plain-markdown requires --fix-markdown" in capsys.readouterr().err
+
+
+def test_cli_plain_markdown_keeps_handwritten_emphasis(tmp_path):
+    """Roadmap 135: --plain-markdown skips the emphasis-escape pass — a
+    hand-written book below the legacy-emphasis gate keeps its **bold** and
+    asterisk runs raw (the file stays clean — no repair write, exit 0).
+    Without the flag the same body escapes (the OCR default path is
+    unchanged)."""
+    body = "Some **bold** phrase and a lone * stray.\n"
+    (tmp_path / "hand.md").write_text(body)
+    assert main(["--fix-markdown", str(tmp_path / "hand.md"),
+                 "--plain-markdown"]) == 0  # clean — nothing escaped
+    assert (tmp_path / "hand.md").read_text() == body
+    # The default path on the same body escapes every run.
+    (tmp_path / "ocr.md").write_text(body)
+    assert main(["--fix-markdown", str(tmp_path / "ocr.md")]) == 1
+    text = (tmp_path / "ocr.md").read_text()
+    assert "\\*\\*bold\\*\\*" in text
+
+
 def test_cli_fix_markdown_json(tmp_path, capsys):
     """--json emits the summary as JSON and suppresses the table."""
     (tmp_path / "book.md").write_text(DIRTY)
@@ -464,12 +492,17 @@ def test_cli_repair_mode_oserror_exit_2(tmp_path, monkeypatch, capsys):
 
 def test_gui_bridge_fix_markdown_ignored(tmp_path, capsys):
     """Roadmap 71: --fix-markdown is CLI-only — the bridge reports it
-    ignored and writes nothing (the GUI has no repair surface)."""
+    ignored and writes nothing (the GUI has no repair surface). Roadmap 135:
+    --plain-markdown (a CLI-only repair modifier — the GUI repair dialog
+    rides the default) is reported ignored the same way."""
     cfg = tmp_path / "settings.yml"
     cfg.write_text("dpi: 300\n")
-    bridge(["--fix-markdown", str(tmp_path)], settings_file=str(cfg))
+    bridge(["--fix-markdown", str(tmp_path), "--plain-markdown"],
+           settings_file=str(cfg))
     assert yaml.safe_load(cfg.read_text()) == {"dpi": 300}      # settings untouched
-    assert "--fix-markdown" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "--fix-markdown" in err
+    assert "--plain-markdown" in err
 
 
 def test_fix_markdown_atomic_write_preserves_content_and_mode(tmp_path):
