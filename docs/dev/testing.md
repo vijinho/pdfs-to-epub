@@ -259,6 +259,7 @@ outside `tmp_path`. Fast and unconditional.
 | `test_orchestration.py` | shared layer: `window_hours`, `epub_jobs`, `conda` facade |
 | `test_output_validation.py` | output-dir resolution, `find_pdfs` symlink-skip, containment |
 | `test_parse_settings_resolve_context.py` | `parse_settings` + `resolve_context` |
+| `test_pdfium.py` | `pdfium.py` — the B116 PDFium serialization lock: exclusive across threads (mechanism), re-entrant (the nested sessions — cover/consensus rasterise through their own session's document — fail instead of hang), `rasterize_page` serialized on direct calls, and per-site crash-shape pins (eight concurrent site+probe runs against a recording fake pypdfium2 — no two PDFium intervals may overlap; the overlap assertion is regression-sensitive) |
 | `test_pipeline_paths.py` | `md_path_for` / `epub_path_for` path math |
 | `test_pipeline_stages.py` | `pipeline.py` stage/orchestrator failure seams (roadmap 149 — hermetic; faked OCR backend): run_pipeline handled-failure counting + auto-detect, run_full_pipeline deferral / un-creatable output dir / metadata-error surfacing, process_pdf failed/deferred/metadata paths, run_single_pdf ServerUnhealthy propagation, `_backend` default resolution, resolve_output_dir containment guard, cover_for resolve fallback, cli_main help/list-refusal branches, `__main__` entry via runpy |
 | `test_platform.py` | `platform.py` dispatch (25 tests, monkeypatched OS calls) |

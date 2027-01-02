@@ -24,6 +24,8 @@ Usage:
 import logging
 from pathlib import Path
 
+from .pdfium import pdfium_lock
+
 logger = logging.getLogger(__name__)
 
 
@@ -37,8 +39,11 @@ def pdf_page_count(pdf_path: Path) -> int | None:
     """
     try:
         import pypdfium2 as pdfium  # optional dependency — degrade to None
-        with pdfium.PdfDocument(str(pdf_path)) as doc:
-            return len(doc)
+        # B116: PDFium is not thread-safe — the probe runs under the
+        # module-level lock (concurrent worker threads aborted the heap).
+        with pdfium_lock():
+            with pdfium.PdfDocument(str(pdf_path)) as doc:
+                return len(doc)
     except Exception:
         logger.debug("page-count probe failed for %s", pdf_path, exc_info=True)
         return None

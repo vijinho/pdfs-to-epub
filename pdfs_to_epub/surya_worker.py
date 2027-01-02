@@ -55,6 +55,7 @@ from .layout import (  # layout pass (roadmap 35)
 )
 from .metadata import is_archaic_era  # era-aware gate bypass (roadmap 57)
 from .paths import flat_md_path  # low-level PNG writer for block images
+from .pdfium import pdfium_lock
 from .quality_rules import (  # quality-rules harness (roadmap 55)
     VERDICT_FAIL,
     VERDICT_FLAG,
@@ -302,48 +303,52 @@ def extract_block_images(results: dict[str, Any], stem: str, pdf_path: Path,
     pdf_path = Path(pdf_path)
     if not pdf_path.exists():
         return images  # nothing to render
-    try:
-        doc = pdfium.PdfDocument(str(pdf_path))  # open the source PDF
-    except Exception as e:
-        logger.warning("Could not open %s for image extraction: %s", pdf_path.name, e)
-        return images
-    images_dir = Path(mdc_dir) / "images"
-    try:
-        for page in results.get(stem) or []:
-            pno = page.get("page", 0)
-            if not pno or pno < 1 or pno > len(doc):
-                continue  # skip pages outside the rendered document
-            # Only image-labeled, non-errored blocks are rendered
-            page_blocks = [b for b in page.get("blocks", [])
-                           if (b.get("label") or "").lower() in _IMAGE_LABELS
-                           and not b.get("error")]
-            if not page_blocks:
-                continue
-            bitmap = rasterize_page(doc, pno - 1, dpi)  # render at dpi-scaled resolution
-            if bitmap is None:
-                continue
-            # Calibrate the bbox space from the page's image_bbox so the crop is
-            # correct regardless of the dpi surya ran at (96-DPI pixels by default).
-            image_bbox = page.get("image_bbox") or []
-            ib_w = image_bbox[2] if len(image_bbox) == 4 else 0
-            if not ib_w or ib_w <= 0:
-                # No image_bbox — the bbox units are unverifiable, so guessing the
-                # scale (dpi/96.0) risks silently wrong crops. Skip this page
-                # loudly — but only warn once per run, not once per page.
-                if stem not in _bbox_warned:
-                    _bbox_warned.add(stem)
-                    logger.warning("%s: page %d has no image_bbox — skipping block images", pdf_path.name, pno)
-                continue
-            bbox_scale = bitmap.width / ib_w  # convert bbox pixels → rendered bitmap pixels
-            for img_idx, b in enumerate(page_blocks):
-                rel = _render_block_image(
-                    bitmap, b.get("bbox"), bbox_scale, pno,
-                    b.get("reading_order", 0), images_dir, images, b.get("label"))
-                if rel is None:
+    # B116: PDFium is not thread-safe — the whole session (open → render →
+    # close) runs under the module-level lock; concurrent worker threads
+    # inside PDFium ended in a heap abort.
+    with pdfium_lock():
+        try:
+            doc = pdfium.PdfDocument(str(pdf_path))  # open the source PDF
+        except Exception as e:
+            logger.warning("Could not open %s for image extraction: %s", pdf_path.name, e)
+            return images
+        images_dir = Path(mdc_dir) / "images"
+        try:
+            for page in results.get(stem) or []:
+                pno = page.get("page", 0)
+                if not pno or pno < 1 or pno > len(doc):
+                    continue  # skip pages outside the rendered document
+                # Only image-labeled, non-errored blocks are rendered
+                page_blocks = [b for b in page.get("blocks", [])
+                               if (b.get("label") or "").lower() in _IMAGE_LABELS
+                               and not b.get("error")]
+                if not page_blocks:
                     continue
-                images[(pno, img_idx)] = rel
-    finally:
-        getattr(doc, "close", lambda: None)()
+                bitmap = rasterize_page(doc, pno - 1, dpi)  # render at dpi-scaled resolution
+                if bitmap is None:
+                    continue
+                # Calibrate the bbox space from the page's image_bbox so the crop is
+                # correct regardless of the dpi surya ran at (96-DPI pixels by default).
+                image_bbox = page.get("image_bbox") or []
+                ib_w = image_bbox[2] if len(image_bbox) == 4 else 0
+                if not ib_w or ib_w <= 0:
+                    # No image_bbox — the bbox units are unverifiable, so guessing the
+                    # scale (dpi/96.0) risks silently wrong crops. Skip this page
+                    # loudly — but only warn once per run, not once per page.
+                    if stem not in _bbox_warned:
+                        _bbox_warned.add(stem)
+                        logger.warning("%s: page %d has no image_bbox — skipping block images", pdf_path.name, pno)
+                    continue
+                bbox_scale = bitmap.width / ib_w  # convert bbox pixels → rendered bitmap pixels
+                for img_idx, b in enumerate(page_blocks):
+                    rel = _render_block_image(
+                        bitmap, b.get("bbox"), bbox_scale, pno,
+                        b.get("reading_order", 0), images_dir, images, b.get("label"))
+                    if rel is None:
+                        continue
+                    images[(pno, img_idx)] = rel
+        finally:
+            getattr(doc, "close", lambda: None)()
     return images
 
 

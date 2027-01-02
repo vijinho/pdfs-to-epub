@@ -50,6 +50,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
+from .pdfium import pdfium_lock
+
 logger = logging.getLogger(__name__)
 
 # ── Heading tiers (effective size = font size x text-matrix scale) ──────
@@ -254,39 +256,43 @@ def _baseline_pages(pdf_path: Path, pages: list[int]) -> dict[int, str] | None:
     except ImportError:
         return None
     pdf_path = Path(pdf_path)
-    try:
-        doc = pdfium.PdfDocument(str(pdf_path))
-    except Exception as e:
-        logger.warning("Structure extraction: could not open %s: %s", pdf_path.name, e)
-        return None
+    # B116: PDFium is not thread-safe — the whole session (open → extract →
+    # close) runs under the module-level lock; concurrent worker threads
+    # inside PDFium ended in a heap abort.
+    with pdfium_lock():
+        try:
+            doc = pdfium.PdfDocument(str(pdf_path))
+        except Exception as e:
+            logger.warning("Structure extraction: could not open %s: %s", pdf_path.name, e)
+            return None
 
-    try:
-        spans_by_page: dict[int, list[dict[str, Any]]] = {}
-        heights: dict[int, float] = {}
-        widths: dict[int, float] = {}
-        for p in pages:
-            page = doc[p - 1]
-            spans_by_page[p] = _collect_page_spans(page)
-            heights[p] = float(page.get_height())
-            widths[p] = float(page.get_width())
-        body = _document_body_size(spans_by_page)
-        # Roadmap 51: the page width + body size drive the column-band
-        # detection in _assemble_lines (column-first reading order).
-        page_lines = {p: _assemble_lines(spans, widths[p], body)
-                      for p, spans in spans_by_page.items()}
-        _strip_boilerplate(page_lines, heights, body)
-        out: dict[int, str] = {}
-        for p, lines in page_lines.items():
-            try:
-                text = _render_page(lines, body)
-            except Exception as e:
-                logger.warning("Structure render failed on %s page %d: %s", pdf_path.name, p, e)
-                continue
-            if text.strip():
-                out[p] = text
-        return out
-    finally:
-        doc.close()
+        try:
+            spans_by_page: dict[int, list[dict[str, Any]]] = {}
+            heights: dict[int, float] = {}
+            widths: dict[int, float] = {}
+            for p in pages:
+                page = doc[p - 1]
+                spans_by_page[p] = _collect_page_spans(page)
+                heights[p] = float(page.get_height())
+                widths[p] = float(page.get_width())
+            body = _document_body_size(spans_by_page)
+            # Roadmap 51: the page width + body size drive the column-band
+            # detection in _assemble_lines (column-first reading order).
+            page_lines = {p: _assemble_lines(spans, widths[p], body)
+                          for p, spans in spans_by_page.items()}
+            _strip_boilerplate(page_lines, heights, body)
+            out: dict[int, str] = {}
+            for p, lines in page_lines.items():
+                try:
+                    text = _render_page(lines, body)
+                except Exception as e:
+                    logger.warning("Structure render failed on %s page %d: %s", pdf_path.name, p, e)
+                    continue
+                if text.strip():
+                    out[p] = text
+            return out
+        finally:
+            doc.close()
 
 
 def _collect_page_spans(page: Any) -> list[dict[str, Any]]:

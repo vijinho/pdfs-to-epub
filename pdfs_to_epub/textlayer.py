@@ -34,6 +34,8 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from .pdfium import pdfium_lock
+
 logger = logging.getLogger(__name__)
 
 # A page with at least this many extracted characters is treated as carrying a
@@ -141,49 +143,54 @@ def probe_pages(pdf_path: Path) -> list[dict[str, Any]] | None:
         return None
 
     pdf_path = Path(pdf_path)
-    try:
-        doc = pdfium.PdfDocument(str(pdf_path))
-    except Exception as e:
-        logger.warning("Born-digital probe: could not open %s: %s", pdf_path.name, e)
-        return None
+    # B116: PDFium is not thread-safe — the whole session (open → iterate →
+    # close) runs under the module-level lock: concurrent worker threads
+    # inside PDFium (a probe racing an inline handoff's cover render) ended
+    # in a heap abort.
+    with pdfium_lock():
+        try:
+            doc = pdfium.PdfDocument(str(pdf_path))
+        except Exception as e:
+            logger.warning("Born-digital probe: could not open %s: %s", pdf_path.name, e)
+            return None
 
-    stats: list[dict[str, Any]] = []
-    try:
-        for i in range(len(doc)):
-            page = doc[i]
-            w, h = page.get_size()
-            page_area = max(float(w) * float(h), 1.0)  # guard degenerate pages
-            # Text layer: extraction failure counts as zero characters. The
-            # textpage handle is reused for the render-mode (provenance) check
-            # below — get_textpage() builds a fresh handle per call.
-            textpage = None
-            try:
-                textpage = page.get_textpage()
-                chars = len(textpage.get_text_range())
-            except Exception:
-                chars = 0
-            # Image coverage: sum of image-object bounds areas / page area.
-            image_area = 0.0
-            try:
-                for obj in page.get_objects(filter=[FPDF_PAGEOBJ_IMAGE]):
-                    try:
-                        left, bottom, right, top = obj.get_bounds()
-                    except Exception:
-                        continue  # unreadable bounds — ignore this object
-                    image_area += max(right - left, 0.0) * max(top - bottom, 0.0)
-            except Exception:
-                # Object iteration failure: keep whatever coverage was summed.
-                logger.debug("image probe failed on page %d", i + 1, exc_info=True)
-            # Provenance: an invisible text layer marks an OCR overlay over a
-            # scan (roadmap item 44 / B44) — recorded so classify_page can demote.
-            stats.append({
-                "page": i + 1,
-                "chars": chars,
-                "image_coverage": round(image_area / page_area, 4),
-                "text_invisible": _textpage_invisible(textpage),
-            })
-    finally:
-        doc.close()
+        stats: list[dict[str, Any]] = []
+        try:
+            for i in range(len(doc)):
+                page = doc[i]
+                w, h = page.get_size()
+                page_area = max(float(w) * float(h), 1.0)  # guard degenerate pages
+                # Text layer: extraction failure counts as zero characters. The
+                # textpage handle is reused for the render-mode (provenance) check
+                # below — get_textpage() builds a fresh handle per call.
+                textpage = None
+                try:
+                    textpage = page.get_textpage()
+                    chars = len(textpage.get_text_range())
+                except Exception:
+                    chars = 0
+                # Image coverage: sum of image-object bounds areas / page area.
+                image_area = 0.0
+                try:
+                    for obj in page.get_objects(filter=[FPDF_PAGEOBJ_IMAGE]):
+                        try:
+                            left, bottom, right, top = obj.get_bounds()
+                        except Exception:
+                            continue  # unreadable bounds — ignore this object
+                        image_area += max(right - left, 0.0) * max(top - bottom, 0.0)
+                except Exception:
+                    # Object iteration failure: keep whatever coverage was summed.
+                    logger.debug("image probe failed on page %d", i + 1, exc_info=True)
+                # Provenance: an invisible text layer marks an OCR overlay over a
+                # scan (roadmap item 44 / B44) — recorded so classify_page can demote.
+                stats.append({
+                    "page": i + 1,
+                    "chars": chars,
+                    "image_coverage": round(image_area / page_area, 4),
+                    "text_invisible": _textpage_invisible(textpage),
+                })
+        finally:
+            doc.close()
     return stats
 
 
@@ -200,22 +207,25 @@ def extract_text(pdf_path: Path, pages: list[int]) -> dict[int, str]:
         return {}
 
     pdf_path = Path(pdf_path)
-    try:
-        doc = pdfium.PdfDocument(str(pdf_path))
-    except Exception as e:
-        logger.warning("Text extraction: could not open %s: %s", pdf_path.name, e)
-        return {}
+    # B116: the whole PDFium session runs under the module-level lock (same
+    # race shape as the probe — two threads inside PDFium aborted the heap).
+    with pdfium_lock():
+        try:
+            doc = pdfium.PdfDocument(str(pdf_path))
+        except Exception as e:
+            logger.warning("Text extraction: could not open %s: %s", pdf_path.name, e)
+            return {}
 
-    out: dict[int, str] = {}
-    try:
-        for p in pages:
-            try:
-                text = doc[p - 1].get_textpage().get_text_range().strip()
-            except Exception as e:
-                logger.warning("Text extraction failed on %s page %d: %s", pdf_path.name, p, e)
-                continue
-            if text:
-                out[p] = text
-    finally:
-        doc.close()
+        out: dict[int, str] = {}
+        try:
+            for p in pages:
+                try:
+                    text = doc[p - 1].get_textpage().get_text_range().strip()
+                except Exception as e:
+                    logger.warning("Text extraction failed on %s page %d: %s", pdf_path.name, p, e)
+                    continue
+                if text:
+                    out[p] = text
+        finally:
+            doc.close()
     return out

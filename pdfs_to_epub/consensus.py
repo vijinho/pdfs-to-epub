@@ -51,6 +51,7 @@ from .ocr_preprocess import (  # roadmap 53 OCR-path preprocessing
     sauvola_binarize,
     tsv_mean_confidence,
 )
+from .pdfium import pdfium_lock
 from .subprocess_utils import run_text
 
 logger = logging.getLogger(__name__)
@@ -163,8 +164,12 @@ def tesseract_transcribe(pdf_path: Path, pno: int, dpi: int) -> str | None:
 
         from .cover import rasterize_page
 
-        with pdfium.PdfDocument(str(pdf_path)) as doc:
-            bmp = rasterize_page(doc, pno - 1, dpi)
+        # B116: PDFium is not thread-safe — the render session runs under the
+        # module-level lock (concurrent worker threads aborted the heap; the
+        # nested rasterize_page re-acquires — the lock is re-entrant).
+        with pdfium_lock():
+            with pdfium.PdfDocument(str(pdf_path)) as doc:
+                bmp = rasterize_page(doc, pno - 1, dpi)
         if bmp is None:
             return None
         gray = bitmap_to_gray(bmp)
