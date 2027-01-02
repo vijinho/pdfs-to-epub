@@ -56,7 +56,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## C. Medium
 
-(empty)
+- [x] B111 (2/10). Docker-runtime servers defer every run against their stale sentinel — `server_health_check`'s B105 stale-sentinel escape requires an INT dead pid (`pid is not None and not _pid_alive(pid)`), but the docker runtime never records a host pid (the sentinel carries `pid: null` — the container's pid lives in its own namespace), so a stale docker sentinel that fails the probe twice falls through to DEFER and the cold-start spawn that would overwrite the record never fires. Every OCR run on a docker-runtime host after the server exits between runs defers its first book(s) (live observation: a highcap pass on the docker-runtime host deferred pre-dispatch, "pid unknown"). Repro: sentinel `{"port": N, "pid": null, "runtime": "docker"}` + /health unreachable twice → deferred. Expected vs actual: a pid-null docker sentinel reads as a cold start (the spawn overwrites the record); it deferred instead. Decision (2027-01-02): fix — treat a pid-null sentinel as a cold start when `runtime == "docker"` (scoped to the runtime that never records a host pid; a pid-null record on any other runtime keeps the defer — conservative boundary; the external-URL gate stays — no local spawn to fall back to). Hermetic pins: pid-null + docker → cold start; pid-null non-docker → defer; the dead-int-pid and live-pid behaviours keep their B105 pins. Host-side workaround applied on the affected server (sentinel deleted → cold start → fresh container). Landed in the fix commit — the CHANGELOG fix line is the durable record.
 
 ## D. Low
 

@@ -317,6 +317,44 @@ def test_health_check_live_pid_defers(monkeypatch, tmp_path):
     assert "hung or wedged" in detail
 
 
+def test_health_check_docker_sentinel_pid_null_is_cold_start(monkeypatch, tmp_path):
+    """B111: the docker runtime never records a host pid (the sentinel's
+    pid is null — the container's pid lives in its own namespace), so
+    B105's pid-based liveness check cannot run there. A pid-null docker
+    sentinel that fails the probe twice reads as a cold start — the
+    container exited between runs and the next dispatch spawns a fresh one
+    instead of deferring every book against the stale record."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    monkeypatch.setenv("SURYA_INFERENCE_BACKEND", "vllm")
+    (tmp_path / "vllm_server.json").write_text(
+        json.dumps({"port": 48839, "pid": None, "runtime": "docker",
+                    "cleanup_id": "surya-vllm-48839"}))
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: (_ for _ in ()).throw(ConnectionRefusedError()))
+    monkeypatch.setattr(server_health.time, "sleep", lambda s: None)
+    healthy, detail = server_health_check()
+    assert healthy is True
+    assert "cold start" in detail and "docker" in detail
+
+
+def test_health_check_pid_null_non_docker_defers(monkeypatch, tmp_path):
+    """B111 boundary: a pid-null sentinel on a non-docker runtime keeps the
+    defer behaviour — the docker escape is scoped to the runtime that never
+    records a host pid; any other no-pid record stays conservative."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    monkeypatch.setattr("pdfs_to_epub.hardware.detect_gpu_vendor", lambda: None)
+    (tmp_path / "llamacpp_server.json").write_text(
+        json.dumps({"port": 49653, "pid": None}))
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: (_ for _ in ()).throw(ConnectionRefusedError()))
+    monkeypatch.setattr(server_health.time, "sleep", lambda s: None)
+    healthy, detail = server_health_check()
+    assert healthy is False
+    assert "/health unreachable twice" in detail
+
+
 # ── In-book monitor ──────────────────────────────────────────────────────────
 
 

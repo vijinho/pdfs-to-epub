@@ -213,7 +213,9 @@ def server_health_check() -> tuple[bool, str]:
     one on demand and the first book absorbs the model-load cost.
 
     A dead-pid sentinel reads as a cold start too (B105) — the exited
-    server's record must not defer the next run.
+    server's record must not defer the next run. A pid-null docker sentinel
+    (the runtime never records a host pid) reads as a cold start as well
+    (B111) — the pid-based liveness check cannot run there.
     """
     external = bool(os.environ.get("SURYA_INFERENCE_URL", "").strip())
     url = resolve_server_url()
@@ -224,9 +226,22 @@ def server_health_check() -> tuple[bool, str]:
             return True, f"healthy ({url})"
         if attempt == 1:
             time.sleep(PROBE_RETRY_PAUSE_SECONDS)
-    pid = sentinel_pid(resolve_backend())
+    backend = resolve_backend()
+    pid = sentinel_pid(backend)
+    # B111: the docker runtime never records a host pid (the sentinel's pid
+    # is null — the container's pid lives in its own namespace), so B105's
+    # pid-based liveness check cannot run there. A pid-null docker sentinel
+    # that fails the probe twice is a cold start too: the container exited
+    # between runs, and the next dispatch's spawn overwrites the stale
+    # record. Scoped to the docker runtime — a pid-null record on any other
+    # runtime keeps the defer (conservative boundary), as does a pinned
+    # external URL (no local spawn to fall back to).
+    runtime = str((read_sentinel(backend) or {}).get("runtime") or "").lower()
     detail = f"/health unreachable twice at {url} ({_pid_state(pid)})"
     logger.warning("Server health check failed: %s", detail)
+    if not external and pid is None and runtime == "docker":
+        return True, ("stale docker sentinel (no host pid recorded) — cold start "
+                      "(the backend spawns one on demand)")
     # B105: a dead sentinel pid means the recorded keep-alive server has
     # exited (e.g. idle shutdown) — it is not hung. With no external server
     # pinned, the next dispatch cold-starts and surya spawns a fresh one,
