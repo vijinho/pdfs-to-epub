@@ -149,7 +149,7 @@ CLI flags and settings keys (AGENTS.md §Repo hygiene).
 
 **Copy-back:** workers convert on their local disks (faster, safer) and
 results are periodically folded into the production tree with
-`pdfs-to-epub --copy-back` (stage, resolve, overlay, merge the done marks).
+`pdfs-to-epub --copy-back` (stage, resolve, overlay, verify each copy, merge the done marks).
 With `preserve_folders: true` (the default) on both machines, the worker's
 output tree mirrors the relative layout, so the copy is a directory overlay
 at the matching relative path — idempotent, re-runnable until every finished

@@ -832,7 +832,7 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
     if args.copy_back:
         # Copy-back (roadmap 128) — fold a remote worker's finished EPUBs into
         # the production tree + resume state and exit. Early-exit mode: pure
-        # file work (rsync + copy + progress merge), no conversion, no conda
+        # file work (rsync + copy + verify + progress merge), no conversion, no conda
         # env. Optional staging phase (--copy-back-stage: HOST:REMOTE_DIR ssh
         # form or a bare local directory path, roadmap 151) rsyncs the output
         # tree into --copy-back-staging first; the merge then reads the staged

@@ -298,8 +298,9 @@ alone). Split when you want it faster:
   `pdfs-to-epub --copy-back` folds their finished books into the production
   tree — optional rsync staging, resolve each done book to its library entry
   (path overlay or a matcher executable), overlay the output at the matching
-  relative path, and merge the `done` marks into the production
-  `.progress.json`. With `preserve_folders: true` on both machines the
+  relative path, verify each copy byte-for-byte (size + sha256 — a mismatch
+  earns no done mark, so a re-run re-copies it), and merge the `done` marks
+  into the production `.progress.json`. With `preserve_folders: true` on both machines the
   worker's output tree mirrors the production box's relative layout, so the
   copy is a direct directory overlay. The merge is idempotent — the
   production box's per-event progress rewrites can clobber a just-written
