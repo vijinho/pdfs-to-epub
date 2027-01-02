@@ -198,6 +198,18 @@ class RunState:
         # counted in total_converted — no double count). set.add/discard and
         # len are atomic under the GIL, so concurrent workers need no lock.
         self.live_converted: set[str] = set()
+        # Roadmap 145: the live completion feed — EVERY worker completion
+        # (any outcome: converted/failed/abandoned/deferred/skipped/dry-run)
+        # adds its rel_path here, so the heartbeat's ETA counts books the
+        # moment their worker finishes instead of waiting for the drain
+        # (the join-all-then-drain-all template fires handle() only at the
+        # end). The formula consumes it only under jobs > 1 (jobs=1
+        # behaviour unchanged — the recorded Decision). handle()'s skipped
+        # branches discard the key when they flip the book into st.skipped
+        # (counted exactly once — the live_converted flip precedent).
+        # set.add/len are atomic under the GIL, so concurrent workers need
+        # no lock (the live_converted convention above).
+        self.live_completed: set[str] = set()
         # Collectors consumed by the downstream summary/EPUB/Calibre stages
         self.per_pdf: list[dict[str, Any]] = []
         self.failures: list[dict[str, str]] = []
@@ -278,6 +290,13 @@ class RunState:
                         and res.get("status") == "converted"):
                     with self._bench_lock:
                         cfg.bench_file(pdf, res["rel_path"], res["seconds"])
+                # Roadmap 145: the live completion feed — every completion
+                # (any outcome) advances the heartbeat's completed count
+                # mid-run (the formula consumes it under jobs > 1). After
+                # the semaphore release so a raising add never stalls the
+                # pool (the bench recorder's contract above).
+                if res is not None:
+                    self.live_completed.add(res["rel_path"])
                 # Roadmap 124: the live per-book completion state — the OCR
                 # finished (a monitoring-only signal; the drain's handle()
                 # still flips it to "done" when the EPUB lands, so the
@@ -343,6 +362,10 @@ class RunState:
                 # Dry run over an already-converted PDF — count as skipped.
                 # force (roadmap 85 --reconvert) turns it into a would-reconvert plan.
                 self.skipped += 1
+                # Roadmap 145: the book moves into st.skipped — drop the
+                # live feed so the heartbeat formula counts it exactly once
+                # (the live_converted flip precedent).
+                self.live_completed.discard(rel_path)
                 self.per_pdf.append({"pdf": rel_path, "status": "skipped"})
                 cfg.emit(f"  [DRY-RUN] would skip (already converted) and generate EPUB: {Path(epub_file).name}")
             else:
@@ -366,6 +389,10 @@ class RunState:
             if epub_ok_skip:
                 # Fully done — count as skipped and record EPUB for the Calibre pass.
                 self.skipped += 1
+                # Roadmap 145: the book moves into st.skipped — drop the
+                # live feed so the heartbeat formula counts it exactly once
+                # (the live_converted flip precedent).
+                self.live_completed.discard(rel_path)
                 set_status(cfg.output, rel_path, "done")  # portable key (roadmap 64)
                 self.per_pdf.append({"pdf": rel_path, "status": "skipped"})
                 cfg.emit(f"  [SKIPPED] {rel_path}")
@@ -493,7 +520,9 @@ class _Heartbeat(threading.Thread):
     logged, never fatal). Queued approximates total − dispatched −
     resume-skipped; EPUBs-built counts existing EPUB files among the
     tracked ones (EpubJobTracker has no completion counter); the ETA
-    extrapolates the file rate from the run start (state._t0).
+    extrapolates the file rate from the run start (state._t0), with the
+    completed count fed by the live completion set under jobs > 1
+    (roadmap 145) so it advances through the run instead of at the drain.
     """
 
     def __init__(self, state: RunState, total: int, interval: float) -> None:
@@ -536,19 +565,41 @@ class _Heartbeat(threading.Thread):
                      - st.retries_exhausted - st.abandoned_deferred)
         epubs = sum(1 for p in st.tracked_epubs.values() if epub_exists_nonempty(p))
         elapsed = time.time() - st._t0
-        # completed counts every book that advanced the queue this run — done,
-        # EPUB-rebuilt, failed, abandoned (roadmap 89: it consumed its full
-        # wall-time cap and moved on), AND deferred (roadmap 98: the server
-        # verdict moved it on without an attempt), AND both resume-skip
+        # completed counts every book that advanced the queue this run —
+        # done, EPUB-rebuilt, failed, abandoned (roadmap 89: it consumed its
+        # full wall-time cap and moved on), AND deferred (roadmap 98: the
+        # server verdict moved it on without an attempt), AND both resume-skip
         # families (B103 — they are instant, so counting them zeroes the ETA,
-        # which is truthful: nothing is left that will consume wall time),
-        # AND the live-converted books (roadmap 125 — their OCR finished and
-        # moved on; only the EPUB build is deferred to the drain, so they
-        # count as completed here exactly as total_converted does at the flip).
-        completed = (st.skipped + st.retries_exhausted + st.abandoned_deferred
-                     + st.total_converted + len(st.live_converted)
-                     + st.abandoned + st.deferred
-                     + len(st.failures))
+        # which is truthful: nothing is left that will consume wall time).
+        # `label` is the counter the "converted" field displays: under jobs=1
+        # it keeps the converted-only expression (the roadmap-125 display,
+        # unchanged); under jobs > 1 it shows the live completion count — the
+        # same count the ETA uses, so the two never disagree.
+        if st.cfg.jobs is not None and st.cfg.jobs > 1:
+            # Roadmap 145: under cross-PDF parallelism the live completion
+            # feed counts every book the moment its worker finishes (any
+            # outcome) — the ETA advances through the run instead of
+            # waiting for the drain (the join-all-then-drain-all template
+            # fires handle() only at the end, so the drain-driven terms
+            # all read zero mid-run and the ETA stayed "—" throughout
+            # a pure-OCR run — the 138 live observation). handle()'s
+            # skipped branches discard the key when they flip the book into
+            # st.skipped, so every book is counted exactly once (the
+            # live_converted flip precedent). The resume-skip families are
+            # dispatch-side counters, unchanged.
+            completed = (st.skipped + st.retries_exhausted + st.abandoned_deferred
+                         + len(st.live_completed))
+            label = completed
+        else:
+            # jobs=1 (serial): the drain-driven formula, unchanged — the
+            # live-converted feed keeps converted books live mid-run (the
+            # roadmap-125 mechanism), every other outcome counts at the
+            # drain. The recorded Decision keeps jobs=1 behaviour as-is.
+            completed = (st.skipped + st.retries_exhausted + st.abandoned_deferred
+                         + st.total_converted + len(st.live_converted)
+                         + st.abandoned + st.deferred
+                         + len(st.failures))
+            label = st.total_converted + len(st.live_converted)
         if completed >= self._total:
             eta = "ETA 0.0h"
         elif completed > 0 and elapsed > 0:
@@ -556,15 +607,17 @@ class _Heartbeat(threading.Thread):
         else:
             eta = "ETA —"
         st.cfg.emit(
-            # Roadmap 125: the converted counter is the drain count PLUS the
-            # live-converted books (the item-124 in-memory signal) — it
-            # advances through the OCR phase instead of reading 0 until the
-            # drain. No lasting double count: handle()'s flip moves a book
-            # from the live set into total_converted — a beat landing between
-            # the two updates may count it twice for that one beat,
-            # self-correcting on the next (observability, never gating).
+            # The displayed counter: jobs=1 keeps the roadmap-125 expression
+            # (the drain count PLUS the live-converted books — it advances
+            # through the OCR phase instead of reading 0 until the drain;
+            # no lasting double count: handle()'s flip moves a book from the
+            # live set into total_converted — a beat landing between the two
+            # updates may count it twice for that one beat, self-correcting
+            # on the next — observability, never gating). jobs > 1 shows the
+            # live completion count (roadmap 145) — the same number the ETA
+            # above computes from.
             f"[HEARTBEAT] converted "
-            f"{st.total_converted + len(st.live_converted)}/{self._total} · "
+            f"{label}/{self._total} · "
             f"in flight {in_flight} · queued {queued} · "
             f"EPUBs built {epubs} · failures {len(st.failures)} · {eta}"
         )

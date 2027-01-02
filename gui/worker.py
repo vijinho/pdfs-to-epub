@@ -37,6 +37,10 @@ class ConversionWorker(QThread):
     failed = Signal(str, str)            # absolute path, reason
     markdown_created = Signal(str)       # absolute path of generated .md
     overall_progress = Signal(int, int)  # done, total
+    # Roadmap 145: the live completion count — a worker finished its book
+    # (any outcome) mid-run; the app refreshes the jobs>1 ETA from it
+    # (the drain-driven signals keep their dispatch-order semantics).
+    completion_tick = Signal(int)
     finished = Signal(int, int, int)     # converted, skipped, failed
     epub_outcome = Signal(str, bool)     # absolute path, success
 
@@ -344,6 +348,34 @@ class ConversionWorker(QThread):
         # equals the index at every emission, so serial behaviour is
         # unchanged.
         completed = 0
+        # Roadmap 145: the live completion feed — the counter every
+        # completion advances at the dispatch point: a resume-skip below
+        # bumps it inline AND emits the value (the app hears every event —
+        # an all-skips run produces ticks too), and each OCR worker's
+        # finally does the same at completion (right after the slot
+        # release). The app computes the jobs>1 ETA from the live count
+        # during the run (the drain-driven signals keep their
+        # dispatch-order semantics unchanged). Every book advances the
+        # queue exactly once, so the counter is the completed count made
+        # live — the same events as `completed` above. The lock guards the
+        # read-modify-write across the QThread and worker threads; the app
+        # gates the refresh on its launch-captured jobs value (jobs=1
+        # behaviour unchanged).
+        live_done = 0
+        eta_lock = threading.Lock()
+
+        def _bump_done() -> int:
+            """Advance the live completion counter and return its new value.
+
+            One owner for every increment site (the dispatch-loop resume
+            skips and the workers' finally) so the concurrency contract
+            lives in one place; the returned value feeds the
+            completion_tick emission (roadmap 145).
+            """
+            nonlocal live_done
+            with eta_lock:
+                live_done += 1
+                return live_done
 
         def _progress_cb(pdf: Path) -> Callable[[float], None]:
             """Bind the per-file progress callback to one dispatched PDF.
@@ -370,6 +402,11 @@ class ConversionWorker(QThread):
             handoff below), overlapping this book's EPUB build with the
             remaining books' OCR — the overlap roadmap 118's two-phase shape
             had lost.
+
+            Roadmap 145: at completion (any outcome) the worker bumps the
+            live completion counter and emits completion_tick, so the app's
+            jobs>1 ETA computes from the live count during the run instead
+            of at the drain.
             """
             t0 = time.time()
             kind = "converted"
@@ -401,6 +438,13 @@ class ConversionWorker(QThread):
             finally:
                 ocr_outcomes[key] = (kind, reason, result, round(time.time() - t0, 2))
                 sem.release()
+                # Roadmap 145: the live completion feed — every completion
+                # (any outcome) bumps the counter and notifies the app so
+                # the jobs>1 ETA computes from the live count during the
+                # run instead of at the drain. Right after the slot
+                # release (before the handoff below): a bounded handoff
+                # acquire never delays the completion notification.
+                self.completion_tick.emit(_bump_done())
 
             # Roadmap 136: the producer/consumer handoff — a non-None result
             # is exactly the converted case (the exception branches above
@@ -480,6 +524,7 @@ class ConversionWorker(QThread):
                         self.log.emit(f"  [DRY-RUN] would inject PDF metadata into {md_file.name}")
                         self.log.emit(f"  [DRY-RUN] would generate EPUB: {epub_file_early.name}")
                     completed += 1
+                    self.completion_tick.emit(_bump_done())  # live completion feed (roadmap 145)
                     self.overall_progress.emit(completed, total)
                     continue
 
@@ -488,6 +533,7 @@ class ConversionWorker(QThread):
                     skipped += 1
                     self.log.emit(f"  [SKIP] {pdf.name} (already done)")
                     completed += 1
+                    self.completion_tick.emit(_bump_done())  # live completion feed (roadmap 145)
                     self.overall_progress.emit(completed, total)
                     continue
                 if epub_rebuild_due(md_exists, epub_ok, epub_done_val, status):
@@ -500,6 +546,7 @@ class ConversionWorker(QThread):
                     self.file_started.emit(str(pdf), idx)  # per-file bar/ETA start
                     epub_result = self._make_epub(pdf, md_file, epub_file_early)
                     completed += 1  # this file's processing is done (roadmap 118 counter)
+                    self.completion_tick.emit(_bump_done())  # live completion feed (roadmap 145)
                     if self._record_epub_state(key, epub_file_early, epub_result, pending_done):
                         converted -= 1
                         failed += 1
@@ -520,6 +567,7 @@ class ConversionWorker(QThread):
                     skipped += 1
                     self.log.emit(f"  [ABANDONED] {pdf.name} (deferred at cap {cap_recorded:g}h)")
                     completed += 1
+                    self.completion_tick.emit(_bump_done())  # live completion feed (roadmap 145)
                     self.overall_progress.emit(completed, total)
                     continue
                 # Done-marked but deliverable is gone (stale progress) — fall through and re-run

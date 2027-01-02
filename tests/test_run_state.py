@@ -726,6 +726,45 @@ def test_heartbeat_converted_count_includes_live_books(tmp_path):
     assert "ETA ~" in line                       # completed=4 > 0 → a real ETA
 
 
+def test_heartbeat_jobs_gt1_completed_uses_live_feed(tmp_path):
+    """Roadmap 145: under jobs > 1 the heartbeat's completed count comes
+    from the live completion feed — every book whose worker has finished
+    (any outcome) counts mid-run, so the ETA advances through the run
+    instead of reading 0 until the drain (the join-all-then-drain-all
+    template fires handle() only at the end — the 138 live observation:
+    "converted 0/N … ETA —" while books were plainly finishing). The
+    displayed counter is the same live count (label == ETA input). The
+    drain-driven terms read zero mid-run and are not needed. Deterministic:
+    one direct _emit_line call over pinned counters — no thread timing."""
+    cfg, source, output, emit_lines = make_env(tmp_path, jobs=3)
+    state = RunState(cfg)
+    state.skipped = 1                     # done-skips (flipped at the drain)
+    state.retries_exhausted = 1           # dispatch-side resume-skip family
+    state.live_completed = {"a.pdf", "b.pdf", "c.pdf"}  # workers finished
+    # Everything drain-driven stays zero mid-run (the whole point).
+    hb = _Heartbeat(state, 10, 0)                # total=10; interval unused
+    hb._emit_line()
+    line = emit_lines[-1]
+    assert "converted 5/10" in line              # 1 + 1 + 3 live, once each
+    assert "ETA ~" in line                       # completed=5 > 0 → a real ETA
+
+
+def test_heartbeat_jobs1_live_completed_does_not_count(tmp_path):
+    """Roadmap 145 (jobs=1 pin): the live completion feed is consumed only
+    under jobs > 1 — a worker that finished but has not drained does NOT
+    advance the jobs=1 counter (the drain-driven formula is unchanged, per
+    the recorded Decision). Deterministic: one direct _emit_line call."""
+    cfg, source, output, emit_lines = make_env(tmp_path)  # jobs=1 default
+    state = RunState(cfg)
+    state.live_completed = {"a.pdf"}       # a worker finished, not drained
+    state.total_converted = 1              # a drained conversion
+    hb = _Heartbeat(state, 10, 0)
+    hb._emit_line()
+    line = emit_lines[-1]
+    assert "converted 1/10" in line        # live_completed NOT counted
+    assert "ETA ~" in line
+
+
 def test_failed_path_records_failure_with_seconds(tmp_path):
     """Failed result: the failure entry carries the error, per_pdf carries the
     measured seconds, progress records failed, and [WARN] is emitted.

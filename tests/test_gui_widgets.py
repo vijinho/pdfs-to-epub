@@ -70,7 +70,7 @@ def gui(qtbot):
 
 class FakeRunningWorker(QObject):
     """ConversionWorker stand-in shared by the interaction tests (2026-12-31):
-    the nine wired signals plus every attribute/method the UI's hover,
+    the ten wired signals plus every attribute/method the UI's hover,
     pause/resume, finish, and close paths read. start() keeps it "running" —
     the finish path is driven explicitly by the test emitting finished, so
     mid-run state stays observable. no_work_reason carries the empty-run
@@ -83,6 +83,7 @@ class FakeRunningWorker(QObject):
     failed = Signal(str, str)
     markdown_created = Signal(str)
     overall_progress = Signal(int, int)
+    completion_tick = Signal(int)  # roadmap 145: the live completion feed
     epub_outcome = Signal(str, bool)
     finished = Signal(int, int, int)
 
@@ -582,6 +583,61 @@ def test_launch_captures_run_start_and_jobs(gui, monkeypatch, tmp_path):
     win.settings["jobs"] = 8  # mid-run change must not re-base
     assert win._run_jobs == 3
     win.worker.finished.emit(1, 0, 0)
+
+
+def test_eta_live_completion_feed_under_parallel_jobs(gui):
+    """Roadmap 145: under jobs > 1 the ETA label advances from the live
+    completion count — a tick's live count (3 done) must win over the
+    lagging drain-driven argument (1 done): 3 done in 100 s with 3
+    remaining → ~1.7 min (100 s); the lagging value would say ~8.3 min
+    (500 s). The max keeps the label monotonic when both feed it."""
+    module, win = gui
+    win._run_jobs = 2
+    win._run_start = time.monotonic() - 100.0
+    win._durations = [100.0, 100.0, 100.0]
+    win._total = 6
+    win._live_done = 3                # the live feed — three workers done
+    win._update_eta(1, 6)             # drain-driven done=1 lags behind
+    text = win.eta_label.text()
+    assert "1.7 min" in text          # 3 × 100 / 3 = 100 s — the live count won
+    assert "~100s/file" in text       # the per-file suffix is unchanged
+
+
+def test_eta_jobs_one_ignores_live_feed(gui):
+    """Roadmap 145 (jobs=1 pin): the live feed is not consulted under
+    jobs = 1 — a populated _live_done does not change the rolling-average
+    path (the recorded Decision: jobs=1 behaviour unchanged). 2×100 s with
+    4 remaining → ~6.7 min (400 s) regardless."""
+    module, win = gui
+    win._run_jobs = 1
+    win._run_start = time.monotonic() - 100.0
+    win._durations = [100.0, 100.0]
+    win._total = 6
+    win._live_done = 5                # a populated feed must not touch the serial path
+    win._update_eta(2, 6)
+    assert "6.7 min" in win.eta_label.text()
+
+
+def test_completion_tick_handler_updates_eta(gui):
+    """Roadmap 145: the completion-tick handler stores the live count and
+    refreshes the ETA under jobs > 1 (the label leaves the placeholder);
+    under jobs = 1 it does nothing — neither the stored count nor the
+    label change (the drain-driven path is untouched)."""
+    module, win = gui
+    win._run_jobs = 2
+    win._run_start = time.monotonic() - 100.0
+    win._durations = [100.0, 100.0, 100.0]
+    win._total = 6
+    win._on_completion_tick(3)
+    assert win._live_done == 3
+    assert win.eta_label.text() != "ETA: —"   # the label advanced live
+
+    win._run_jobs = 1
+    win._live_done = 0
+    win.eta_label.setText("ETA: —")
+    win._on_completion_tick(4)
+    assert win._live_done == 0                # jobs=1: not stored
+    assert win.eta_label.text() == "ETA: —"   # jobs=1: label untouched
 
 
 def test_window_geometry_persists(qtbot, monkeypatch, tmp_path):

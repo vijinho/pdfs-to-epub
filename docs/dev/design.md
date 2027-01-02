@@ -532,7 +532,11 @@ ones and reads the results back off the state object. A progress heartbeat
 `heartbeat_interval` <= 0 disables) through the emit seam, stopped in the
 run's finally — reporting converted/in-flight/queued/EPUBs-built/failures +
 ETA (the converted counter includes the live-converted books the workers
-track in memory — roadmap 125), because done marks land at drain only and
+track in memory — roadmap 125; under `--jobs` > 1 the completed count comes
+from the live completion feed — every book counts the moment its worker
+finishes, roadmap 145, because the join-all-then-drain-all template fires
+`handle()` only at the end and a pure-OCR run otherwise reads "converted 0/N
+… ETA —" throughout), because done marks land at drain only and
 the loop blocks on the jobs semaphore while huge books convert, so healthy
 multi-day runs otherwise read as stalls. The chunk-boundary progress hook (roadmap 100) is wired to the
 same emit seam for the run and cleared in the same finally: every completed
@@ -641,7 +645,7 @@ after the loop:
 
 **Two-phase execution — why the CLI's EPUBs lag its Markdown** (`run_conversion`): the CLI splits each book's work between the dispatch loop — the phase the CLI banners `=== Phase 1: Converting PDFs to Markdown (OCR) ===` (no "Phase 2" banner follows) — and the drain. Phase 1 runs the resume checks and dispatches one OCR worker per book: `process_pdf` composes OcrStage + MetadataStage (Markdown + front matter) with **no EpubStage**, and queues the result (`_handle_jobs`). Every EPUB build for a freshly converted book launches at the drain: after the loop, `handle()` runs once per queued result — done mark, counters, the `[CONVERT]` line, and the background EPUB job (`make_epub_bg`). The drain is stop-aware (B106): a stop request — the run-wide SIGINT/SIGTERM handler's flag (the CLI installs explicit handlers for the whole run via `_install_run_handlers`, overriding the SIG_IGN a background launch inherits from a non-job-control shell; `main()`'s finally restores them) — breaks the dispatch loop into the drain at any blocking point (the semaphore wait returns stop-aware, `dispatch` False) and bounds the drain join (`RunConfig.interrupt_drain_grace`, default `INTERRUPT_DRAIN_GRACE_SECONDS` = 300 s): a worker still running at the deadline is abandoned — no result, `handle()` skipped (no retry event), an `[INTERRUPTED]` line, the book stays "pending" and resumes from its checkpoint (the manager-kill semantics) — so a stopped run exits on its own instead of waiting out a huge book. Without a stop request the drain is unconditional: a raw KeyboardInterrupt during the loop breaks into it rather than out of the run (B83 backstop), and `.progress.json` is flushed in a `finally` either way — crash-resume must be exact: every OCR'd book gets its done mark and EPUB exactly once, and a mid-run kill loses only the in-flight book (accuracy outranks speed — the standing principle, §Overview).
 
-Observable consequence: the heartbeat's `converted` counter advances through the OCR phase — the drain count (`handle()` + the in-loop EPUB-REBUILD branch) PLUS the live-converted books the workers track in memory (roadmap 125 — the item-124 signal: a book counted live is moved into the drain count exactly once at its flip, never double-counted) — so it no longer sits at 0 mid-run. `EPUBs built` still advances only through `handle()` (plus the in-loop EPUB-REBUILD branch), so it legitimately sits at 0 through the OCR phase of a long run — not a stall (the startup "Already converted" count is a Markdown-existence count, not an EPUB count).
+Observable consequence: the heartbeat's `converted` counter advances through the OCR phase — the drain count (`handle()` + the in-loop EPUB-REBUILD branch) PLUS the live-converted books the workers track in memory (roadmap 125 — the item-124 signal: a book counted live is moved into the drain count exactly once at its flip, never double-counted) — so it no longer sits at 0 mid-run. Under `--jobs` > 1 (roadmap 145) the counter and the ETA come from the live completion feed instead: `RunState.live_completed` (a set the worker adds to at completion, any outcome, after the semaphore release) plus the dispatch-side skip counters — every book counts the moment its worker finishes, because the join-all-then-drain-all template fires `handle()` only at the end, so a pure-OCR parallel run otherwise reads "converted 0/N … ETA —" throughout (the roadmap-138 live observation). `handle()`'s skipped branches discard the key when they flip the book into `skipped`, so every book counts exactly once (the live-converted flip precedent); jobs = 1 keeps the drain-driven formula unchanged. `EPUBs built` still advances only through `handle()` (plus the in-loop EPUB-REBUILD branch), so it legitimately sits at 0 through the OCR phase of a long run — not a stall (the startup "Already converted" count is a Markdown-existence count, not an EPUB count).
 
 Two boundaries:
 
@@ -740,7 +744,10 @@ App starts → MainWindow (gui/app.py):
   "ETA: —" with no timing yet; roadmap 138 — under jobs > 1 the ETA comes
   from aggregate throughput, completed/elapsed from the run's launch time,
   because books finish in bursts and per-file wall times include waiting on
-  peer books; jobs = 1 keeps the rolling-average path)
+  peer books; roadmap 145 — the completed count comes from the worker's
+  live completion feed (`completion_tick` at every completion), so the ETA
+  advances through the run instead of at the drain; jobs = 1 keeps the
+  rolling-average path)
   current-file label + per-file progress bar
   Failed listing (one entry per failed file + reason; Re-queue Failed resets to pending)
   log console (hideable; right-click context menu leads with Copy all —
@@ -756,6 +763,11 @@ App starts → MainWindow (gui/app.py):
       still processes every result in dispatch order and keeps all
       counters/signals/progress writes on the QThread, falling back to a
       drain-time launch only when the handoff recorded no outcome;
+      live completion feed (roadmap 145): every completion — a worker's
+      finally (any outcome) or a dispatch-side resume skip — bumps one
+      shared counter and emits `completion_tick(count)`; the app advances
+      the jobs > 1 ETA label from it during the run (the drain-driven
+      signals keep their dispatch-order semantics);
       completes → waits for background EPUB jobs → summary line;
       intermediate Markdown deleted unless keep_markdown is set
 ```
@@ -957,7 +969,7 @@ emit finished(converted, skipped, failed)
   console is hidden by default, so the reason would otherwise be invisible).
 
 **Progress tracking / ETA / failures:**
-- The worker records per-file elapsed seconds and emits `file_done(path, ok, elapsed, done_count)` — the done-count is carried through the signal so the ETA is computed from the live count, not the stale overall-bar value. The GUI keeps the last 5 durations and computes remaining time as `avg × remaining` via `pdfs_to_epub/eta.py` (`eta_seconds` / `format_eta`, unit-tested), shown in the ETA label next to the overall bar. With no completed file yet the label shows "ETA: —". Roadmap 138: under `jobs` > 1 the ETA comes from aggregate throughput instead — `eta.throughput_eta(completed, elapsed, remaining)` measures completed/elapsed from the run's launch time (`_run_start`/`_run_jobs` captured at launch and not re-based by mid-run settings changes, since the worker reads `jobs` once at dispatch) — because books finish in bursts and each per-file wall time includes waiting on peer books, so the rolling average over-estimates the tail; jobs = 1 keeps the rolling-average path unchanged.
+- The worker records per-file elapsed seconds and emits `file_done(path, ok, elapsed, done_count)` — the done-count is carried through the signal so the ETA is computed from the live count, not the stale overall-bar value. The GUI keeps the last 5 durations and computes remaining time as `avg × remaining` via `pdfs_to_epub/eta.py` (`eta_seconds` / `format_eta`, unit-tested), shown in the ETA label next to the overall bar. With no completed file yet the label shows "ETA: —". Roadmap 138: under `jobs` > 1 the ETA comes from aggregate throughput instead — `eta.throughput_eta(completed, elapsed, remaining)` measures completed/elapsed from the run's launch time (`_run_start`/`_run_jobs` captured at launch and not re-based by mid-run settings changes, since the worker reads `jobs` once at dispatch) — because books finish in bursts and each per-file wall time includes waiting on peer books, so the rolling average over-estimates the tail; jobs = 1 keeps the rolling-average path unchanged. Roadmap 145: under jobs > 1 the `completed` input is the worker's live completion count, not the drain-driven one — every completion (worker `finally`, any outcome, or a dispatch-side resume skip) bumps a shared counter and emits `completion_tick(count)`; `_on_completion_tick` stores it and refreshes the label mid-run, and `_update_eta` takes the max with any drain-driven argument so interleaved emissions stay monotonic. The drain-driven signals (bar, `file_done`, dispatch order) are untouched; jobs = 1 ignores the live feed entirely.
 - **Pre-run ETA (roadmap 39):** while idle, the same label shows an estimate for the queued files — `eta.pre_run_seconds(n, rate)` with the machine's own benchmark history when available (`eta.history_seconds_per_file` over `benchlog` rows: wall_seconds/pdfs, filtered to this machine's hostname, rolling window) and the hardware-tier default otherwise (`eta.tier_seconds_per_file`: fleet-measured 40 s/file macOS, 16 ≥20 GB VRAM, 18 12–20 GB, 30 else). Best-effort: no history is not an error, the lookup never raises into the UI, and it never blocks Convert; file-list changes refresh it via `_refresh_convert_button`, and the in-run ETA takes over during a run.
 - Per-file progress: `run_surya_single` emits `file_progress(path, 1.0)` once `results.json` parses and the Markdown is written (surya_ocr has no per-page stdout stream; the GUI bar jumps to 100% at OCR completion).
 - Per-file items in the queue list are color-coded (queued muted, active amber, done green, failed red).

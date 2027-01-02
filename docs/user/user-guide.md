@@ -176,7 +176,9 @@ multi-day run that goes quiet between book boundaries still shows life.
 Books over 25 pages also emit an `[HEARTBEAT] in flight: <book> — N/M
 pages OCR'd` line at each OCR chunk boundary, so in-book progress is
 visible in the log. Through the OCR phase of a long run, `converted`
-advances as each book's OCR completes (a live count, roadmap 125), while
+advances as each book's OCR completes (a live count, roadmap 125; under
+`--jobs` > 1 every finished book counts the moment its worker completes,
+roadmap 145), while
 `EPUBs built` sits at 0 by design — the CLI defers every EPUB build to the
 end of the run (the drain), where it advances; that is not a
 stall ([docs/dev/design.md](../dev/design.md) §CLI-specific design — "Two-phase
@@ -650,7 +652,8 @@ Schema detail: [docs/user/settings.md](settings.md) §CLI-args → GUI bridge.
    during the run it switches to the rolling average of the last 5 files —
    or, when more than one book converts at once, to the aggregate rate of
    completed books (books finish in bursts, so per-file wall times would
-   over-estimate the tail). The
+   over-estimate the tail; the count advances as each book completes, so
+   the ETA updates throughout the run). The
    list auto-scrolls to the file being converted. The
    Failed listing shows each failure with its reason;
    **⚠️ Re-queue Failed** returns the selected (or all) failed files to the queue.

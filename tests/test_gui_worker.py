@@ -27,6 +27,7 @@ from helpers import (
     touch_pdf,
     write_md,
 )
+from PySide6.QtWidgets import QApplication
 
 gui = load_gui_module()
 
@@ -675,6 +676,69 @@ def test_worker_jobs_two_converts_concurrently(monkeypatch, tmp_path):
     assert "Cross-PDF parallelism: 2 books concurrently" in joined  # the pool size is surfaced
     assert joined.index("[DONE] a.pdf") < joined.index("[DONE] b.pdf")  # drain = dispatch order
     assert overall == [1, 2]                    # monotonic, complete
+
+
+def test_worker_completion_tick_per_completion(monkeypatch, tmp_path):
+    """Roadmap 145: every completion advances the live counter and emits
+    completion_tick with the new value — under jobs=2 each worker emits at
+    its own completion (the app's ETA source for the live jobs>1 path).
+    One emission per book, values 1..N exactly once (every book advances
+    the queue exactly once); the drain-driven signals are untouched by it."""
+    app()
+    src = tmp_path / "src"
+    src.mkdir()
+    pdf1 = touch_pdf(src / "a.pdf")
+    pdf2 = touch_pdf(src / "b.pdf")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    settings = {"parallel": 1, "dpi": 96, "keep_markdown": True, "jobs": 2}
+
+    import pdfs_to_epub.pipeline as pipeline
+
+    def fake_run_single_pdf(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None, backend=None, lang="en", preserve_folders=True, max_hours=3.0):
+        """Test helper: instant OCR for both books."""
+        md = write_md(output_dir, pdf_path.stem, "# OCR\n")
+        return {"success": True, "path": str(md)}
+
+    monkeypatch.setattr(pipeline, "run_single_pdf", fake_run_single_pdf)
+    no_gui_epubs(gui, monkeypatch)
+    worker = gui.ConversionWorker([pdf1, pdf2], out_dir, settings)
+    ticks: list[int] = []
+    worker.completion_tick.connect(ticks.append)
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+
+    worker.run()
+
+    # The tick emits from the worker thread while run()'s drain runs on this
+    # thread — Qt queues the delivery to the main thread's event loop (the
+    # production app delivers it via its own loop). Flush it here.
+    QApplication.processEvents()
+
+    assert finished == [(2, 0, 0)]              # both converted
+    assert sorted(ticks) == [1, 2]              # one emission per book, once each
+
+
+def test_worker_completion_tick_on_resume_skip(worker_setup):
+    """Roadmap 145: a dispatch-side resume skip (done-marked book with
+    intact deliverables) bumps the live counter inline — the tick fires
+    without any worker (the skip never dispatches one), carrying the new
+    count. The mechanism the other inline skip sites share."""
+    worker, calls, pdf, out_dir = worker_setup
+    write_md(out_dir, pdf.stem, "# done\n")
+    build_epub(pdf.parent / f"{pdf.stem}.epub")  # intact — the skip branch
+    from pdfs_to_epub.progress import set_status
+    set_status(out_dir, str(pdf.resolve()), "done")
+
+    ticks: list[int] = []
+    worker.completion_tick.connect(ticks.append)
+    finished = []
+    worker.finished.connect(lambda c, s, f: finished.append((c, s, f)))
+    worker.run()
+
+    assert finished == [(0, 1, 0)]  # skipped at dispatch
+    assert calls == []              # OCR never invoked — no worker existed
+    assert ticks == [1]             # the inline bump emitted the tick
 
 
 def test_worker_pause_stops_dispatch_inflight_finishes(monkeypatch, tmp_path):

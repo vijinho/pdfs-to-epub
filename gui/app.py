@@ -122,6 +122,11 @@ class MainWindow(QMainWindow):
         # so a mid-run settings change must not re-base the ETA).
         self._run_start: float | None = None
         self._run_jobs = 1
+        # Roadmap 145: the live completion count under jobs > 1 — the worker
+        # bumps a shared counter at every completion and emits it via
+        # completion_tick; the ETA label advances from it during the run
+        # (jobs=1 keeps the drain-driven path, per the recorded Decision).
+        self._live_done = 0
         self._active_path: str | None = None  # path of the file currently converting
         self._total = 0  # total files in the current run (ETA denominator)
         self._queue_out: Path | None = None  # output dir of the current run (for re-queue status)
@@ -1296,6 +1301,10 @@ class MainWindow(QMainWindow):
         # before start() and stay fixed for the run.
         self._run_start = time.monotonic()
         self._run_jobs = max(1, int(self.settings.get("jobs", 1)))
+        # Roadmap 145: fresh live completion count for this run — the worker's
+        # counter starts at zero at dispatch, and completion_tick emissions
+        # replace this value during the run (jobs > 1 only).
+        self._live_done = 0
         self._total = len(self.pdfs)
         self._queue_out = out
         self._update_output_button()  # the run's output folder now exists — enable Open Output
@@ -1324,6 +1333,10 @@ class MainWindow(QMainWindow):
         self.worker.failed.connect(self._on_failed)
         self.worker.markdown_created.connect(self._on_markdown_created)
         self.worker.overall_progress.connect(self._on_progress)
+        # Roadmap 145: the live completion feed — every worker completion (and
+        # dispatch-side resume skip) emits its count; the app advances the
+        # jobs>1 ETA label from it during the run.
+        self.worker.completion_tick.connect(self._on_completion_tick)
         self.worker.epub_outcome.connect(self._on_epub_outcome)
         self.worker.finished.connect(self._on_finished)
         self.worker.start()
@@ -1587,15 +1600,26 @@ class MainWindow(QMainWindow):
                 item.setForeground(QColor(color))
 
     def _update_eta(self, done: int, total: int) -> None:
-        """Update the ETA label using the shared eta math (roadmap 138).
+        """Update the ETA label using the shared eta math (roadmaps 138/145).
 
         jobs = 1: the rolling average of the last 5 per-file wall times ×
         remaining (unchanged). jobs > 1: books finish in bursts and each
         wall time includes waiting on peer books, so the rolling average
         over-estimates the tail — the ETA comes from aggregate throughput
-        (completed / elapsed) instead. The per-file suffix keeps showing the
-        per-file wall time either way.
+        (completed / elapsed) instead. Roadmap 145: under parallelism the
+        `done` argument is drain-driven and lags reality (the drain fires
+        after the join-all), so the live completion feed replaces it — the
+        label advances through the run instead of staying at "—" until the
+        end. The per-file suffix keeps showing the per-file wall time
+        either way.
         """
+        if self._run_jobs > 1 and self._run_start is not None:
+            # Roadmap 145: the live count is the more advanced truth — the
+            # drain-driven `done` (and `_on_file_done`'s durations length)
+            # both lag it mid-run, so the max keeps the label monotonic and
+            # exact (both counters count the same events; the live one
+            # advances first).
+            done = max(done, self._live_done)
         remaining = max(0, total - done)  # files still to process
         if self._run_jobs > 1 and self._run_start is not None:
             eta = throughput_eta(done, time.monotonic() - self._run_start, remaining)
@@ -1608,6 +1632,20 @@ class MainWindow(QMainWindow):
             return
         suffix = f" (~{avg:.0f}s/file)" if avg else ""
         self.eta_label.setText(f"ETA: {format_eta(eta)}{suffix}")
+
+    def _on_completion_tick(self, live_done: int) -> None:
+        """Advance the ETA from the live completion count (roadmap 145).
+
+        Emitted by the worker at every completion (any outcome) — workers
+        under jobs > 1 finish mid-run, so the drain-driven signals would
+        otherwise leave the ETA frozen until the end. jobs = 1 keeps the
+        drain-driven path untouched (the recorded Decision). `_update_eta`
+        takes the max with any drain-driven count, so interleaved emissions
+        stay monotonic.
+        """
+        if self._run_jobs > 1:
+            self._live_done = live_done
+            self._update_eta(live_done, self._total)
 
     def _on_file_started(self, path: str, idx: int) -> None:
         """Update the per-file progress label/bar when a file starts."""
