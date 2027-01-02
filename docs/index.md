@@ -56,6 +56,7 @@ rather than restating it.
 - [Roadmap](roadmap.md) — *record*. The live improvement backlog + out-of-scope decisions (docs/ root — top-level project state, not an audience doc).
 - [History](records/history.md) — *explanation + record*. The project's story, told informally — era by era, from the first commit to the present.
 - [Refactor findings](records/refactor-findings.md) — *record*. Refactor-pass findings tables — the working record of audit passes.
+- [Live-validation ledger](records/live-validation.md) — *record*. The live-validations owed on real fleet/hardware — each with its trigger condition and due date; the repo-visible counterpart of the external fleet handoff log (canonical home for validation debt).
 
 ## Repo-root conventions
 

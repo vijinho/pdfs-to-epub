@@ -16,7 +16,7 @@ library across a home fleet, see [large-library-guide.md](large-library-guide.md
 | Converted books / EPUBs | Yes | On disk (output tree; EPUBs beside their source files) |
 | Models, [conda](https://docs.conda.io) envs, caches | Yes | Persist on disk — no re-download after a cut |
 | Benchmark history | Yes | Append-per-run files (`.jsonl`) — finished rows survive |
-| Screen sessions, CLI, in-flight OCR | **No** | Processes die; the one in-flight book redoes from scratch on resume |
+| Screen sessions, CLI, in-flight OCR | **No** | Processes die; the in-flight book's completed chunks survive on disk, so it resumes from its furthest completed page (roadmap 97) |
 
 ## Automated recovery: `resume-fleet.sh`
 
@@ -80,7 +80,8 @@ agent authentication (see §Full rebuild below).
    # No resident status loop — the watchdog tick probes fleet-status.sh.
    ```
 
-   Resume skips finished files; the in-flight book restarts from scratch.
+   Resume skips finished files; the in-flight book continues from its
+   checkpoint — the furthest completed page (roadmap 97).
 4. **Verify.** The log should show a resume line (`Already converted: N of
    M` with N at least the pre-cut count), a conversion process should appear
    within a minute, and the log should carry no tracebacks.

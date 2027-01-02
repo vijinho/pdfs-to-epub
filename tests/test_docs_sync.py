@@ -15,6 +15,22 @@ import yaml
 REPO = Path(__file__).resolve().parent.parent
 
 
+def test_every_doc_is_indexed():
+    """Every docs/**/*.md appears in docs/index.md (the canonical doc list).
+
+    The index is the navigation hub and the canonical home of the doc list
+    (AGENTS.md §Docs maintenance) — a doc added without an index entry is
+    invisible to navigation, so drift fails the suite instead of waiting for
+    a later audit. index.md itself is the hub, not a listed doc.
+    """
+    index = _read("docs/index.md")
+    missing = sorted(
+        str(p) for p in (REPO / "docs").rglob("*.md")
+        if p.name != "index.md" and p.name not in index
+    )
+    assert not missing, f"docs not listed in docs/index.md: {missing}"
+
+
 def _read(rel: str) -> str:
     """Return a repo file's text (UTF-8)."""
     return (REPO / rel).read_text(encoding="utf-8")

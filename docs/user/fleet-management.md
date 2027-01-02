@@ -182,7 +182,10 @@ disown
 The launcher script sets the environment and invokes the CLI with explicit
 paths and a log (`2>&1 | tee run.log`). Resume is automatic on relaunch:
 finished units are skipped via the progress file; the unit in flight at
-interruption restarts from scratch.
+interruption continues from its checkpoint — completed chunks of its work
+are persisted, so only the partial chunk is redone (mechanism:
+[../dev/design.md](../dev/design.md) §CLI-specific design — "Mid-book
+checkpointing").
 
 **Stopping is `kill -INT`:** during a pause window the run exits at once;
 during processing it drains first — the in-flight unit gets a bounded grace
@@ -190,8 +193,9 @@ during processing it drains first — the in-flight unit gets a bounded grace
 abandons it and exits on its own, the book resumes from its checkpoint (B106 —
 the watchdog's TERM escalation stays a rare backstop). Never `kill -9` a
 running converter: you lose the in-flight unit's done mark, not its
-work-in-progress (the resume logic restarts it from scratch either way, but a
-clean drain also closes the log and the progress file consistently).
+work-in-progress (the resume logic continues it from its checkpoint either
+way, but a clean drain also closes the log and the progress file
+consistently).
 
 **Checkpoint:** the run survives a dropped SSH session (check the log grows
 after reconnecting); `kill -INT` drains cleanly on the next stop.

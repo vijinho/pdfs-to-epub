@@ -335,7 +335,11 @@ disown
 The launcher script sets the backend environment and runs the CLI with an
 explicit source directory, an output directory, and a log (`2>&1 | tee`).
 Resume is automatic: finished files are skipped; the file in flight at any
-interruption restarts from scratch. `screen` is not required — detachment
+interruption continues from its checkpoint — the OCR dispatch is chunked and
+every completed chunk is persisted, so a restart redoes at most the partial
+chunk (a book below the chunk size, or a stale checkpoint, starts over;
+canonical: [../dev/design.md](../dev/design.md) §CLI-specific design —
+"Mid-book checkpointing"). `screen` is not required — detachment
 comes from `nohup` + `disown`, monitoring from the log, the progress file,
 and the overnight check below. Stopping is `kill -INT`: during a window
 pause the run exits at once; during conversion it drains first — the
@@ -353,9 +357,15 @@ final) but whose EPUB is missing, builds that one EPUB with the EPUB module
 run's `preserve_folders` setting so its paths match the drain's exactly,
 and the drain skips any EPUB that already exists — so nothing is built
 twice and the run's own bookkeeping is untouched. EPUBs then appear
-progressively during the run instead of batching at its end. This is
-operational tuning, not a CLI flag: launch it detached like the run
-(`nohup bash ~/epub-prebuild-loop.sh <python-path> <source-dir>
+progressively during the run instead of batching at its end. The CLI also
+does this natively: `--epub-inline` (roadmap 150) hands each book's final
+Markdown to a bounded EPUB build the moment it is final — the same overlap
+shape, first-class and exactly-once (mechanism:
+[../dev/design.md](../dev/design.md) §CLI-specific design — "Opt-in inline
+handoff"). The flag applies at launch — adopting it means relaunching the
+CLI with `--epub-inline` — so the companion loop is how progressive
+delivery is added to a run already in flight. Launch it detached like the
+run (`nohup bash ~/epub-prebuild-loop.sh <python-path> <source-dir>
 <output-dir> &`) and it exits when the run's CLI is gone. It builds every
 converted book; gate it on the per-book `quality.json` if you want only
 high-quality deliverables.
