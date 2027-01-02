@@ -72,6 +72,20 @@ bug: record it in BUGS.md and re-open the item's claim.
   mount (no false positives) and any reported mismatch must clear on the
   re-run; the resume must not honour a book whose EPUB failed verification.
 
+- [ ] B116 — the PDFium serialization lock eliminates the native heap abort
+  under concurrent PDFium use (the faulthandler-pinned shape: two worker
+  threads inside PDFium — an in-flight born-digital probe racing an inline
+  handoff's cover rasterisation — aborted the heap ~20 s later). A fleet
+  band with `--epub-inline` completes N books with zero SIGABRT
+  (faulthandler stays on), or a controlled repro (two workers, one on a
+  fast-path book's cover + one probing) completes under faulthandler.
+  Owed (2027-01-02), landed with the B116 fix (CHANGELOG ## Unreleased).
+  Trigger: the next fleet band with `--epub-inline` on the affected machine
+  (fast-path books give frequent short completions — the wide-overlap-window
+  shape); or the controlled repro on demand. Validate by: the fleet run log
+  + a DiagnosticReports (.ips) scan — zero new python3.12 SIGABRT entries
+  across the band.
+
 ## Completed
 
 (none yet — completed entries are pruned at the next release.)

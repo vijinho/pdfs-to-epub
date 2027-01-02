@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from .constants import COVER_DPI
+from .pdfium import pdfium_lock
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +35,10 @@ def rasterize_page(doc: Any, page_index: int, dpi: int = COVER_DPI) -> Any:
     Never raises.
     """
     try:
-        bitmap = doc[page_index].render(scale=dpi / 72.0)
+        # B116: PDFium is not thread-safe — every render runs under the
+        # module-level lock (re-entrant: the caller's own session may hold it).
+        with pdfium_lock():
+            bitmap = doc[page_index].render(scale=dpi / 72.0)
     except Exception:
         return None
     if bitmap.n_channels != 3:
@@ -111,23 +115,27 @@ def cover_image(pdf_path: Path, out_dir: Path, dpi: int = COVER_DPI) -> Path | N
         # Bail out early for a missing file — no exception, just no cover.
         if not pdf_path.exists():
             return None
-        # Open the document; raises on corrupt/unreadable PDFs → caught below.
-        with pdfium.PdfDocument(str(pdf_path)) as doc:
-            # A pageless PDF has nothing to render; treat as failure.
-            if len(doc) == 0:
-                return None
-            # Render page 0; scale = dpi / 72 (PDF points are 72-per-inch).
-            bitmap = rasterize_page(doc, 0, dpi)
-            if bitmap is None:
-                return None
-            w, h, stride = bitmap.width, bitmap.height, bitmap.stride
-            bgr = bytes(bitmap.buffer)
-            # Ensure the output directory exists (create parents) before writing the PNG.
-            out_dir = Path(out_dir)
-            out_dir.mkdir(parents=True, exist_ok=True)
-            out = out_dir / f"cover-{pdf_path.stem}.png"
-            _write_png(out, bgr, w, h, stride)
-            return out
+        # B116: the whole PDFium session runs under the module-level lock —
+        # the inline handoff renders covers concurrent with in-flight OCR
+        # probes (the crash shape: two threads inside PDFium → heap abort).
+        with pdfium_lock():
+            # Open the document; raises on corrupt/unreadable PDFs → caught below.
+            with pdfium.PdfDocument(str(pdf_path)) as doc:
+                # A pageless PDF has nothing to render; treat as failure.
+                if len(doc) == 0:
+                    return None
+                # Render page 0; scale = dpi / 72 (PDF points are 72-per-inch).
+                bitmap = rasterize_page(doc, 0, dpi)
+                if bitmap is None:
+                    return None
+                w, h, stride = bitmap.width, bitmap.height, bitmap.stride
+                bgr = bytes(bitmap.buffer)
+                # Ensure the output directory exists (create parents) before writing the PNG.
+                out_dir = Path(out_dir)
+                out_dir.mkdir(parents=True, exist_ok=True)
+                out = out_dir / f"cover-{pdf_path.stem}.png"
+                _write_png(out, bgr, w, h, stride)
+                return out
     except Exception:
         # Deliberately broad: any open/render/write failure degrades to "no cover".
         return None

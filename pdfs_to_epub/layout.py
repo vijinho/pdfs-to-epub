@@ -40,6 +40,7 @@ from typing import Any
 
 from .inbox import content_fingerprint  # shared content identity (item 38)
 from .json_utils import atomic_replace  # shared tmp+rename write mechanics (cohesion pass)
+from .pdfium import pdfium_lock
 from .structure import PAGE_NUMBER_RE  # shared page-number rule (item 34)
 
 logger = logging.getLogger(__name__)
@@ -206,14 +207,18 @@ def page_heights_pt(pdf_path: Path) -> dict[int, float]:
         import pypdfium2 as pdfium
     except ImportError:
         return {}
-    try:
-        doc = pdfium.PdfDocument(str(pdf_path))
-    except Exception:
-        return {}
-    try:
-        return {i + 1: float(doc[i].get_height()) for i in range(len(doc))}
-    finally:
-        doc.close()
+    # B116: PDFium is not thread-safe — the whole session (open → iterate →
+    # close) runs under the module-level lock; concurrent worker threads
+    # inside PDFium ended in a heap abort.
+    with pdfium_lock():
+        try:
+            doc = pdfium.PdfDocument(str(pdf_path))
+        except Exception:
+            return {}
+        try:
+            return {i + 1: float(doc[i].get_height()) for i in range(len(doc))}
+        finally:
+            doc.close()
 
 
 def _docling_annotations(pdf_path: Path, pages: list[int]) -> list[dict[str, Any]] | None:

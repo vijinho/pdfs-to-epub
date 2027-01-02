@@ -37,6 +37,7 @@ from typing import Any
 
 import yaml
 
+from .pdfium import pdfium_lock
 from .text_utils import HEADING_RE as _HEADING_RE_SHARED
 from .text_utils import clean_text as _clean_text
 from .text_utils import has_front_matter
@@ -80,9 +81,12 @@ def extract_pdf_meta(pdf_path: Path) -> dict[str, Any]:
     try:
         # Open the PDF and read its metadata dictionary
         from pypdfium2 import PdfDocument  # optional dependency — metadata is best-effort
-        doc = PdfDocument(pdf_path)
-        meta = doc.get_metadata_dict() or {}
-        doc.close()
+        # B116: PDFium is not thread-safe — the session runs under the
+        # module-level lock (concurrent worker threads aborted the heap).
+        with pdfium_lock():
+            doc = PdfDocument(pdf_path)
+            meta = doc.get_metadata_dict() or {}
+            doc.close()
 
         # Keep every key we read, lowercased — date parsing needs creationdate/moddate
         for key, value in meta.items():
