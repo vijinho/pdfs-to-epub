@@ -42,6 +42,7 @@ rather than restating it.
 
 - [AGENTS.md](../AGENTS.md) — *reference*. The standing rules every coding agent follows (repo root — the agent entry point).
 - [Session start](agents/session-start.md) — *how-to*. The orientation pass every agent session runs first: git sync, test suite, backlog verification, readiness report.
+- [Multi-session coordination](agents/multi-session.md) — *how-to*. Running two or more sessions on the repo at once — cross-session messaging (`session.prompt`), the clash-check workflow, and a worked dev+conversion example.
 - [Session start — roadmap items](agents/session-start-roadmap.md) — *how-to*. The roadmap-item session procedure: working on docs/roadmap.md.
 - [Refactoring guide](agents/refactoring-guide.md) — *how-to*. The behaviour-preserving refactoring protocol (prompt).
 - [Editor](agents/editor.md) — *how-to*. The book-editor role prompt: layout/structure/artifact QA on converted output (not the author's prose).

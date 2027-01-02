@@ -62,8 +62,20 @@ git branch -D roadmap/18-text-layer-fast-path
 ```
 
 Push only when the user asks (push `main` after the merge). Agents never open
-PRs; for review-before-landing work the human owner may push the branch and
-`gh pr create` instead.
+PRs — one exception: the standing exception below. For review-before-landing
+work the human owner may push the branch and `gh pr create` instead.
+
+**Standing exception — roadmap/bug-fix branches (`roadmap/<N>-…` /
+`fix/B<N>-…`):** pushed when ready and squash-merged into `main` without a
+per-push ask (AGENTS.md §Boundaries), with CI watched green after every
+push. The PR is the CI mechanism, not a review gate: `ci.yml` triggers on
+pushes to `main`/`master` and on `pull_request` — a working-branch push
+registers no run — so the flow is: push the branch → open the PR
+(`gh pr create`) → watch the PR's CI green (`gh run watch <id>
+--exit-status`) → squash-merge (`gh pr merge --squash --delete-branch`) →
+watch `main`'s CI green (§After pushing). `main` stays green throughout.
+Other branches (`feat/`/`refactor/`/`chore/`/`docs/`) and trivial direct
+commits follow the rules above.
 
 ### Sync before starting; land on `main` immediately
 
@@ -124,6 +136,11 @@ actually landed and whether CI is happy before the work counts as done:
    (`gh run list --branch main --limit 1`) in a short retry loop until the id
    is non-empty, then confirm the run's head SHA matches your pushed commit
    (`gh run view <id> --json headSha`) before trusting its conclusion.
+   On a working branch the push registers no run at all (`ci.yml` triggers on
+   `main`/`master` pushes and `pull_request` only) — open the PR first
+   (§Standing exception above), then query by the branch
+   (`gh run list --branch <branch>`) or the PR (`gh pr checks <n>`); the same
+   retry-loop and head-SHA check apply.
 3. **If red or the push failed: fix what is necessary and try again** — fix
    forward (`main` or the working branch), commit, push, re-check. Iterate
    until green; never leave `main` red across sessions (B26 lesson: a red
@@ -148,6 +165,10 @@ When using a code agent (see `docs/agents/refactoring-guide.md`):
 
 Two code-agent sessions (or an agent and the human owner) can share one
 checkout; contention is real — HEAD moves, dirty files, mid-write edits.
+OpenCode-side coordination — cross-session messaging, the clash-check
+workflow, and a worked dev+conversion example — lives in
+[agents/multi-session.md](../agents/multi-session.md); the tiered git rule
+below is the shared-checkout half.
 Tiered rule (2026-12-31, user — isolation beats waiting):
 
 1. **Isolate first.** A second concurrent session works in its own `git

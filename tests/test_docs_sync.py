@@ -127,6 +127,23 @@ def test_ci_toolchain_matches_environment_lock():
         f"epubcheck drift: workflow {ec} vs lock {lock['epubcheck']['version']}"
 
 
+def test_ci_trigger_surface_matches_git_workflow_doc():
+    """ci.yml triggers on main/master pushes + pull_request only — the fact
+    git-workflow.md's standing-exception flow rests on: a working-branch push
+    registers no CI run, so the PR is the CI mechanism (B16/B19/B20/B22
+    class — a trigger change must sync the doc in the same commit)."""
+    ci = yaml.safe_load(_read(".github/workflows/ci.yml"))
+    on = ci.get(True) if True in ci else ci.get("on")  # YAML 1.1: bare `on:` → True
+    assert isinstance(on, dict), "ci.yml has no readable `on:` block"
+    push_branches = sorted((on.get("push") or {}).get("branches") or [])
+    assert push_branches == ["main", "master"], \
+        f"ci.yml push-branch triggers changed: {push_branches}"
+    assert "pull_request" in on, "ci.yml lost its pull_request trigger"
+    gw = _read("docs/dev/git-workflow.md")
+    assert "pull_request" in gw, \
+        "git-workflow.md must document the CI trigger surface"
+
+
 def test_install_command_documents_suite_extras():
     """README + CONTRIBUTING document an install command the suite can actually run.
 
