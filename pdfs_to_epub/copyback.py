@@ -169,7 +169,11 @@ def stage_remote(spec: str, staging: Path, *, timeout: int = RSYNC_TIMEOUT_S) ->
     else:
         if not host.strip() or not remote.strip():
             raise ValueError(f"--copy-back-stage must be HOST:REMOTE_DIR, got '{spec}'")
-        src = f"{host}:{remote.strip('/')}/"
+        # B117: strip only the TRAILING slashes — strip('/') also removes the
+        # leading one, turning the documented HOST:/abs/path form into a
+        # home-relative rsync source (alias:/home/user/share →
+        # alias:home/user/share, resolved under the remote user's home).
+        src = f"{host}:{remote.rstrip('/')}/"
     staging = Path(staging)
     staging.mkdir(parents=True, exist_ok=True)
     subprocess.run(
