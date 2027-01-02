@@ -144,6 +144,22 @@ def test_ci_trigger_surface_matches_git_workflow_doc():
         "git-workflow.md must document the CI trigger surface"
 
 
+def test_setup_contract_caches_pip():
+    """setup-contract restores a pip cache keyed on the dependency surface
+    (roadmap 142). The manual run's venv install reuses cached wheels on
+    re-runs — an install-only saving; the serial suite still runs in full.
+    The pin keeps the cache from being dropped silently."""
+    sc = yaml.safe_load(_read(".github/workflows/setup-contract.yml"))
+    steps = sc["jobs"]["setup-contract"]["steps"]
+    sp = [s for s in steps
+          if str(s.get("uses", "")).startswith("actions/setup-python")]
+    assert len(sp) == 1, "setup-contract lost its setup-python step"
+    with_ = sp[0].get("with") or {}
+    assert with_.get("cache") == "pip", "setup-contract lost its pip cache"
+    assert with_.get("cache-dependency-path") == "pyproject.toml", \
+        "the pip cache key must track the dependency surface"
+
+
 def test_install_command_documents_suite_extras():
     """README + CONTRIBUTING document an install command the suite can actually run.
 

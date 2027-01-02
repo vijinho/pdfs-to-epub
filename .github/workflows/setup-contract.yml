@@ -6,7 +6,9 @@ name: Setup contract (manual)
 # it by hand (Actions tab or `gh workflow run setup-contract.yml`) after
 # setup-surface changes (CONTRIBUTING.md, pyproject.toml, launchers,
 # environment.lock) or on a periodic basis. Same manual-only class as the
-# A/B bench rule (docs/user/benchmarking.md).
+# A/B bench rule (docs/user/benchmarking.md). Roadmap 142: the pip cache
+# (setup-python `cache: pip`, keyed on pyproject.toml) makes re-runs reuse
+# cached wheels — an install-only saving; the serial suite still runs in full.
 
 on:
   workflow_dispatch:
@@ -28,6 +30,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+          # Roadmap 142: pip cache keyed on the dependency surface — the venv
+          # install reuses cached wheels on re-runs, trimming the download/
+          # build portion of the 35–45 min pole. Install-only saving: the
+          # serial suite still runs in full (the pole's other half).
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - name: Fresh venv
         # Mirrors CONTRIBUTING.md §Local setup: `python -m venv .venv`.
         run: python -m venv .venv

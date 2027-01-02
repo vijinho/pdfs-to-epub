@@ -83,7 +83,9 @@ one hardcoding a machine name).
   environment.lock) or periodically. It builds a fresh venv, installs via the
   command documented in CONTRIBUTING.md (the extras are read from the docs at
   runtime — never hardcoded — the pattern matches the docs-sync pin), and runs
-  the hermetic suite. It pins that the documented setup actually works: the
+  the hermetic suite. The venv install reuses a pip cache (roadmap 142 — keyed
+  on `pyproject.toml`; install-only saving, pinned by
+  `test_setup_contract_caches_pip`). It pins that the documented setup actually works: the
   docs-sync test pins the install-command *text*, this job pins that the command
   produces a venv the suite runs in (the `.[dev]`-alone collection failure
   lesson).

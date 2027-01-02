@@ -16,12 +16,15 @@ continues on GitHub's runners. Re-establish the watch after each timeout
 Never treat a timeout as failure; check the run state with
 `gh run view <id> --json status,conclusion` when in doubt.
 
-CI timing (as of 2027-01-01): `setup-contract` is manual-only
+CI timing (as of 2027-01-02): `setup-contract` is manual-only
 (`.github/workflows/setup-contract.yml`, `workflow_dispatch` — decision
 2027-01-01), so an ordinary CI run (push to main, PR) completes in ~3
 minutes. Before the exclusion every run paid a 35–45 min `setup-contract`
-pole (fresh venv + full dependency install + serial suite). A manual
-setup-contract run still takes that 35–45 min — treat it like a long job.
+pole (fresh venv + full dependency install + serial suite). Manual runs now
+install from a pip cache (roadmap 142 — keyed on `pyproject.toml`), so re-runs
+skip the wheel download/build — an install-only saving (the serial suite still
+runs in full); the measured improvement awaits the next manual run — until
+then, treat it like a long job.
 
 ## Detached execution for scripts longer than the cap
 
