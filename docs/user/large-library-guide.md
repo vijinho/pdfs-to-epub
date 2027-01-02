@@ -640,7 +640,12 @@ panicking over symptoms that are normal.
   in two phases: OCR dispatches go first, and the EPUB jobs launch after all
   OCR dispatches complete (the drain phase); already-Markdown-only books take
   the inline EPUB-rebuild path when the loop reaches them. Judge by the
-  processes and the progress file, not the EPUB count.
+  processes and the progress file, not the EPUB count. Planning consequence:
+  a multi-day band delivers its EPUBs in one batch at its end — if you need
+  incremental delivery, run smaller bands (each band's EPUBs land at that
+  band's end). The Markdown is the durable intermediate: an interrupted band
+  rebuilds its EPUBs on resume via the same inline path. Mechanism:
+  [design.md](../dev/design.md) §CLI-specific design — "Two-phase execution".
 - **A book shows as failed.** Not fatal: resume skips finished files and
   redoes the failed one on the next run (§9). The worst loss is one in-flight
   book.
