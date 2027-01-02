@@ -56,7 +56,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## C. Medium
 
-(empty)
+- [ ] B115. (2/10) Flaky `test_epub_inline_stop_at_acquire_defers_to_drain` under load — the item-150 stop-at-acquire test races two orderings: (a) the dispatch loop's `is_stopped()` probe (run_state.py:850, checked before each book's dispatch) can observe the stop before book c is dispatched — the loop breaks, c never converts, and its `_inline_epub` outcome is never written; (b) c's handoff can race b's handoff for the second EPUB slot under scheduling inversion. Repro: CI run 53307841371 (PR #96, test py3.12) — `KeyError` on `state._inline_epub[str(pdfs[2])]`; passes locally (rare under load). Expected vs actual: the test deterministically pins stop-at-acquire deferral; under load it intermittently fails with KeyError. Decision (2027-01-02): fix now per the suite-infrastructure urgency rule — gate book c's conversion behind b's handoff recording its slot (`make-b`) so the loop probe and the slot ordering are both deterministic; fix follows in the next commit.
 
 ## D. Low
 
