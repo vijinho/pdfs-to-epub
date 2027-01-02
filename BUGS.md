@@ -58,7 +58,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## D. Low
 
-(empty)
+- [ ] B118. (2/10) `--copy-back-marker` history-preservation promise fails for legacy plain-string timestamp entries — the merge comment ("an existing marker is kept — the book's real history wins over the copy-back marker") assumes `timestamps[k]` is a dict, but `_read_all` (progress.py) drops non-dict timestamp entries on every read: a legacy plain-string entry never reaches the merge, so the book's original history timestamp is lost and the copy-back marker applies via a fresh dict — the opposite of the comment's promise. Idempotency is unaffected (the done-status gate decides skip/merge, not timestamps) — informational loss only. Found by the fleet session's k12 copy-back run (2027-01-02, handoff log — the production format on the affected machine). Repro: a progress file with `"timestamps": {"book": "<iso string>"}` + `--copy-back-marker` → the string entry is dropped on read; the merged key gets `{"created_at": <marker>}`, the original string lost. Expected vs actual: the existing history wins over the marker — instead the history is dropped and the marker applies. Decision (2027-01-02): fix the docs, not the behaviour — the `_read_all` shape contract (dict entries only; non-dict values dropped by design, the same rule as page_counts bools / retry_attempts non-ints) is the intended contract; correct the misleading merge comment + note the shape contract in the `--copy-back-marker` help. Graceful promotion (str → dict preserving the string as created_at) rejected as disproportionate — it would widen the timestamps shape contract (str|dict) across every progress.py consumer for an informational-only loss.
 
 ## E. Not bugs (by design / out of scope)
 
