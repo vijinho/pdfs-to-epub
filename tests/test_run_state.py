@@ -1402,7 +1402,8 @@ def test_heartbeat_resume_skips_leave_queue_and_zero_eta(tmp_path):
     cfg, source, output, emit_lines = make_env(tmp_path)
     touch_pdf(source / "book.pdf")
     state = RunState(cfg)
-    state.skipped = 1               # a done-skip (already counted)
+    state.skipped = 1               # a done-skip (dispatch-side — counts in
+    state.dispatch_skipped = 1      # the summary AND the queued subtraction)
     state.retries_exhausted = 1     # resume-skip — roadmap 88 cap spent
     state.abandoned_deferred = 1    # resume-skip — roadmap 89 deferral
     hb = _Heartbeat(state, 3, 60)   # total 3 — all three resolved at dispatch
@@ -1411,3 +1412,33 @@ def test_heartbeat_resume_skips_leave_queue_and_zero_eta(tmp_path):
     assert lines
     assert "queued 0" in lines[0]   # all three skip families subtracted
     assert "ETA 0.0h" in lines[0]   # completed 3/3 -> no ETA
+
+
+def test_heartbeat_queued_drain_side_skip_counts_once(tmp_path):
+    """B109: st.skipped conflates two families — the dispatch-side inline
+    done-skip (never dispatched; the queued formula subtracts it via
+    st.dispatch_skipped) and the drain-side skips in handle()'s branches
+    (dispatched — already subtracted via len(_handle_jobs)). Before B109 the
+    formula subtracted st.skipped for both, double-counting the drain-side
+    family and reading queued low during/after the drain. Deterministic: two
+    direct _emit_line calls — one before the drain flip, one after — queued
+    must be identical (each family counts exactly once at every beat)."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    state = RunState(cfg)
+    # total 4: A = dispatch-side done-skip (st.skipped + dispatch_skipped,
+    # never dispatched); B = dispatched (in _handle_jobs) — its handle() flip
+    # at the drain adds to st.skipped only; C, D unresolved.
+    state.skipped = 1
+    state.dispatch_skipped = 1          # A — the dispatch-side family
+    state._handle_jobs.append((source / "b.pdf", str(source / "b.pdf")))
+    hb = _Heartbeat(state, 4, 0)
+    hb._emit_line()
+    before = [ln for ln in emit_lines if "[HEARTBEAT]" in ln][-1]
+    # The drain flip: B's handle() branch moves it into st.skipped (the
+    # drain-side family — already counted via len(_handle_jobs)); its
+    # live-feed entry is discarded (145). dispatch_skipped is unchanged.
+    state.skipped += 1
+    hb._emit_line()
+    after = [ln for ln in emit_lines if "[HEARTBEAT]" in ln][-1]
+    assert "queued 2 ·" in before   # 4 - 1 dispatched - 1 dispatch-side skip
+    assert "queued 2 ·" in after    # same — the drain-side family counts once

@@ -173,6 +173,14 @@ class RunState:
         # Counters (the former nonlocal count/skipped/window_count/total_converted)
         self.count = 0
         self.skipped = 0
+        # B109: the dispatch-side done-skip family — books skipped at dispatch
+        # because they are already done (the inline resolve_resume skip below).
+        # These never enter _handle_jobs, so the heartbeat's queued formula
+        # subtracts THIS counter (not st.skipped, which also counts the
+        # drain-side skips in handle()'s branches — those are already
+        # subtracted via len(_handle_jobs)). st.skipped stays the total for
+        # the summary/completed formula; each family counts exactly once.
+        self.dispatch_skipped = 0
         # Books skipped at resume because their roadmap 88 retry cap is
         # exhausted (status "retries-exhausted") — reported in the summary.
         self.retries_exhausted = 0
@@ -555,13 +563,17 @@ class _Heartbeat(threading.Thread):
         """Build and emit the progress line from the current counters."""
         st = self._state
         in_flight = sum(1 for t in st._threads if t.is_alive())
-        # B103: queued subtracts BOTH skip families — done-skips (st.skipped)
-        # AND resume-skips (retries-exhausted / abandoned-deferred). The
-        # resume-skips are skipped at dispatch and never enter _handle_jobs,
-        # so leaving them in "queued" over-counted it and inflated the ETA
-        # denominator on resume runs; the class docstring's promise
-        # (total - dispatched - resume-skipped) now holds in both terms.
-        queued = max(0, self._total - len(st._handle_jobs) - st.skipped
+        # B103/B109: queued subtracts the dispatch-side skip families —
+        # done-skips (st.dispatch_skipped) AND resume-skips (retries-exhausted
+        # / abandoned-deferred). All three are skipped at dispatch and never
+        # enter _handle_jobs, so leaving them in "queued" over-counted it and
+        # inflated the ETA denominator on resume runs. B109: the done-skip term
+        # is st.dispatch_skipped, NOT st.skipped — st.skipped also counts the
+        # drain-side skips in handle()'s branches, which ARE dispatched (already
+        # subtracted via len(_handle_jobs)); subtracting st.skipped double-counted
+        # that family, reading queued low during/after the drain. Each family
+        # counts exactly once at every beat.
+        queued = max(0, self._total - len(st._handle_jobs) - st.dispatch_skipped
                      - st.retries_exhausted - st.abandoned_deferred)
         epubs = sum(1 for p in st.tracked_epubs.values() if epub_exists_nonempty(p))
         elapsed = time.time() - st._t0
@@ -798,6 +810,7 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict[str, str],
                 # --reconvert) bypasses the done mark: a queued source re-runs
                 # from scratch and overwrites its deliverables in place.
                 state.skipped += 1
+                state.dispatch_skipped += 1  # B109: the dispatch-side family
                 state.per_pdf.append({"pdf": str(pdf.relative_to(cfg.source)), "status": "skipped"})
                 cfg.emit()
                 cfg.emit("━" * 64)
