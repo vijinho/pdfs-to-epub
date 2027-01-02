@@ -19,6 +19,8 @@ Versioning follows [Semantic Versioning](https://semver.org/):
 > the public API and CLI may change between minor versions without notice.
 > Treat them as development builds.
 
+## Unreleased
+
 ## v3.15.0 — tagged v3.15.0 (main) (2027-01-02)
 
 - docs: remove the stale `[x]` entries B109/B110/B111 from BUGS.md — all three landed on their fix branches with their CHANGELOG fix lines as the durable record, but the in-tree entries were never removed (the lifecycle rule is "tick **and** remove in the same commit"; §C/§D now read `(empty)`, the §A precedent). Found during the overnight batch's docs pass. Docs-only — no behaviour change.
