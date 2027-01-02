@@ -2,6 +2,8 @@
 
 
 
+from pathlib import Path
+
 from helpers import touch_pdf, write_opf
 
 from pdfs_to_epub.metadata import (
@@ -336,3 +338,21 @@ def test_is_archaic_era_custom_cutoff(tmp_path):
     write_opf(tmp_path, date="1776-01-01")
     assert is_archaic_era(pdf, cutoff_year=1726) is False   # 1776 >= 1726
     assert is_archaic_era(pdf, cutoff_year=1826) is True    # 1776 < 1826
+
+
+def test_extract_pdf_meta_shim_prints_yaml_frontmatter(monkeypatch, capsys):
+    """The extract_pdf_meta.py shim (roadmap 149 pin): thin over metadata —
+    parse_pdf_arg owns the argument preamble and front_matter_for owns the
+    extraction (the single implementation); the shim only formats the result
+    as YAML front matter on stdout between --- fences."""
+    import pdfs_to_epub.extract_pdf_meta as shim
+
+    monkeypatch.setattr(shim, "parse_pdf_arg",
+                        lambda argv, usage: Path("/tmp/book.pdf"))
+    monkeypatch.setattr(shim, "front_matter_for",
+                        lambda p: {"title": "T", "author": "A"})
+    shim.main()
+    out = capsys.readouterr().out
+    assert out.startswith("---\n")            # the front matter fence
+    assert "title: T" in out and "author: A" in out
+    assert out.rstrip().endswith("---")       # the closing fence

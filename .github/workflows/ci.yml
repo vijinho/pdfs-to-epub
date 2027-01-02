@@ -102,15 +102,15 @@ jobs:
       - name: Type check
         run: mypy .
       - name: Run tests with coverage floor
-        # Ratcheted 60 → 75 (roadmap 31) → 85 (roadmap 112): measured
-        # hermetic coverage is 86% locally (2027-01-01, 1326 tests) — the
-        # triaged backlog wave added covered code, so the floor moves to
-        # measured-minus-margin (85 keeps a 1-point safety margin; the old
-        # 75 floor followed the 75.8% CI-vs-local measurement of 2026-12-28).
-        # Re-measure and ratchet up whenever the suite gains covered code.
+        # Ratcheted 60 → 75 (roadmap 31) → 85 (roadmap 112) → 90 (roadmap
+        # 149, 2027-01-02): measured hermetic coverage is 92% locally
+        # (1595 tests) — the coverage wave added ~500 covered statements, so
+        # the floor moves to measured-minus-margin (90 keeps a 2-point safety
+        # margin). Re-measure and ratchet up whenever the suite gains
+        # covered code.
         # -n auto (roadmap 115, pytest-xdist dev extra): parallel workers cut
         # each leg's wall time; every worker gets its own QApplication and the
         # offscreen pin in tests/conftest.py (roadmap 111) keeps GUI legs
         # headless; pytest-cov aggregates worker coverage. Serial fallback for
         # debugging: drop -n (or pass -n 0).
-        run: pytest --cov=pdfs_to_epub --cov-fail-under=85 -n auto
+        run: pytest --cov=pdfs_to_epub --cov-fail-under=90 -n auto

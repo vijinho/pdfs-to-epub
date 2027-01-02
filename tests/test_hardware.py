@@ -578,3 +578,563 @@ def test_detect_mlx_absent(monkeypatch):
         assert hw.detect_mlx() is False
     finally:
         hw.detect_mlx.cache_clear()
+
+
+# ── Coverage pins (roadmap 149) — the cgroup v1 fallback and the v2-line
+#    self-path probe. /proc/self/cgroup is scripted via a builtins.open
+#    dispatcher; the cgroup tree itself is a real tmp_path fixture. ──────────
+
+def test_cgroup_v1_limits_parses_quota_and_memory(tmp_path, monkeypatch):
+    """_cgroup_v1_limits (the v1 fallback): cpu.cfs_quota_us / cpu.cfs_period_us
+    → ceil core count; a negative quota is unlimited (None); memory.
+    limit_in_bytes → MB, with the huge no-limit sentinel (>= 2^62) rejected.
+    The v2 "0::" unified line is skipped; only "cpu"/"memory" controllers ride."""
+    import io
+
+    import pdfs_to_epub.hardware as hw
+
+    # v1 hierarchy lines: "hierarchy:controller:path" — the v2 "0::" entry skipped.
+    cgroup_text = ("0::/\n"
+                   "4:cpu:/docker/abc\n"
+                   "3:memory:/docker/abc\n")
+    real_open = open
+
+    def fake_open(path, *a, **k):
+        """Fake open: /proc/self/cgroup is scripted; everything else passes through."""
+        if str(path) == "/proc/self/cgroup":
+            return io.StringIO(cgroup_text)
+        return real_open(path, *a, **k)
+
+    monkeypatch.setattr("builtins.open", fake_open)
+
+    (tmp_path / "cpu" / "docker" / "abc").mkdir(parents=True)
+    (tmp_path / "cpu" / "docker" / "abc" / "cpu.cfs_quota_us").write_text("200000\n")
+    (tmp_path / "cpu" / "docker" / "abc" / "cpu.cfs_period_us").write_text("100000\n")
+    (tmp_path / "memory" / "docker" / "abc").mkdir(parents=True)
+    (tmp_path / "memory" / "docker" / "abc" / "memory.limit_in_bytes").write_text("2147483648\n")
+
+    cpu, mem = hw._cgroup_v1_limits(tmp_path)
+    assert cpu == 2            # ceil(200000 / 100000)
+    assert mem == 2048         # 2 GiB in MB
+
+    # A negative quota means unlimited — cpu stays None.
+    (tmp_path / "cpu" / "docker" / "abc" / "cpu.cfs_quota_us").write_text("-1\n")
+    cpu2, _ = hw._cgroup_v1_limits(tmp_path)
+    assert cpu2 is None
+
+    # The huge no-limit sentinel (>= 2^62) is rejected — memory stays None.
+    (tmp_path / "cpu" / "docker" / "abc" / "cpu.cfs_quota_us").write_text("200000\n")
+    (tmp_path / "memory" / "docker" / "abc" / "memory.limit_in_bytes").write_text(str(1 << 62))
+    _, mem2 = hw._cgroup_v1_limits(tmp_path)
+    assert mem2 is None
+
+
+def test_cgroup_self_path_prefers_v2_line(monkeypatch):
+    """_cgroup_self_path: the v2 unified "0::" line carries the scope path;
+    with no v2 line (v1-only systems) it falls back to the root cgroup."""
+    import io
+
+    import pdfs_to_epub.hardware as hw
+
+    real_open = open
+
+    def make_fake(text: str):
+        """Test helper: make_fake — script /proc/self/cgroup with the given text."""
+        def fake_open(path, *a, **k):
+            """Fake open: /proc/self/cgroup is scripted; everything else passes through."""
+            if str(path) == "/proc/self/cgroup":
+                return io.StringIO(text)
+            return real_open(path, *a, **k)
+        return fake_open
+
+    monkeypatch.setattr("builtins.open", make_fake("0::/docker/xyz\n"))
+    assert hw._cgroup_self_path() == "/docker/xyz"
+
+    # No v2 line — the root-cgroup fallback.
+    monkeypatch.setattr("builtins.open", make_fake("4:cpu:/docker/abc\n"))
+    assert hw._cgroup_self_path() == "/"
+
+
+def test_cgroup_limits_v2_first_v1_fills_gaps(tmp_path, monkeypatch):
+    """_cgroup_limits: v2 answers win when present; v1 fills the components
+    v2 could not provide (cpu.max read, memory.max missing → v1 memory)."""
+    import io
+
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setenv("PDFS_TO_EPUB_CGROUP_ROOT", str(tmp_path))
+    monkeypatch.setattr(hw, "_cgroup_self_path", lambda: "/")
+    (tmp_path / "cpu.max").write_text("400000 100000\n")
+    # No memory.max at the root — the v1 fallback must supply memory.
+    real_open = open
+
+    def fake_open(path, *a, **k):
+        """Fake open: /proc/self/cgroup is scripted; everything else passes through."""
+        if str(path) == "/proc/self/cgroup":
+            return io.StringIO("3:memory:/\n")
+        return real_open(path, *a, **k)
+
+    monkeypatch.setattr("builtins.open", fake_open)
+    (tmp_path / "memory").mkdir()
+    (tmp_path / "memory" / "memory.limit_in_bytes").write_text("4294967296\n")
+
+    cpu, mem = hw._cgroup_limits()
+    assert cpu == 4            # from the v2 cpu.max
+    assert mem == 4096         # from the v1 memory limit
+
+
+# ── Coverage pins (roadmap 149) — the machine probes' failure/multi-vendor
+#    paths. Every probe is stubbed (shutil.which / _probe / _sysctl /
+#    builtins.open / detect_platform) and every @cache entry point is cleared
+#    around the test so no detection leaks across tests. ─────────────────────
+
+def test_detect_vram_mb_probe_chain(monkeypatch):
+    """detect_vram_mb's probe chain: nvidia-smi's bare-MB parse (success +
+    malformed fall-through) and the amdsmi bytes→MiB parse; the macOS
+    hw.memsize ValueError path degrades to 0."""
+    import pdfs_to_epub.hardware as hw
+
+    hw.detect_vram_mb.cache_clear()
+    try:
+        # nvidia-smi present, probe returns a bare MB integer — reported.
+        monkeypatch.setattr(hw.shutil, "which",
+                            lambda name: "/usr/bin/nvidia-smi" if name == "nvidia-smi" else None)
+        monkeypatch.setattr(hw, "_probe", lambda cmd: "24576")
+        assert hw.detect_vram_mb() == 24576
+
+        # Malformed nvidia-smi output — the parse failure falls through to 0.
+        hw.detect_vram_mb.cache_clear()
+        monkeypatch.setattr(hw, "_probe", lambda cmd: "not-a-number")
+        assert hw.detect_vram_mb() == 0
+
+        # amdsmi path — VRAM bytes → MiB.
+        hw.detect_vram_mb.cache_clear()
+        monkeypatch.setattr(hw.shutil, "which",
+                            lambda name: "/usr/bin/amdsmi" if name == "amdsmi" else None)
+        monkeypatch.setattr(hw, "_probe",
+                            lambda cmd: "VRAM Total Memory (B): 8589934592")
+        assert hw.detect_vram_mb() == 8192
+
+        # macOS + unparsable hw.memsize — the ValueError path degrades to 0.
+        hw.detect_vram_mb.cache_clear()
+        monkeypatch.setattr(hw.shutil, "which", lambda name: None)
+        monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "macos")
+        monkeypatch.setattr(hw, "_sysctl", lambda key: "abc")
+        assert hw.detect_vram_mb() == 0
+    finally:
+        hw.detect_vram_mb.cache_clear()
+
+
+def test_detect_cpu_cores_cgroup_failure_degrades(monkeypatch):
+    """detect_cpu_cores: a raising cgroup probe degrades to 1 core — the
+    detection never dies on an unreadable container tree."""
+    import pdfs_to_epub.hardware as hw
+
+    def boom():
+        """Test helper: boom — raise so the generic except path runs."""
+        raise OSError("cgroup unreadable")
+
+    monkeypatch.setattr(hw, "_cgroup_limits", boom)
+    hw.detect_cpu_cores.cache_clear()
+    try:
+        assert hw.detect_cpu_cores() == 1
+    finally:
+        hw.detect_cpu_cores.cache_clear()
+
+
+def test_detect_ram_mb_macos_unparsable_and_probe_failure(monkeypatch):
+    """detect_ram_mb: macOS hw.memsize unparsable → 0; a raising /proc/meminfo
+    read → 0 (the generic except path)."""
+    import pdfs_to_epub.hardware as hw
+
+    hw.detect_ram_mb.cache_clear()
+    try:
+        # macOS + unparsable sysctl value.
+        monkeypatch.setattr(hw, "_cgroup_limits", lambda: (None, None))
+        monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "macos")
+        monkeypatch.setattr(hw, "_sysctl", lambda key: "abc")
+        assert hw.detect_ram_mb() == 0
+
+        # Linux + a raising /proc/meminfo read.
+        hw.detect_ram_mb.cache_clear()
+        monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")
+        real_open = open
+
+        def fake_open(path, *a, **k):
+            """Fake open: /proc/meminfo raises; everything else passes through."""
+            if str(path) == "/proc/meminfo":
+                raise OSError("meminfo unreadable")
+            return real_open(path, *a, **k)
+
+        monkeypatch.setattr("builtins.open", fake_open)
+        assert hw.detect_ram_mb() == 0
+    finally:
+        hw.detect_ram_mb.cache_clear()
+
+
+def test_detect_cpu_model_read_failure_unknown(monkeypatch):
+    """detect_cpu_model: a raising /proc/cpuinfo read degrades to "unknown"."""
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")
+
+    def fake_open(path, *a, **k):
+        """Fake open: /proc/cpuinfo raises — the read fails."""
+        raise OSError("cpuinfo unreadable")
+
+    monkeypatch.setattr("builtins.open", fake_open)
+    hw.detect_cpu_model.cache_clear()
+    try:
+        assert hw.detect_cpu_model() == "unknown"
+    finally:
+        hw.detect_cpu_model.cache_clear()
+
+
+def test_detect_gpu_vendor_cli_precedence(monkeypatch):
+    """detect_gpu_vendor CLI precedence: nvidia-smi/nvcc → nvidia; the intel
+    tools → intel (the CLI probes run before the driver-file fallback)."""
+    import pdfs_to_epub.hardware as hw
+
+    hw.detect_gpu_vendor.cache_clear()
+    try:
+        monkeypatch.setattr(hw.shutil, "which",
+                            lambda name: "/usr/bin/nvcc" if name == "nvcc" else None)
+        assert hw.detect_gpu_vendor() == "nvidia"
+
+        hw.detect_gpu_vendor.cache_clear()
+        monkeypatch.setattr(hw.shutil, "which",
+                            lambda name: "/usr/bin/intel-smi" if name == "intel-smi" else None)
+        assert hw.detect_gpu_vendor() == "intel"
+    finally:
+        hw.detect_gpu_vendor.cache_clear()
+
+
+def test_detect_gpu_vendor_driver_file_fallback(monkeypatch):
+    """detect_gpu_vendor last resort: the NVIDIA driver device file marks the
+    vendor; an unreadable file degrades to "unknown". NOTE: the fallback
+    returns the file content verbatim — B112 records the defect (the vendor
+    should be "nvidia"); the pin matches behaviour until the fix lands."""
+    import io as _io
+
+    import pdfs_to_epub.hardware as hw
+
+    real_open = open
+    monkeypatch.setattr(hw.shutil, "which", lambda name: None)
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")
+
+    hw.detect_gpu_vendor.cache_clear()
+    try:
+        def fake_open(path, *a, **k):
+            """Fake open: the driver file carries a device line."""
+            if str(path) == "/proc/driver/nvidia/gpu":
+                return _io.StringIO("NVIDIA GeForce RTX 5060 Ti\n")
+            return real_open(path, *a, **k)
+
+        monkeypatch.setattr("builtins.open", fake_open)
+        assert hw.detect_gpu_vendor() == "NVIDIA GeForce RTX 5060 Ti"
+
+        # Unreadable file — the except path degrades to "unknown".
+        hw.detect_gpu_vendor.cache_clear()
+
+        def fake_open_missing(path, *a, **k):
+            """Fake open: the driver file is unreadable."""
+            if str(path) == "/proc/driver/nvidia/gpu":
+                raise OSError("no driver file")
+            return real_open(path, *a, **k)
+
+        monkeypatch.setattr("builtins.open", fake_open_missing)
+        assert hw.detect_gpu_vendor() == "unknown"
+    finally:
+        hw.detect_gpu_vendor.cache_clear()
+
+
+def test_detect_gpu_vendor_and_name_probe_paths(monkeypatch):
+    """detect_gpu_vendor_and_name: the nvidia-smi name probe (success +
+    absent-tool fallback), the amd rocm-smi/amdsmi name parsing (Card Series
+    regex + first-line fallbacks), the generic probe failure, and the
+    vendor-without-name fallbacks."""
+    import pdfs_to_epub.hardware as hw
+
+    hw.detect_gpu_vendor_and_name.cache_clear()
+    try:
+        # nvidia + nvidia-smi — the probed name rides.
+        monkeypatch.setattr(hw.shutil, "which",
+                            lambda name: "/usr/bin/nvidia-smi" if name == "nvidia-smi" else None)
+        monkeypatch.setattr(hw, "detect_gpu_vendor", lambda: "nvidia")
+        monkeypatch.setattr(hw, "_probe", lambda cmd: "NVIDIA GeForce RTX 5060 Ti")
+        assert hw.detect_gpu_vendor_and_name() == ("nvidia", "NVIDIA GeForce RTX 5060 Ti")
+
+        # nvidia without the name tool — the vendor-only fallback.
+        hw.detect_gpu_vendor_and_name.cache_clear()
+        monkeypatch.setattr(hw.shutil, "which", lambda name: None)
+        assert hw.detect_gpu_vendor_and_name() == ("nvidia", "NVIDIA GPU")
+
+        # amd + rocm-smi — the "Card Series:" parse wins.
+        hw.detect_gpu_vendor_and_name.cache_clear()
+        monkeypatch.setattr(hw.shutil, "which",
+                            lambda name: "/usr/bin/rocm-smi" if name == "rocm-smi" else None)
+        monkeypatch.setattr(hw, "detect_gpu_vendor", lambda: "amd")
+        monkeypatch.setattr(hw, "_probe",
+                            lambda cmd: "Card Series: Radeon RX 7900 XTX\nmore")
+        assert hw.detect_gpu_vendor_and_name() == ("amd", "Radeon RX 7900 XTX")
+
+        # amd + rocm-smi without the Card Series line — the first line rides.
+        hw.detect_gpu_vendor_and_name.cache_clear()
+        monkeypatch.setattr(hw, "_probe", lambda cmd: "Card: something\nmore")
+        assert hw.detect_gpu_vendor_and_name() == ("amd", "Card: something")
+
+        # amd + amdsmi — the first line rides.
+        hw.detect_gpu_vendor_and_name.cache_clear()
+        monkeypatch.setattr(hw.shutil, "which",
+                            lambda name: "/usr/bin/amdsmi" if name == "amdsmi" else None)
+        monkeypatch.setattr(hw, "_probe", lambda cmd: "AMD Radeon RX 7900 XTX (ASPM)")
+        assert hw.detect_gpu_vendor_and_name() == ("amd", "AMD Radeon RX 7900 XTX (ASPM)")
+
+        # amd with neither tool — the vendor-only fallback.
+        hw.detect_gpu_vendor_and_name.cache_clear()
+        monkeypatch.setattr(hw.shutil, "which", lambda name: None)
+        assert hw.detect_gpu_vendor_and_name() == ("amd", "AMD GPU")
+
+        # The probe raising — the generic except path, vendor fallback.
+        hw.detect_gpu_vendor_and_name.cache_clear()
+        monkeypatch.setattr(hw.shutil, "which",
+                            lambda name: "/usr/bin/nvidia-smi" if name == "nvidia-smi" else None)
+        monkeypatch.setattr(hw, "detect_gpu_vendor", lambda: "nvidia")
+
+        def boom(cmd):
+            """Test helper: boom — raise so the generic except path runs."""
+            raise OSError("probe hung")
+
+        monkeypatch.setattr(hw, "_probe", boom)
+        assert hw.detect_gpu_vendor_and_name() == ("nvidia", "GPU")
+    finally:
+        hw.detect_gpu_vendor_and_name.cache_clear()
+
+
+def test_macos_gpu_chip_absent(monkeypatch):
+    """_macos_gpu_chip: system_profiler absent → None (no probe, no chip)."""
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setattr(hw.shutil, "which", lambda name: None)
+    hw._macos_gpu_chip.cache_clear()
+    try:
+        assert hw._macos_gpu_chip() is None
+    finally:
+        hw._macos_gpu_chip.cache_clear()
+
+
+def test_cgroup_self_path_unreadable_root(monkeypatch):
+    """_cgroup_self_path: an unreadable /proc/self/cgroup degrades to the root
+    cgroup — never fatal."""
+    import pdfs_to_epub.hardware as hw
+
+    real_open = open
+
+    def fake_open(path, *a, **k):
+        """Fake open: /proc/self/cgroup raises — the read fails."""
+        if str(path) == "/proc/self/cgroup":
+            raise OSError("cgroup file unreadable")
+        return real_open(path, *a, **k)
+
+    monkeypatch.setattr("builtins.open", fake_open)
+    assert hw._cgroup_self_path() == "/"
+
+
+def test_cgroup_v2_cpu_zero_period_none(tmp_path):
+    """_cgroup_v2_cpu_cores: a zero/negative period is unusable → None."""
+    import pdfs_to_epub.hardware as hw
+    (tmp_path / "cpu.max").write_text("400000 0\n")
+    assert hw._cgroup_v2_cpu_cores(tmp_path, "/") is None
+
+
+def test_cgroup_v1_limits_unreadable_files(tmp_path, monkeypatch):
+    """_cgroup_v1_limits: unreadable quota/limit files leave their component
+    None (tolerated); an unreadable /proc/self/cgroup yields (None, None)."""
+    import io
+
+    import pdfs_to_epub.hardware as hw
+
+    cgroup_text = "4:cpu:/docker/abc\n3:memory:/docker/abc\n"
+    real_open = open
+
+    def fake_open(path, *a, **k):
+        """Fake open: script the cgroup file; the controller files raise."""
+        if str(path) == "/proc/self/cgroup":
+            return io.StringIO(cgroup_text)
+        if str(path).endswith(("cpu.cfs_quota_us", "cpu.cfs_period_us",
+                               "memory.limit_in_bytes")):
+            raise OSError("cgroup file unreadable")
+        return real_open(path, *a, **k)
+
+    monkeypatch.setattr("builtins.open", fake_open)
+    (tmp_path / "cpu" / "docker" / "abc").mkdir(parents=True)
+    (tmp_path / "memory" / "docker" / "abc").mkdir(parents=True)
+    assert hw._cgroup_v1_limits(tmp_path) == (None, None)
+
+    # The outer seam: /proc/self/cgroup itself unreadable — (None, None).
+    def fake_open_outer(path, *a, **k):
+        """Fake open: /proc/self/cgroup raises — the outer except path runs."""
+        if str(path) == "/proc/self/cgroup":
+            raise OSError("cgroup file unreadable")
+        return real_open(path, *a, **k)
+
+    monkeypatch.setattr("builtins.open", fake_open_outer)
+    assert hw._cgroup_v1_limits(tmp_path) == (None, None)
+
+
+def test_detect_npu_probe_failure_none(monkeypatch):
+    """detect_npu: a raising ACPI probe degrades to None — report-only, never fatal."""
+    import pdfs_to_epub.hardware as hw
+
+    class RaisingRoot:
+        """Stand-in whose directory probe raises."""
+
+        def is_dir(self):
+            """Report as a directory so the ACPI branch runs."""
+            return True
+
+        def iterdir(self):
+            """Raise — the probe fails."""
+            raise OSError("acpi bus unreadable")
+
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")
+    monkeypatch.setattr(hw, "_ACPI_DEVICE_ROOT", RaisingRoot())
+    hw.detect_npu.cache_clear()
+    try:
+        assert hw.detect_npu() is None
+    finally:
+        hw.detect_npu.cache_clear()
+
+
+def test_detect_mlx_probe_failure_false(monkeypatch):
+    """detect_mlx: a raising find_spec degrades to False — never fatal."""
+    import importlib.util
+
+    import pdfs_to_epub.hardware as hw
+
+    def boom(name):
+        """Test helper: boom — raise so the generic except path runs."""
+        raise ValueError("bad spec")
+
+    monkeypatch.setattr(importlib.util, "find_spec", boom)
+    hw.detect_mlx.cache_clear()
+    try:
+        assert hw.detect_mlx() is False
+    finally:
+        hw.detect_mlx.cache_clear()
+
+
+def test_auto_parallel_low_ram_scaling(monkeypatch):
+    """Low-RAM CPU-only scaling (the <2 GB and <8 GB tiers): <2 GB caps at 1
+    worker; <8 GB caps at 2; at/above 8 GB the core cap (4) applies."""
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")
+    assert auto_parallel(0, 8, 1024) == 1
+    assert auto_parallel(0, 8, 4096) == 2
+    assert auto_parallel(0, 8, 8192) == 4
+
+
+def test_hardware_main_prints_json(monkeypatch, capsys):
+    """The __main__ CLI entry prints the detected hardware as JSON."""
+    import json
+    import runpy
+    import sys as _sys
+
+    monkeypatch.setattr(_sys, "argv", ["hardware"])
+    runpy.run_module("pdfs_to_epub.hardware", run_name="__main__")
+    payload = json.loads(capsys.readouterr().out)
+    assert "cores" in payload and "gpu_vendor" in payload
+
+
+def test_detect_arch_fallback_chain(monkeypatch):
+    """detect_arch: an os.uname failure falls back to platform.machine; a
+    double failure degrades to "unknown"."""
+    import platform
+
+    import pdfs_to_epub.hardware as hw
+
+    def boom():
+        """Test helper: boom — raise so the fallback path runs."""
+        raise OSError("uname unavailable")
+
+    hw.detect_arch.cache_clear()
+    try:
+        monkeypatch.setattr(hw.os, "uname", boom)
+        monkeypatch.setattr(platform, "machine", lambda: "x86_64")
+        assert hw.detect_arch() == "x86_64"
+
+        hw.detect_arch.cache_clear()
+        monkeypatch.setattr(platform, "machine", boom)
+        assert hw.detect_arch() == "unknown"
+    finally:
+        hw.detect_arch.cache_clear()
+
+
+def test_backend_lib_priority_matches_vendor(monkeypatch):
+    """_backend_lib_priority: the backend lib list matches the platform/vendor
+    so a stray CUDA lib cannot shadow the real backend (ROCm box with CUDA
+    libs in PATH)."""
+    import pdfs_to_epub.hardware as hw
+
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "macos")
+    assert hw._backend_lib_priority() == ("libggml-metal",)
+
+    monkeypatch.setattr("pdfs_to_epub.platform.detect_platform", lambda: "linux")
+    monkeypatch.setattr(hw, "detect_gpu_vendor", lambda: "nvidia")
+    assert hw._backend_lib_priority() == ("libggml-cuda",)
+
+    monkeypatch.setattr(hw, "detect_gpu_vendor", lambda: "amd")
+    assert hw._backend_lib_priority() == ("libggml-hip",)
+
+    monkeypatch.setattr(hw, "detect_gpu_vendor", lambda: "unknown")
+    assert hw._backend_lib_priority() == ("libggml-metal", "libggml-cuda", "libggml-hip")
+
+
+def test_find_lib_search_roots(monkeypatch, tmp_path):
+    """_find_lib: a non-directory root is skipped; a matching file inside a
+    search root is returned; a raising walk is tolerated (the search continues)."""
+    import pdfs_to_epub.hardware as hw
+
+    hw._find_lib.cache_clear()
+    try:
+        not_a_dir = tmp_path / "file.txt"
+        not_a_dir.write_text("x")
+        lib_dir = tmp_path / "lib"
+        lib_dir.mkdir()
+        (lib_dir / "libggml-cuda.so").write_text("")
+        monkeypatch.setattr(hw, "_GGML_SEARCH_ROOTS", (str(not_a_dir), str(lib_dir)))
+        assert hw._find_lib("libggml-cuda") == str(lib_dir / "libggml-cuda.so")
+
+        # A raising walk — tolerated; no match anywhere → None.
+        hw._find_lib.cache_clear()
+        empty_root = tmp_path / "empty"
+        empty_root.mkdir()
+        monkeypatch.setattr(hw, "_GGML_SEARCH_ROOTS", (str(empty_root),))
+
+        def boom(root):
+            """Test helper: boom — raise so the walk-tolerance path runs."""
+            raise OSError("walk failed")
+
+        monkeypatch.setattr(hw.os, "walk", boom)
+        assert hw._find_lib("libggml-metal") is None
+    finally:
+        hw._find_lib.cache_clear()
+
+
+def test_gpu_backend_lib_priority_and_none(monkeypatch):
+    """gpu_backend_lib: the first priority lib that resolves wins; when none
+    resolve, None (the caller disables the GPU backend)."""
+    import pdfs_to_epub.hardware as hw
+
+    hw.gpu_backend_lib.cache_clear()
+    try:
+        monkeypatch.setattr(hw, "_backend_lib_priority",
+                            lambda: ("libggml-hip", "libggml-cuda"))
+        monkeypatch.setattr(hw, "_find_lib",
+                            lambda name: "/usr/lib/hip.so" if name == "libggml-hip" else None)
+        assert hw.gpu_backend_lib() == "/usr/lib/hip.so"
+
+        hw.gpu_backend_lib.cache_clear()
+        monkeypatch.setattr(hw, "_find_lib", lambda name: None)
+        assert hw.gpu_backend_lib() is None
+    finally:
+        hw.gpu_backend_lib.cache_clear()

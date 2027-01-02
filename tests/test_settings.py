@@ -1,12 +1,18 @@
 """Real tests for pdfs_to_epub.settings (validation / load / save / cli json)."""
 
+from pathlib import Path
+
 import yaml
 
+import pdfs_to_epub.settings as settings_mod
 from pdfs_to_epub.settings import (
     DEFAULTS,
     cli_settings_json,
     default_settings,
+    explicit_parallel,
     load_settings,
+    migrate_settings,
+    resolve_context,
     save_settings,
     validate_settings,
 )
@@ -246,3 +252,136 @@ def test_max_size_key_validates():
     assert validate_settings({"max_size": "big"})["max_size"] is None
     assert validate_settings({"max_size": -1})["max_size"] is None
     assert validate_settings({"max_size": None})["max_size"] is None
+
+
+# ── Coverage pins (roadmap 149) — the path resolution, best-effort seams,
+#    and the migration facade ─────────────────────────────────────────────────
+
+def test_default_settings_file_repo_fallback(tmp_path, monkeypatch):
+    """_default_settings_file dev fallback: with no user-installed settings.yml
+    a repo checkout (settings.yml + pyproject.toml beside the package) wins;
+    a stray settings.yml WITHOUT pyproject.toml falls through to the user path
+    (the stray-file guard)."""
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    monkeypatch.setattr(Path, "home", lambda: fake_home)
+    user_path = fake_home / ".config" / "pdfs-to-epub" / "settings.yml"
+
+    # A repo checkout: settings.yml + pyproject.toml beside the package.
+    repo = tmp_path / "repo"
+    pkg = repo / "pdfs_to_epub"
+    pkg.mkdir(parents=True)
+    (repo / "settings.yml").write_text("dpi: 96\n")
+    (repo / "pyproject.toml").write_text("[project]\n")
+    fake_file = pkg / "settings.py"
+    monkeypatch.setattr(settings_mod, "__file__", str(fake_file))
+    assert settings_mod._default_settings_file() == \
+        fake_file.resolve().parent.parent / "settings.yml"
+
+    # A stray settings.yml without pyproject.toml — the guard holds.
+    stray = tmp_path / "stray"
+    pkg2 = stray / "pdfs_to_epub"
+    pkg2.mkdir(parents=True)
+    (stray / "settings.yml").write_text("dpi: 96\n")
+    monkeypatch.setattr(settings_mod, "__file__", str(pkg2 / "settings.py"))
+    assert settings_mod._default_settings_file() == user_path
+
+
+def test_lazy_settings_file_protocol(tmp_path, monkeypatch):
+    """_LazySettingsFile resolves the path on every access (import order /
+    cwd changes never bake a stale path): __str__/__repr__/exists/read_text/
+    parent/__eq__/__hash__ all track the resolved default."""
+    fake_home = tmp_path / "home"
+    cfg = fake_home / ".config" / "pdfs-to-epub"
+    cfg.mkdir(parents=True)
+    (cfg / "settings.yml").write_text("dpi: 150\n")
+    monkeypatch.setattr(Path, "home", lambda: fake_home)
+    lazy = settings_mod._LazySettingsFile()
+    assert str(lazy) == str(cfg / "settings.yml")           # __str__
+    assert repr(lazy) == f"_LazySettingsFile({str(cfg / 'settings.yml')!r})"
+    assert lazy.exists()                                     # exists
+    assert lazy.read_text() == "dpi: 150\n"                  # read_text
+    assert lazy.parent == cfg                                # parent
+    assert lazy == str(cfg / "settings.yml")                 # __eq__ vs a str
+    assert (lazy == 42) is False                             # __eq__ non-path -> False
+    assert hash(lazy) == hash(str(cfg / "settings.yml"))     # __hash__
+
+
+def test_load_settings_corrupt_file_uses_defaults(tmp_path):
+    """load_settings is non-fatal on a corrupt file — the parse failure is
+    logged and the defaults are returned (missing/unreadable/corrupt alike)."""
+    bad = tmp_path / "settings.yml"
+    bad.write_text("dpi: [unclosed\n")
+    assert load_settings(settings_file=bad) == default_settings()
+
+
+def test_save_settings_failure_is_swallowed(tmp_path):
+    """save_settings persistence is best-effort — a target that cannot be
+    written (a directory in the file's place) is logged, never raised."""
+    blocker = tmp_path / "blocker"
+    blocker.mkdir()                       # open(path, "w") raises IsADirectoryError
+    save_settings({"dpi": 150}, settings_file=blocker)   # never raises
+
+
+def test_explicit_parallel_non_dict_returns_none(tmp_path):
+    """explicit_parallel: a non-dict YAML file (a list) carries no pin —
+    None, never a crash."""
+    f = tmp_path / "settings.yml"
+    f.write_text("- a\n- b\n")
+    assert explicit_parallel(settings_file=f) is None
+
+
+def test_resolve_context_falls_back_to_settings_output_dir(tmp_path):
+    """resolve_context: the CLI output unset — the output_dir saved in the
+    settings is used (the fallback line); the resolved context carries it."""
+    settings = {"output_dir": str(tmp_path / "out")}
+    ctx = resolve_context(tmp_path, None, settings=settings)
+    assert ctx["output_dir"] == (tmp_path / "out").resolve()
+    assert ctx["explicit_output"] is True      # the settings dir counts as explicit
+
+
+def test_cli_settings_json_corrupt_file_defaults(tmp_path):
+    """cli_settings_json on a corrupt file: the parse failure yields empty
+    raw, so the CLI falls back to its own defaults (None keys, no crash)."""
+    bad = tmp_path / "settings.yml"
+    bad.write_text("dpi: [unclosed\n")
+    j = cli_settings_json(settings_file=bad)
+    assert j["parallel"] is None
+    assert j["dpi"] is None
+
+
+def test_read_raw_corrupt_file_empty(tmp_path):
+    """_read_raw: a corrupt file reads as empty (the migration/persist
+    callers treat it as "no existing keys")."""
+    bad = tmp_path / "settings.yml"
+    bad.write_text("dpi: [unclosed\n")
+    assert settings_mod._read_raw(bad) == {}
+
+
+def test_write_raw_failure_is_swallowed(tmp_path, monkeypatch):
+    """_write_raw never raises — an atomic-replace failure (disk gone) is
+    logged, the caller keeps running."""
+    def boom(tmp, path, text, *, mkdir=False):
+        """Test helper: boom — raise so the swallow path runs."""
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(settings_mod, "atomic_replace", boom)
+    settings_mod._write_raw(tmp_path / "settings.yml", {"dpi": 150})  # never raises
+
+
+def test_migrate_settings_drops_unknown_and_stamps_version(tmp_path):
+    """migrate_settings (item 11): drops unknown keys, fills missing ones
+    with defaults, stamps the schema version, and is idempotent — a second
+    pass yields the same result and the file carries the stamp."""
+    f = tmp_path / "settings.yml"
+    f.write_text("dpi: 137\nunknown_key: x\n")
+    result = migrate_settings(settings_file=f)
+    assert result["dpi"] == 137                    # the known key survives
+    assert "unknown_key" not in result             # the unknown key is dropped
+    assert "_version" not in result                # the return is the schema view (no internal keys)
+    # idempotent — a second pass yields the same result
+    assert migrate_settings(settings_file=f) == result
+    # the FILE carries the stamp (the internal key is persisted, not returned)
+    stamped = yaml.safe_load(f.read_text())
+    assert stamped["_version"] == settings_mod.SCHEMA_VERSION
+    assert stamped["dpi"] == 137

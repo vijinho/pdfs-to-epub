@@ -1442,3 +1442,173 @@ def test_heartbeat_queued_drain_side_skip_counts_once(tmp_path):
     after = [ln for ln in emit_lines if "[HEARTBEAT]" in ln][-1]
     assert "queued 2 ·" in before   # 4 - 1 dispatched - 1 dispatch-side skip
     assert "queued 2 ·" in after    # same — the drain-side family counts once
+
+
+# ── Coverage pins (roadmap 149) — the handle() skip/rebuild branches and the
+#    worker/heartbeat error seams, hermetic per this file's contract ──────────
+
+def test_handle_skipped_status_both_deliverables_present(tmp_path):
+    """handle()'s "skipped" branch (the existence-only statuses — a failed
+    book whose Markdown survives) with BOTH deliverables present: counts as
+    skipped, records the EPUB for the Calibre pass, drops the live-feed entry
+    (roadmap 145 — exactly-once counting), and marks the book done. No EPUB
+    build launches (both exist). The drain-side skip family — already
+    subtracted via len(_handle_jobs) in the heartbeat's queued formula."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    epub = epub_path_for(pdf, source, output, False, True)
+    md.parent.mkdir(parents=True, exist_ok=True)
+    md.write_text("# done\n")
+    epub.write_bytes(b"PK\x03\x04")   # non-empty placeholder — the existence contract
+
+    state = RunState(cfg)
+    state.live_completed.add("book.pdf")
+    key = "book.pdf"
+    state._results[key] = {"status": "skipped", "rel_path": "book.pdf",
+                           "stem": "book", "md_file": str(md),
+                           "epub_file": str(epub), "already_converted": False}
+    make_calls: list = []
+    state.handle(pdf, key, fake_make(make_calls))
+    assert state.skipped == 1
+    assert state.live_completed == set()          # dropped (145 — exact counting)
+    assert load_progress(output) == {"book.pdf": "done"}
+    assert state.per_pdf[-1] == {"pdf": "book.pdf", "status": "skipped"}
+    assert any("[SKIPPED] book.pdf" in ln for ln in emit_lines)
+    assert state.tracked_epubs["book.pdf"] == epub  # recorded for the Calibre pass
+    assert make_calls == []                        # no EPUB build — both exist
+
+
+def test_handle_skipped_status_md_only_rebuilds_epub(tmp_path):
+    """handle()'s "skipped" branch with the Markdown present and the EPUB
+    missing: an EPUB-only rebuild — counted as converted, the book marked
+    done, and the EPUB build launches on the existing Markdown (OCR stays
+    skipped). The rebuild branch of the existence-only statuses."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    epub = epub_path_for(pdf, source, output, False, True)
+    md.parent.mkdir(parents=True, exist_ok=True)
+    md.write_text("# done\n")
+    # no EPUB file — the rebuild branch fires
+
+    state = RunState(cfg)
+    key = "book.pdf"
+    state._results[key] = {"status": "skipped", "rel_path": "book.pdf",
+                           "stem": "book", "md_file": str(md),
+                           "epub_file": str(epub), "already_converted": False}
+    make_calls: list = []
+    state.handle(pdf, key, fake_make(make_calls))
+    assert state.count == 1 and state.window_count == 1
+    assert state.total_converted == 1
+    assert load_progress(output) == {"book.pdf": "done"}
+    assert state.per_pdf[-1] == {"pdf": "book.pdf", "status": "epub-rebuilt"}
+    assert any("[EPUB-REBUILD] book.pdf" in ln for ln in emit_lines)
+    assert len(make_calls) == 1                    # the EPUB build launched once
+    assert state.tracked_epubs["book.pdf"] == epub
+
+
+def test_handle_missing_result_records_worker_died_failure(tmp_path):
+    """Crash-resume edge: the worker thread died before storing a result —
+    handle() synthesises an "OCR worker died" failure and records it through
+    the retry-cap owner (the book is never lost silently)."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+    state = RunState(cfg)
+    # no _results entry — the worker died before storing
+    state.handle(pdf, "book.pdf", fake_make([]))
+    assert state.failures == [{"pdf": "book.pdf", "error": "OCR worker died"}]
+    assert state.per_pdf[-1]["status"] == "failed"
+
+
+def test_worker_exception_records_failure_result(tmp_path):
+    """The worker's except seam: process_pdf raises mid-book — the exception
+    message is recorded as a failed result (the book is never lost; the drain
+    reports it as an OCR failure)."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+
+    def boom(pdf_arg, *a, **k):
+        """Test helper: boom — raise so the worker's except seam runs."""
+        raise RuntimeError("OCR boom")
+
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=boom, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([]))
+    assert state.failures == [{"pdf": "book.pdf", "error": "OCR boom"}]
+    assert state.count == 0                        # no conversion counted
+
+
+def test_stop_landing_at_semaphore_releases_slot(tmp_path):
+    """B106 seam: the stop request lands while the dispatch waits on the jobs
+    semaphore — the slot is released (not taken) and the book stays pending
+    (its worker never started); the loop breaks to the drain and the run
+    completes normally. Deterministic: a counting stop probe — the window
+    check and the pre-acquire probe read False, the post-acquire probe True."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+    probe = {"n": 0}
+
+    def counting_stop() -> bool:
+        """Test helper: counting_stop — False twice, True from the third call."""
+        probe["n"] += 1
+        return probe["n"] >= 3
+
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {}, {}, is_stopped=counting_stop,
+                   process_pdf=lambda *a, **k: {"status": "converted"},
+                   make_epub_bg=fake_make([]), wait_for_window=fake_wait([]))
+    assert not any("[CONVERT]" in ln for ln in emit_lines)   # the worker never ran
+    assert state.per_pdf == []                   # no per-file entry — nothing drained
+    assert load_progress(output) == {"book.pdf": "pending"}  # it stays pending
+    assert probe["n"] >= 3                       # the seam fired
+
+
+def test_heartbeat_swallows_emission_failure(tmp_path, monkeypatch):
+    """The heartbeat thread swallows its own emission errors (a malformed
+    counter is logged, never fatal) — an emission that raises does not kill
+    the thread; it keeps ticking and stops cleanly."""
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    state = RunState(cfg)
+    hb = _Heartbeat(state, 3, 0.01)   # total 3; a 10 ms interval so several emissions land
+
+    def boom(_hb: _Heartbeat) -> None:
+        """Test helper: boom — raise so the swallow path runs."""
+        raise RuntimeError("emit boom")
+
+    monkeypatch.setattr(_Heartbeat, "_emit_line", boom)
+    hb.start()
+    time.sleep(0.05)
+    hb.stop()
+    assert not hb.is_alive()          # the thread survived and stopped cleanly
+
+
+def test_progress_flush_failure_is_tolerated(tmp_path, monkeypatch):
+    """The drain's finally flush tolerates a failing save — logged, never
+    fatal: the run completes normally (the progress file is a best-effort
+    consistency record; a failing filesystem never loses the run)."""
+    import pdfs_to_epub.run_state as rs_mod
+
+    def boom(*a, **k):
+        """Test helper: boom — raise so the flush's except seam runs."""
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(rs_mod, "save_progress", boom)
+    cfg, source, output, emit_lines = make_env(tmp_path)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    epub = epub_path_for(pdf, source, output, False, True)
+
+    def result_factory(p):
+        """Test helper: result_factory — a converted result."""
+        return {"status": "converted", "rel_path": p.name, "stem": p.stem,
+                "md_file": str(md), "epub_file": str(epub),
+                "already_converted": False}
+
+    fake, _calls = fake_process(result_factory)
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make([]),
+                   wait_for_window=fake_wait([]))
+    assert state.count == 1 and state.total_converted == 1   # the run completed

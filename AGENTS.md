@@ -188,7 +188,7 @@ for every change:
   runs the pytest-qt widget tests offscreen.
 - **The gate:** before every commit — `ruff check .` + the full suite (a manual
   discipline, not an installed hook); CI adds mypy,
-  pip-audit, and the coverage floor (85%), plus the `epub-conformance` job;
+  pip-audit, and the coverage floor (90%), plus the `epub-conformance` job;
   the `setup-contract` job is MANUAL-ONLY (`workflow_dispatch` —
   `.github/workflows/setup-contract.yml`, decision 2027-01-01 — run it by hand
   after setup-surface changes). Run `mypy .` (full scope — CI checks the whole

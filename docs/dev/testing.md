@@ -16,8 +16,8 @@ How the test suite is laid out, how to run it, and what the gate is.
 # worker coverage. Serial fallback for debugging: drop -n (or pass -n 0).
 .venv/bin/python -m pytest tests/ -n auto
 
-# with the coverage gate (CI floor: 85%)
-.venv/bin/python -m pytest tests/ -q --cov=pdfs_to_epub --cov-report=term --cov-fail-under=85
+# with the coverage gate (CI floor: 90%)
+.venv/bin/python -m pytest tests/ -q --cov=pdfs_to_epub --cov-report=term --cov-fail-under=90
 
 # single file / single test
 .venv/bin/python -m pytest tests/test_progress.py
@@ -258,6 +258,7 @@ outside `tmp_path`. Fast and unconditional.
 | `test_output_validation.py` | output-dir resolution, `find_pdfs` symlink-skip, containment |
 | `test_parse_settings_resolve_context.py` | `parse_settings` + `resolve_context` |
 | `test_pipeline_paths.py` | `md_path_for` / `epub_path_for` path math |
+| `test_pipeline_stages.py` | `pipeline.py` stage/orchestrator failure seams (roadmap 149 — hermetic; faked OCR backend): run_pipeline handled-failure counting + auto-detect, run_full_pipeline deferral / un-creatable output dir / metadata-error surfacing, process_pdf failed/deferred/metadata paths, run_single_pdf ServerUnhealthy propagation, `_backend` default resolution, resolve_output_dir containment guard, cover_for resolve fallback, cli_main help/list-refusal branches, `__main__` entry via runpy |
 | `test_platform.py` | `platform.py` dispatch (25 tests, monkeypatched OS calls) |
 | `test_progress.py` | `progress.py` status round-trips + locked atomic writes; roadmap 89 — abandon_caps section (record/load, validation, normalization); roadmap 98 — `deferred` in VALID_STATUSES (round-trip retained on load); roadmap 124 — `converted` in VALID_STATUSES (round-trip + `converted_at` stamp coexisting with the drain's `done`/`finished_at`), converted is a rebuild done-candidate but never a done-skip (`resolve_resume`/`epub_rebuild_due`/`resume_existence`) |
 | `test_liveness.py` | Liveness / throughput telemetry (roadmap 132) — verdict scenarios on a fake clock (healthy progressing · stalled book reads frozen · slow-but-moving never false-frozen · recovery after a stall · no-data startup · a book anchored at dispatch without chunks reads frozen past the window · a completed/failed book's anchor clears), the rate-window undecidability (fewer than two events), the emitter contract (one record per interval to the status file AND the emit seam, `[LIVENESS]` prefix on both, ts + verdict fields, best-effort — a raising tracker never kills the emitter) |
@@ -266,6 +267,7 @@ outside `tmp_path`. Fast and unconditional.
 | `test_check_latest_deps.py` | `scripts/check-latest-deps.py` — dependency survey tool (http monkeypatched) |
 | `test_init.py` | package `__init__` lazy-import surface |
 | `test_epub.py` | `epub.py` `sanitize_markdown` (pure file transform) |
+| `test_epub_build.py` | `epub.py` pandoc build seam + CLI entry (roadmap 149 — hermetic; `run_text` patched at the module/shared-subprocess_utils seams per namespace semantics): deterministic-vs-transient retry classification + linear backoff, timeout/missing-pandoc/generic-error failure shapes, strict-epub epubcheck gate (bad lines fail / warn-only / raising probe tolerated), `__main__` block via runpy (validation exit 2, success exit 0 with --output/--cover, failure exit 1) |
 | `test_archive_paths.py` | `archive_paths.py` `resolve_in_archive` — shared archive-relative resolution (roadmap 113): exact/suffix match, fragment+query strip, percent-decode, empty→None |
 | `test_repair_markdown.py` | `repair.py` markdown repair mode (roadmap 71/72 — hermetic; markdown fixtures, roadmap-75 atomic writes; CLI wiring + GUI-bridge ignore) |
 | `test_repair_epub.py` | `repair.py` EPUB repair mode (roadmap 72 + 75/77/78 — hermetic; zip fixtures, monkeypatched epubcheck probe; guards, structural doctor, corpus-scale performance; CLI wiring + GUI-bridge ignore) |
@@ -277,6 +279,7 @@ outside `tmp_path`. Fast and unconditional.
 | `test_cleanup.py` | `cleanup.py` `delete_intermediate_markdown` (EPUBs survive) |
 | `test_cover.py` | `cover.py` cover image extraction |
 | `test_surya_checkpoint.py` | Mid-book checkpointing (roadmap 97) — `_save_checkpoint`/`_load_checkpoint` round-trip + manifest shape, validation (stale page count discards + removes the folder, undecidable keeps, corrupt fragments drop individually, absent checkpoint empty); integration: chunked dispatch (25-page chunks, boundary pages carry through, checkpoint consumed on completion), resume from a seeded checkpoint (only remaining pages dispatched, seeded + fresh content), abandon-then-continue (WallTimeAbandoned mid-book keeps the checkpointed pages, the resume continues), stale-count discard on resume, fully-checkpointed book needs no dispatch, small books keep the single-dispatch shape with no checkpoint folder; roadmap 132 — the liveness event sequences (anchor at dispatch, one response event per completed chunk with cumulative counts — chunked + single-dispatch shapes, anchor clear on completion/abandonment/zero-dispatch, raising tracker never kills the book); hermetic via injected page plan + a per-chunk results fake |
+| `test_surya_subprocess.py` | `surya_worker.py` OCR process seams (roadmap 149 — hermetic; fake procs script stdout/exit codes/slice timeouts/health verdicts): `_run_ocr_subprocess` success drain + tracker clear, deadline timeout kills the group and raises (slice expiries alone never time out), health verdict defers with ServerUnhealthy, unstartable (FileNotFoundError/OSError) returns None, reader-thread failure tolerated; `kill_current_ocr`/`_kill_ocr_group` killpg-with-plain-kill-fallback semantics; `surya_ocr_path` lookup order (PATH → conda env bin → None); `ensure_surya_ocr` delegation; `_save_checkpoint` manifest-write failure (fragments survive); `run_surya_single` failure shapes (unhealthy-server deferral, None OCR result, missing/corrupt results.json, empty Markdown, md write failure) + page-mode recording + quality-write and progress-cb tolerances; `SuryaBackend` availability/run delegation; `_auto_parallel` delegation; `process_batch` sequential collect; `__main__` CLI block via runpy (success exit 0, failure exit 1, validation exit 2) |
 | `test_surya_parsing.py` | `surya_worker.py` reading-order + markdown parsing helpers |
 | `test_quality_report.py` | `surya_worker.py` `quality_report` aggregation |
 | `test_toc.py` | `toc.py` `chapterize` heading demotion |
@@ -406,6 +409,7 @@ outside the repo in `~/fleet/tests/` (roadmap 99).
 | `test_cli_help.py` | CLI help surface (AGENTS.md §Conventions "CLI help surface") — every long flag carries a unique single-dash short alias; the gui_bridge mirror carries the identical mapping; both parsers register options in hyphen-insensitive alphabetical order; help strings carry no internal references (roadmap items, B-numbers) |
 | `test_cli_list_backends.py` | `--list-backends` inventory |
 | `test_conftest_budget.py` | suite-runtime budget guard (roadmap 143 — B107 lesson) — `check_duration_budget` fed with synthetic reports (no timing dependency); the conftest hook accumulates per-test durations and the session-end check fails an over-budget run printing the ten slowest tests |
+| `test_epub_jobs.py` | `epub_jobs.py` tracker + job seams (roadmap 149 — hermetic; fake procs script exit codes): EpubJobTracker `kill_all` outcome contract (exited keeps rc / live killed reports -1 / poll failure -1 / entries consumed), `_kill_proc` best-effort tolerances, `_wait_one_job` cancel + timeout seams, `_backoff_wait`'s cancel-aware wait, `wait_all` timeout + stop reaping, `make_epub_job` argv shape (--strict-epub / --cover only when requested / existing), `run_completion_hook`'s warn-only OSError branch |
 | `test_epub_retry.py` | `retry_failed_epubs` bounded retry + backoff + cancel |
 | `test_gpu_warning.py` | GPU-detected-but-disabled warning |
 | `test_gui_bridge.py` | CLI-args → settings.yml bridge; roadmap 96 — the cap flags map onto their settings keys (`--max-hours` → `max_hours`, `--min-pages`/`--max-pages` → `min_pages`/`max_pages`, `--max-size` → `max_size`) with warn-and-skip on invalid values |
@@ -427,7 +431,7 @@ outside the repo in `~/fleet/tests/` (roadmap 99).
 `tests/test_docs_sync.py` pins that every `tests/test_*.py` file is named in
 this section and that every name listed exists.
 
-Current snapshot: see `pytest tests/` for the current counts (CI floor 85%; see `.github/workflows/ci.yml`). Drift expected; the floor, not this number, is the contract.
+Current snapshot: see `pytest tests/` for the current counts (CI floor 90%; see `.github/workflows/ci.yml`). Drift expected; the floor, not this number, is the contract.
 
 ## Rules (AGENTS.md "Tests")
 

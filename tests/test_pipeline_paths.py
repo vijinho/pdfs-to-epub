@@ -1,6 +1,7 @@
 """Real tests for the pure-path/orchestration-logic parts of pdfs_to_epub.pipeline.
 
-OCR/subprocess-bound functions are stubbed in test_pipeline_stub.py.
+OCR-bound functions are faked via the backend registry in test_ocr_backend.py;
+the stage/orchestrator failure seams live in test_pipeline_stages.py.
 """
 
 import json
@@ -482,3 +483,103 @@ def test_filter_pdfs_by_size_unreadable_warns(tmp_path, caplog):
         kept = filter_pdfs_by_size([a, missing], 1024)
     assert kept == [a, missing]
     assert "1 PDF(s) unreadable" in caplog.text
+
+
+# ── Coverage pins (roadmap 149) — cli_main's mode and error branches ────────
+
+def test_cli_main_numeric_validation_errors(tmp_path, capsys):
+    """cli_main validates numeric overrides before any mode dispatch — an
+    out-of-range --parallel or a negative --cpu-cores exits 2 with the
+    validation error on stderr (0 = auto skips the check)."""
+    rc = cli_main(["--parallel", "999", "--detect"])
+    err = capsys.readouterr().err
+    assert rc == 2 and "parallel: must be in [1, 64]" in err
+
+    rc = cli_main(["--cpu-cores", "-1", "--detect"])
+    err = capsys.readouterr().err
+    assert rc == 2 and "cpu-cores: must be >= 1" in err
+
+
+def test_cli_main_detect_and_settings_modes(capsys):
+    """cli_main --detect prints the hardware detection JSON and exits 0;
+    --settings prints the settings defaults JSON and exits 0 — both are
+    read-only info modes that never touch the conversion path."""
+    rc = cli_main(["--detect"])
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert {"cores", "gpu_vendor", "parallel"} <= set(payload)
+
+    rc = cli_main(["--settings"])
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert isinstance(payload, dict)
+
+
+def test_cli_main_list_error_branches(tmp_path, capsys):
+    """cli_main --list: a missing --source and a nonexistent source directory
+    are usage errors (exit 2, message on stderr)."""
+    rc = cli_main(["--list"])
+    assert rc == 2 and "--source required for --list" in capsys.readouterr().err
+
+    rc = cli_main(["--list", "--source", str(tmp_path / "missing")])
+    assert rc == 2 and "does not exist" in capsys.readouterr().err
+
+
+def test_cli_main_pdf_mode(tmp_path, monkeypatch, capsys):
+    """cli_main --pdf processes a single PDF and prints the per-PDF JSON —
+    exit 0 on success, exit 1 when the result is a failure. Usage errors
+    (exit 2): a missing --source/--output pair, a nonexistent source, a
+    non-file --pdf, a refused output directory, and a raising process_pdf."""
+    src = tmp_path / "src"
+    src.mkdir()
+    out = tmp_path / "out"
+    pdf = _touch(src / "book.pdf")
+    base = ["--pdf", str(pdf), "--source", str(src), "--output", str(out),
+            "--parallel", "1", "--cpu-cores", "4"]
+
+    recorded: dict = {}
+
+    def fake_process(pdf_arg, source_dir, output_dir, parallel, dpi, cpu_cores,
+                     explicit_output, dry_run, verbose, **kw):
+        """Test helper: fake_process — record the call, return a converted result."""
+        recorded["pdf"] = pdf_arg
+        return {"status": "converted", "rel_path": "book.pdf"}
+
+    monkeypatch.setattr(pipeline, "process_pdf", fake_process)
+    rc = cli_main(base)
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["status"] == "converted"
+    assert recorded["pdf"] == pdf.resolve()
+
+    def fail_process(pdf_arg, *a, **k):
+        """Test helper: fail_process — a failed result (exit 1)."""
+        return {"status": "failed", "error": "OCR boom"}
+
+    monkeypatch.setattr(pipeline, "process_pdf", fail_process)
+    rc = cli_main(base)
+    assert rc == 1
+    capsys.readouterr()
+
+    # usage errors — every refusal exits 2 with its message on stderr
+    rc = cli_main(["--pdf", str(pdf)])               # no --source/--output
+    assert rc == 2 and "--pdf requires --source and --output" in capsys.readouterr().err
+
+    rc = cli_main(["--pdf", str(pdf), "--source", str(tmp_path / "missing"),
+                  "--output", str(out)])
+    assert rc == 2 and "does not exist" in capsys.readouterr().err
+
+    rc = cli_main(["--pdf", str(src), "--source", str(src), "--output", str(out)])
+    assert rc == 2 and "not a file" in capsys.readouterr().err
+
+    rc = cli_main(["--pdf", str(pdf), "--source", str(src),
+                  "--output", "/usr/share/refused"])   # system path — refused
+    assert rc == 2 and "refusing output directory inside system path" in capsys.readouterr().err
+
+    def raising(pdf_arg, *a, **k):
+        """Test helper: raising — process_pdf's ValueError maps to exit 2."""
+        raise ValueError("bad source")
+
+    monkeypatch.setattr(pipeline, "process_pdf", raising)
+    rc = cli_main(base)
+    assert rc == 2 and "bad source" in capsys.readouterr().err
