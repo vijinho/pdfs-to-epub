@@ -68,6 +68,12 @@ CLI_ONLY_FLAGS = (
     # bridge launch still reports the flag as ignored (the dialog knob is not
     # driven by a launch-time CLI flag; no settings key — transient per run).
     "plain_markdown",
+    # Roadmap 128: the copy-back mode is fleet-ops CLI-only — the GUI never
+    # launches a merge; every --copy-back* dest warns once and is ignored.
+    "copy_back", "copy_back_layout", "copy_back_library", "copy_back_map",
+    "copy_back_marker", "copy_back_matcher", "copy_back_output",
+    "copy_back_resolver", "copy_back_source", "copy_back_stage",
+    "copy_back_staging",
     "json", "verbose", "version", "dry_run", "setup", "info", "list_backends",
     "watch", "check", "cleanup", "cleanup_dry_run", "snapshot", "verify",
     "verify_restore", "lock", "gui",
@@ -98,6 +104,21 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--cleanup", "-u", action="store_true")
     parser.add_argument("--cleanup-dry-run", "-U", action="store_true")
     parser.add_argument("--consensus", "-n", action="store_true")
+    # No short aliases — mirrors cli.py (the single-character space is
+    # exhausted; see the --fresh comment there). Roadmap 128: the copy-back
+    # mode is fleet-ops CLI-only — every --copy-back* dest is reported once
+    # and ignored (the GUI never launches a merge).
+    parser.add_argument("--copy-back", action="store_true")
+    parser.add_argument("--copy-back-layout", default=None)
+    parser.add_argument("--copy-back-library", default=None)
+    parser.add_argument("--copy-back-map", action="append", default=None)
+    parser.add_argument("--copy-back-marker", default=None)
+    parser.add_argument("--copy-back-matcher", default=None)
+    parser.add_argument("--copy-back-output", default=None)
+    parser.add_argument("--copy-back-resolver", default=None)
+    parser.add_argument("--copy-back-source", default=None)
+    parser.add_argument("--copy-back-stage", default=None)
+    parser.add_argument("--copy-back-staging", default=None)
     parser.add_argument("--corpus-verify", "-q", nargs="?", const="", default=None)
     parser.add_argument("--dpi", "-d", default=None)
     parser.add_argument("--dry-run", "-D", action="store_true")

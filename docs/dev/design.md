@@ -23,7 +23,7 @@ Read the **Overview** first; the **Re-implementation guide** is the contract; th
 - [Running multiple instances](#running-multiple-instances)
 - [Re-implementation guide](#re-implementation-guide)
 - [Appendix](#appendix--detailed-design)
-  - [Versioning](#versioning) · [Linting & CI](#linting--ci) · [Hardware auto-detection](#hardware-auto-detection) · [OCR backend abstraction](#ocr-backend-abstraction) · [Born-digital fast path](#born-digital-fast-path) · [Platform dispatch](#platform-dispatch) · [Conda / surya_ocr detection](#conda--surya_ocr-detection) · [Requirements check](#requirements-check) · [Source and output resolution](#source-and-output-resolution) · [Per-PDF processing](#per-pdf-processing) · [Error handling](#error-handling) · [Output layout](#output-layout) · [CLI-specific design](#cli-specific-design-pdfs_to_epubcli-py) · [GUI-specific design](#gui-specific-design-gui-package) · [Implementation notes](#implementation-notes) · [Testing](#testing)
+  - [Versioning](#versioning) · [Linting & CI](#linting--ci) · [Hardware auto-detection](#hardware-auto-detection) · [OCR backend abstraction](#ocr-backend-abstraction) · [Born-digital fast path](#born-digital-fast-path) · [Platform dispatch](#platform-dispatch) · [Conda / surya_ocr detection](#conda--surya_ocr-detection) · [Requirements check](#requirements-check) · [Source and output resolution](#source-and-output-resolution) · [Per-PDF processing](#per-pdf-processing) · [Error handling](#error-handling) · [Output layout](#output-layout) · [Copy-back](#copy-back) · [CLI-specific design](#cli-specific-design-pdfs_to_epubcli-py) · [GUI-specific design](#gui-specific-design-gui-package) · [Implementation notes](#implementation-notes) · [Testing](#testing)
 
 ---
 
@@ -502,6 +502,83 @@ Cover images: `cover-<stem>.png` next to the Markdown (namespaced per PDF); a st
 Reprocessing queue: `<output_dir>/.reprocess.jsonl` — one JSON line per book flagged by the book-level quality gate (roadmap 47): source path, stem, word-form ratio, distinct-form count. The repair-mode triage also appends to it (roadmap 80 — reason `repair-triage`, keyed by the repaired Markdown/EPUB path beside the repair root; `run_lm_correction` accommodates that keying, best-effort). Appended best-effort (a queue failure never fails the run); consumed by item 48 (LM correction — `lm_correction.run_lm_correction`, the `--lm-correct` post-conversion pass) and full-OCR reprocessing (`--reconvert`, roadmap 85 — `paths.filter_pdfs_by_queue` bridges the queue to the convert list, every reason triggers; roadmap 95 — `--reconvert-reason` narrows the pass to a requested evidence class via `paths.filter_pdfs_by_reconvert_reason`, the queue's book-quality/agreement-fail reasons being the quality-flagged class while repair-triage stays on the every-reason consumer).
 
 Clean restart (`--fresh` / `--no-resume`, roadmap 122): a whole-run flag — it sets the run's force flag (the same `RunConfig.force` `--reconvert` carries), so the done-skip and the EPUB-rebuild shortcut are both bypassed: every discovered book full re-runs and its deliverables overwrite in place, and a startup line announces the bypass. Unlike `--reconvert`, no queue restriction applies (every book, not just queued sources); the two flags contradict and exit 2 together. The GUI keeps automatic resume — `--fresh` is CLI-only (the bridge ignores it with a warning).
+
+### Copy-back
+
+Fleet workers convert on their local disks (faster, safer); their finished
+books return to the production box's library tree through the `--copy-back`
+early-exit mode (`pdfs_to_epub/copyback.py` — the shared module; the CLI is
+the thin call site, roadmap 128 — it generalises the three ad-hoc ~/ scripts:
+a flat-overlay split copy-back, a foldered-overlay share-band copy-back, and
+a matcher-driven publisher-wave copy-back).
+
+**The flow, in plain words:**
+
+```
+start
+  → (optional) rsync the remote output tree into a local staging dir
+      (--copy-back-stage HOST:REMOTE_DIR → --copy-back-staging;
+       argv list, 1 h timeout; *.lock and .checkpoint excluded)
+  → read the staged tree's .progress.json — the done keys are the merge input
+      (a missing file means the remote run has not written its resume state
+       yet: every count is zero, not an error)
+  → for each done key, in sorted order:
+      resolve the key to a library entry (the resolver — see below)
+      if the production tree already marks it done: skip
+      if its staged output dir is missing: unresolved (re-run after staging)
+      overlay the output dir into the production tree (idempotent, in place)
+      record the merge key
+  → merge the done marks under the progress lock: re-read, set each key
+    "done" + a created_at marker (an existing marker is kept), atomic write
+    (tmp + replace, fsync)
+  → report merged / skipped / epub-only / unresolved counts; exit 0
+    (unresolved books are reported, not errors)
+```
+
+**Resolvers (the pluggable surface — the variation the mined scripts showed):**
+
+- **path** (default): a path overlay. Source-relative progress keys (the
+  roadmap-64 canonical form the current CLI writes) resolve library-relative
+  — no mapping needed. Legacy absolute keys resolve through
+  `--copy-back-map PREFIX=LOCAL_PREFIX` (repeatable; a component-based prefix
+  test, so `/mnt/net/Calibre-Library` never matches `…-LibraryX`); an
+  unmapped absolute key is unresolved.
+- **match**: an external matcher executable (`--copy-back-matcher`) run with
+  `--json`; rows `{stem, status, candidates[{path, score}]}` with status
+  matched/probable and a best candidate resolve a book to its library folder
+  (keyed by whitespace-normalised stems on both sides). The library folder
+  must hold exactly one PDF — the converted `.epub`/`.md` rename to that PDF's
+  stem so the file names match what the production CLI would produce; an
+  EPUB-only library entry (no source PDF — the CLI never converts it, so
+  there is no PDF stem to key by) skips as `epub-only`; anything else
+  (no match, missing folder, multi-PDF folder, absolute key) is unresolved.
+
+**Layout:** `--copy-back-layout flat|foldered` (path resolver only; default
+foldered) — foldered mirrors the library's relative layout (`<rel_parent>/
+<stem>`, what `preserve_folders: true` produces on both sides — a direct
+directory overlay; foldered resolution requires the mapped path under the
+library), flat keys off the stem alone (`<stem>`). The match resolver is
+always foldered at the library path (its own contract).
+
+**Merge semantics:** the merge key is library-relative against
+`--copy-back-library` (roadmap 64 canonical form); a mapped path outside the
+library keeps the legacy absolute form (tolerated on read via `map_get`,
+never required — the skip check reads relative-first with the absolute
+fallback, so a legacy absolute done key still skips). The merge runs under
+the same flock the running CLI holds (`progress._locked_progress`), so it
+never interleaves with a per-event CLI rewrite; the write is atomic + fsync
+(the roadmap-121 durability discipline). Re-running is idempotent — already-
+done books skip — which stays the race insurance for any writer that does
+not take the lock. No `epub_done` entry is written (the mined scripts'
+semantics: the done mark alone is the resume skip).
+
+**Validation/exit codes:** structural conflicts (source vs stage, required
+roots, resolver requirements, bad mappings) exit 2 before any work; the mode
+is mutually exclusive with the repair/undo modes (the B92 conflict check);
+`--copy-back-*` flags without `--copy-back` exit 2 (no silent-ignore trap);
+`--dry-run` reports the plan and writes nothing; `--json` keeps stdout pure
+(the human lines are suppressed). The GUI never launches a merge — every
+`--copy-back*` dest is a CLI-only flag the bridge reports once and ignores.
 
 ### CLI-specific design (`pdfs_to_epub/cli.py`)
 

@@ -148,11 +148,13 @@ Per-machine tuning is argument-passed, never hardcoded: `--jobs`
 CLI flags and settings keys (AGENTS.md §Repo hygiene).
 
 **Copy-back:** workers convert on their local disks (faster, safer) and
-results are periodically copied back to a staging folder on the production
-box. With `preserve_folders: true` (the default) on both machines, the
-worker's output tree mirrors the relative layout, so copy-back is a
-directory overlay at the matching relative path — idempotent, re-runnable
-until every finished unit is marked done.
+results are periodically folded into the production tree with
+`pdfs-to-epub --copy-back` (stage, resolve, overlay, merge the done marks).
+With `preserve_folders: true` (the default) on both machines, the worker's
+output tree mirrors the relative layout, so the copy is a directory overlay
+at the matching relative path — idempotent, re-runnable until every finished
+unit is marked done. Mechanism:
+[../dev/design.md](../dev/design.md) §Copy-back.
 
 If subsets *do* overlap, resume semantics save you: a unit whose output
 already exists is skipped, not redone — but only when the copy-back landed
