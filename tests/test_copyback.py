@@ -14,7 +14,9 @@ rename), run_copy_back under both resolvers (foldered/flat layouts, skip
 semantics incl. the legacy absolute fallback, epub-only, unresolved
 branches, dry-run, idempotent re-run, marker preservation), verify_copies
 (the roadmap-153 byte-for-byte check — clean copy, content/size/missing
-mismatches, renamed + subdir placement), and the CLI
+mismatches, renamed + subdir placement) + the roadmap-157 bounded retry
+(transient failure healed in-run; persistent failure still unmerged), and
+the CLI
 surface (end-to-end merge, --json contract, every validation conflict, the
 stage path via monkeypatch, the GUI-bridge ignore).
 """
@@ -285,12 +287,14 @@ def test_run_copy_back_foldered_merge(tmp_path):
 
 
 def test_run_copy_back_verify_failure_stays_unmerged(tmp_path, monkeypatch):
-    """Roadmap 153: a copy that fails verification keeps no done mark —
-    verify_failed counts it, verify_detail carries the files, and the emit
-    line names the book (the flaky-mount shape: EPERM/stat-padding must not
-    earn a done mark the resume would honour). The re-run is the fix path:
-    the overlay overwrites in place, so once the corruption is lifted the
-    next run re-copies, verifies clean, and merges (idempotent)."""
+    """Roadmap 153 + 157: a copy that fails verification — and whose
+    bounded in-run retry fails too (corruption persists across every
+    copy2 call) — keeps no done mark: verify_failed counts it,
+    verify_detail carries the files, and the emit line names the book
+    (the flaky-mount shape: EPERM/stat-padding must not earn a done mark
+    the resume would honour). The re-run is the fix path: the overlay
+    overwrites in place, so once the corruption is lifted the next run
+    re-copies, verifies clean, and merges (idempotent)."""
     library, staging, output = _path_setup(tmp_path)
     real_copy2 = shutil.copy2
 
@@ -314,6 +318,29 @@ def test_run_copy_back_verify_failure_stays_unmerged(tmp_path, monkeypatch):
     monkeypatch.undo()
     summary2 = run_copy_back(source=staging, output=output, library=library)
     assert summary2["merged"] == 1 and summary2["verify_failed"] == 0
+    assert load_progress(output) == {"Author/Book (1)/book.pdf": "done"}
+
+
+def test_run_copy_back_verify_failure_retry_heals(tmp_path, monkeypatch):
+    """Roadmap 157: a transient copy failure is healed by the bounded
+    in-run retry — the first copy corrupts the EPUB, the retry re-copies
+    cleanly, verification passes, and the book merges (the done mark lands
+    without a re-run). The retry is one pass, never a loop: a persistently
+    corrupting copy (the previous test) still reports verify_failed."""
+    library, staging, output = _path_setup(tmp_path)
+    real_copy2 = shutil.copy2
+    calls = {"n": 0}
+
+    def flaky_copy2(src, dst, **kw):
+        """Test helper: flaky_copy2 — the first copy pass corrupts the EPUB
+        (the EPERM/stat-padding shape); later passes copy cleanly."""
+        calls["n"] += 1
+        real_copy2(src, dst, **kw)
+        if calls["n"] == 1 and Path(dst).suffix == ".epub":
+            Path(dst).write_bytes(b"corrupted!!")
+    monkeypatch.setattr(cb.shutil, "copy2", flaky_copy2)
+    summary = run_copy_back(source=staging, output=output, library=library)
+    assert summary["merged"] == 1 and summary["verify_failed"] == 0
     assert load_progress(output) == {"Author/Book (1)/book.pdf": "done"}
 
 

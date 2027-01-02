@@ -40,12 +40,14 @@ Merge semantics (kept from the mined scripts):
   outside the library keeps the legacy absolute form (tolerated on read, never
   required).
 
-Verification (roadmap 153): every copied book is verified byte-for-byte
+Verification (roadmap 153 + 157): every copied book is verified byte-for-byte
 immediately after its overlay — ``verify_copies`` compares size and a streamed
 sha256 of each artifact (mirroring ``copy_book``'s placement, renames and
-subdirs included). A mismatch keeps the book unmerged (no done mark — the
-resume must not honour a copy the flaky mount corrupted), is reported per
-file, and the re-run is the fix path (the overlay overwrites in place).
+subdirs included). A mismatch triggers one bounded in-run re-copy and
+re-verify (transient mount failures usually clear on a second pass); a second
+failure keeps the book unmerged (no done mark — the resume must not honour a
+copy the flaky mount corrupted), is reported per file, and the re-run is the
+fix path (the overlay overwrites in place).
 
 Staging (``stage_remote``) rsyncs a remote output tree into a local staging
 directory (argv list, explicit timeout); the CLI may stage then merge in one
@@ -418,8 +420,10 @@ def run_copy_back(*, source: Path, output: Path, library: Path,
     Returns ``{merged, skipped, unresolved, epub_only, verify_failed,
     verify_detail, dry_run, source, output, library, resolver, layout}``.
     ``verify_failed`` counts books whose copied artifacts failed the
-    byte-for-byte check (roadmap 153 — size + streamed sha256); they stay
-    unmerged (no done mark) so a re-run re-copies them, and ``verify_detail``
+    byte-for-byte check (roadmap 153 — size + streamed sha256) after one
+    bounded in-run re-copy (roadmap 157 — transient mount failures usually
+    clear on a second pass); they stay unmerged (no done mark) so a re-run
+    re-copies them, and ``verify_detail``
     lists ``{key, files}`` for each. A missing remote progress file is
     not an error — the remote run has not written its resume state yet; every
     count is zero. ``ValueError`` (bad paths/resolver/mappings) and
@@ -503,11 +507,24 @@ def run_copy_back(*, source: Path, output: Path, library: Path,
             # overwrites in place, so a re-run re-copies and re-verifies).
             mismatches = verify_copies(plan.src, plan.dst, rename_stem=plan.rename_stem)
             if mismatches:
+                # Roadmap 157: bounded in-run retry — transient mount
+                # failures (an EPERM write blip, a stat-padding artifact)
+                # usually clear on a second pass, so re-copy once and
+                # re-verify before reporting. The retry is best-effort
+                # healing (the overlay overwrites in place); a second
+                # failure reports as before and the book stays unmerged —
+                # the re-run remains the fallback path. One retry, never a
+                # loop: a persistently broken mount fails both passes and
+                # the report is unchanged.
+                copy_book(plan.src, plan.dst, rename_stem=plan.rename_stem)
+                mismatches = verify_copies(plan.src, plan.dst,
+                                           rename_stem=plan.rename_stem)
+            if mismatches:
                 verify_failed += 1
                 verify_detail.append({"key": plan.key, "files": mismatches})
                 if emit:
-                    emit(f"verify failed ({len(mismatches)} file(s) differ — "
-                         f"re-run to re-copy): {plan.key}")
+                    emit(f"verify failed after retry ({len(mismatches)} file(s) "
+                         f"differ — re-run to re-copy): {plan.key}")
                 continue
         merged_keys.append(plan.key)
         merged += 1
