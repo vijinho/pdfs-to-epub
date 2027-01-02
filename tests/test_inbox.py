@@ -174,14 +174,22 @@ def test_observe_arrivals_zero_wait_returns_immediately(tmp_path):
 
 
 def test_observe_arrivals_watchdog_counts_arrivals(tmp_path):
-    """The watchdog Observer counts PDF arrivals inside the window."""
+    """The watchdog Observer counts PDF arrivals inside the window.
+
+    B110: the drop repeats through the window — `observer.start()`
+    establishes the inotify watch asynchronously, so a single drop can land
+    before the watch exists and its event is lost (under CI load the
+    counter read 0). Repeated drops give every establishment chance to
+    catch one; the assertion stays `seen >= 1` (at least one arrival).
+    """
     inbox_dir = tmp_path / "inbox"
     inbox_dir.mkdir()
 
     def _drop():
-        """Test helper: _drop — deliver a PDF into the watched folder mid-window."""
-        time.sleep(0.3)
-        touch_pdf(inbox_dir / "arrived.pdf")
+        """Test helper: _drop — deliver the PDF repeatedly mid-window."""
+        for _ in range(5):
+            time.sleep(0.25)
+            touch_pdf(inbox_dir / "arrived.pdf")
 
     threading.Thread(target=_drop, daemon=True).start()
     seen = observe_arrivals(inbox_dir, 1.5)
@@ -189,14 +197,20 @@ def test_observe_arrivals_watchdog_counts_arrivals(tmp_path):
 
 
 def test_observe_polling_fallback_counts_arrivals(tmp_path):
-    """The polling fallback (watchdog absent) has the same contract."""
+    """The polling fallback (watchdog absent) has the same contract.
+
+    B110: the drop repeats through the window (same shape and root cause as
+    the watchdog test — a single drop landing late under load reads 0);
+    polling diffs directory contents, so the repeated touch counts once.
+    """
     inbox_dir = tmp_path / "inbox"
     inbox_dir.mkdir()
 
     def _drop():
-        """Test helper: _drop — deliver a PDF into the watched folder mid-window."""
-        time.sleep(0.3)
-        touch_pdf(inbox_dir / "arrived.pdf")
+        """Test helper: _drop — deliver the PDF repeatedly mid-window."""
+        for _ in range(5):
+            time.sleep(0.25)
+            touch_pdf(inbox_dir / "arrived.pdf")
 
     threading.Thread(target=_drop, daemon=True).start()
     seen = inbox._observe_polling(inbox_dir, 1.5, on_arrival=None)
