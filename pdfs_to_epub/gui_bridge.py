@@ -77,6 +77,11 @@ CLI_ONLY_FLAGS = (
     "json", "verbose", "version", "dry_run", "setup", "info", "list_backends",
     "watch", "check", "cleanup", "cleanup_dry_run", "snapshot", "verify",
     "verify_restore", "lock", "gui",
+    # Roadmap 150: the inline EPUB handoff is CLI-only — the GUI worker
+    # already launches each book's EPUB the moment its Markdown is final
+    # (roadmap 136, its own path), so the flag is a no-op there and warns
+    # once as ignored.
+    "epub_inline",
 )
 
 
@@ -122,6 +127,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--corpus-verify", "-q", nargs="?", const="", default=None)
     parser.add_argument("--dpi", "-d", default=None)
     parser.add_argument("--dry-run", "-D", action="store_true")
+    # No short alias — mirrors cli.py (the single-character space is
+    # exhausted; see the --fresh comment there).
+    parser.add_argument("--epub-inline", action="store_true")
     parser.add_argument("--files-from", "-F", default=None)
     parser.add_argument("--fix-epub", "-E", nargs="?", const="", default=None)
     parser.add_argument("--fix-markdown", "-a", nargs="?", const="", default=None)

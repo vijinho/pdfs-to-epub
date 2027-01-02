@@ -1192,6 +1192,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dpi", "-d", type=int, default=None,
                         help="IMAGE_DPI_HIGHRES (default: auto-detected)")
     parser.add_argument("--dry-run", "-D", action="store_true", help="Print what would be done without doing it")
+    # No short alias — the single-character space is exhausted (see --fresh);
+    # rides long-form (tests/test_cli_help.py pins NO_SHORT).
+    parser.add_argument("--epub-inline", action="store_true",
+                        help="Launch each book's EPUB as soon as its Markdown is final — "
+                              "the pandoc build overlaps the remaining books' OCR. Bounded "
+                              "concurrent builds; every EPUB still lands exactly once (a "
+                              "failed inline launch is rebuilt at the drain). Default: all "
+                              "EPUBs build after conversion.")
     parser.add_argument("--files-from", "-F", type=Path, default=None, metavar="PATH",
                         help="Newline-separated list of source PDF paths (absolute, or relative "
                              "to the working directory); convert only those — fleet splits. "
@@ -2040,6 +2048,7 @@ def main(argv: list[str] | None = None) -> int:
             window_end_hour=window_end_hour, settings_start=settings_start,
             emit=_emit, consensus=args.consensus, layout=args.layout,
             allow_mount=bool(settings["allow_mount_output"]),  # roadmap 133
+            epub_inline=args.epub_inline,  # roadmap 150: opt-in worker-side EPUB handoff
             bench_file=bench_file))
         # Window-sleep tracking for the energy figure (item 43): when the
         # sampler is active, record how long each window pause slept so the

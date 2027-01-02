@@ -40,7 +40,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .epub_jobs import EpubJobTracker
+from .epub_jobs import EPUB_BUILD_CONCURRENCY, EpubJobTracker
 from .liveness import (  # roadmap 132: liveness/throughput telemetry
     LIVENESS_FILE_NAME,
     LIVENESS_STATUS_INTERVAL_S,
@@ -154,6 +154,16 @@ class RunConfig:
     # books stay "pending" and resume from the checkpoint). The CLI keeps the
     # default; tests inject a short period (the heartbeat precedent). 0
     # abandons immediately.
+    epub_inline: bool = False
+    # Roadmap 150: launch each book's EPUB the moment its Markdown is final
+    # (the worker-side handoff, the GUI's roadmap-136 shape ported to the
+    # CLI) — the pandoc build overlaps the remaining books' OCR. Bounded by
+    # EPUB_BUILD_CONCURRENCY; the drain still processes every result in
+    # dispatch order and launches anything the handoff did not (the
+    # drain-time fallback keeps exactly-once). False (default): the
+    # drain-time batching — every EPUB builds after all OCR, accuracy-first
+    # with the GPU pipeline uninterrupted. The CLI --epub-inline flag sets
+    # it; the GUI's worker always hands off (its own path).
 
 
 class RunState:
@@ -240,6 +250,25 @@ class RunState:
         # by the run-wide SIGINT/SIGTERM handlers). The default never stops —
         # a direct dispatch/handle caller keeps the unconditional behaviour.
         self.stop_probe: Callable[[], bool] = lambda: False
+        # Roadmap 150: the worker-side EPUB handoff state. _make_epub_bg is
+        # assigned by run_conversion at run start (the same single-assignment
+        # shape as stop_probe above); the default None keeps direct
+        # dispatch/handle callers (tests) on the drain-time path.
+        self._make_epub_bg: Callable[..., Any] | None = None
+        # The bounded launch semaphore (EPUB_BUILD_CONCURRENCY — the GUI's
+        # roadmap-136 bound, shared canonical home): the worker's handoff
+        # holds a slot across the launch only (the spawn returns immediately;
+        # the build runs as a background subprocess), so the bound serialises
+        # the launch path and a slot frees at each launch — the wait never
+        # outlives a cancel by a book's time.
+        self._epub_sem = threading.Semaphore(EPUB_BUILD_CONCURRENCY)
+        # key -> the handoff outcome ("launched" | "skipped" | "drain").
+        # Written by the worker threads inside the handoff, read by the drain
+        # after the join (the join is the happens-before edge — the GUI's
+        # roadmap-136 contract). "launched"/"skipped" tell handle()'s
+        # converted branch not to relaunch; "drain" (or an absent key) means
+        # the drain-time fallback launches as today.
+        self._inline_epub: dict[str, str] = {}
 
     def dispatch(self, pdf: Path, key: str,
                  process_pdf: Callable[..., dict[str, Any]]) -> bool:
@@ -325,6 +354,50 @@ class RunState:
                     except Exception:
                         logger.debug("live converted status write failed",
                                      exc_info=True)
+                    # Roadmap 150: the worker-side EPUB handoff (--epub-inline)
+                    # — launch this book's EPUB now instead of at the drain,
+                    # so the pandoc build overlaps the remaining books' OCR
+                    # (the GUI's roadmap-136 shape ported to the CLI). Runs on
+                    # the worker thread: it touches only the EPUB tracker and
+                    # the outcome dict (the drain reads it after the join —
+                    # the happens-before edge). The blocking acquire is
+                    # bounded: a slot frees at each LAUNCH (the spawn returns
+                    # immediately; the build runs as a background subprocess),
+                    # never at the build's end, so the wait never outlives a
+                    # cancel by a book's time. A stop request observed at the
+                    # acquire defers to the drain-time fallback; any handoff
+                    # failure records "drain" — the drain launches as it would
+                    # without the flag (exactly-once preserved). Metadata
+                    # injection is NOT here — the CLI's process_pdf owns it
+                    # (handle() never injected either).
+                    if (cfg.epub_inline and not cfg.dry_run
+                            and self._make_epub_bg is not None):
+                        md_file = Path(res["md_file"])
+                        epub_file = Path(res["epub_file"])
+                        with self._epub_sem:
+                            if self.stop_probe():
+                                # Stop landed while waiting for a slot — the
+                                # drain-time fallback launches instead.
+                                self._inline_epub[key] = "drain"
+                            else:
+                                try:
+                                    _proc = self._make_epub_bg(
+                                        md_file, epub_file, cfg.strict_epub,
+                                        cover=cover_for(pdf, md_file.parent),
+                                        force=cfg.force)
+                                    if _proc is not None:
+                                        self.epub_tracker.add(_proc, res["rel_path"])
+                                        self._inline_epub[key] = "launched"
+                                    else:
+                                        # The EPUB already exists (the launch
+                                        # skipped) — the drain treats it as
+                                        # built, no relaunch.
+                                        self._inline_epub[key] = "skipped"
+                                except Exception:
+                                    logger.debug("inline EPUB launch failed — "
+                                                 "the drain-time fallback will "
+                                                 "launch", exc_info=True)
+                                    self._inline_epub[key] = "drain"
 
         # B106: stop-aware acquire — poll in short slices so the stop flag
         # (the run-wide SIGINT/SIGTERM handler) is observed promptly while a
@@ -508,11 +581,20 @@ class RunState:
         # done mark, counters, and EPUB tracking below are what the drain
         # owns. Skipped/failed files record nothing — the run-end row carries
         # them (roadmap 63 policy, unchanged).
-        _proc = make_epub_bg(Path(md_file), Path(epub_file), cfg.strict_epub,
-                             cover=cover_for(pdf, Path(md_file).parent),
-                             force=cfg.force)
-        if _proc is not None:
-            self.epub_tracker.add(_proc, rel_path)
+        # Roadmap 150: --epub-inline — the worker-side handoff may already
+        # have launched this book's EPUB; the outcome dict records it and the
+        # drain reads it after the join (the happens-before edge).
+        # "launched"/"skipped" mean no relaunch (exactly-once); "drain" or an
+        # absent key falls through to the launch below — the drain-time
+        # fallback (a handoff failure, a stop request observed at the acquire,
+        # or the flag off).
+        inline = self._inline_epub.get(key)
+        if inline not in ("launched", "skipped"):
+            _proc = make_epub_bg(Path(md_file), Path(epub_file), cfg.strict_epub,
+                                 cover=cover_for(pdf, Path(md_file).parent),
+                                 force=cfg.force)
+            if _proc is not None:
+                self.epub_tracker.add(_proc, rel_path)
         self.tracked_epubs[rel_path] = Path(epub_file)
         self.generated_markdowns.append(Path(md_file))
 
@@ -702,6 +784,10 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict[str, str],
     The injectables are the extraction's test seam: is_stopped probes the CLI's
     Ctrl-C flag; process_pdf / make_epub_bg / wait_for_window are the real
     callables in production (cli.main() passes them), fakes in tests.
+    make_epub_bg feeds both the worker-side handoff (roadmap 150 --epub-inline:
+    each book's EPUB launches the moment its Markdown is final, bounded by
+    EPUB_BUILD_CONCURRENCY) and the drain-time fallback (the default: every
+    EPUB builds at the drain — exactly-once either way).
     """
     cfg = state.cfg
     # B106: the blocking points (the dispatch semaphore wait, the drain join)
@@ -709,6 +795,11 @@ def run_conversion(state: RunState, pdfs: list[Path], progress: dict[str, str],
     # drain share one source of truth (the CLI's _stop_requested flag, set by
     # the run-wide SIGINT/SIGTERM handlers).
     state.stop_probe = is_stopped
+    # Roadmap 150: the same single-assignment shape — the worker-side handoff
+    # (--epub-inline) launches through this callable; the drain's fallback
+    # keeps passing it through handle(). Off (default) the worker never reads
+    # it and the drain-time batching is unchanged.
+    state._make_epub_bg = make_epub_bg
     total = len(pdfs)
     # Abandonment cap hours (roadmap 89): loaded once at run start (the same
     # read point as the progress/epub_done maps the caller passes in) so the

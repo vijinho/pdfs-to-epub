@@ -10,6 +10,7 @@ from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QWidget
 
 from pdfs_to_epub.epub_jobs import (
+    EPUB_BUILD_CONCURRENCY,
     EpubJobTracker,
     launch_epub_job,
     retry_failed_epubs,
@@ -20,11 +21,12 @@ from pdfs_to_epub.metadata import inject_metadata_for
 from pdfs_to_epub.pipeline import cover_for
 
 # Roadmap 136: the bound on concurrent EPUB builds during a run — the size
-# of the handoff semaphore. The EPUB build (CPU-bound pandoc) overlaps the
-# remaining books' OCR (GPU-bound) via the worker-side handoff; this bound
-# keeps completed books from piling up concurrent builds. Small and fixed:
-# a settings key would add surface without a measured need.
-EPUB_BUILD_CONCURRENCY = 2
+# of the handoff semaphore (EPUB_BUILD_CONCURRENCY, imported from the shared
+# epub_jobs module — the canonical home; the CLI's --epub-inline mode —
+# roadmap 150 — uses the same bound). The EPUB build (CPU-bound pandoc)
+# overlaps the remaining books' OCR (GPU-bound) via the worker-side handoff;
+# this bound keeps completed books from piling up concurrent builds. Small
+# and fixed: a settings key would add surface without a measured need.
 
 
 class ConversionWorker(QThread):

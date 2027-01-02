@@ -87,7 +87,7 @@ def _help_strings(rel: str) -> list[tuple[str, str]]:
 # (roadmap 102), --undo (roadmap 103), --allow-mount-output (roadmap 133),
 # --plain-markdown (roadmap 135), and the whole copy-back block (roadmap 128).
 NO_SHORT = {"--fresh", "--pattern-apply", "--undo", "--allow-mount-output",
-            "--plain-markdown",
+            "--plain-markdown", "--epub-inline",
             "--copy-back", "--copy-back-layout", "--copy-back-library",
             "--copy-back-map", "--copy-back-marker", "--copy-back-matcher",
             "--copy-back-output", "--copy-back-resolver", "--copy-back-source",
