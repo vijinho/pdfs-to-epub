@@ -12,7 +12,9 @@ load_matches (the matcher --json contract — status/candidate filtering,
 whitespace-normalised keys, non-list payload), copy_book (overlay + stem
 rename), run_copy_back under both resolvers (foldered/flat layouts, skip
 semantics incl. the legacy absolute fallback, epub-only, unresolved
-branches, dry-run, idempotent re-run, marker preservation), and the CLI
+branches, dry-run, idempotent re-run, marker preservation), verify_copies
+(the roadmap-153 byte-for-byte check — clean copy, content/size/missing
+mismatches, renamed + subdir placement), and the CLI
 surface (end-to-end merge, --json contract, every validation conflict, the
 stage path via monkeypatch, the GUI-bridge ignore).
 """
@@ -34,6 +36,7 @@ from pdfs_to_epub.copyback import (
     resolve_path_key,
     run_copy_back,
     stage_remote,
+    verify_copies,
 )
 from pdfs_to_epub.gui_bridge import map_cli_args
 from pdfs_to_epub.progress import load_progress
@@ -217,6 +220,42 @@ def test_copy_book_overlay_and_rename(tmp_path):
     assert (dst / "remote-stem.epub").exists()           # the original also remains
 
 
+# ── verify_copies (roadmap 153) ─────────────────────────────────────────────
+
+def test_verify_copies_clean_copy(tmp_path):
+    """A freshly copied book verifies clean — every artifact matches
+    (the happy path of the post-copy verification pass)."""
+    src = tmp_path / "src"
+    dst = tmp_path / "dst"
+    _book_out(src, "", "book")
+    copy_book(src / "book", dst)
+    assert verify_copies(src / "book", dst) == []
+
+
+def test_verify_copies_reports_mismatches(tmp_path):
+    """Content (same size), size, and missing-destination differences each
+    report the relative path; renamed .epub/.md check at their renamed
+    destination; subdir files check recursively (roadmap 153)."""
+    src = tmp_path / "src"
+    dst = tmp_path / "dst"
+    _book_out(src, "", "book")
+    copy_book(src / "book", dst, rename_stem="lib")
+    # Clean under the same rename mapping — the renamed destinations match.
+    assert verify_copies(src / "book", dst, rename_stem="lib") == []
+    # Content mismatch at the same size ("epub:book" is 9 chars — nine Xs
+    # differ by hash only; the sha256 path, not the size path).
+    (dst / "lib.epub").write_text("XXXXXXXXX", encoding="utf-8")
+    assert verify_copies(src / "book", dst, rename_stem="lib") == ["lib.epub"]
+    # Restore, then a size mismatch on a non-renamed artifact (5 vs 3 bytes).
+    (dst / "lib.epub").write_text("epub:book", encoding="utf-8")
+    (dst / "cover-book.png").write_text("png!!", encoding="utf-8")
+    assert verify_copies(src / "book", dst, rename_stem="lib") == ["cover-book.png"]
+    # A missing destination file is a mismatch (the copy did not land).
+    (dst / "cover-book.png").write_text("png", encoding="utf-8")
+    (dst / "images" / "page-0.png").unlink()
+    assert verify_copies(src / "book", dst, rename_stem="lib") == ["images/page-0.png"]
+
+
 # ── run_copy_back — path resolver ──────────────────────────────────────────
 
 def _path_setup(tmp_path):
@@ -243,6 +282,39 @@ def test_run_copy_back_foldered_merge(tmp_path):
     assert load_progress(output) == {"Author/Book (1)/book.pdf": "done"}
     prog = json.loads((output / ".progress.json").read_text(encoding="utf-8"))
     assert prog["timestamps"]["Author/Book (1)/book.pdf"]["created_at"] == "copy-back"
+
+
+def test_run_copy_back_verify_failure_stays_unmerged(tmp_path, monkeypatch):
+    """Roadmap 153: a copy that fails verification keeps no done mark —
+    verify_failed counts it, verify_detail carries the files, and the emit
+    line names the book (the flaky-mount shape: EPERM/stat-padding must not
+    earn a done mark the resume would honour). The re-run is the fix path:
+    the overlay overwrites in place, so once the corruption is lifted the
+    next run re-copies, verifies clean, and merges (idempotent)."""
+    library, staging, output = _path_setup(tmp_path)
+    real_copy2 = shutil.copy2
+
+    def corrupt(src, dst, **kw):
+        """Test helper: corrupt — copy, then garble the EPUB at the
+        destination (the verification exists for exactly this shape)."""
+        real_copy2(src, dst, **kw)
+        if Path(dst).suffix == ".epub":
+            Path(dst).write_bytes(b"corrupted!!")
+    monkeypatch.setattr(cb.shutil, "copy2", corrupt)
+    lines: list[str] = []
+    summary = run_copy_back(source=staging, output=output, library=library,
+                            emit=lines.append)
+    assert summary["merged"] == 0 and summary["verify_failed"] == 1
+    assert summary["verify_detail"] == [{"key": "Author/Book (1)/book.pdf",
+                                         "files": ["book.epub"]}]
+    assert load_progress(output) == {}          # no done mark — resume re-runs it
+    assert any("verify failed" in ln and "book.pdf" in ln for ln in lines)
+    # The re-run is the fix path: the overlay overwrites the corrupt copy.
+    # Lift the corruption first — the patch stays live until undone.
+    monkeypatch.undo()
+    summary2 = run_copy_back(source=staging, output=output, library=library)
+    assert summary2["merged"] == 1 and summary2["verify_failed"] == 0
+    assert load_progress(output) == {"Author/Book (1)/book.pdf": "done"}
 
 
 def test_run_copy_back_flat_layout(tmp_path):

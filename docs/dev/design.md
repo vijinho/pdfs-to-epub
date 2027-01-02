@@ -530,12 +530,19 @@ start
       if the production tree already marks it done: skip
       if its staged output dir is missing: unresolved (re-run after staging)
       overlay the output dir into the production tree (idempotent, in place)
+      verify the copy byte-for-byte — size + streamed sha256 of every
+      artifact, mirroring the overlay's placement (renames + subdirs;
+      roadmap 153). A mismatch keeps the book UNMERGED (no done mark — the
+      resume must not honour a copy the flaky mount corrupted), reports the
+      mismatched files, and counts verify_failed; the re-run is the fix path
+      (the overlay overwrites in place)
       record the merge key
   → merge the done marks under the progress lock: re-read, set each key
     "done" + a created_at marker (an existing marker is kept), atomic write
     (tmp + replace, fsync)
-  → report merged / skipped / epub-only / unresolved counts; exit 0
-    (unresolved books are reported, not errors)
+  → report merged / skipped / epub-only / unresolved counts (plus verify
+    failed when non-zero); exit 0 (unresolved and verify-failed books are
+    reported, not errors)
 ```
 
 **Resolvers (the pluggable surface — the variation the mined scripts showed):**

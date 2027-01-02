@@ -149,7 +149,7 @@ CLI flags and settings keys (AGENTS.md §Repo hygiene).
 
 **Copy-back:** workers convert on their local disks (faster, safer) and
 results are periodically folded into the production tree with
-`pdfs-to-epub --copy-back` (stage, resolve, overlay, merge the done marks).
+`pdfs-to-epub --copy-back` (stage, resolve, overlay, verify each copy, merge the done marks).
 With `preserve_folders: true` (the default) on both machines, the worker's
 output tree mirrors the relative layout, so the copy is a directory overlay
 at the matching relative path — idempotent, re-runnable until every finished
@@ -233,13 +233,19 @@ the progress file + logs, never from log silence:
   deferred count in the progress file mean the server was unhealthy at
   dispatch — restart it per the huge-unit rule.
 - **Expected noise (never a violation):** quality-gate re-OCRs, retry lines,
-  a quiet log mid-unit, a flat done count before drain.
+  a quiet log mid-unit, a flat done count before drain, a zero EPUB count
+  mid-run (EPUBs batch at drain; an EPUB prebuild companion can deliver them
+  progressively — large-library-guide §7).
 
 **The watchdog itself.** Run a periodic tick (every ~30 minutes is a
 proven interval) with standing authority to fix — relaunch, pull, restart —
 and bounded retry-with-backoff on transient races (10–30 s waits, ≤ ~2 min)
 before surfacing anything. Each tick appends to the handoff log (§3), so
-the next watchdog or human session inherits the state.
+the next watchdog or human session inherits the state. Each tick's report
+carries per-host deliverable counts — the non-empty EPUB count (the real
+conversions; an empty EPUB is a failed build) and copy-back state — so
+finished work is visible, not raw file counts (canonical:
+[large-library-guide.md](large-library-guide.md) §7).
 
 **Checkout freshness.** Keep every host's checkout current while code is
 being updated — a host on old code can miss the very fix its run depends

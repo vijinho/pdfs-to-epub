@@ -5,9 +5,10 @@ finished books must return to the production box's library tree so the
 production CLI skips them on resume instead of re-converting. The ad-hoc ~/
 scripts this generalises (the split, share-band, and publisher-wave copy-backs)
 all duplicated one flow — stage → resolve each done book to its library entry →
-copy the output into the production tree → merge the done mark into
-``.progress.json``, idempotent re-run as race insurance. This module is the
-shared core; the CLI's ``--copy-back`` is the thin call site.
+copy the output into the production tree → verify the copy byte-for-byte →
+merge the done mark into ``.progress.json``, idempotent re-run as race
+insurance. This module is the shared core; the CLI's ``--copy-back`` is the
+thin call site.
 
 Two resolver kinds (the variation the mined scripts showed):
 
@@ -39,6 +40,13 @@ Merge semantics (kept from the mined scripts):
   outside the library keeps the legacy absolute form (tolerated on read, never
   required).
 
+Verification (roadmap 153): every copied book is verified byte-for-byte
+immediately after its overlay — ``verify_copies`` compares size and a streamed
+sha256 of each artifact (mirroring ``copy_book``'s placement, renames and
+subdirs included). A mismatch keeps the book unmerged (no done mark — the
+resume must not honour a copy the flaky mount corrupted), is reported per
+file, and the re-run is the fix path (the overlay overwrites in place).
+
 Staging (``stage_remote``) rsyncs a remote output tree into a local staging
 directory (argv list, explicit timeout); the CLI may stage then merge in one
 invocation (``--copy-back-stage``) or merge an already-staged tree
@@ -53,6 +61,7 @@ Usage:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -325,6 +334,70 @@ def copy_book(src_dir: Path, dst: Path, *, rename_stem: str | None = None) -> No
             shutil.copy2(f, dst / f.name)
 
 
+# Verification read chunk (roadmap 153) — sha256 streams in MiB blocks so a
+# large EPUB never loads whole into memory (the accuracy-first cost is paid
+# once per copied byte, at copy time, not on a later audit).
+_VERIFY_CHUNK = 1 << 20
+
+
+def _identical(src: Path, dst: Path) -> bool:
+    """True when ``src`` and ``dst`` have the same size and sha256 (roadmap 153).
+
+    Size first (a stat mismatch ends the comparison — the flaky-mount
+    stat-padding shape this verification exists for), then a streamed
+    sha256 of both files (MiB chunks — a large EPUB never loads whole). A
+    missing or unreadable destination is a mismatch (the copy did not land);
+    the read is defensive — any OSError reads as "not identical", never a
+    crash mid-run.
+    """
+    try:
+        if src.stat().st_size != dst.stat().st_size:
+            return False
+        h_src, h_dst = hashlib.sha256(), hashlib.sha256()
+        with src.open("rb") as a, dst.open("rb") as b:
+            while True:
+                chunk_a = a.read(_VERIFY_CHUNK)
+                if not chunk_a:
+                    break
+                chunk_b = b.read(_VERIFY_CHUNK)
+                h_src.update(chunk_a)
+                h_dst.update(chunk_b)
+    except OSError:
+        return False
+    return h_src.hexdigest() == h_dst.hexdigest()
+
+
+def verify_copies(src_dir: Path, dst: Path, *, rename_stem: str | None = None) -> list[str]:
+    """Verify one book's copied artifacts byte-for-byte (roadmap 153).
+
+    Returns the relative paths of the mismatched files — the destination
+    missing, its size differing, or its sha256 differing (streamed, MiB
+    chunks). The placement mirrors ``copy_book`` exactly: subdirectories
+    checked recursively, ``.epub``/``.md`` checked at their renamed
+    destinations under ``rename_stem`` (the matcher resolver), every other
+    artifact at its own name. An empty list means every artifact matches.
+    A re-run is the fix path: the overlay overwrites in place, so a mismatch
+    is reported, not healed here — the caller keeps the book unmerged so the
+    next run re-copies it.
+    """
+    mismatches: list[str] = []
+    for f in sorted(src_dir.iterdir()):
+        if f.is_dir():
+            for sub in sorted(f.rglob("*")):
+                if sub.is_file():
+                    rel = str(sub.relative_to(src_dir))
+                    if not _identical(sub, dst / rel):
+                        mismatches.append(rel)
+        elif rename_stem and f.suffix in (".epub", ".md"):
+            renamed = f"{rename_stem}{f.suffix}"
+            if not _identical(f, dst / renamed):
+                mismatches.append(renamed)
+        else:
+            if not _identical(f, dst / f.name):
+                mismatches.append(f.name)
+    return mismatches
+
+
 def run_copy_back(*, source: Path, output: Path, library: Path,
                   resolver: str = "path",
                   mappings: list[tuple[str, str]] | None = None,
@@ -342,8 +415,12 @@ def run_copy_back(*, source: Path, output: Path, library: Path,
     human-readable lines (None under ``--json`` keeps stdout pure); the
     summary dict is always returned.
 
-    Returns ``{merged, skipped, unresolved, epub_only, dry_run, source,
-    output, library, resolver, layout}``. A missing remote progress file is
+    Returns ``{merged, skipped, unresolved, epub_only, verify_failed,
+    verify_detail, dry_run, source, output, library, resolver, layout}``.
+    ``verify_failed`` counts books whose copied artifacts failed the
+    byte-for-byte check (roadmap 153 — size + streamed sha256); they stay
+    unmerged (no done mark) so a re-run re-copies them, and ``verify_detail``
+    lists ``{key, files}`` for each. A missing remote progress file is
     not an error — the remote run has not written its resume state yet; every
     count is zero. ``ValueError`` (bad paths/resolver/mappings) and
     ``OSError`` (IO) reach the CLI's exit-2 path.
@@ -369,6 +446,7 @@ def run_copy_back(*, source: Path, output: Path, library: Path,
         if emit:
             emit("no remote progress yet — nothing to merge")
         return {"merged": 0, "skipped": 0, "unresolved": 0, "epub_only": 0,
+                "verify_failed": 0, "verify_detail": [],
                 "dry_run": dry_run, "source": str(source), "output": str(output),
                 "library": str(library), "resolver": resolver, "layout": layout}
     kprog = _read_all(source)
@@ -383,7 +461,8 @@ def run_copy_back(*, source: Path, output: Path, library: Path,
     if dry_run and emit:
         emit("dry run — resolving; nothing will be written")
     merged_keys: list[str] = []
-    merged = skipped = unresolved = epub_only = 0
+    merged = skipped = unresolved = epub_only = verify_failed = 0
+    verify_detail: list[dict[str, Any]] = []
     for key in done:
         if resolver == "path":
             plan = _plan_path(key, mappings or [], source, output, library, layout)
@@ -416,6 +495,20 @@ def run_copy_back(*, source: Path, output: Path, library: Path,
         assert plan.dst is not None  # resolved placements carry both endpoints
         if not dry_run:
             copy_book(plan.src, plan.dst, rename_stem=plan.rename_stem)
+            # Roadmap 153: verify the copy byte-for-byte (size + streamed
+            # sha256) before the done mark lands. A mismatch keeps the book
+            # UNMERGED — the flaky-mount shape this exists for (EPERM write
+            # failures, stat-padding) must not earn a done mark the resume
+            # would honour; the re-run is the fix path (the overlay
+            # overwrites in place, so a re-run re-copies and re-verifies).
+            mismatches = verify_copies(plan.src, plan.dst, rename_stem=plan.rename_stem)
+            if mismatches:
+                verify_failed += 1
+                verify_detail.append({"key": plan.key, "files": mismatches})
+                if emit:
+                    emit(f"verify failed ({len(mismatches)} file(s) differ — "
+                         f"re-run to re-copy): {plan.key}")
+                continue
         merged_keys.append(plan.key)
         merged += 1
         if emit:
@@ -440,9 +533,13 @@ def run_copy_back(*, source: Path, output: Path, library: Path,
             _atomic_save(output / PROGRESS_FILE, fresh, fsync=True)
 
     if emit:
-        emit(f"merged {merged}, skipped {skipped} already-done, "
-             f"epub-only {epub_only}, unresolved {unresolved}")
+        line = (f"merged {merged}, skipped {skipped} already-done, "
+                f"epub-only {epub_only}, unresolved {unresolved}")
+        if verify_failed:
+            line += f", verify failed {verify_failed}"
+        emit(line)
     return {"merged": merged, "skipped": skipped, "unresolved": unresolved,
-            "epub_only": epub_only, "dry_run": dry_run,
+            "epub_only": epub_only, "verify_failed": verify_failed,
+            "verify_detail": verify_detail, "dry_run": dry_run,
             "source": str(source), "output": str(output), "library": str(library),
             "resolver": resolver, "layout": layout}

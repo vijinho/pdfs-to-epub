@@ -298,8 +298,9 @@ alone). Split when you want it faster:
   `pdfs-to-epub --copy-back` folds their finished books into the production
   tree — optional rsync staging, resolve each done book to its library entry
   (path overlay or a matcher executable), overlay the output at the matching
-  relative path, and merge the `done` marks into the production
-  `.progress.json`. With `preserve_folders: true` on both machines the
+  relative path, verify each copy byte-for-byte (size + sha256 — a mismatch
+  earns no done mark, so a re-run re-copies it), and merge the `done` marks
+  into the production `.progress.json`. With `preserve_folders: true` on both machines the
   worker's output tree mirrors the production box's relative layout, so the
   copy is a direct directory overlay. The merge is idempotent — the
   production box's per-event progress rewrites can clobber a just-written
@@ -341,6 +342,23 @@ pause the run exits at once; during conversion it drains first — the
 in-flight book gets a bounded grace (5 minutes) and its done mark lands if
 it finishes in time; otherwise the run abandons it and exits on its own,
 the book resumes from its checkpoint (B106).
+
+**Optional — incremental EPUB delivery.** The CLI builds every book's EPUB
+at the run's end (the drain), so a multi-day band shows no EPUBs until it
+finishes (see the Troubleshooting list below). For incremental delivery you
+can run a small companion loop alongside the run: it polls the progress
+file and, for each book whose status is `converted` (OCR complete, Markdown
+final) but whose EPUB is missing, builds that one EPUB with the EPUB module
+(`python -m pdfs_to_epub.epub`), then repeats on an interval. It reads the
+run's `preserve_folders` setting so its paths match the drain's exactly,
+and the drain skips any EPUB that already exists — so nothing is built
+twice and the run's own bookkeeping is untouched. EPUBs then appear
+progressively during the run instead of batching at its end. This is
+operational tuning, not a CLI flag: launch it detached like the run
+(`nohup bash ~/epub-prebuild-loop.sh <python-path> <source-dir>
+<output-dir> &`) and it exits when the run's CLI is gone. It builds every
+converted book; gate it on the per-book `quality.json` if you want only
+high-quality deliverables.
 
 **Monitoring — the reliable way.** Do not judge job health by a single glance
 at the log; it can sit quiet for minutes on a huge book. Check instead:
@@ -449,10 +467,14 @@ monitor's per-host re-probe as one script: CLI liveness (+ lifetime CPU),
 checkout head vs origin/main, the latest [HEARTBEAT] progress line and the
 newest per-book activity, progress/failure counts, and the EPUB count ready
 for copy-back — read-only, never pulls or restarts (fleet-sync.sh owns
-updates, verify-fleet.sh owns verification). The output is machine-parseable
-(KEY=VALUE blocks + a summary line per host) so a watchdog can consume it
-directly; a sleeping spare reports UNREACHABLE and is not an alarm by
-itself — the watchdog (roadmap 94) decides escalation.
+updates, verify-fleet.sh owns verification). The EPUB count is reported
+twice — a total and a non-empty count (`EPUBS_NONEMPTY`): an empty EPUB is a
+failed build, not a conversion, so the non-empty count is the deliverable
+signal a watchdog judges by (a host with EPUBs > 0 but non-empty = 0 means
+every build failed, not that work is flowing). The output is
+machine-parseable (KEY=VALUE blocks + a summary line per host) so a watchdog
+can consume it directly; a sleeping spare reports UNREACHABLE and is not an
+alarm by itself — the watchdog (roadmap 94) decides escalation.
 
 **Delegate (launch):**
 
@@ -646,11 +668,14 @@ panicking over symptoms that are normal.
   OCR dispatches complete (the drain phase); already-Markdown-only books take
   the inline EPUB-rebuild path when the loop reaches them. Judge by the
   processes and the progress file, not the EPUB count. Planning consequence:
-  a multi-day band delivers its EPUBs in one batch at its end — if you need
-  incremental delivery, run smaller bands (each band's EPUBs land at that
-  band's end). The Markdown is the durable intermediate: an interrupted band
-  rebuilds its EPUBs on resume via the same inline path. Mechanism:
-  [design.md](../dev/design.md) §CLI-specific design — "Two-phase execution".
+  a multi-day band delivers its EPUBs in one batch at its end. For
+  incremental delivery you have two options — run smaller bands (each
+  band's EPUBs land at that band's end), or run the EPUB prebuild companion
+  loop alongside the run so EPUBs appear progressively as OCR completes (§7;
+  with it, the EPUB count is no longer zero mid-run). The Markdown is the
+  durable intermediate: an interrupted band rebuilds its EPUBs on resume via
+  the same inline path. Mechanism: [design.md](../dev/design.md)
+  §CLI-specific design — "Two-phase execution".
 - **A book shows as failed.** Not fatal: resume skips finished files and
   redoes the failed one on the next run (§9). The worst loss is one in-flight
   book.
