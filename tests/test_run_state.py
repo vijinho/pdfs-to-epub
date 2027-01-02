@@ -581,7 +581,12 @@ def test_bounded_drain_abandons_worker_on_stop(tmp_path):
     run_conversion(state, [a], {}, {}, is_stopped=lambda: stop["v"],
                    process_pdf=blocking_process, make_epub_bg=fake_make(make_calls),
                    wait_for_window=fake_wait([]))
-    release.set()
+    # Assert before releasing the worker (B114): the abandoned worker writes
+    # the live-conversion status ("converted") the moment release lands, so
+    # releasing first raced that write against the "pending" assertion below
+    # (the flake — an occasional -n auto failure, reproduced under stress as
+    # 'converted' == 'pending'). The worker stays blocked until every
+    # assertion has read its state, then finishes cleanly — no lingering thread.
     # Abandoned at the bounded drain — no result was stored, so handle() was
     # skipped: no done mark, no retry event, no EPUB launch; the book stays
     # "pending" and the [INTERRUPTED] line tells the operator why.
@@ -590,6 +595,7 @@ def test_bounded_drain_abandons_worker_on_stop(tmp_path):
     assert make_calls == []
     assert load_retry_attempts(output) == {}
     assert any("[INTERRUPTED] a.pdf" in line for line in emit_lines)
+    release.set()
 
 
 def test_bench_row_recorded_by_worker_without_drain(tmp_path):
