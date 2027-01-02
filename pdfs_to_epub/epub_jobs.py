@@ -30,6 +30,15 @@ from pathlib import Path
 from .paths import epub_exists_nonempty
 from .subprocess_utils import run_text
 
+# Roadmap 136/150: the bound on concurrent EPUB builds during a run — the
+# size of the worker-side handoff semaphore (the GUI's roadmap-136 shape,
+# ported to the CLI's --epub-inline mode). The EPUB build (CPU-bound
+# pandoc) overlaps the remaining books' OCR (GPU-bound); this bound keeps
+# completed books from piling up concurrent builds. Small and fixed: a
+# settings key would add surface without a measured need. Canonical home —
+# gui/worker.py and pdfs_to_epub/run_state.py import it from here.
+EPUB_BUILD_CONCURRENCY = 2
+
 
 def _kill_proc(proc: subprocess.Popen[bytes] | None) -> None:
     """Best-effort kill of a background job (tolerate already-exited processes)."""

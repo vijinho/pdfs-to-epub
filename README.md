@@ -345,6 +345,7 @@ Schema: [docs/user/settings.md](docs/user/settings.md).
 | `-d, --dpi <n>` | `IMAGE_DPI_HIGHRES` | auto-detected (96/192) |
 | `-s, --settings <path>` | Path to the settings.yml file to read defaults from | `~/.config/pdfs-to-epub/settings.yml` |
 | `-D, --dry-run` | Print what would be done without doing it | — |
+| `--epub-inline` | Launch each book's EPUB as soon as its Markdown is final — the pandoc build overlaps the remaining books' OCR (the GUI's delivery shape). Bounded concurrent builds; every EPUB still lands exactly once (a failed inline launch is rebuilt at the drain). No short alias — the single-character space is exhausted | off |
 | `-v, --verbose` | Print extra debug output (env vars, per-PDF actions) | — |
 | `-V, --version` | Print the version and exit | — |
 | `-J, --json` | Emit a machine-readable JSON summary (`total`/`converted`/`skipped`/`failed`/`window_count`/`quarantined` + per-PDF status + per-file `seconds` for converted/failed + failures) to stdout; human output suppressed, warnings to stderr | — |

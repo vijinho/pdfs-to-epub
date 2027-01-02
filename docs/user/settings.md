@@ -74,6 +74,6 @@ before the GUI launches. How it behaves:
   `--verbose`,
   `--version`, `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`,
   `--check`, `--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`,
-  `--verify-restore`, `--lock`, `--gui` — plus unknown flags and invalid values.
+  `--verify-restore`, `--lock`, `--gui`, `--epub-inline` — plus unknown flags and invalid values.
 
 User-facing walkthrough: docs/user/user-guide.md §Desktop GUI.

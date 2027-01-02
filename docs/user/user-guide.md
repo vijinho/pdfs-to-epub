@@ -621,7 +621,7 @@ is the only channel that reaches it):
   `--json`, `--verbose`, `--version`,
   `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,
   `--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`,
-  `--verify-restore`, `--lock`, `--gui`.
+  `--verify-restore`, `--lock`, `--gui`, `--epub-inline`.
 
 Schema detail: [docs/user/settings.md](settings.md) §CLI-args → GUI bridge.
 

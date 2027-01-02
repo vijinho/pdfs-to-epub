@@ -5,7 +5,9 @@ make_epub_bg, wait_for_window, is_stopped — no monkeypatching (the point of
 the extraction). The filesystem is real (tmp_path): progress bookkeeping,
 resolve_resume, and set_status run for real, exactly as in production. The
 behaviour pinned here is the former cli.main() loop body — the CLI
-integration tests pin the same behaviour end-to-end through main().
+integration tests pin the same behaviour end-to-end through main(). The
+roadmap-150 --epub-inline worker-side handoff (bounded launch, drain-time
+fallback, stop-at-acquire deferral) is pinned here too.
 """
 
 import json
@@ -130,6 +132,203 @@ def test_converted_path_counters_and_progress(tmp_path):
     assert load_progress(output).get("book.pdf") == "done"  # portable rel key (roadmap 64)
     assert len(make_calls) == 1  # the EPUB job was launched for the converted file
     assert any("[CONVERT] book.pdf" in line for line in emit_lines)
+
+
+# ── Roadmap 150: --epub-inline worker-side handoff ────────────────────────────
+
+def _converted_result(p, md, epub):
+    """Test helper: a converted result dict (the inline-handoff tests)."""
+    return {"status": "converted", "rel_path": p.name, "stem": p.stem,
+            "md_file": str(md), "epub_file": str(epub), "already_converted": False}
+
+
+def test_epub_inline_handoff_launches_once_no_relaunch(tmp_path):
+    """Roadmap 150: --epub-inline — the worker-side handoff launches the book's
+    EPUB; the drain reads the outcome after the join and does not relaunch
+    (exactly-once). Counters, tracking, and the [CONVERT] line are unchanged."""
+    cfg, source, output, emit_lines = make_env(tmp_path, epub_inline=True)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    epub = epub_path_for(pdf, source, output, False, True)
+
+    fake, calls = fake_process(lambda p: _converted_result(p, md, epub))
+    make_calls: list = []
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make(make_calls),
+                   wait_for_window=fake_wait([]))
+    assert len(make_calls) == 1               # launched once (handoff) — no drain relaunch
+    assert state._inline_epub[str(pdf)] == "launched"
+    assert state.count == 1 and state.total_converted == 1
+    assert state.tracked_epubs["book.pdf"] == Path(epub)
+    assert state.generated_markdowns == [Path(md)]
+    assert any("[CONVERT] book.pdf" in line for line in emit_lines)
+
+
+def test_epub_inline_off_drains_as_before(tmp_path):
+    """Roadmap 150: the default (flag off) is unchanged — the worker never
+    hands off; the drain-time batching launches every EPUB exactly once."""
+    cfg, source, output, emit_lines = make_env(tmp_path)   # no epub_inline — default False
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    epub = epub_path_for(pdf, source, output, False, True)
+
+    fake, calls = fake_process(lambda p: _converted_result(p, md, epub))
+    make_calls: list = []
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=fake_make(make_calls),
+                   wait_for_window=fake_wait([]))
+    assert state._inline_epub == {}           # the handoff never ran
+    assert len(make_calls) == 1               # the drain launched it (unchanged shape)
+
+
+def test_epub_inline_overlaps_ocr(tmp_path):
+    """Roadmap 150: the handoff runs on the worker thread — book B's EPUB
+    launches while book A's OCR is still in flight (the overlap the flag
+    buys). The order recording pins it: make-b lands before A's OCR completes."""
+    cfg, source, output, emit_lines = make_env(tmp_path, epub_inline=True, jobs=2)
+    a = touch_pdf(source / "a.pdf")
+    b = touch_pdf(source / "b.pdf")
+    release = threading.Event()
+    order: list[str] = []
+
+    def process(pdf, source_dir, output_dir, parallel, dpi, cpu_cores,
+                explicit_output, dry_run=False, verbose=False, backend=None,
+                lang="en", page_range=None, preserve_folders=True, force_ocr=False,
+                consensus=False, layout=False, force=False, max_hours=3.0,
+                allow_mount=False):
+        """Test helper: process — A blocks until B's handoff releases it."""
+        p = Path(pdf)
+        order.append(f"ocr-{p.stem}")
+        if p.stem == "a":
+            release.wait(5)
+            order.append("ocr-a-done")
+        return _converted_result(p, md_path_for(output, source, p, True),
+                                 epub_path_for(p, source, output, False, True))
+
+    def make_rec(md_file, epub_file, strict_epub=False, cover=None, force=False):
+        """Test helper: make_rec — record the launch; B's launch releases A."""
+        order.append(f"make-{Path(md_file).stem}")
+        if Path(md_file).stem == "b":
+            release.set()
+        return object()
+
+    state = RunState(cfg)
+    run_conversion(state, [a, b], {}, {}, is_stopped=lambda: False,
+                   process_pdf=process, make_epub_bg=make_rec,
+                   wait_for_window=fake_wait([]))
+    # B's EPUB launched while A's OCR was still in flight (the overlap), and
+    # every book launched exactly once (handoff + drain no-relaunch).
+    assert order.index("make-b") < order.index("ocr-a-done")
+    assert order.count("make-a") == 1 and order.count("make-b") == 1
+    assert state.count == 2 and state.total_converted == 2
+
+
+def test_epub_inline_handoff_failure_falls_back_to_drain(tmp_path):
+    """Roadmap 150: a handoff failure records "drain" — the drain's fallback
+    launches as it would without the flag (exactly-once preserved)."""
+    cfg, source, output, emit_lines = make_env(tmp_path, epub_inline=True)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    epub = epub_path_for(pdf, source, output, False, True)
+    record: list = []
+
+    def flaky_make(md_file, epub_file, strict_epub=False, cover=None, force=False):
+        """Test helper: flaky_make — raise once (the handoff), succeed after."""
+        record.append((Path(md_file), Path(epub_file)))
+        if len(record) == 1:
+            raise OSError("launch failed")
+        return object()
+
+    fake, calls = fake_process(lambda p: _converted_result(p, md, epub))
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=flaky_make,
+                   wait_for_window=fake_wait([]))
+    assert state._inline_epub[str(pdf)] == "drain"
+    assert len(record) == 2               # handoff raised + the drain launched
+    assert state.count == 1 and state.total_converted == 1
+    assert state.tracked_epubs["book.pdf"] == Path(epub)
+
+
+def test_epub_inline_existing_epub_records_skipped(tmp_path):
+    """Roadmap 150: the handoff's launch skips an existing EPUB (None handle)
+    — the outcome records "skipped" and the drain does not relaunch."""
+    cfg, source, output, emit_lines = make_env(tmp_path, epub_inline=True)
+    pdf = touch_pdf(source / "book.pdf")
+    md = md_path_for(output, source, pdf, True)
+    epub = epub_path_for(pdf, source, output, False, True)
+    record: list = []
+
+    def none_make(md_file, epub_file, strict_epub=False, cover=None, force=False):
+        """Test helper: none_make — the exists-skip shape (None handle)."""
+        record.append(Path(epub_file))
+        return None
+
+    fake, calls = fake_process(lambda p: _converted_result(p, md, epub))
+    state = RunState(cfg)
+    run_conversion(state, [pdf], {}, {}, is_stopped=lambda: False,
+                   process_pdf=fake, make_epub_bg=none_make,
+                   wait_for_window=fake_wait([]))
+    assert state._inline_epub[str(pdf)] == "skipped"
+    assert len(record) == 1                # no drain relaunch
+    assert state.tracked_epubs["book.pdf"] == Path(epub)
+    assert state.count == 1
+
+
+def test_epub_inline_stop_at_acquire_defers_to_drain(tmp_path):
+    """Roadmap 150: a stop request observed at the handoff's bounded acquire
+    defers the launch to the drain-time fallback — the outcome records
+    "drain" and the drain launches exactly once. The two EPUB slots stay
+    occupied by blocking launches while the third book's handoff waits."""
+    cfg, source, output, emit_lines = make_env(tmp_path, epub_inline=True, jobs=1)
+    pdfs = [touch_pdf(source / n) for n in ("a.pdf", "b.pdf", "c.pdf")]
+    stop = {"v": False}
+    release = threading.Event()
+    record: list[str] = []
+
+    def quick_process(pdf, *a, **k):
+        """Test helper: quick_process — every book converts immediately."""
+        p = Path(pdf)
+        return _converted_result(p, md_path_for(output, source, p, True),
+                                 epub_path_for(p, source, output, False, True))
+
+    def blocking_make(md_file, epub_file, strict_epub=False, cover=None, force=False):
+        """Test helper: blocking_make — the first two launches hold the EPUB
+        slots until released; later calls (the drain's fallback) return."""
+        stem = Path(md_file).stem
+        record.append(f"make-{stem}")
+        if stem in ("a", "b"):
+            release.wait(5)
+        return object()
+
+    state = RunState(cfg)
+
+    def run():
+        """Test helper: run — drive the loop on its own thread so the test can
+        observe the mid-run handoff state (the stop flag is set between)."""
+        run_conversion(state, pdfs, {}, {}, is_stopped=lambda: stop["v"],
+                       process_pdf=quick_process, make_epub_bg=blocking_make,
+                       wait_for_window=fake_wait([]))
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    # Wait until both EPUB slots are occupied (a and b launched, both blocked).
+    deadline = time.time() + 5
+    while time.time() < deadline and not ("make-a" in record and "make-b" in record):
+        time.sleep(0.01)
+    assert "make-a" in record and "make-b" in record
+    # Stop lands; release the two blocking launches — the third handoff
+    # acquires a free slot and observes the stop → "drain".
+    stop["v"] = True
+    release.set()
+    t.join(20)
+    assert not t.is_alive()
+    assert state._inline_epub[str(pdfs[0])] == "launched"
+    assert state._inline_epub[str(pdfs[1])] == "launched"
+    assert state._inline_epub[str(pdfs[2])] == "drain"
+    assert record.count("make-c") == 1    # the drain's fallback launched it once
 
 
 def test_chunk_progress_hook_wired_to_emit_seam(tmp_path):
