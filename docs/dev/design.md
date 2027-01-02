@@ -52,7 +52,7 @@ Start
   → print summary
 ```
 
-Both front ends process PDFs **in a bounded cross-PDF thread pool**: the CLI is semaphore-bound by `--jobs` (default 1, serial); the GUI by the `jobs` settings key (default 1, serial — roadmap 118; the settings panel exposes it as "Parallel books", which disables during a repair run — repair mode keeps its own knob and markdown repair stays serial under any value, roadmap 139). Both preserve dispatch order and drain results serially — the GUI worker mirrors `run_conversion`'s dispatch/drain shape. The product of the two knobs (jobs × parallel) is the real GPU pressure — the count of concurrent OCR streams — and `hardware.oversubscription_warning` surfaces a soft notice at run start when it exceeds twice the `auto_parallel` tier budget (`hardware.ocr_stream_budget`; calibrated on the roadmap-119 A/B: jobs=2 stayed comfortable, jobs=4 stretched per-book durations) — surfaced, never clamped; the run proceeds regardless (roadmap 140). The window cap (`_wait_for_window`) reads a live count (`window_count` + already-dispatched jobs) so it blocks mid-dispatch.
+Both front ends process PDFs **in a bounded cross-PDF thread pool**: the CLI is semaphore-bound by `--jobs` (default 1, serial); the GUI by the `jobs` settings key (default 1, serial — roadmap 118; the settings panel exposes it as "Parallel books", which disables during a repair run — repair mode keeps its own knob and markdown repair stays serial under any value, roadmap 139). Both preserve dispatch order and drain results serially — the GUI worker mirrors `run_conversion`'s dispatch/drain shape, with one addition: each OCR worker hands its final Markdown to a bounded EPUB launch path the moment it is final (roadmap 136 — a producer/consumer handoff gated by the fixed `EPUB_BUILD_CONCURRENCY` semaphore; the CPU pandoc build overlaps the remaining books' OCR, restoring the pre-118 overlap the two-phase shape had lost; the drain keeps every counter, signal, and progress write on the QThread and falls back to a drain-time launch only when the handoff recorded no outcome). The product of the two knobs (jobs × parallel) is the real GPU pressure — the count of concurrent OCR streams — and `hardware.oversubscription_warning` surfaces a soft notice at run start when it exceeds twice the `auto_parallel` tier budget (`hardware.ocr_stream_budget`; calibrated on the roadmap-119 A/B: jobs=2 stayed comfortable, jobs=4 stretched per-book durations) — surfaced, never clamped; the run proceeds regardless (roadmap 140). The window cap (`_wait_for_window`) reads a live count (`window_count` + already-dispatched jobs) so it blocks mid-dispatch.
 
 **CLI vs GUI at a glance:**
 
@@ -749,7 +749,13 @@ App starts → MainWindow (gui/app.py):
       signal emissions (log, per-file progress, status)
       OCR dispatches through the semaphore-bound pool (`jobs` settings key —
       default 1 serial; roadmap 118), results drained in dispatch order;
-      converted books' EPUB jobs launch at the drain (mirrors run_conversion)
+      converted books' EPUB jobs launch worker-side the moment the Markdown
+      is final — a bounded producer/consumer handoff (roadmap 136: the
+      CPU pandoc build overlaps the remaining books' OCR; the bound is the
+      fixed `EPUB_BUILD_CONCURRENCY` semaphore, small and fixed) — the drain
+      still processes every result in dispatch order and keeps all
+      counters/signals/progress writes on the QThread, falling back to a
+      drain-time launch only when the handoff recorded no outcome;
       completes → waits for background EPUB jobs → summary line;
       intermediate Markdown deleted unless keep_markdown is set
 ```

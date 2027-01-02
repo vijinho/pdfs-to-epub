@@ -19,6 +19,13 @@ from pdfs_to_epub.epub_jobs import (
 from pdfs_to_epub.metadata import inject_metadata_for
 from pdfs_to_epub.pipeline import cover_for
 
+# Roadmap 136: the bound on concurrent EPUB builds during a run — the size
+# of the handoff semaphore. The EPUB build (CPU-bound pandoc) overlaps the
+# remaining books' OCR (GPU-bound) via the worker-side handoff; this bound
+# keeps completed books from piling up concurrent builds. Small and fixed:
+# a settings key would add surface without a measured need.
+EPUB_BUILD_CONCURRENCY = 2
+
 
 class ConversionWorker(QThread):
     # Signals emitted to the UI thread (cross-thread safe via Qt).
@@ -324,6 +331,13 @@ class ConversionWorker(QThread):
         # happens-before edge — no lock needed). Named to avoid colliding
         # with the EPUB-wait `outcomes` below.
         ocr_outcomes: dict[str, tuple[str, str | None, Any, float]] = {}
+        # Roadmap 136: the bounded EPUB launch path + the handoff outcomes
+        # (key -> the raw _make_epub result). Written by the worker threads
+        # inside the handoff, read by the drain after the join (the same
+        # happens-before edge as ocr_outcomes). The bound keeps completed
+        # books from piling up concurrent pandoc builds.
+        epub_sem = threading.Semaphore(EPUB_BUILD_CONCURRENCY)
+        epub_outcomes: dict[str, str] = {}
         # Files finished processing — the overall bar's "done" count. A
         # counter (not the queue index) keeps the bar monotonic when in-loop
         # resume skips interleave with dispatched results; at jobs=1 it
@@ -341,7 +355,7 @@ class ConversionWorker(QThread):
             """
             return lambda frac: self.file_progress.emit(str(pdf), frac)
 
-        def _work(pdf: Path, key: str) -> None:
+        def _work(pdf: Path, key: str, md_file: Path) -> None:
             """OCR one dispatched PDF; store its outcome and release the slot.
 
             The run_state._work shape: the wall time is measured around the
@@ -350,6 +364,12 @@ class ConversionWorker(QThread):
             in finally so a raising handler never stalls the pool (the CLI's
             convention). All mutable UI state stays on the QThread — this
             worker only fills `ocr_outcomes`, so the drain has no races.
+
+            Roadmap 136: on success the worker additionally hands its final
+            Markdown to the bounded EPUB launch path (the producer/consumer
+            handoff below), overlapping this book's EPUB build with the
+            remaining books' OCR — the overlap roadmap 118's two-phase shape
+            had lost.
             """
             t0 = time.time()
             kind = "converted"
@@ -381,6 +401,19 @@ class ConversionWorker(QThread):
             finally:
                 ocr_outcomes[key] = (kind, reason, result, round(time.time() - t0, 2))
                 sem.release()
+
+            # Roadmap 136: the producer/consumer handoff — a non-None result
+            # is exactly the converted case (the exception branches above
+            # leave it None), so this is the only point the Markdown is
+            # final. The handoff runs after the slot release: the next book's
+            # OCR dispatches immediately while this book's EPUB launches.
+            # A raising handoff records no outcome — the drain falls back to
+            # its own launch (the pre-136 path), so no failure mode is new.
+            if result is not None:
+                try:
+                    self._epub_handoff(pdf, key, md_file, epub_sem, epub_outcomes)
+                except Exception:
+                    pass  # the drain's fallback launch covers any handoff failure
 
         # Main conversion loop
 
@@ -514,7 +547,9 @@ class ConversionWorker(QThread):
                 # Spawn the OCR worker (the CLI's dispatch shape) and record
                 # it in dispatch order — the drain below processes the results
                 # in this order, so the log and the signals stay deterministic.
-                t = threading.Thread(target=_work, args=(pdf, key),
+                # md_file rides the dispatch (roadmap 136: the handoff needs
+                # it — the same path the drain would compute, single source).
+                t = threading.Thread(target=_work, args=(pdf, key, md_file),
                                      daemon=True, name=f"ocr-{pdf.stem}")
                 threads.append(t)
                 handle_jobs.append((pdf, key, md_file))
@@ -525,9 +560,14 @@ class ConversionWorker(QThread):
             #    run_conversion serial-drain template). All mutable state
             #    (counters, durations, failures, pending_done, signals,
             #    status writes) stays on the QThread — the worker threads
-            #    only fill ocr_outcomes, so there are no races. The overall
-            #    bar's "done" is the completed counter (monotonic under
-            #    parallelism; equals the queue index at jobs=1).
+            #    only fill ocr_outcomes and the roadmap-136 epub_outcomes
+            #    handoff outcomes, so there are no races (the join is the
+            #    happens-before edge for both). The overall bar's "done"
+            #    is the completed counter (monotonic under parallelism;
+            #    equals the queue index at jobs=1). Roadmap 136: the EPUB
+            #    launches already happened on the worker side (the handoff)
+            #    — the drain reads their outcomes and falls back to a
+            #    drain-time launch only when none was recorded.
             for t in threads:
                 t.join()
             for pdf, key, md_file in handle_jobs:
@@ -581,12 +621,23 @@ class ConversionWorker(QThread):
                 completed += 1
                 self.file_done.emit(str(pdf), True, elapsed, completed)
 
-                # Inject PDF metadata, then launch the EPUB build as a background job
-                self._inject_metadata(pdf, md_file)
-                self.markdown_created.emit(str(md_file))
-
+                # Roadmap 136: the worker's handoff may already have injected
+                # the metadata and launched this book's EPUB (overlapping the
+                # remaining books' OCR) — its recorded outcome below replaces
+                # the launch here. A missing outcome means the handoff did not
+                # run (or raised before recording) — launch at the drain, the
+                # pre-136 path. Either way the record, counters, and signals
+                # stay on this thread.
                 epub_file = self._epub_path_for(pdf)
-                epub_result = self._make_epub(pdf, md_file, epub_file)
+                if key not in epub_outcomes:
+                    # Inject PDF metadata, then launch the EPUB build as a
+                    # background job (the pre-136 drain-time launch). Written
+                    # back to the shared dict (per-key — the worker threads
+                    # write their own keys only, so no race).
+                    self._inject_metadata(pdf, md_file)
+                    epub_outcomes[key] = self._make_epub(pdf, md_file, epub_file)
+                epub_result = epub_outcomes[key]
+                self.markdown_created.emit(str(md_file))
                 if self._record_epub_state(key, epub_file, epub_result, pending_done):
                     converted -= 1
                     failed += 1
@@ -832,6 +883,31 @@ class ConversionWorker(QThread):
             set_status(self.output_dir, key, "failed", "EPUB build failed to launch")
             set_epub_done(self.output_dir, key, False)
         return epub_result not in ("launched", "skipped")
+
+    def _epub_handoff(self, pdf: Path, key: str, md_file: Path,
+                      epub_sem: threading.Semaphore,
+                      epub_outcomes: dict[str, str]) -> None:
+        """Launch this book's EPUB as soon as its Markdown is final (roadmap 136).
+
+        The producer/consumer handoff: the OCR worker (producer) hands a
+        final Markdown to the bounded launch path (consumer) instead of
+        waiting for the drain after ALL OCR — the EPUB build (CPU-bound
+        pandoc) overlaps the remaining books' OCR (GPU-bound), restoring the
+        pre-118 overlap roadmap 118's two-phase shape had lost. Runs on the
+        OCR worker thread: it touches only file operations, the EPUB tracker
+        (via _make_epub), and the shared outcome dict — every counter,
+        signal, progress write, and pending_done append stays on the QThread
+        (the drain reads the outcome after the join). The blocking acquire
+        is bounded: a slot frees at each LAUNCH (the spawn), never at the
+        build's end, so the wait never outlives a cancel by a book's time —
+        a cancelled run's outstanding builds die at _wait_for_epub_jobs
+        (B7). The recorded outcome (the raw _make_epub result) lets the
+        drain apply its consequences without relaunching.
+        """
+        with epub_sem:
+            self._inject_metadata(pdf, md_file)
+            epub_file = self._epub_path_for(pdf)
+            epub_outcomes[key] = self._make_epub(pdf, md_file, epub_file)
 
     def _launch_epub(self, md_file: Path, epub_file: Path,
                      cover: Path | None) -> tuple:

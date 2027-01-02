@@ -127,6 +127,95 @@ def test_worker_oversubscription_warning(monkeypatch, tmp_path):
     assert len(calls2) == 1
 
 
+def test_worker_epub_handoff_overlaps_next_ocr(monkeypatch, tmp_path):
+    """Roadmap 136: a book's EPUB build launches as soon as its Markdown is
+    final — under jobs>1 the build overlaps the remaining books' OCR (the
+    pre-118 overlap the two-phase shape had lost). Pinned by timing: the
+    fast book's EPUB launch lands BEFORE the slow book's OCR finishes.
+    Pre-136 the launch happens at the drain (after every join) and the
+    timing assertion fails."""
+    app()
+    src = tmp_path / "src"
+    src.mkdir()
+    fast = touch_pdf(src / "fast.pdf")
+    slow = touch_pdf(src / "slow.pdf")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    settings = {"parallel": 1, "dpi": 96, "keep_markdown": True, "theme": "dark",
+                "jobs": 2}
+
+    import time
+
+    import pdfs_to_epub.pipeline as pipeline
+
+    ocr_done: dict[str, float] = {}
+    launches: dict[str, float] = {}
+
+    def scripted_run(pdf_path, output_dir, parallel, dpi, cores, progress_cb=None,
+                     backend=None, lang="en", preserve_folders=True, max_hours=3.0):
+        """Test helper: scripted_run — the fast book finishes first; the slow
+        book keeps the GPU busy afterwards (the overlap window)."""
+        time.sleep(0.05 if pdf_path.stem == "fast" else 0.4)
+        ocr_done[pdf_path.stem] = time.monotonic()
+        md = write_md(output_dir, pdf_path.stem, "# OCR\n")
+        return {"success": True, "path": str(md)}
+
+    monkeypatch.setattr(pipeline, "run_single_pdf", scripted_run)
+
+    launched_paths: list = []
+
+    def fake_make_epub(self, pdf_arg, md, epub):
+        """Test helper: fake_make_epub — record the launch time per book."""
+        launches[Path(epub).stem] = time.monotonic()
+        launched_paths.append(epub)
+        return "launched"
+
+    def fake_wait(self):
+        """Test helper: fake_wait — every tracked job succeeds."""
+        return [(f, 0) for f in launched_paths]
+
+    monkeypatch.setattr(gui.ConversionWorker, "_make_epub", fake_make_epub)
+    monkeypatch.setattr(gui.ConversionWorker, "_wait_for_epub_jobs", fake_wait)
+
+    worker = gui.ConversionWorker([fast, slow], out_dir, settings)
+    worker.run()
+
+    assert set(launches) == {"fast", "slow"}
+    # The handoff launched the fast book's EPUB while the slow book's OCR
+    # was still running — the overlap, not the drain-time batch.
+    assert launches["fast"] < ocr_done["slow"]
+
+
+def test_worker_epub_handoff_fallback_drains_launch(monkeypatch, tmp_path):
+    """Roadmap 136 fallback: when the handoff records no outcome (it did not
+    run or raised before recording), the drain launches the EPUB at drain
+    time — the pre-136 path — and the run completes identically (the done
+    mark lands, the launch happens exactly once)."""
+    monkeypatch.setattr(gui.ConversionWorker, "_epub_handoff",
+                        lambda self, pdf, key, md_file, epub_sem, epub_outcomes: None)
+    worker, logs, calls, out_dir, pdf = _worker_env(monkeypatch, tmp_path,
+                                                   fake_epubs=False)
+    launches: list = []
+
+    def fake_make_epub(self, pdf_arg, md, epub):
+        """Test helper: fake_make_epub — record the drain-time launch."""
+        launches.append(epub)
+        return "launched"
+
+    def fake_wait(self):
+        """Test helper: fake_wait — every tracked job succeeds."""
+        return [(f, 0) for f in launches]
+
+    monkeypatch.setattr(gui.ConversionWorker, "_make_epub", fake_make_epub)
+    monkeypatch.setattr(gui.ConversionWorker, "_wait_for_epub_jobs", fake_wait)
+
+    worker.run()
+
+    assert len(launches) == 1 and launches[0].name == "book.epub"  # beside the source PDF (default placement)
+    from pdfs_to_epub.progress import load_progress
+    assert load_progress(out_dir) == {"book.pdf": "done"}  # the run completes identically
+
+
 def test_worker_skips_done_pdf(worker_setup):
     """Tests worker skips done pdf."""
     worker, calls, pdf, out_dir = worker_setup
