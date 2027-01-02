@@ -60,7 +60,7 @@ Fix committed; relevant tests pass; new bugs logged.
 
 ## D. Low
 
-(empty)
+- [ ] B109 (2/10). Heartbeat `queued` double-counts drain-side skips — `_Heartbeat._emit_line` subtracts `st.skipped` alongside `len(st._handle_jobs)`, but `st.skipped` conflates two families: the dispatch-side inline done-skip (run_state.py ~800 — not dispatched, never enters `_handle_jobs`, needs the subtraction) AND the `handle()`-side skips (the existence-only statuses — failed/retries-exhausted books whose Markdown survives, ~389-400, plus the dry-run already-converted branch — both dispatched, already subtracted once via `len(_handle_jobs)`). The second family is therefore subtracted twice: a heartbeat firing during/after the drain (B106 stop-drain, a long EPUB wait) reads `queued` low by the drain-side skip count. Repro: a resumed run where a failed book's md survived (dispatched → process_pdf "skipped" → handle() epub_ok_skip) observed via a mid-drain heartbeat — `queued` under-reads by one per such book. Expected vs actual: `queued` subtracts each family exactly once at every beat; it double-subtracts the drain-side family during/after the drain only (mid-run exact — handle() hasn't fired; full drain clamps to 0 — masked). Decision (2027-01-02, drafted): fix — split the drain-side skips into their own counter (incremented in handle()'s skip branches) and subtract only the dispatch-side family from `queued`; each family then counts exactly once at every beat. Observability-only (no gating consumer); own `fix/B109-…` branch per the per-bug cycle.
 
 ## E. Not bugs (by design / out of scope)
 
