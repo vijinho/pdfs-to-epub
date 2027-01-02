@@ -176,6 +176,29 @@ def test_stage_remote_bad_specs(tmp_path):
         stage_remote(str(tmp_path / "nope"), tmp_path / "s")
 
 
+def test_stage_remote_absolute_remote_path_keeps_leading_slash(tmp_path, monkeypatch):
+    """B117: the HOST:/abs/path form keeps its leading slash — the rsync
+    source must stay absolute (``alias:/home/user/share/``), not mangle to a
+    home-relative source (``alias:home/user/share/``); the home-relative form
+    and the trailing-slash normalisation are unchanged."""
+    calls: list[dict] = []
+
+    def fake_run(argv, **kwargs):
+        calls.append({"argv": argv, **kwargs})
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(cb.subprocess, "run", fake_run)
+    # Absolute remote path — the leading slash survives (the B117 shape).
+    stage_remote("alias:/home/user/share", tmp_path / "staging-abs")
+    assert calls[0]["argv"][6] == "alias:/home/user/share/"
+    # Absolute path with a trailing slash — normalised, leading slash kept.
+    stage_remote("alias:/home/user/share/", tmp_path / "staging-abs2")
+    assert calls[1]["argv"][6] == "alias:/home/user/share/"
+    # Home-relative form — unchanged (strip was a no-op here before the fix).
+    stage_remote("alias:share", tmp_path / "staging-rel")
+    assert calls[2]["argv"][6] == "alias:share/"
+
+
 # ── load_matches ───────────────────────────────────────────────────────────
 
 def test_load_matches_filters_and_normalises(tmp_path):
