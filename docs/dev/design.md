@@ -746,8 +746,10 @@ App starts → MainWindow (gui/app.py):
   because books finish in bursts and per-file wall times include waiting on
   peer books; roadmap 145 — the completed count comes from the worker's
   live completion feed (`completion_tick` at every completion), so the ETA
-  advances through the run instead of at the drain; jobs = 1 keeps the
-  rolling-average path)
+  advances through the run instead of at the drain; roadmap 146 — under
+  jobs > 1 the same live feed also drives the overall bar (the drain-driven
+  emissions take the max, so neither surface regresses); jobs = 1 keeps the
+  rolling-average path and the drain-driven bar)
   current-file label + per-file progress bar
   Failed listing (one entry per failed file + reason; Re-queue Failed resets to pending)
   log console (hideable; right-click context menu leads with Copy all —
@@ -766,8 +768,11 @@ App starts → MainWindow (gui/app.py):
       live completion feed (roadmap 145): every completion — a worker's
       finally (any outcome) or a dispatch-side resume skip — bumps one
       shared counter and emits `completion_tick(count)`; the app advances
-      the jobs > 1 ETA label from it during the run (the drain-driven
-      signals keep their dispatch-order semantics);
+      the jobs > 1 ETA label and overall bar from it during the run
+      (roadmap 146 — the bar takes the max with the drain-driven value, and
+      `_on_progress` takes the max with the live count, so neither surface
+      regresses; the drain-driven signals keep their dispatch-order
+      semantics);
       completes → waits for background EPUB jobs → summary line;
       intermediate Markdown deleted unless keep_markdown is set
 ```
@@ -969,7 +974,7 @@ emit finished(converted, skipped, failed)
   console is hidden by default, so the reason would otherwise be invisible).
 
 **Progress tracking / ETA / failures:**
-- The worker records per-file elapsed seconds and emits `file_done(path, ok, elapsed, done_count)` — the done-count is carried through the signal so the ETA is computed from the live count, not the stale overall-bar value. The GUI keeps the last 5 durations and computes remaining time as `avg × remaining` via `pdfs_to_epub/eta.py` (`eta_seconds` / `format_eta`, unit-tested), shown in the ETA label next to the overall bar. With no completed file yet the label shows "ETA: —". Roadmap 138: under `jobs` > 1 the ETA comes from aggregate throughput instead — `eta.throughput_eta(completed, elapsed, remaining)` measures completed/elapsed from the run's launch time (`_run_start`/`_run_jobs` captured at launch and not re-based by mid-run settings changes, since the worker reads `jobs` once at dispatch) — because books finish in bursts and each per-file wall time includes waiting on peer books, so the rolling average over-estimates the tail; jobs = 1 keeps the rolling-average path unchanged. Roadmap 145: under jobs > 1 the `completed` input is the worker's live completion count, not the drain-driven one — every completion (worker `finally`, any outcome, or a dispatch-side resume skip) bumps a shared counter and emits `completion_tick(count)`; `_on_completion_tick` stores it and refreshes the label mid-run, and `_update_eta` takes the max with any drain-driven argument so interleaved emissions stay monotonic. The drain-driven signals (bar, `file_done`, dispatch order) are untouched; jobs = 1 ignores the live feed entirely.
+- The worker records per-file elapsed seconds and emits `file_done(path, ok, elapsed, done_count)` — the done-count is carried through the signal so the ETA is computed from the live count, not the stale overall-bar value. The GUI keeps the last 5 durations and computes remaining time as `avg × remaining` via `pdfs_to_epub/eta.py` (`eta_seconds` / `format_eta`, unit-tested), shown in the ETA label next to the overall bar. With no completed file yet the label shows "ETA: —". Roadmap 138: under `jobs` > 1 the ETA comes from aggregate throughput instead — `eta.throughput_eta(completed, elapsed, remaining)` measures completed/elapsed from the run's launch time (`_run_start`/`_run_jobs` captured at launch and not re-based by mid-run settings changes, since the worker reads `jobs` once at dispatch) — because books finish in bursts and each per-file wall time includes waiting on peer books, so the rolling average over-estimates the tail; jobs = 1 keeps the rolling-average path unchanged. Roadmap 145: under jobs > 1 the `completed` input is the worker's live completion count, not the drain-driven one — every completion (worker `finally`, any outcome, or a dispatch-side resume skip) bumps a shared counter and emits `completion_tick(count)`; `_on_completion_tick` stores it and refreshes the label mid-run, and `_update_eta` takes the max with any drain-driven argument so interleaved emissions stay monotonic. Roadmap 146: the same live feed drives the overall bar under jobs > 1 — `_on_completion_tick` advances it (`max` with the current value), and `_on_progress` (the drain-driven setter) takes the `max` with the live count instead of an unconditional set, so neither the ETA nor the bar regresses when the drain catches up; `file_done` and dispatch order stay drain-driven, and jobs = 1 ignores the live feed entirely (drain-driven bar, rolling-average ETA).
 - **Pre-run ETA (roadmap 39):** while idle, the same label shows an estimate for the queued files — `eta.pre_run_seconds(n, rate)` with the machine's own benchmark history when available (`eta.history_seconds_per_file` over `benchlog` rows: wall_seconds/pdfs, filtered to this machine's hostname, rolling window) and the hardware-tier default otherwise (`eta.tier_seconds_per_file`: fleet-measured 40 s/file macOS, 16 ≥20 GB VRAM, 18 12–20 GB, 30 else). Best-effort: no history is not an error, the lookup never raises into the UI, and it never blocks Convert; file-list changes refresh it via `_refresh_convert_button`, and the in-run ETA takes over during a run.
 - Per-file progress: `run_surya_single` emits `file_progress(path, 1.0)` once `results.json` parses and the Markdown is written (surya_ocr has no per-page stdout stream; the GUI bar jumps to 100% at OCR completion).
 - Per-file items in the queue list are color-coded (queued muted, active amber, done green, failed red).

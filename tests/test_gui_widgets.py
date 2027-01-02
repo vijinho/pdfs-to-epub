@@ -628,16 +628,57 @@ def test_completion_tick_handler_updates_eta(gui):
     win._run_start = time.monotonic() - 100.0
     win._durations = [100.0, 100.0, 100.0]
     win._total = 6
+    win.overall_bar.setMaximum(6)
+    win.overall_bar.setValue(0)
     win._on_completion_tick(3)
     assert win._live_done == 3
     assert win.eta_label.text() != "ETA: —"   # the label advanced live
+    assert win.overall_bar.value() == 3       # the bar advanced live (roadmap 146)
 
     win._run_jobs = 1
     win._live_done = 0
     win.eta_label.setText("ETA: —")
+    win.overall_bar.setValue(0)
     win._on_completion_tick(4)
     assert win._live_done == 0                # jobs=1: not stored
     assert win.eta_label.text() == "ETA: —"   # jobs=1: label untouched
+    assert win.overall_bar.value() == 0       # jobs=1: bar untouched
+
+
+def test_completion_tick_bar_never_regresses(gui):
+    """Roadmap 146: the bar takes the max with its current (drain-driven)
+    value — a lagging or out-of-order tick emission never regresses it (the
+    same monotonicity contract `_update_eta` applies to the count)."""
+    module, win = gui
+    win._run_jobs = 2
+    win._run_start = time.monotonic() - 100.0
+    win._durations = [100.0, 100.0, 100.0, 100.0, 100.0]
+    win._total = 6
+    win.overall_bar.setMaximum(6)
+    win.overall_bar.setValue(5)      # the drain-driven bar is ahead
+    win._on_completion_tick(3)       # a lagging live emission
+    assert win.overall_bar.value() == 5   # no regression
+
+
+def test_on_progress_does_not_regress_live_bar(gui):
+    """Roadmap 146: under jobs > 1 the drain-driven overall_progress must
+    not regress the bar below the live-feed count — the bar takes the max,
+    mirroring the monotonicity `_update_eta` applies to the count. Under
+    jobs = 1 the drain-driven path sets the bar directly (untouched)."""
+    module, win = gui
+    win._run_jobs = 2
+    win._run_start = time.monotonic() - 100.0
+    win._durations = [100.0, 100.0, 100.0]
+    win._total = 6
+    win.overall_bar.setMaximum(6)
+    win.overall_bar.setValue(5)      # the live feed drove the bar to 5
+    win._on_progress(2, 6)           # a lagging drain emission
+    assert win.overall_bar.value() == 5   # no regression
+
+    win._run_jobs = 1
+    win.overall_bar.setValue(5)
+    win._on_progress(2, 6)
+    assert win.overall_bar.value() == 2   # jobs=1: drain-driven, direct set
 
 
 def test_window_geometry_persists(qtbot, monkeypatch, tmp_path):

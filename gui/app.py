@@ -122,10 +122,11 @@ class MainWindow(QMainWindow):
         # so a mid-run settings change must not re-base the ETA).
         self._run_start: float | None = None
         self._run_jobs = 1
-        # Roadmap 145: the live completion count under jobs > 1 — the worker
-        # bumps a shared counter at every completion and emits it via
-        # completion_tick; the ETA label advances from it during the run
-        # (jobs=1 keeps the drain-driven path, per the recorded Decision).
+        # Roadmap 145/146: the live completion count under jobs > 1 — the
+        # worker bumps a shared counter at every completion and emits it via
+        # completion_tick; the ETA label and the overall bar advance from it
+        # during the run (jobs=1 keeps the drain-driven path, per 145's
+        # recorded Decision).
         self._live_done = 0
         self._active_path: str | None = None  # path of the file currently converting
         self._total = 0  # total files in the current run (ETA denominator)
@@ -1333,9 +1334,9 @@ class MainWindow(QMainWindow):
         self.worker.failed.connect(self._on_failed)
         self.worker.markdown_created.connect(self._on_markdown_created)
         self.worker.overall_progress.connect(self._on_progress)
-        # Roadmap 145: the live completion feed — every worker completion (and
-        # dispatch-side resume skip) emits its count; the app advances the
-        # jobs>1 ETA label from it during the run.
+        # Roadmap 145/146: the live completion feed — every worker completion
+        # (and dispatch-side resume skip) emits its count; the app advances
+        # the jobs>1 ETA label and overall bar from it during the run.
         self.worker.completion_tick.connect(self._on_completion_tick)
         self.worker.epub_outcome.connect(self._on_epub_outcome)
         self.worker.finished.connect(self._on_finished)
@@ -1634,17 +1635,21 @@ class MainWindow(QMainWindow):
         self.eta_label.setText(f"ETA: {format_eta(eta)}{suffix}")
 
     def _on_completion_tick(self, live_done: int) -> None:
-        """Advance the ETA from the live completion count (roadmap 145).
+        """Advance the ETA and overall bar from the live completion count
+        (roadmaps 145/146).
 
         Emitted by the worker at every completion (any outcome) — workers
         under jobs > 1 finish mid-run, so the drain-driven signals would
-        otherwise leave the ETA frozen until the end. jobs = 1 keeps the
-        drain-driven path untouched (the recorded Decision). `_update_eta`
-        takes the max with any drain-driven count, so interleaved emissions
-        stay monotonic.
+        otherwise leave the ETA and the overall bar frozen until the end.
+        jobs = 1 keeps the drain-driven path untouched (the recorded
+        Decision of 145 governs both surfaces). The bar takes the max with
+        its current (drain-driven) value so out-of-order or lagging
+        emissions never regress it — the same monotonicity contract
+        `_update_eta` applies to the count.
         """
         if self._run_jobs > 1:
             self._live_done = live_done
+            self.overall_bar.setValue(max(self.overall_bar.value(), live_done))
             self._update_eta(live_done, self._total)
 
     def _on_file_started(self, path: str, idx: int) -> None:
@@ -1751,8 +1756,20 @@ class MainWindow(QMainWindow):
         self._generated_markdowns.append(Path(md_path))
 
     def _on_progress(self, done: int, total: int) -> None:
-        """Update the overall progress bar and ETA."""
-        self.overall_bar.setValue(done)
+        """Update the overall progress bar and ETA.
+
+        Roadmap 146: under jobs > 1 the overall bar is driven by the live
+        completion feed (``_on_completion_tick`` advances it as workers
+        finish mid-run), so a drain-driven emission must not regress it
+        below the live count — the bar takes the max, mirroring the
+        monotonicity ``_update_eta`` applies to the count. jobs = 1 keeps
+        the drain-driven path untouched (the recorded Decision of 145
+        governs both surfaces).
+        """
+        if self._run_jobs > 1:
+            self.overall_bar.setValue(max(self.overall_bar.value(), done))
+        else:
+            self.overall_bar.setValue(done)
         self._update_eta(done, total)
 
     def _on_finished(self, converted: int, skipped: int, failed: int) -> None:

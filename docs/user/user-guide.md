@@ -653,7 +653,9 @@ Schema detail: [docs/user/settings.md](settings.md) §CLI-args → GUI bridge.
    or, when more than one book converts at once, to the aggregate rate of
    completed books (books finish in bursts, so per-file wall times would
    over-estimate the tail; the count advances as each book completes, so
-   the ETA updates throughout the run). The
+   the ETA updates throughout the run — and with more than one book at once
+   the overall bar advances with the same live count, instead of sitting at
+   0 until the end). The
    list auto-scrolls to the file being converted. The
    Failed listing shows each failure with its reason;
    **⚠️ Re-queue Failed** returns the selected (or all) failed files to the queue.
