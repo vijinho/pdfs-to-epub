@@ -1470,8 +1470,10 @@ def test_inbox_actions_disabled_without_folder_or_failures(gui, tmp_path, monkey
 
 def test_repair_dialog_defaults_and_mode_toggle(gui):
     """The repair dialog's defaults and mode selector: Markdown mode
-    disables the EPUB-only modifiers (rebuild, skip-epubcheck, jobs); EPUB
-    mode enables them. The backup mapping mirrors the CLI's --backup rule
+    disables the EPUB-only modifiers (rebuild, skip-epubcheck, jobs) and
+    EPUB mode disables the plain-Markdown modifier (roadmap 147 — the CLI's
+    --plain-markdown applies with --fix-markdown only); undo disables both
+    groups. The backup mapping mirrors the CLI's --backup rule
     (off = None; empty = the shared default; a value = stripped of dots)."""
     module, _win = gui
     dlg = module.RepairDialog(default_path="/tmp/x")
@@ -1481,26 +1483,35 @@ def test_repair_dialog_defaults_and_mode_toggle(gui):
     assert dlg.epubcheck() is True
     assert dlg.jobs() == 1
     assert dlg.dry_run() is False
+    assert dlg.plain_markdown() is False      # roadmap 147: default off
     # EPUB-only modifiers disabled in Markdown mode (the CLI ignores them there)
     assert not dlg.chk_rebuild.isEnabled()
     assert not dlg.chk_skip_epubcheck.isEnabled()
     assert not dlg.spn_jobs.isEnabled()
+    # The plain-Markdown modifier is enabled in Markdown mode (its mode)
+    assert dlg.chk_plain_markdown.isEnabled()
     dlg.cmb_mode.setCurrentIndex(1)
     assert dlg.mode() == "epub"
     assert dlg.chk_rebuild.isEnabled()
     assert dlg.chk_skip_epubcheck.isEnabled()
     assert dlg.spn_jobs.isEnabled()
+    assert not dlg.chk_plain_markdown.isEnabled()   # EPUB mode: gated off
     # Undo mode (roadmap 103): restores backups — the EPUB-only modifiers
-    # disable like in Markdown mode (undo uses backup_ext + dry_run only).
+    # disable like in Markdown mode (undo uses backup_ext + dry_run only),
+    # and the plain-Markdown modifier gates off likewise (roadmap 147).
     dlg.cmb_mode.setCurrentIndex(2)
     assert dlg.mode() == "undo"
     assert not dlg.chk_rebuild.isEnabled()
     assert not dlg.chk_skip_epubcheck.isEnabled()
     assert not dlg.spn_jobs.isEnabled()
+    assert not dlg.chk_plain_markdown.isEnabled()
     dlg.edt_backup_ext.setText(".orig")
     assert dlg.backup_ext() == "orig"
     dlg.chk_backup.setChecked(False)
     assert dlg.backup_ext() is None
+    # The accessor reflects the checkbox state (the app reads it at launch)
+    dlg.chk_plain_markdown.setChecked(True)
+    assert dlg.plain_markdown() is True
 
 
 def test_repair_button_opens_dialog_prefilled(gui, monkeypatch, tmp_path):
@@ -1572,6 +1583,7 @@ def test_start_repair_launches_and_reports(gui, monkeypatch, tmp_path):
     mode, path, kw = fw.kwargs
     assert mode == "markdown" and path == target
     assert kw["backup_ext"] == "bak" and kw["dry_run"] is False
+    assert kw["plain_markdown"] is False      # roadmap 147: default off threads to the worker
     assert win.status.currentMessage() == "Repairing…"
     assert win.btn_convert.isEnabled() is False
     assert win.btn_repair.isEnabled() is False

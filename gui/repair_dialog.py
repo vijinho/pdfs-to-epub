@@ -35,16 +35,18 @@ class RepairDialog(QDialog):
 
     Controls: a path field + Browse (folder picker — the runners also accept
     a single file, which typing works for), a Markdown/EPUB/undo mode
-    selector,
-    the EPUB-mode modifiers (rebuild from source Markdown, skip the
-    epubcheck probes, per-file parallelism — the CLI's --rebuild /
-    --no-epubcheck / --jobs), backup options (write backups with an
-    extension, mirroring --backup / --no-backup), and a dry-run checkbox
-    (the CLI's --dry-run). The EPUB-only controls disable under Markdown
-    mode — they have no meaning there (--fix-markdown stays serial under
-    any --jobs and ignores --rebuild/--no-epubcheck; the CLI errors on
-    --no-epubcheck without --fix-epub, a combination this surface simply
-    cannot express).
+    selector, the Markdown-mode modifier (plain-Markdown repair — roadmap
+    147, the CLI's --plain-markdown), the EPUB-mode modifiers (rebuild from
+    source Markdown, skip the epubcheck probes, per-file parallelism — the
+    CLI's --rebuild / --no-epubcheck / --jobs), backup options (write
+    backups with an extension, mirroring --backup / --no-backup), and a
+    dry-run checkbox (the CLI's --dry-run). The mode-specific controls
+    disable outside their mode — the EPUB-only ones disable under Markdown
+    and undo modes, the plain-Markdown one under EPUB and undo modes (the
+    CLI ignores --rebuild/--no-epubcheck under --fix-markdown and
+    --plain-markdown rides --fix-markdown only; --fix-markdown stays serial
+    under any --jobs; the CLI errors on --no-epubcheck without --fix-epub, a
+    combination this surface simply cannot express).
     """
 
     # Combo index -> internal mode name (the worker dispatches on it).
@@ -92,6 +94,20 @@ class RepairDialog(QDialog):
         mode_row.addWidget(self.cmb_mode)
         mode_row.addStretch()
         root.addLayout(mode_row)
+
+        # Markdown-mode modifier — plain-Markdown repair (roadmap 147, the
+        # CLI's --plain-markdown): enables only under Markdown mode (the CLI
+        # applies the flag with --fix-markdown only; _on_mode_changed gates
+        # it), default off. Transient per-run state like every dialog knob.
+        self.chk_plain_markdown = QCheckBox(
+            "Plain Markdown repair — keep hand-written emphasis raw")
+        self.chk_plain_markdown.setObjectName("repairPlainMarkdownCheck")
+        self.chk_plain_markdown.setToolTip(
+            "The CLI's --plain-markdown modifier — treat the Markdown as "
+            "hand-written: skip the emphasis-escape pass so asterisk and "
+            "underscore runs stay raw instead of being escaped (Markdown "
+            "repair mode only — the CLI applies it with --fix-markdown only)")
+        root.addWidget(self.chk_plain_markdown)
 
         # EPUB-mode modifiers — rebuilt only when EPUB mode is selected
         # (_on_mode_changed); the labels disable with their controls.
@@ -164,9 +180,10 @@ class RepairDialog(QDialog):
         btn_row.addWidget(self.btn_close)
         root.addLayout(btn_row)
 
-        # Mode changes wire the EPUB-only enable/disable AFTER every control
-        # exists (the handler touches them all); the initial call sets the
-        # default state — Markdown mode, EPUB-only controls disabled.
+        # Mode changes wire the mode-specific enable/disable AFTER every
+        # control exists (the handler touches them all); the initial call sets
+        # the default state — Markdown mode, EPUB-only controls disabled,
+        # the plain-Markdown modifier enabled.
         self.cmb_mode.currentIndexChanged.connect(self._on_mode_changed)
         self._on_mode_changed()
 
@@ -197,6 +214,11 @@ class RepairDialog(QDialog):
         """Whether the pass is plan-only (writes nothing)."""
         return self.chk_dry_run.isChecked()
 
+    def plain_markdown(self) -> bool:
+        """Whether the Markdown repair treats the tree as hand-written
+        (roadmap 147 — the CLI's --plain-markdown; Markdown mode only)."""
+        return self.chk_plain_markdown.isChecked()
+
     def rebuild(self) -> bool:
         """Whether EPUB repair rebuilds from source Markdown (--rebuild)."""
         return self.chk_rebuild.isChecked()
@@ -220,9 +242,16 @@ class RepairDialog(QDialog):
             self.edt_path.setText(folder)
 
     def _on_mode_changed(self) -> None:
-        """Enable the EPUB-only modifiers only in EPUB mode — the CLI ignores
-        --rebuild/--no-epubcheck under --fix-markdown and --jobs only bounds
-        the EPUB repair pool (--fix-markdown stays serial under any value)."""
-        epub = self.cmb_mode.currentIndex() == 1
+        """Enable the mode-specific modifiers only in their mode — the
+        EPUB-only ones (--rebuild/--no-epubcheck/--jobs) enable under EPUB
+        mode only (the CLI ignores them under --fix-markdown and --jobs only
+        bounds the EPUB repair pool — --fix-markdown stays serial under any
+        value); the plain-Markdown one (roadmap 147 — the CLI's
+        --plain-markdown) enables under Markdown mode only (the CLI applies
+        it with --fix-markdown only)."""
+        index = self.cmb_mode.currentIndex()
+        epub = index == 1
         for w in (self.chk_rebuild, self.chk_skip_epubcheck, self.spn_jobs):
             w.setEnabled(epub)
+        # Markdown-mode modifier (roadmap 147) — the inverse gate.
+        self.chk_plain_markdown.setEnabled(index == 0)

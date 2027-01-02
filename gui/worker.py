@@ -1043,6 +1043,7 @@ class RepairWorker(QThread):
     def __init__(self, mode: str, path: Path, *, backup_ext: str | None,
                  dry_run: bool = False, rebuild: bool = False,
                  jobs: int = 1, epubcheck: bool = True,
+                 plain_markdown: bool = False,
                  parent: QWidget | None = None) -> None:
         """Record the pass's options; nothing runs until start()."""
         super().__init__(parent)
@@ -1053,6 +1054,11 @@ class RepairWorker(QThread):
         self.rebuild = rebuild        # EPUB mode: rebuild from source Markdown
         self.jobs = jobs              # EPUB mode: per-file thread pool bound
         self.epubcheck = epubcheck    # EPUB mode: run the epubcheck probes
+        # Markdown mode: treat the tree as hand-written — the emphasis-escape
+        # opt-out (roadmap 147, the CLI's --plain-markdown; the runner keyword
+        # exists since 135). Only the markdown dispatch reads it — the other
+        # modes never receive it, mirroring the CLI modifier semantics.
+        self.plain_markdown = plain_markdown
         self._cancel = threading.Event()  # set by cancel(); checked between files (roadmap 104)
 
     def cancel(self) -> None:
@@ -1098,10 +1104,14 @@ class RepairWorker(QThread):
                     dry_run=self.dry_run, emit=self.log.emit,
                     cancel=self._cancel, progress=self._file_progress)
             else:
+                # Markdown repair (roadmap 147) — the plain-markdown modifier
+                # rides here only (the CLI's --plain-markdown applies with
+                # --fix-markdown only; the other modes never receive it).
                 summary = repair.run_fix_markdown(
                     self.path, backup_ext=self.backup_ext,
                     dry_run=self.dry_run, emit=self.log.emit,
-                    cancel=self._cancel, progress=self._file_progress)
+                    cancel=self._cancel, progress=self._file_progress,
+                    plain_markdown=self.plain_markdown)
         except (ValueError, OSError) as e:
             # The CLI's usage-error mapping (exit 2) — the GUI surfaces it in
             # the log; an empty summary tells the app nothing ran.

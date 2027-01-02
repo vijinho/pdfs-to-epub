@@ -1400,7 +1400,8 @@ class MainWindow(QMainWindow):
         self._repair_worker = RepairWorker(
             dlg.mode(), target, backup_ext=dlg.backup_ext(),
             dry_run=dlg.dry_run(), rebuild=dlg.rebuild(),
-            jobs=dlg.jobs(), epubcheck=dlg.epubcheck(), parent=self)
+            jobs=dlg.jobs(), epubcheck=dlg.epubcheck(),
+            plain_markdown=dlg.plain_markdown(), parent=self)
         self._repair_worker.log.connect(self._log)
         self._repair_worker.finished.connect(self._on_repair_finished)
         # Progress seam (roadmap 108): the bars track the pass — the

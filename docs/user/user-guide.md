@@ -705,6 +705,12 @@ per run — no settings.yml key):
   restores a completed pass's backups onto their originals and removes
   them (the tree returns to its pre-pass state — the undo carries the
   backup-extension and dry-run options only).
+- **Markdown repair modifier** (disabled under the EPUB and Undo modes —
+  the CLI applies it with `--fix-markdown` only) — *Plain Markdown
+  repair* (the CLI's `--plain-markdown`, default off) treats the tree as
+  hand-written: the emphasis-escape pass is skipped, so asterisk and
+  underscore runs stay raw instead of being escaped — real `**bold**`
+  emphasis survives the repair.
 - **EPUB-mode modifiers** (disabled under the Markdown and Undo modes,
   where the CLI ignores them) — *Rebuild from source Markdown* (the CLI's `--rebuild`),
   *Skip epubcheck probes* (the CLI's `--no-epubcheck` — faster, but no

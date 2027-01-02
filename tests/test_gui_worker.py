@@ -1272,6 +1272,32 @@ def test_repair_worker_markdown_mode_end_to_end(tmp_path):
     assert (tmp_path / "book.bak").exists()                 # the CLI's backup rule
 
 
+def test_repair_worker_plain_markdown_keeps_emphasis_raw(tmp_path):
+    """Roadmap 147: the markdown worker threads plain_markdown to the runner
+    — with it set, a hand-written tree below the legacy-emphasis gate keeps
+    its **bold** raw (the emphasis-escape pass is skipped — the CLI's
+    --plain-markdown behaviour through the GUI's seam); the default worker
+    escapes the same content (the contrast pins the threading end-to-end on
+    the real runner)."""
+    text = "# Notes\n\n**FREDERIC J. HASKIN** wrote it.\n"
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    (raw_dir / "hand.md").write_text(text)
+    worker = gui.RepairWorker("markdown", raw_dir, backup_ext=None,
+                              plain_markdown=True)
+    worker.run()
+    assert "**FREDERIC J. HASKIN**" in (raw_dir / "hand.md").read_text()
+
+    esc_dir = tmp_path / "esc"
+    esc_dir.mkdir()
+    (esc_dir / "hand.md").write_text(text)
+    default_worker = gui.RepairWorker("markdown", esc_dir, backup_ext=None)
+    default_worker.run()
+    # The default path escapes the pair (one pair is below the
+    # legacy-emphasis gate) — the contrast proves the keyword carried.
+    assert "\\*\\*FREDERIC J. HASKIN\\*\\*" in (esc_dir / "hand.md").read_text()
+
+
 def test_repair_worker_undo_mode_end_to_end(tmp_path):
     """Roadmap 103: the worker runs the real undo runner — the backup is
     restored onto its original and removed, the emit seam streams the table

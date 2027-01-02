@@ -63,8 +63,10 @@ CLI_ONLY_FLAGS = (
     "benchmark", "bench_report", "order",
     "corpus_verify", "pattern_review", "pattern_apply", "fix_markdown", "fix_epub", "rebuild",
     "undo", "backup", "no_backup", "no_epubcheck",
-    # Roadmap 135: the repair-mode modifier — the GUI repair dialog rides the
-    # default (no surface change), so a bridge launch reports it as ignored.
+    # Roadmap 135/147: the repair-mode modifier stays CLI-only here — the GUI
+    # repair dialog carries its own mode-gated checkbox (roadmap 147), but a
+    # bridge launch still reports the flag as ignored (the dialog knob is not
+    # driven by a launch-time CLI flag; no settings key — transient per run).
     "plain_markdown",
     "json", "verbose", "version", "dry_run", "setup", "info", "list_backends",
     "watch", "check", "cleanup", "cleanup_dry_run", "snapshot", "verify",
