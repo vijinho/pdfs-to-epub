@@ -616,7 +616,9 @@ is the only channel that reaches it):
 - **CLI-only flags warn once and are ignored:** `--pages`,
   `--force-ocr`, `--fresh`, `--files-from`, `--inbox`, `--inbox-wait`, `--reconvert`, `--reconvert-reason`, `--retries`, `--consensus`, `--layout`, `--lm-correct`,
   `--benchmark`,
-  `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--pattern-apply`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--undo`, `--backup`, `--no-backup`, `--no-epubcheck`, `--plain-markdown`, `--json`, `--verbose`, `--version`,
+  `--bench-report`, `--order`, `--corpus-verify`, `--pattern-review`, `--pattern-apply`, `--fix-markdown`, `--fix-epub`, `--rebuild`, `--undo`, `--backup`, `--no-backup`, `--no-epubcheck`, `--plain-markdown`,
+  `--copy-back`, `--copy-back-layout`, `--copy-back-library`, `--copy-back-map`, `--copy-back-marker`, `--copy-back-matcher`, `--copy-back-output`, `--copy-back-resolver`, `--copy-back-source`, `--copy-back-stage`, `--copy-back-staging`,
+  `--json`, `--verbose`, `--version`,
   `--dry-run`, `--setup`, `--info`, `--list-backends`, `--watch`, `--check`,
   `--cleanup`, `--cleanup-dry-run`, `--snapshot`, `--verify`,
   `--verify-restore`, `--lock`, `--gui`.

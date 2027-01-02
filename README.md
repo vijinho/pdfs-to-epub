@@ -408,6 +408,22 @@ Schema: [docs/user/settings.md](docs/user/settings.md).
 | `--plain-markdown` | With `--fix-markdown`: treat the Markdown as hand-written — skip the emphasis-escape pass so asterisk and underscore runs stay raw (the default path escapes them unless the legacy-emphasis gate fires). Requires `--fix-markdown` — otherwise exit 2. No short alias — the single-character space is exhausted (the built-in `-h` help holds the last letter) | — |
 | `--undo [PATH]` | Undo completed repair passes — PATH is a folder walked for backups (default: the working directory). Restores every backup of the chosen extension (see `--backup`) onto its original — the original is located by sniffing the backup's bytes (zip magic → an `.epub` sibling, anything else → an `.md` sibling) — copying the exact original bytes back, then removes the backup, so the tree returns to its pre-pass state; `--dry-run` reports what would restore without touching; exit 0 clean / 1 failed restores / 2 error. Mutually exclusive with `--fix-markdown` and `--fix-epub` — passing two modes exits 2. No short alias — the single-character space is exhausted (the built-in `-h` help holds the last letter) | — |
 
+**Copy-back** (fleet workers return their finished EPUBs to the production tree — `pdfs-to-epub --copy-back …`; mechanism: [docs/dev/design.md](docs/dev/design.md) §Copy-back)
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--copy-back` | Fold a remote worker's finished EPUBs into the production tree and exit — merge every done book from a staged output tree into the output root and mark it done in `.progress.json` (library-relative keys); idempotent — the merge is atomic under the progress lock and a re-run skips what already landed (race insurance). Requires `--copy-back-source` or `--copy-back-stage`, plus `--copy-back-output` and `--copy-back-library`; mutually exclusive with the repair/undo modes. Exit 0 — unresolved books are reported, not errors (re-run after staging completes). No short aliases — the single-character space is exhausted (the built-in `-h` help holds the last letter) | — |
+| `--copy-back-layout [flat\|foldered]` | With `--copy-back` (path resolver): the staged tree's layout — `foldered` mirrors the library's relative layout (`<rel_parent>/<stem>`, what `preserve_folders: true` produces on both sides), `flat` keys off the stem alone (`<stem>`) | `foldered` |
+| `--copy-back-library PATH` | With `--copy-back`: the library root — merge keys are library-relative against it, and the skip checks read this tree's source layout | — |
+| `--copy-back-map PREFIX=LOCAL_PREFIX` | With `--copy-back` (path resolver), repeatable: map an absolute remote progress key under `PREFIX` to the same relative path under `LOCAL_PREFIX` — the legacy form on older remote hosts; source-relative keys (the current CLI's form) need no mapping | — |
+| `--copy-back-marker TEXT` | With `--copy-back`: the `created_at` marker written for merged progress entries (an existing marker is kept — the book's real history wins) | `copy-back` |
+| `--copy-back-matcher PATH` | With `--copy-back` (match resolver): a matcher executable run with `--json`; rows `{stem, status, candidates[{path, score}]}` — matched/probable rows with a best candidate resolve a book to its library folder (exactly one PDF — the `.epub`/`.md` rename to that PDF's stem; an EPUB-only library entry skips as epub-only) | — |
+| `--copy-back-output PATH` | With `--copy-back`: the production EPUB root to merge into (holds `.progress.json` — the merged done marks are written there under the progress lock) | — |
+| `--copy-back-resolver [path\|match]` | With `--copy-back`: how a done key maps to a library entry — `path`: a prefix overlay (`--copy-back-map`; source-relative keys resolve library-relative); `match`: an external matcher executable (`--copy-back-matcher`) | `path` |
+| `--copy-back-source PATH` | With `--copy-back`: the staged remote output tree to merge from (holds `.progress.json` — its done keys are the merge input). Mutually exclusive with `--copy-back-stage` | — |
+| `--copy-back-stage HOST:REMOTE_DIR` | With `--copy-back`: rsync `HOST:REMOTE_DIR` into `--copy-back-staging` first, then merge from it (ssh alias form; the remote tree's contents, excluding `*.lock` and `.checkpoint`) | — |
+| `--copy-back-staging PATH` | With `--copy-back --copy-back-stage`: the local staging directory (created when missing) | — |
+
 **Inbox watcher**
 
 | Option | Description | Default |

@@ -295,13 +295,16 @@ alone). Split when you want it faster:
   skipped, not re-OCRed — but only when copy-back has landed before the second
   machine gets there; otherwise it is genuinely converted twice.
 - **Copy-back**: worker machines write to their local disk (faster, safer);
-  periodically copy results back to a staging folder on the production box.
-  With `preserve_folders: true` on both machines the worker's output tree
-  mirrors the production box's relative layout, so copy-back is a direct
-  directory overlay at the matching relative path plus a `done` entry in the
-  production `.progress.json`. The merge is idempotent — the production box's
-  per-event progress rewrites can clobber a just-written entry, so re-run until
-  every finished book is marked done.
+  `pdfs-to-epub --copy-back` folds their finished books into the production
+  tree — optional rsync staging, resolve each done book to its library entry
+  (path overlay or a matcher executable), overlay the output at the matching
+  relative path, and merge the `done` marks into the production
+  `.progress.json`. With `preserve_folders: true` on both machines the
+  worker's output tree mirrors the production box's relative layout, so the
+  copy is a direct directory overlay. The merge is idempotent — the
+  production box's per-event progress rewrites can clobber a just-written
+  entry, so re-run until every finished book is marked done. Mechanism:
+  [../dev/design.md](../dev/design.md) §Copy-back.
 
 **Delegate:**
 

@@ -628,15 +628,16 @@ def _run_repair_mode(args: argparse.Namespace, value: str | None,
 
 
 def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int | None:
-    """Run the early-exit report modes; None when none matched.
+    """Run the early-exit modes; None when none matched.
 
-    Every mode here is pure reporting that exits before the conversion work:
-    --setup (environment doctor), --list-backends, --cleanup/--cleanup-dry-run,
-    --corpus-verify (post-run EPUB QA audit), --fix-markdown/--fix-epub
-    (on-demand Markdown/EPUB repair), --info, --bench-report, --check, the
-    lockfile tools (--snapshot/--verify/--verify-restore), and --watch (live
-    tail of .progress.json). Returning None tells the caller (main) to
-    continue with the conversion path.
+    Every mode here exits before the conversion work: --setup (environment
+    doctor), --list-backends, --cleanup/--cleanup-dry-run, --corpus-verify
+    (post-run EPUB QA audit), --fix-markdown/--fix-epub (on-demand
+    Markdown/EPUB repair), --copy-back (fold a remote worker's finished EPUBs
+    into the production tree), --info, --bench-report, --check, the lockfile
+    tools (--snapshot/--verify/--verify-restore), and --watch (live tail of
+    .progress.json). Returning None tells the caller (main) to continue with
+    the conversion path.
     """
     if args.setup:
         # Environment doctor: JSON for machines, human report otherwise.
@@ -827,6 +828,55 @@ def _report_modes(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
             from .json_utils import emit_json
             emit_json(summary)
         return EXIT_CLEAN if not summary["failed"] else EXIT_FINDINGS
+
+    if args.copy_back:
+        # Copy-back (roadmap 128) — fold a remote worker's finished EPUBs into
+        # the production tree + resume state and exit. Early-exit mode: pure
+        # file work (rsync + copy + progress merge), no conversion, no conda
+        # env. Optional staging phase (--copy-back-stage) rsyncs the remote
+        # tree into --copy-back-staging first; the merge then reads the staged
+        # tree. The structural validation (source vs stage, required roots,
+        # resolver requirements, bad mappings) lives in copyback — ValueError
+        # / OSError / subprocess failures → exit 2 (same contract as the
+        # repair modes).
+        from .constants import EXIT_CLEAN, EXIT_ERROR
+        from .copyback import parse_mappings, run_copy_back, stage_remote
+
+        try:
+            if args.copy_back_stage and args.copy_back_source:
+                raise ValueError("--copy-back-source and --copy-back-stage "
+                                 "are mutually exclusive — run one per invocation")
+            if not args.copy_back_stage and not args.copy_back_source:
+                raise ValueError("--copy-back requires --copy-back-source PATH "
+                                 "or --copy-back-stage HOST:REMOTE_DIR")
+            if not args.copy_back_output or not args.copy_back_library:
+                raise ValueError("--copy-back requires --copy-back-output PATH "
+                                 "and --copy-back-library PATH")
+            if args.copy_back_stage:
+                if not args.copy_back_staging:
+                    raise ValueError("--copy-back-stage requires --copy-back-staging PATH")
+                stage_remote(args.copy_back_stage, Path(args.copy_back_staging))
+                source = Path(args.copy_back_staging)
+            else:
+                source = Path(args.copy_back_source)
+            summary = run_copy_back(
+                source=source,
+                output=Path(args.copy_back_output),
+                library=Path(args.copy_back_library),
+                resolver=args.copy_back_resolver or "path",
+                mappings=parse_mappings(args.copy_back_map),
+                matcher=Path(args.copy_back_matcher) if args.copy_back_matcher else None,
+                layout=args.copy_back_layout or "foldered",
+                marker=args.copy_back_marker or "copy-back",
+                dry_run=args.dry_run,
+                emit=None if args.json else print)
+        except (ValueError, OSError, subprocess.SubprocessError) as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return EXIT_ERROR
+        if args.json:
+            from .json_utils import emit_json
+            emit_json(summary)
+        return EXIT_CLEAN
 
     if args.info:
         from .json_utils import emit_json
@@ -1083,6 +1133,53 @@ def main(argv: list[str] | None = None) -> int:
                         help="Opt-in cross-engine consensus: re-transcribe low-confidence/degenerate "
                              "pages with Tesseract and flag disagreements in quality.json "
                              "(requires the tesseract binary; default single-engine path untouched)")
+    # No short aliases — the single-character space is exhausted (see --fresh);
+    # tests/test_cli_help.py pins the exception for the whole copy-back block.
+    parser.add_argument("--copy-back", action="store_true",
+                        help="Fold a remote worker's finished EPUBs into the production tree and exit: "
+                             "merge every done book from a staged output tree into the output root and "
+                             "mark it done in .progress.json (idempotent — re-run until every merge "
+                             "sticks). Requires --copy-back-source or --copy-back-stage, plus "
+                             "--copy-back-output and --copy-back-library")
+    parser.add_argument("--copy-back-layout", choices=("flat", "foldered"), default=None, metavar="LAYOUT",
+                        help="With --copy-back (path resolver): the staged tree's layout — foldered "
+                             "mirrors the library's relative layout, flat keys off the stem alone "
+                             "(default: foldered)")
+    parser.add_argument("--copy-back-library", metavar="PATH", default=None,
+                        help="With --copy-back: the library root — merge keys are library-relative "
+                             "against it, and the skip checks read this tree's source layout")
+    parser.add_argument("--copy-back-map", metavar="PREFIX=LOCAL_PREFIX", action="append", default=None,
+                        help="With --copy-back (path resolver), repeatable: map an absolute remote "
+                             "progress key under PREFIX to the same relative path under LOCAL_PREFIX "
+                             "(the legacy form on older remote hosts; source-relative keys need no mapping)")
+    parser.add_argument("--copy-back-marker", metavar="TEXT", default=None,
+                        help="With --copy-back: the created_at marker written for merged progress "
+                             "entries (an existing marker is kept — the book's real history wins; "
+                             "default: copy-back)")
+    parser.add_argument("--copy-back-matcher", metavar="PATH", default=None,
+                        help="With --copy-back (match resolver): a matcher executable run with --json; "
+                             "rows {stem, status, candidates[{path, score}]} — matched/probable rows "
+                             "with a best candidate resolve a book to its library folder")
+    parser.add_argument("--copy-back-output", metavar="PATH", default=None,
+                        help="With --copy-back: the production EPUB root to merge into (holds "
+                             ".progress.json — the merged done marks are written there under the "
+                             "progress lock)")
+    parser.add_argument("--copy-back-resolver", choices=("path", "match"), default=None, metavar="RESOLVER",
+                        help="With --copy-back: how a done key maps to a library entry — path: a "
+                             "prefix overlay (--copy-back-map; source-relative keys resolve "
+                             "library-relative); match: an external matcher (--copy-back-matcher) "
+                             "(default: path)")
+    parser.add_argument("--copy-back-source", metavar="PATH", default=None,
+                        help="With --copy-back: the staged remote output tree to merge from (holds "
+                             ".progress.json — its done keys are the merge input). Mutually "
+                             "exclusive with --copy-back-stage")
+    parser.add_argument("--copy-back-stage", metavar="HOST:REMOTE_DIR", default=None,
+                        help="With --copy-back: rsync HOST:REMOTE_DIR into --copy-back-staging first, "
+                             "then merge from it (ssh alias form; the remote tree's contents, "
+                             "excluding *.lock and .checkpoint)")
+    parser.add_argument("--copy-back-staging", metavar="PATH", default=None,
+                        help="With --copy-back --copy-back-stage: the local staging directory "
+                             "(created when missing)")
     parser.add_argument("--corpus-verify", "-q", nargs="?", const="", default=None, metavar="DIR",
                         help="Read-only QA audit over converted EPUBs under DIR (default: the "
                              "output dir, else the source dir, else the working directory): "
@@ -1333,20 +1430,36 @@ def main(argv: list[str] | None = None) -> int:
         print("Error: --inbox-wait must be ≥ 0.", file=sys.stderr)
         return 2
 
-    # The repair/undo modes are separate early-exit paths — _report_modes
-    # dispatches --fix-markdown before --fix-epub, then --undo, so passing
-    # two would silently pre-order (B92): fail fast instead, like every
-    # other option conflict (exit 2). This also closes the --rebuild
-    # silent-ignore case: two mode flags → conflict error before any
-    # mode dispatch.
+    # The repair/undo/copy-back modes are separate early-exit paths —
+    # _report_modes dispatches --fix-markdown before --fix-epub, then --undo,
+    # then --copy-back, so passing two would silently pre-order (B92): fail
+    # fast instead, like every other option conflict (exit 2). This also
+    # closes the --rebuild silent-ignore case: two mode flags → conflict
+    # error before any mode dispatch.
     chosen_modes = [name for name, on in (
         ("--fix-markdown", args.fix_markdown is not None),
         ("--fix-epub", args.fix_epub is not None),
-        ("--undo", args.undo is not None)) if on]
+        ("--undo", args.undo is not None),
+        ("--copy-back", args.copy_back)) if on]
     if len(chosen_modes) > 1:
         print("Error: " + " and ".join(chosen_modes)
               + " are mutually exclusive — run one mode per invocation.",
               file=sys.stderr)
+        return 2
+
+    # Copy-back (roadmap 128) — the --copy-back-* flags belong to --copy-back;
+    # passing them without the mode would be a silent-ignore trap on the
+    # conversion path (exit 2, like every other option conflict). The deeper
+    # structural validation (source vs stage, required roots, resolver
+    # requirements, bad mappings) lives in copyback.run_copy_back / the mode
+    # dispatch — ValueError reaches the exit-2 path there.
+    cb_given = [name for name in ("copy_back_source", "copy_back_stage", "copy_back_staging",
+                                  "copy_back_output", "copy_back_library", "copy_back_resolver",
+                                  "copy_back_map", "copy_back_marker", "copy_back_matcher",
+                                  "copy_back_layout")
+                if getattr(args, name) not in (None, [], "")]
+    if cb_given and not args.copy_back:
+        print("Error: --copy-back-* flags require --copy-back.", file=sys.stderr)
         return 2
 
     # Backup flags (roadmap 71/72/103) tune the repair/undo modes — one of
