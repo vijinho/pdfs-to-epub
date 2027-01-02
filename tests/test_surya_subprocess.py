@@ -77,6 +77,30 @@ def _fake_popen(monkeypatch, proc):
                         lambda cmd, **kw: proc)
 
 
+def _subscriptable_popen(proc):
+    """Build a Popen stand-in returning `proc`, safe under runpy re-execution.
+
+    The module-level annotation ``subprocess.Popen[str] | None`` (and the
+    two function annotations below it) evaluates eagerly on Python < 3.14 —
+    PEP 649 defers annotation evaluation only from 3.14 — so a lambda as
+    the Popen patch raises TypeError at module execution time on the CI
+    matrix (a function is not subscriptable). __class_getitem__ keeps the
+    class subscriptable; __new__ hands back the scripted proc.
+    """
+    class FakePopen:
+        """Popen stand-in: subscriptable, instances are the scripted proc."""
+
+        def __class_getitem__(cls, item):
+            """Subscript support for the annotation (Popen[str])."""
+            return cls
+
+        def __new__(cls, cmd, **kw):
+            """Return the scripted fake proc."""
+            return proc
+
+    return FakePopen
+
+
 def test_run_ocr_subprocess_success_drains_stdout(monkeypatch):
     """The success contract: stdout is drained line-by-line by the reader
     thread and joined, the exit code is reported, and the current-proc
@@ -264,8 +288,10 @@ def test_surya_main_cli_success(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(shutil, "which", lambda name: "/fake/surya_ocr")
     monkeypatch.setattr(server_health, "server_health_check", lambda: (True, ""))
+    # Subscriptable stand-in: the re-executed module evaluates the
+    # Popen[str] annotation eagerly on Python < 3.14 (PEP 649).
     monkeypatch.setattr(surya_worker.subprocess, "Popen",
-                        lambda cmd, **kw: FakeOCRProc(wait_rc=0))
+                        _subscriptable_popen(FakeOCRProc(wait_rc=0)))
     _run_surya_main(monkeypatch, ["surya_worker", str(pdf),
                                   "--output_dir", str(out),
                                   "--parallel", "1", "--cpu-cores", "4"])
