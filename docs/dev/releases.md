@@ -75,6 +75,12 @@ pandoc is absent) → commit → push `main` → **watch the release commit's
 release object (best-effort, skipped when `gh` is missing). `--dry-run` prints
 the plan and exits before any mutation.
 
+**Tags are lightweight** (`git cat-file -t vX.Y.Z` → commit, not tag) since the
+v2.x series — a bare `git describe` under-reports (it falls back to the last
+annotated tag, e.g. `v2.0.0-634-g…`). `pdfs_to_epub/version.py` uses
+`git describe --tags --always`, so `pdfs-to-epub --version` stays correct; for
+manual checks use `git describe --tags`.
+
 Any step failing exits non-zero (usage errors exit 2) — **fix forward, never re-tag a published version.** If
 a step after the version bump fails (CI gate red, `release.yml` failure, PyPI
 timeout): fix the underlying problem on `main`; if the `## Unreleased` section
