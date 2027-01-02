@@ -52,7 +52,9 @@ needs to act.
   run, run the EPUB prebuild companion loop alongside it (canonical:
   large-library-guide §7). Reap companion processes by matching the
   worker script name (`pkill -f epub-prebuild`), not just the loop
-  wrapper — orphaned workers accumulate across relaunches.
+  wrapper — orphaned workers accumulate across relaunches. Judge
+  deliverables by the non-empty EPUB count (fleet-status `EPUBS_NONEMPTY`)
+  — an empty EPUB is a failed build, not a conversion.
 
 ## Recovery
 

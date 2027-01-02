@@ -241,7 +241,11 @@ the progress file + logs, never from log silence:
 proven interval) with standing authority to fix — relaunch, pull, restart —
 and bounded retry-with-backoff on transient races (10–30 s waits, ≤ ~2 min)
 before surfacing anything. Each tick appends to the handoff log (§3), so
-the next watchdog or human session inherits the state.
+the next watchdog or human session inherits the state. Each tick's report
+carries per-host deliverable counts — the non-empty EPUB count (the real
+conversions; an empty EPUB is a failed build) and copy-back state — so
+finished work is visible, not raw file counts (canonical:
+[large-library-guide.md](large-library-guide.md) §7).
 
 **Checkout freshness.** Keep every host's checkout current while code is
 being updated — a host on old code can miss the very fix its run depends

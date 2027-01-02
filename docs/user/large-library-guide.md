@@ -466,10 +466,14 @@ monitor's per-host re-probe as one script: CLI liveness (+ lifetime CPU),
 checkout head vs origin/main, the latest [HEARTBEAT] progress line and the
 newest per-book activity, progress/failure counts, and the EPUB count ready
 for copy-back — read-only, never pulls or restarts (fleet-sync.sh owns
-updates, verify-fleet.sh owns verification). The output is machine-parseable
-(KEY=VALUE blocks + a summary line per host) so a watchdog can consume it
-directly; a sleeping spare reports UNREACHABLE and is not an alarm by
-itself — the watchdog (roadmap 94) decides escalation.
+updates, verify-fleet.sh owns verification). The EPUB count is reported
+twice — a total and a non-empty count (`EPUBS_NONEMPTY`): an empty EPUB is a
+failed build, not a conversion, so the non-empty count is the deliverable
+signal a watchdog judges by (a host with EPUBs > 0 but non-empty = 0 means
+every build failed, not that work is flowing). The output is
+machine-parseable (KEY=VALUE blocks + a summary line per host) so a watchdog
+can consume it directly; a sleeping spare reports UNREACHABLE and is not an
+alarm by itself — the watchdog (roadmap 94) decides escalation.
 
 **Delegate (launch):**
 
