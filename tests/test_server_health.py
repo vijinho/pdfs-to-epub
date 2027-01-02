@@ -7,10 +7,13 @@ backend resolution (env + auto), sentinel reads, URL resolution (external
 server + sentinel port), the /health probe, both token-progress formats
 (mlx JSON + Prometheus) with the absent-counter None, the one-shot
 pre-dispatch check (cold start, retry-once, verdict), and the in-book
-monitor (failure streak + token-wedge verdicts).
+monitor (failure streak + token-wedge verdicts + the B113 post-spawn
+load-window tolerance).
 """
 
 import json
+import os
+import time
 
 import pytest
 
@@ -397,6 +400,60 @@ def test_monitor_no_server_is_healthy(monkeypatch, tmp_path):
     _clean_env(monkeypatch)
     monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
     assert ServerMonitor().check() is None
+
+
+def test_monitor_load_window_tolerates_fresh_sentinel(monkeypatch, tmp_path):
+    """B113: a server spawned within the load window (/health down while the
+    model loads) never condemns — health failures against a young sentinel
+    are tolerated for more than a full failure streak."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    monkeypatch.setattr("pdfs_to_epub.hardware.detect_gpu_vendor", lambda: None)
+    # The sentinel was just written (spawn time = now) — young by construction.
+    (tmp_path / "llamacpp_server.json").write_text(json.dumps({"port": 41203}))
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: (_ for _ in ()).throw(ConnectionRefusedError()))
+    monitor = ServerMonitor()
+    # More ticks than HEALTH_FAILURE_STREAK — still no verdict: the load
+    # window tolerates every failure while the sentinel is young.
+    for _ in range(HEALTH_FAILURE_STREAK + 2):
+        assert monitor.check() is None
+
+
+def test_monitor_load_window_expires_then_verdicts(monkeypatch, tmp_path):
+    """B113: once the sentinel ages past the load window, the normal streak
+    rule applies again — a genuinely dead server is still condemned."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    monkeypatch.setattr("pdfs_to_epub.hardware.detect_gpu_vendor", lambda: None)
+    path = tmp_path / "llamacpp_server.json"
+    path.write_text(json.dumps({"port": 41203}))
+    aged = time.time() - server_health.LOAD_WINDOW_SECONDS - 5
+    os.utime(path, (aged, aged))   # spawned beyond the load window
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: (_ for _ in ()).throw(ConnectionRefusedError()))
+    monitor = ServerMonitor()
+    for _ in range(HEALTH_FAILURE_STREAK - 1):
+        assert monitor.check() is None
+    verdict = monitor.check()
+    assert verdict is not None and "server unhealthy" in verdict
+
+
+def test_monitor_load_window_external_url_not_tolerated(monkeypatch, tmp_path):
+    """B113 boundary: a pinned external URL has no local spawn to load —
+    even with a young sentinel, the strict streak rule condemns."""
+    _clean_env(monkeypatch)
+    monkeypatch.setattr(server_health, "_cache_dir", lambda: tmp_path)
+    monkeypatch.setattr("pdfs_to_epub.hardware.detect_gpu_vendor", lambda: None)
+    (tmp_path / "llamacpp_server.json").write_text(json.dumps({"port": 41203}))
+    monkeypatch.setenv("SURYA_INFERENCE_URL", "http://fake:1")
+    monkeypatch.setattr(server_health, "urlopen",
+                        lambda url, timeout=None: (_ for _ in ()).throw(ConnectionRefusedError()))
+    monitor = ServerMonitor()
+    for _ in range(HEALTH_FAILURE_STREAK - 1):
+        assert monitor.check() is None
+    verdict = monitor.check()
+    assert verdict is not None and "server unhealthy" in verdict
 
 
 def test_monitor_token_wedge(monkeypatch):

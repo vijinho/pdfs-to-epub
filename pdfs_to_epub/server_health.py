@@ -29,6 +29,11 @@ Health signals (stdlib only — no new dependency):
   unavailable there and the health probe is the guard). A counter frozen
   across the wedge window is the fleet wedge rule's "zero token progress"
   (docs/user/large-library-guide.md §7).
+- load-window tolerance (B113) — a cold start spawns the server on the
+  first dispatch and ``/health`` stays down for the length of the model
+  load; the in-book monitor tolerates health failures while the sentinel
+  (written at spawn time) is younger than ``LOAD_WINDOW_SECONDS``, so a
+  slow load never condemns the server.
 
 Inputs: per-call env reads (SURYA_INFERENCE_BACKEND, SURYA_INFERENCE_URL,
 SURYA_INFERENCE_HOST) + the sentinel file. Outputs: ``(healthy, detail)``
@@ -58,6 +63,14 @@ PROBE_RETRY_PAUSE_SECONDS = 2.0
 HEALTH_CHECK_INTERVAL_SECONDS = 60.0
 HEALTH_FAILURE_STREAK = 3          # 3 consecutive /health failures ≈ 3 min
 TOKEN_WEDGE_SECONDS = 600.0        # 10 min without token progress = wedged
+# B113: the post-spawn model-load window. A cold start spawns the server on
+# the first dispatch (the sentinel is rewritten at spawn time), but /health
+# stays down for the length of the model load (minutes on the docker
+# runtime) — the in-book monitor tolerates health failures while the
+# sentinel is younger than this window, so a slow load never condemns the
+# server; a genuinely dead server's sentinel ages out and the normal streak
+# rule applies (condemnation delayed by at most the window).
+LOAD_WINDOW_SECONDS = 300.0
 
 
 class ServerUnhealthy(Exception):
@@ -105,6 +118,21 @@ def sentinel_pid(backend: str) -> int | None:
         return None
     pid = data.get("pid")
     return pid if isinstance(pid, int) else None
+
+
+def _sentinel_age_seconds(backend: str) -> float | None:
+    """Seconds since the backend's sentinel was last written, or None (B113).
+
+    The sentinel is (re)written at spawn time, so its age bounds when the
+    server spawned — the in-book load-window tolerance keys off it
+    (deterministic and runtime-agnostic: no GPU-memory heuristic, no
+    docker-specific probe). None when the file is missing or unreadable.
+    """
+    path = _cache_dir() / f"{backend}_server.json"
+    try:
+        return max(0.0, time.time() - path.stat().st_mtime)
+    except OSError:
+        return None
 
 
 def resolve_server_url() -> str | None:
@@ -261,8 +289,12 @@ class ServerMonitor:
     ``check()`` returns a verdict string when the server is unhealthy —
     a /health failure streak (dead/hung) or a token counter frozen across
     the wedge window (the fleet wedge rule's zero token progress) — and
-    None when healthy. Call it on a fixed interval from the subprocess wait
-    loop (HEALTH_CHECK_INTERVAL_SECONDS); the worker turns a verdict into a
+    None when healthy. Health failures within the post-spawn load window
+    (B113 — the sentinel younger than LOAD_WINDOW_SECONDS, i.e. the server
+    may still be loading its model) are tolerated and reset the streak;
+    an external URL is never tolerated (no local spawn). Call it on a
+    fixed interval from the subprocess wait loop
+    (HEALTH_CHECK_INTERVAL_SECONDS); the worker turns a verdict into a
     ``ServerUnhealthy`` and defers the book. A server with no token counter
     (e.g. a llama-server without --metrics) is guarded by the health probe
     alone.
@@ -275,10 +307,25 @@ class ServerMonitor:
 
     def check(self) -> str | None:
         """One monitor tick: the verdict string, or None when healthy."""
+        external = bool(os.environ.get("SURYA_INFERENCE_URL", "").strip())
         url = resolve_server_url()
         if url is None:
             return None  # no server yet — the backend may spawn one mid-book
         if not probe_health(url):
+            # B113: a server spawned within the load window may still be
+            # loading its model — /health is down until the load finishes.
+            # Tolerate health failures while the sentinel (written at spawn
+            # time) is young: the cold-start load window becomes a tolerated
+            # gap instead of a mid-load condemnation. The streak resets — a
+            # fresh spawn is a fresh server. Gated on the sentinel-derived
+            # URL: an external server has no local spawn to load.
+            if not external:
+                age = _sentinel_age_seconds(resolve_backend())
+                if age is not None and age < LOAD_WINDOW_SECONDS:
+                    self._fail_streak = 0
+                    logger.debug("Server monitor: health failure tolerated — "
+                                 "sentinel %.0f s old (within the load window)", age)
+                    return None
             self._fail_streak += 1
             if self._fail_streak >= HEALTH_FAILURE_STREAK:
                 verdict = (f"server unhealthy: /health unreachable "
