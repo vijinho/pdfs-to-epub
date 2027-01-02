@@ -24,7 +24,8 @@ def test_default_settings_shape():
     for key in ("running_hours_enabled", "start_hour", "stop_hour", "parallel",
                 "jobs", "dpi", "output_dir", "save_logs",
                 "log_file", "keep_markdown", "theme", "font_sans", "font_mono",
-                "max_hours", "min_pages", "max_pages", "max_size"):
+                "max_hours", "min_pages", "max_pages", "max_size",
+                "health_load_window_seconds"):
         assert key in d
     assert d["theme"] == "dark"
     assert d["keep_markdown"] is True
@@ -36,6 +37,9 @@ def test_default_settings_shape():
     assert d["max_size"] is None
     # Roadmap 118: the cross-PDF jobs default — serial (CLI parity).
     assert d["jobs"] == 1
+    # Roadmap 152: the health load window defaults to the B113 window.
+    from pdfs_to_epub.server_health import LOAD_WINDOW_SECONDS
+    assert d["health_load_window_seconds"] == LOAD_WINDOW_SECONDS
 
 
 def test_validate_settings_coerces_bool_strings():
@@ -226,6 +230,22 @@ def test_max_hours_key_defaults_and_validates():
     assert validate_settings({"max_hours": -1})["max_hours"] == DEFAULT_MAX_HOURS
     assert validate_settings({"max_hours": "abc"})["max_hours"] == DEFAULT_MAX_HOURS
     assert validate_settings({"max_hours": None})["max_hours"] == DEFAULT_MAX_HOURS
+
+
+def test_health_load_window_key_defaults_and_validates():
+    """Roadmap 152: health_load_window_seconds defaults to the B113 window
+    (LOAD_WINDOW_SECONDS, 300 s) and validates like max_hours — any
+    non-negative number is kept (0 disables the tolerance, the pre-B113
+    strict behaviour); negative or unparseable values fall back to the
+    default (the schema convention: invalid → default, never clamped)."""
+    from pdfs_to_epub.server_health import LOAD_WINDOW_SECONDS
+    assert validate_settings({})["health_load_window_seconds"] == LOAD_WINDOW_SECONDS
+    assert validate_settings({"health_load_window_seconds": 600})["health_load_window_seconds"] == 600.0
+    assert validate_settings({"health_load_window_seconds": 0})["health_load_window_seconds"] == 0.0
+    assert validate_settings({"health_load_window_seconds": 45.5})["health_load_window_seconds"] == 45.5
+    assert validate_settings({"health_load_window_seconds": -1})["health_load_window_seconds"] == LOAD_WINDOW_SECONDS
+    assert validate_settings({"health_load_window_seconds": "abc"})["health_load_window_seconds"] == LOAD_WINDOW_SECONDS
+    assert validate_settings({"health_load_window_seconds": None})["health_load_window_seconds"] == LOAD_WINDOW_SECONDS
 
 
 def test_page_band_keys_validate():

@@ -72,6 +72,31 @@ TOKEN_WEDGE_SECONDS = 600.0        # 10 min without token progress = wedged
 # rule applies (condemnation delayed by at most the window).
 LOAD_WINDOW_SECONDS = 300.0
 
+# Roadmap 152: the load window is user-varying (per-machine model-load
+# times — the fleet-measured docker window is ~2-5 min), so it comes from
+# the health_load_window_seconds settings key. The override is applied at
+# run-context resolution (resolve_context — both frontends pass through
+# it); unset → LOAD_WINDOW_SECONDS above. Module-level on purpose: the
+# window is a run-wide constant set once at run start (the same class as
+# the liveness tracker / progress-hook globals — no per-call threading).
+_load_window_override: float | None = None
+
+
+def set_load_window(seconds: float) -> None:
+    """Set the effective post-spawn load window (roadmap 152).
+
+    Values below 0 clamp to 0 — no tolerance at all (the pre-B113 strict
+    behaviour: every health failure counts toward the streak). The settings
+    layer already validates; this is the defensive coercion at the seam.
+    """
+    global _load_window_override
+    _load_window_override = max(0.0, float(seconds))
+
+
+def load_window_seconds() -> float:
+    """The effective load window: the override when set, else the default."""
+    return _load_window_override if _load_window_override is not None else LOAD_WINDOW_SECONDS
+
 
 class ServerUnhealthy(Exception):
     """The inference server is dead, hung, or wedged — defer the book.
@@ -290,14 +315,15 @@ class ServerMonitor:
     a /health failure streak (dead/hung) or a token counter frozen across
     the wedge window (the fleet wedge rule's zero token progress) — and
     None when healthy. Health failures within the post-spawn load window
-    (B113 — the sentinel younger than LOAD_WINDOW_SECONDS, i.e. the server
-    may still be loading its model) are tolerated and reset the streak;
-    an external URL is never tolerated (no local spawn). Call it on a
-    fixed interval from the subprocess wait loop
-    (HEALTH_CHECK_INTERVAL_SECONDS); the worker turns a verdict into a
-    ``ServerUnhealthy`` and defers the book. A server with no token counter
-    (e.g. a llama-server without --metrics) is guarded by the health probe
-    alone.
+    (B113 — the sentinel younger than the effective load window, i.e. the
+    server may still be loading its model; the window is user-configurable
+    via the health_load_window_seconds settings key — roadmap 152, default
+    LOAD_WINDOW_SECONDS) are tolerated and reset the streak; an external
+    URL is never tolerated (no local spawn). Call it on a fixed interval
+    from the subprocess wait loop (HEALTH_CHECK_INTERVAL_SECONDS); the
+    worker turns a verdict into a ``ServerUnhealthy`` and defers the book.
+    A server with no token counter (e.g. a llama-server without --metrics)
+    is guarded by the health probe alone.
     """
 
     def __init__(self) -> None:
@@ -321,7 +347,7 @@ class ServerMonitor:
             # URL: an external server has no local spawn to load.
             if not external:
                 age = _sentinel_age_seconds(resolve_backend())
-                if age is not None and age < LOAD_WINDOW_SECONDS:
+                if age is not None and age < load_window_seconds():
                     self._fail_streak = 0
                     logger.debug("Server monitor: health failure tolerated — "
                                  "sentinel %.0f s old (within the load window)", age)
