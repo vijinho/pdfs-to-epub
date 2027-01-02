@@ -448,6 +448,13 @@ Current snapshot: see `pytest tests/` for the current counts (CI floor 90%; see 
   `x == y or <always-true>` disjunctions, substring checks against
   always-present text, and loose count checks like `"2" in out and "1" in out`
   (the 2026-12-28 audit found three such tests).
+- **Every documented form of a user-supplied value has a pinned test.** When
+  help text documents multiple accepted forms of one value (e.g.
+  `--copy-back-stage HOST:REMOTE_DIR|PATH` — home-relative and absolute),
+  each form gets its own test: an untested form is where normalisation bugs
+  hide (B117 lesson — the absolute form was documented but untested, so
+  `strip('/')` mangling its leading slash survived until a production run
+  found it; the fix's test pins both forms).
 - Optional dependencies ([pypdfium2](https://pypdfium2.readthedocs.io), [PySide6](https://www.riverbankcomputing.com/software/pyside/), [surya](https://github.com/datalab-to/surya)) enter via
   `pytest.importorskip` inside the test or helper — never a bare module-level
   import, which fails collection for the whole file when the extra is absent.

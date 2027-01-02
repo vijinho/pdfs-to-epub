@@ -171,8 +171,11 @@ fact restated in several docs with small variations, which then diverged. Rules:
      differently in two docs.
   5. **Dangling references** — pointers to sections or rules that no longer
      exist (e.g. the retired `stable:` prefix, a removed "kept anyway" rule).
-  6. **Aspirational wording** — docs describing intended behaviour rather than
-     actual behaviour.
+  6. **Aspirational wording** — docs, or code comments, describing intended
+     or promised behaviour rather than actual behaviour (B118 lesson — a
+     merge comment promised history-preservation that the progress reader's
+     shape contract silently broke; a comment that promises behaviour is
+     documentation and is checked the same way).
 - **Doc drift is a bug.** Drift found during any work goes to BUGS.md §F
   (Documentation inconsistencies) or is fixed directly in the same commit —
   never left for a later audit. The fix updates the stale doc in the same
