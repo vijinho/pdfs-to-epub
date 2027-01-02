@@ -27,6 +27,7 @@ from pdfs_to_epub.benchlog import (
     build_row,
     find_repo_root,
     format_report,
+    jobs_recommendation,
     load_rows,
     page_count_for,
     record_file_row,
@@ -334,6 +335,98 @@ def test_format_report_empty():
     assert format_report([]) == "(no rows)"
 
 
+# ── Per-machine jobs recommendation (roadmap 148) ───────────────────────
+
+def _jr_row(jobs: Any, wall: float, pdfs: int, machine: str = "testbox") -> dict:
+    """A minimal history row for the recommendation probe (machine default)."""
+    return {"machine": machine, "jobs": jobs, "wall_seconds": wall, "pdfs": pdfs}
+
+
+def test_jobs_recommendation_finds_best_variant():
+    """Two measured variants on this machine: the lower-mean jobs value is
+    recommended (iteration averaging over wall times), and the message names
+    both means plus the current value — guidance, never a clamp."""
+    rows = [
+        _jr_row(1, 100.0, 6), _jr_row(1, 80.0, 6),   # mean 90
+        _jr_row(2, 60.0, 6), _jr_row(2, 40.0, 6),    # mean 50 → best
+    ]
+    msg = jobs_recommendation(rows, "testbox", 1)
+    assert msg is not None
+    assert "jobs=2 fastest" in msg
+    assert "50s mean vs 90s at jobs=1" in msg
+    assert "guidance only" in msg
+    assert "this run uses jobs=1" in msg
+
+
+def test_jobs_recommendation_silent_when_current_is_best():
+    """The current jobs value is already the measured best — no news."""
+    rows = [_jr_row(2, 50.0, 6), _jr_row(4, 90.0, 6)]
+    assert jobs_recommendation(rows, "testbox", 2) is None
+
+
+def test_jobs_recommendation_silent_on_thin_history():
+    """Empty, single-variant, and other-machine-only histories stay silent."""
+    assert jobs_recommendation([], "testbox", 1) is None
+    # One variant only — nothing to compare.
+    assert jobs_recommendation([_jr_row(2, 50.0, 6)], "testbox", 1) is None
+    # Two variants but on another machine — this machine's history is empty.
+    rows = [_jr_row(2, 50.0, 6, machine="other"), _jr_row(4, 90.0, 6, machine="other")]
+    assert jobs_recommendation(rows, "testbox", 1) is None
+
+
+def test_jobs_recommendation_corpus_guard():
+    """Wall times only compare within one corpus size: the most frequent
+    pdfs count wins, and a tie breaks to the smaller corpus (deterministic
+    over row order)."""
+    # Majority corpus (pdfs=6, 3 rows) beats the minority (pdfs=3, 2 rows):
+    # the jobs=2 win inside the majority corpus drives the pick even though
+    # a faster jobs=8 row exists in the minority corpus.
+    rows = [
+        _jr_row(2, 50.0, 6), _jr_row(4, 90.0, 6), _jr_row(2, 60.0, 6),
+        _jr_row(8, 10.0, 3), _jr_row(1, 100.0, 3),
+    ]
+    msg = jobs_recommendation(rows, "testbox", 1)
+    assert msg is not None
+    assert "jobs=2 fastest" in msg
+    # Tie on frequency (2 vs 2): the smaller corpus (pdfs=3) wins, so the
+    # jobs=8 row inside it drives the recommendation.
+    rows_tie = [_jr_row(2, 50.0, 6), _jr_row(4, 90.0, 6),
+                _jr_row(8, 10.0, 3), _jr_row(1, 100.0, 3)]
+    msg2 = jobs_recommendation(rows_tie, "testbox", 1)
+    assert msg2 is not None
+    assert "jobs=8 fastest" in msg2
+
+
+def test_jobs_recommendation_unmeasured_current_value():
+    """The current jobs value has no measured variant — the message names
+    the best and states the gap explicitly."""
+    rows = [_jr_row(2, 50.0, 6), _jr_row(4, 90.0, 6)]
+    msg = jobs_recommendation(rows, "testbox", 3)
+    assert msg is not None
+    assert "jobs=2 fastest" in msg
+    assert "no measured variant at jobs=3" in msg
+    assert "this run uses jobs=3" in msg
+
+
+def test_jobs_recommendation_malformed_rows_ignored():
+    """Rows with unusable fields are skipped, not fatal: non-int jobs,
+    bool jobs, zero/negative wall, zero/negative pdfs, missing machine
+    match under a named machine."""
+    rows = [
+        {"machine": "testbox", "jobs": "2", "wall_seconds": 50.0, "pdfs": 6},
+        {"machine": "testbox", "jobs": True, "wall_seconds": 40.0, "pdfs": 6},
+        {"machine": "testbox", "jobs": 2, "wall_seconds": 0, "pdfs": 6},
+        {"machine": "testbox", "jobs": 2, "wall_seconds": -5.0, "pdfs": 6},
+        {"machine": "testbox", "jobs": 2, "wall_seconds": 50.0, "pdfs": 0},
+        _jr_row(4, 90.0, 6),
+        _jr_row(2, 30.0, 6),
+    ]
+    msg = jobs_recommendation(rows, "testbox", 1)
+    # Only the two well-formed rows (jobs=4 @90, jobs=2 @30) survive.
+    assert msg is not None
+    assert "jobs=2 fastest" in msg
+
+
 # ── CLI end-to-end ──────────────────────────────────────────────────────
 
 @pytest.fixture
@@ -527,6 +620,36 @@ def test_cli_bench_report_formats_history(monkeypatch, tmp_path, capsys):
     rc = main(["--bench-report", str(empty)])
     assert rc == 0
     assert "No benchmark rows" in capsys.readouterr().out
+
+
+def test_cli_jobs_recommendation_in_main(monkeypatch, bench_env, tmp_path, capsys):
+    """Roadmap 148 end-to-end: main() surfaces the per-machine jobs
+    recommendation on stderr when the machine's benchmark history measured
+    a different jobs value faster (the explicit --benchmark PATH resolves
+    to the same history the run would write), and stays silent when the
+    current value is already the measured best — guidance, never a clamp
+    (rc 0 either way)."""
+    src, _sf = bench_env
+    monkeypatch.setattr(socket, "gethostname", lambda: "testbox")
+    hist = tmp_path / "hist.jsonl"
+    # One JSON object per line — the JSONL shape load_jsonl parses (a
+    # single array line would be skipped as non-dict).
+    hist.write_text(json.dumps(_jr_row(2, 50.0, 6)) + "\n"
+                + json.dumps(_jr_row(4, 90.0, 6)) + "\n")
+    # Current jobs=1 (unmeasured): the message names the measured best.
+    sfile = mk_settings_file(tmp_path, "jobs: 1\n")
+    rc = main(["--dry-run", "--benchmark", str(hist), "--settings", str(sfile),
+               str(src), str(tmp_path / "out")])
+    assert rc == 0
+    err = capsys.readouterr().err
+    assert "jobs=2 fastest" in err
+    assert "no measured variant at jobs=1" in err
+    # Current jobs=2 (the measured best): silent.
+    sfile2 = mk_settings_file(tmp_path, "jobs: 2\n")
+    rc = main(["--dry-run", "--benchmark", str(hist), "--settings", str(sfile2),
+               str(src), str(tmp_path / "out2")])
+    assert rc == 0
+    assert "measured jobs=" not in capsys.readouterr().err
 
 
 # ── bench.py harness ────────────────────────────────────────────────────

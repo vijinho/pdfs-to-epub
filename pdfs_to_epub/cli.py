@@ -1668,6 +1668,26 @@ def main(argv: list[str] | None = None) -> int:
                                        vram, cores, ram)
         if _ow:
             print(_ow, file=sys.stderr)
+        # Roadmap 148: per-machine jobs recommendation — the machine's own
+        # measured best variant from its benchmark history (the same history
+        # --benchmark writes; the shared resolve order). Guidance, never a
+        # clamp (the roadmap-119 stance: measured data informs, it does not
+        # switch); silent when the history is thin or the current value is
+        # already the best. Best-effort: a history problem is silent, never
+        # fatal (load_rows reports empty; the resolve/read wrap below covers
+        # anything else). stderr like the other pre-run warnings.
+        try:
+            from .benchlog import jobs_recommendation, load_rows, resolve_history_path
+            # Same resolve as the write side (explicit=args.benchmark or None):
+            # an explicit --benchmark PATH wins over the auto-resolved history.
+            _jr = jobs_recommendation(
+                load_rows(resolve_history_path(explicit=args.benchmark or None,
+                                               output_dir=output)),
+                socket.gethostname(), int(settings["jobs"]))
+            if _jr:
+                print(_jr, file=sys.stderr)
+        except Exception:
+            logger.debug("jobs recommendation failed", exc_info=True)
         # Roadmap 126: run delimiter — the id every benchmark row this run
         # writes carries; filter the history by it to scope to this run.
         _emit(f"[RUN-START] {run_id}")

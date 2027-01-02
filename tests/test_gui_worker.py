@@ -128,6 +128,46 @@ def test_worker_oversubscription_warning(monkeypatch, tmp_path):
     assert len(calls2) == 1
 
 
+def test_worker_jobs_recommendation(monkeypatch, tmp_path):
+    """Roadmap 148: the worker surfaces the per-machine jobs recommendation
+    when the machine's benchmark history measured a different jobs value
+    faster, and stays silent when the current value is already the best —
+    guidance, never a clamp (the book converts either way). Hermetic: the
+    history resolve is patched to a scripted file and the hostname to a
+    fixed machine class."""
+    import json
+    import socket
+
+    import pdfs_to_epub.benchlog as benchlog
+
+    monkeypatch.setattr(socket, "gethostname", lambda: "testbox")
+    hist = tmp_path / "hist.jsonl"
+    # One JSON object per line — the JSONL shape load_jsonl parses.
+    hist.write_text(json.dumps({"machine": "testbox", "jobs": 2,
+                                "wall_seconds": 50.0, "pdfs": 6}) + "\n"
+                + json.dumps({"machine": "testbox", "jobs": 4,
+                              "wall_seconds": 90.0, "pdfs": 6}) + "\n")
+    # The worker lazy-imports the resolve function inside run() — patching
+    # the module attribute reaches it.
+    monkeypatch.setattr(benchlog, "resolve_history_path", lambda **kw: hist)
+    # Current jobs=1 (unmeasured): the notice names the measured best.
+    worker, logs, calls, _out, _pdf = _worker_env(
+        monkeypatch, tmp_path, settings_extra={"jobs": 1})
+    worker.run()
+    note = next((ln for ln in logs if "measured jobs=" in ln), None)
+    assert note is not None
+    assert "jobs=2 fastest" in note
+    assert "guidance only" in note
+    assert len(calls) == 1  # never clamped — the book converts
+    # Current jobs=2 (the measured best): silent.
+    (tmp_path / "b").mkdir()
+    worker2, logs2, calls2, _o2, _p2 = _worker_env(
+        monkeypatch, tmp_path / "b", settings_extra={"jobs": 2})
+    worker2.run()
+    assert not any("measured jobs=" in ln for ln in logs2)
+    assert len(calls2) == 1
+
+
 def test_worker_epub_handoff_overlaps_next_ocr(monkeypatch, tmp_path):
     """Roadmap 136: a book's EPUB build launches as soon as its Markdown is
     final — under jobs>1 the build overlaps the remaining books' OCR (the

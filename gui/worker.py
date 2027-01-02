@@ -325,6 +325,23 @@ class ConversionWorker(QThread):
                                        _vram, cpu_cores, _ram)
         if _ow:
             self.log.emit(_ow)
+        # Roadmap 148: per-machine jobs recommendation — the machine's own
+        # measured best variant from its benchmark history (the same history
+        # the worker's benchmark mirror writes: shared resolve order with
+        # this worker's output dir). Guidance, never a clamp (the roadmap-
+        # 119 stance); silent when the history is thin or the current value
+        # is already the best. Best-effort: a history problem is silent.
+        try:
+            import socket
+
+            from pdfs_to_epub.benchlog import jobs_recommendation, load_rows, resolve_history_path
+            _jr = jobs_recommendation(
+                load_rows(resolve_history_path(output_dir=self.output_dir)),
+                socket.gethostname(), jobs)
+            if _jr:
+                self.log.emit(f"  {_jr}")
+        except Exception:
+            pass  # silent best-effort: never let a history problem break the run
         sem = threading.Semaphore(jobs)
         threads: list[threading.Thread] = []
         # (pdf, key, md_file) in dispatch order — the drain processes

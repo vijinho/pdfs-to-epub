@@ -296,6 +296,73 @@ def load_rows(path: Path) -> list[dict[str, Any]]:
         return []
 
 
+def jobs_recommendation(rows: list[dict[str, Any]], machine: str | None,
+                        current_jobs: int) -> str | None:
+    """Recommend this machine's measured best jobs value (roadmap 148).
+
+    Pure function over benchmark-history rows (the caller loads them with
+    load_rows). Candidate rows: this machine's (exact hostname match — the
+    row's machine identity, the same one build_row stamps) with a usable
+    jobs (int >= 1), wall_seconds (> 0), and pdfs (> 0). Wall times only
+    compare within one corpus size — the most frequent pdfs count across
+    the candidates (ties: the smaller corpus — deterministic) — so a jobs
+    sweep over the same corpus wins over unrelated runs. The jobs value
+    with the lowest mean wall time (averaged over iterations) is recommended
+    when at least two distinct jobs values were measured and it differs from
+    current_jobs; otherwise None (thin history, one variant, or the current
+    value already the best — no news). Guidance, never a clamp (the
+    roadmap-119 stance: measured data informs, it does not switch); the
+    message carries no internal item references (the CLI log convention).
+    """
+    cand: list[dict[str, Any]] = []
+    for row in rows:
+        if machine is not None and row.get("machine") != machine:
+            continue
+        jobs = row.get("jobs")
+        if not isinstance(jobs, int) or isinstance(jobs, bool) or jobs < 1:
+            continue
+        try:
+            wall = float(row.get("wall_seconds") or 0)
+            pdfs = int(row.get("pdfs") or 0)
+        except (TypeError, ValueError):
+            continue
+        if wall <= 0 or pdfs <= 0:
+            continue
+        cand.append({"jobs": jobs, "wall": wall, "pdfs": pdfs})
+    if len(cand) < 2:
+        return None
+
+    # Corpus guard: wall times only compare within one corpus size — the
+    # most frequent pdfs count; ties break to the smaller corpus so the
+    # choice is deterministic over the row order.
+    counts: dict[int, int] = {}
+    for c in cand:
+        counts[c["pdfs"]] = counts.get(c["pdfs"], 0) + 1
+    top_pdfs = min(counts, key=lambda n: (-counts[n], n))
+
+    # Mean wall per jobs value within the corpus group (iteration averaging).
+    walls: dict[int, list[float]] = {}
+    for c in cand:
+        if c["pdfs"] == top_pdfs:
+            walls.setdefault(c["jobs"], []).append(c["wall"])
+    if len(walls) < 2:
+        return None  # one measured variant — nothing to compare
+
+    means = {j: sum(w) / len(w) for j, w in walls.items()}
+    best = min(means, key=lambda j: means[j])
+    if best == current_jobs:
+        return None  # the current value is already the measured best
+    if current_jobs in means:
+        return (f"NOTE: this machine's benchmark history measured jobs={best} "
+                f"fastest ({means[best]:.0f}s mean vs {means[current_jobs]:.0f}s "
+                f"at jobs={current_jobs}) — guidance only; this run uses "
+                f"jobs={current_jobs}.")
+    return (f"NOTE: this machine's benchmark history measured jobs={best} "
+            f"fastest ({means[best]:.0f}s mean); no measured variant at "
+            f"jobs={current_jobs} — guidance only; this run uses "
+            f"jobs={current_jobs}.")
+
+
 def page_count_for(pdfs: list[Path], page_range: list[int] | None = None) -> int | None:
     """Best-effort total page count across PDFs (shared pdfinfo probe).
 
